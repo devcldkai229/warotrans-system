@@ -2085,8 +2085,17 @@ public sealed partial class JobExecutionEngine(
 
         var now = DateTimeOffset.UtcNow;
         var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
+        // Zones traffic: also two robots each queued on what the other holds (A waits for B, B waits for A). A robot
+        // whose window ends short of a zone is still granted the part before it, so the pair never showed DEADLOCK_RISK
+        // and stood still for good (sim V029 2026-11-29: leaving PARKING-B past a robot that just got work at PARKING-A).
+        var byId = snapshot.Robots.ToDictionary(r => r.RobotId);
+        bool Mutual(WaroTrans.Fleet.Traffic.RobotTrafficView r) =>
+            trafficOptions?.Value.ZonesOnlyRequested == true
+            && r.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None
+            && r.BlockingOwner is Guid b && byId.TryGetValue(b, out var o)
+            && o.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None && o.BlockingOwner == r.RobotId;
         var stuck = snapshot.Robots
-            .Where(r => r.WaitingReason == WaroTrans.Fleet.Traffic.TrafficWaitingReason.DeadlockRisk)
+            .Where(r => r.WaitingReason == WaroTrans.Fleet.Traffic.TrafficWaitingReason.DeadlockRisk || Mutual(r))
             .Select(r => r.RobotId)
             .ToHashSet();
         List<Guid> due;
@@ -2136,8 +2145,10 @@ public sealed partial class JobExecutionEngine(
                         }
                     }
 
+                    // Zone chain / Zones: never to a free-floor spot (a spot knows no zones; sim V029 2026-11-29 sent a robot
+                    // into EAST-S, the way the other robot needed out of PARKING-B).
                     if (await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, Guid.Empty, null,
-                            cancellationToken))
+                            cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true))
                     {
                         lock (DeadlockSince)
                         {

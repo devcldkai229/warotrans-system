@@ -127,9 +127,10 @@ public class ZonesOnlyTrafficTests
         s.MarkOnline(_r1, 3.2, 0.0, localizationOk: true);
         Assert.Contains(s.Snapshot().Resources, r => r.ResourceId == "zone:SPINE" && r.Holders.Contains(_r1));
 
-        // R2 coming along the corridor towards it is not given the corridor.
+        // R2 coming along the corridor towards it is not given the corridor: its window ends before it, and it waits.
         var g2 = s.AcquireSemanticPlan(Plan(_r2, _cmd2, 1, Path((0.4, 0), (2.9, 0))));
-        Assert.False(g2.Granted);
+        Assert.DoesNotContain("zone:SPINE", g2.Authority?.ResourceIds ?? []);
+        Assert.NotEqual(TrafficWaitingReason.None, View(s, _r2).WaitingReason);
     }
 
     [Fact]

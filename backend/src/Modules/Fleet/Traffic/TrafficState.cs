@@ -269,12 +269,15 @@ public sealed class TrafficState
         }
 
         ImmutableArray<string> resources;
+        var initialBlocked = new List<string>();
         if (_semantic.UsesZonesOnly)
         {
             // Its own body, at the real heading the robot puts at the start of its plan.
             var policy = PolicyFor(robot);
+            // The same test as when the window moves: the window ends before a zone another robot holds, and the robot
+            // is queued on that zone (or flagged DEADLOCK_RISK) below, once the grant is decided.
             resources = WithoutCreep(robot, SemanticReservation.ZoneWindow(policy, request.Poses, request.Poses[0].Yaw,
-                    code => !PassableSlot(robot, code), passable: code => PassableSlot(robot, code)),
+                    code => CanTakeZone(robot, code, request.Priority), initialBlocked, passable: code => PassableSlot(robot, code)),
                 previous, request.Poses[0]);
             var route = SemanticReservation.ZoneRoute(policy, request.Poses);
             if (!robot.ZoneRoute.SequenceEqual(route))
@@ -311,6 +314,11 @@ public sealed class TrafficState
         }
 
         var result = TryGrantSemantic(robot, request, resources);
+        if (result.Granted)
+        {
+            NoteBlockedZones(robot, request, initialBlocked);
+        }
+
         if (keepPrevious)
         {
             if (result.Granted)
@@ -708,28 +716,40 @@ public sealed class TrafficState
             result = AcquireResult.Grant(authority);
         }
 
-        if (blocked.Count > 0)
+        NoteBlockedZones(robot, request, blocked);
+        return result;
+    }
+
+    /// <summary>
+    /// "Zones" model: a robot whose window ends before zones it may not take waits for them at the end of its window:
+    /// queued on them (order, aging, and the wait-for graph the deadlock breaker reads), or DEADLOCK_RISK when waiting
+    /// would close a cycle. Without this a robot that stopped short of a zone (still granted the part before it) was
+    /// waiting for nobody knew what, and a pair blocking each other was never broken (sim V029 2026-11-29, U2).
+    /// </summary>
+    private void NoteBlockedZones(RobotRuntime robot, SemanticPlanProposeRequest request, IReadOnlyCollection<string> blocked)
+    {
+        if (blocked.Count == 0)
         {
-            // It waits for these at the end of its window: queued on them (order, aging, and the wait-for graph the
-            // deadlock breaker reads), or DEADLOCK_RISK when waiting would close a cycle.
-            var ids = blocked.Distinct(StringComparer.Ordinal).Select(TrafficZones.ResourceIdOf).ToImmutableArray();
-            EnsureSemanticCapacities(ids);
-            if (WouldCreateWaitForCycle(robot.RobotId, ids))
-            {
-                robot.WaitingReason = TrafficWaitingReason.DeadlockRisk;
-                Log($"zones-wait-cycle:{robot.RobotId}:{string.Join(",", ids)}");
-            }
-            else if (!CanAcquire(ids, robot.RobotId, out var blocker, out var reason) || FindPriorWaiter(robot.RobotId, ids, request.Priority) is not null)
-            {
-                var waitCandidate = new RouteSegmentCandidate(
-                    request.RequestId, request.RobotId, _mapVersionId, _semantic!.SemanticMapFingerprint, 0, 0, [],
-                    ids, [], 0, StateVersion, request.Priority, request.JobStepId, request.JobId);
-                Enqueue(robot, waitCandidate, reason == TrafficWaitingReason.None ? TrafficWaitingReason.Capacity : reason, blocker);
-                robot.Phase = TrafficRobotPhase.Authorized;
-            }
+            return;
         }
 
-        return result;
+        var ids = blocked.Distinct(StringComparer.Ordinal).Select(TrafficZones.ResourceIdOf).ToImmutableArray();
+        EnsureSemanticCapacities(ids);
+        if (WouldCreateWaitForCycle(robot.RobotId, ids))
+        {
+            robot.WaitingReason = TrafficWaitingReason.DeadlockRisk;
+            Log($"zones-wait-cycle:{robot.RobotId}:{string.Join(",", ids)}");
+        }
+        else if (!CanAcquire(ids, robot.RobotId, out var blocker, out var reason) || FindPriorWaiter(robot.RobotId, ids, request.Priority) is not null)
+        {
+            var waitCandidate = new RouteSegmentCandidate(
+                request.RequestId, request.RobotId, _mapVersionId, _semantic!.SemanticMapFingerprint, 0, 0, [],
+                ids, [], 0, StateVersion, request.Priority, request.JobStepId, request.JobId);
+            Enqueue(robot, waitCandidate, reason == TrafficWaitingReason.None ? TrafficWaitingReason.Capacity : reason, blocker);
+            robot.WaitingReason = reason == TrafficWaitingReason.None ? TrafficWaitingReason.Capacity : reason;
+            robot.BlockingOwner = blocker;
+            robot.Phase = TrafficRobotPhase.Authorized;
+        }
     }
 
     /// <summary>
@@ -774,7 +794,8 @@ public sealed class TrafficState
             }
 
             var zone = TrafficZones.ZoneAt(_semantic.TrafficZones, (ix + 0.5) * c, (iy + 0.5) * c);
-            if (zone is null || mine.Contains(zone.ResourceId) || before.Contains(rid))
+            var others = zone is not null && _holders.TryGetValue(zone.ResourceId, out var h) && h.Any(o => o != robot.RobotId);
+            if (zone is null || !others || mine.Contains(zone.ResourceId) || before.Contains(rid))
             {
                 return true;
             }

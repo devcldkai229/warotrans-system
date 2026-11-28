@@ -500,7 +500,11 @@ public static class SemanticReservation
 
         var allowed = new HashSet<string>(held, StringComparer.Ordinal);
         allowed.UnionWith(passBy);
-        set.UnionWith(body.Where(cell => CellTouchesHeldOrFree(policy, cell, allowed)));
+        // A cell is a zone's by its centre, and a zone edge may cut a cell in two: the body (+ the gate's margin) can
+        // overlap a cell of a FREE zone next to it without touching that zone (sim V029 2026-11-29: PARKING-A's edge at
+        // x = 3.85, the middle of a cell; the robot stood frozen). Free zones are fine (another robot that wants one sees
+        // this body in it); only cells of zones another robot may hold are kept out.
+        set.UnionWith(body.Where(cell => CellTouchesHeldOrFree(policy, cell, allowed, canTake)));
         foreach (var code in passBy)
         {
             set.Add(PassByResourceOf(code));
@@ -538,7 +542,8 @@ public static class SemanticReservation
         codes.All(c => !IsTransit(policy, c));
 
     /// <summary>A permit cell belongs to a held zone (or to no zone) by its centre: never reaches into a zone not held.</summary>
-    private static bool CellTouchesHeldOrFree(SemanticTrafficPolicy policy, string cellId, HashSet<string> held)
+    private static bool CellTouchesHeldOrFree(
+        SemanticTrafficPolicy policy, string cellId, HashSet<string> held, Func<string, bool>? takeable = null)
     {
         var parts = cellId.Split(':');
         if (parts.Length != 3 || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ix)
@@ -551,7 +556,7 @@ public static class SemanticReservation
         // the zone beside it, the gate let the body follow, and the robot then "touched" a corridor the other robot held.
         var c = policy.EffectiveCellSize;
         var z = Traffic.TrafficZones.ZoneAt(policy.TrafficZones, (ix + 0.5) * c, (iy + 0.5) * c);
-        return z is null || held.Contains(z.Code);
+        return z is null || held.Contains(z.Code) || (takeable is not null && takeable(z.Code));
     }
 
     /// <summary>
