@@ -42,7 +42,7 @@ public sealed class TrafficProgressIngress(
             var open = await db.RobotCommands.AsNoTracking()
                 .AnyAsync(c => c.Id == commandId
                                && c.RobotId == robot.Id
-                               && c.Type == RobotCommandType.NAVIGATE_TO_POSE
+                               && (c.Type == RobotCommandType.NAVIGATE_TO_POSE || c.Type == RobotCommandType.STEP_BACK)
                                && (c.Status == RobotCommandStatus.SENT
                                    || c.Status == RobotCommandStatus.ACKED
                                    || c.Status == RobotCommandStatus.RUNNING), ct)

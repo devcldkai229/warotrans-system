@@ -252,6 +252,18 @@ public class ZonesOnlyTrafficTests
     }
 
     [Fact]
+    public void A_step_back_holds_the_body_along_the_reverse_line_without_a_turning_circle()
+    {
+        // Facing east 0.3 m left of the corridor, it backs 0.3 m west: the body never turns, so the corridor beside the
+        // turning circle (0.26 m + margin) is not held.
+        var poses = ImmutableArray.Create(new SemanticPlanPose(0.70, 0.0, 0.0), new SemanticPlanPose(0.55, 0.0, 0.0),
+            new SemanticPlanPose(0.40, 0.0, 0.0));
+        var window = SemanticReservation.ZoneWindow(_policy with { FootprintHalfLength = 0.135, FootprintHalfWidth = 0.12 }, poses, 0.0);
+        Assert.Contains("zone:YARD", window);
+        Assert.DoesNotContain("zone:SPINE", window);
+    }
+
+    [Fact]
     public void A_robot_given_its_own_body_holds_by_that_body()
     {
         var s = NewState();

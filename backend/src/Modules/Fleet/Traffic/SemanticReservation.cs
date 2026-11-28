@@ -501,6 +501,8 @@ public static class SemanticReservation
         private const double BendBackMeters = 0.15;
         private const double BendAheadMeters = 0.30;
         private const double GoalTurnRad = 0.35;
+        private const double ReverseMaxMeters = 0.6;
+        private const double ReverseMinRad = 2.5;
 
         private readonly SemanticTrafficPolicy _policy;
         private readonly List<(double X, double Y)> _pts;
@@ -542,6 +544,17 @@ public static class SemanticReservation
                 }
 
                 _heading[i] = last;
+            }
+
+            // A short straight line driven backwards (STEP_BACK): the body faces against the way it goes, no turn at all.
+            if (n > 1 && Distance[n - 1] <= ReverseMaxMeters && AngleGap(startYaw, _heading[0]) > ReverseMinRad)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    _heading[i] = startYaw;
+                }
+
+                return;
             }
 
             for (var i = 0; i < n; i++)

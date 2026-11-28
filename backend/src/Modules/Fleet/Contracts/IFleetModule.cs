@@ -90,6 +90,14 @@ public interface IFleetModule
     /// </summary>
     Task<bool> CancelNavigationAsync(Guid robotId, Guid navigateCommandId, CancellationToken cancellationToken = default);
 
+    /// <summary>STEP_BACK the robot straight back this far (traffic grants it). Null when it was not sent.</summary>
+    Task<Guid?> StepBackAsync(Guid robotId, double distanceMeters, string reason, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Guid?>(null);
+
+    /// <summary>A command's status (SENT, ACKED, RUNNING, COMPLETED, REJECTED, ...) and outcome; null when unknown.</summary>
+    Task<(string Status, string? Outcome)?> GetCommandStatusAsync(Guid commandId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<(string Status, string? Outcome)?>(null);
+
     /// <summary>
     /// RB-03 / WFX-03: STOP (or PAUSE) — the robot cancels its goal and holds all motion until RESUME.
     /// Returns the command id, or null when the robot is offline and nothing could be sent (state UNKNOWN).

@@ -42,6 +42,7 @@ public static class RobotCommandTypes
     public const string AutoLocalize = "AUTO_LOCALIZE";
     public const string StartMapping = "START_MAPPING";
     public const string StopMapping = "STOP_MAPPING";
+    public const string StepBack = "STEP_BACK";
 }
 
 /// <summary>STOP payload. PAUSE is the same hold, named so the robot can report why it stopped.</summary>

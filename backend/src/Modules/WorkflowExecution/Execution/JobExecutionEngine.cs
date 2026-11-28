@@ -2196,6 +2196,32 @@ public sealed partial class JobExecutionEngine(
             }
 
             var winnerMove = loser.RobotId == robotId ? theirs.Value : mine.Value;
+            // Zones traffic: standing too close to drive past or turn away, one of them backs straight off first.
+            if (trafficOptions?.Value.ZonesOnlyRequested == true
+                && await StepBackChoiceAsync(loser, winnerMove, cancellationToken) is { } backer)
+            {
+                var other = backer.RobotId == loser.RobotId ? winnerMove : loser;
+                if (await StepBackAsync(backer, other.RobotId, other.StepId, cancellationToken))
+                {
+                    var freedForStep = await segmentedTraffic.ReleaseUnenteredReservationAsync(
+                        other.RobotId, DeadlockHoldSeconds, "DEADLOCK_STEP_BACK", cancellationToken);
+                    if (!freedForStep.Ok)
+                    {
+                        logger.LogWarning("Deadlock: could not free what robot {Robot} was granted: {Reason}", other.RobotId, freedForStep.Reason);
+                    }
+
+                    lock (DeadlockSince)
+                    {
+                        LastRetreat[backer.RobotId] = now;
+                        LastLoserOfPair[pair] = (backer.RobotId, now);
+                        DeadlockSince.Remove(robotId);
+                    }
+
+                    retreats++;
+                    continue;
+                }
+            }
+
             // Each time the same pair locks again soon after a back-off, look for free floor farther away (1.2 → 2 → 3 m)
             // instead of sending the robot across the floor to an endpoint whose way crosses the other robot.
             double spotRadius;
@@ -2642,6 +2668,13 @@ public sealed partial class JobExecutionEngine(
     {
         var now = DateTimeOffset.UtcNow;
         var robotId = step.ResolvedInputs["robotId"].GetGuid();
+
+        // Parted from a robot it stood too close to: it backs straight off first, then goes on as a robot that backed off.
+        if (step.OutputValues.ContainsKey(StepBackKey)
+            && await StepBackPhaseAsync(job, task, step, stepKey, robotId, now, cancellationToken) is { } stepping)
+        {
+            return stepping;
+        }
 
         // FL-08: the robot may still be on its own way to parking. No NAVIGATE for the Job goes out until that one has
         // ended and traffic was reconciled from the robot's pose (a cancelled NAVIGATE leaves it quarantined).

@@ -287,6 +287,28 @@ public sealed class FleetModuleApi(
     public Task<int> ClearOpenCommandsAsync(Guid robotId, Guid? keep, string reason, CancellationToken cancellationToken = default) =>
         robotControl.ClearOpenCommandsAsync(robotId, keep, reason, cancellationToken);
 
+    public async Task<Guid?> StepBackAsync(Guid robotId, double distanceMeters, string reason, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await robotControl.StepBackAsync(robotId, distanceMeters, reason, cancellationToken, allowWhileCommand: true);
+        }
+        catch (AppException ex)
+        {
+            logger.LogWarning("STEP_BACK for robot {RobotId} not sent: {Code} {Message}", robotId, ex.Code, ex.Message);
+            return null;
+        }
+    }
+
+    public async Task<(string Status, string? Outcome)?> GetCommandStatusAsync(Guid commandId, CancellationToken cancellationToken = default)
+    {
+        var c = await db.RobotCommands.AsNoTracking()
+            .Where(x => x.Id == commandId)
+            .Select(x => new { x.Status, x.Outcome })
+            .FirstOrDefaultAsync(cancellationToken);
+        return c is null ? null : (c.Status.ToString(), c.Outcome);
+    }
+
     public async Task<Guid?> ResumeRobotAsync(Guid robotId, CancellationToken cancellationToken = default)
     {
         try
