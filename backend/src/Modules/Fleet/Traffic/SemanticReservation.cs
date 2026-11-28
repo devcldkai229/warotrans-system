@@ -999,7 +999,7 @@ public static class SemanticReservation
     /// <summary>
     /// True when the body certainly overlaps a KEEP_OUT ring somewhere along the full proposed path, whatever its
     /// heading: the path centre comes within half the body width of the ring. This is the backstop, not the margin.
-    /// The planner keeps its distance through the inflated planning mask (0.25 m, more than the footprint radius);
+    /// The planner keeps its distance through the inflated planning mask (0.20 m since 2026-11-28, was 0.25 m);
     /// the gap between the two lets a localization offset of some centimetres through. Rejecting at the footprint
     /// radius would refuse every replan the moment the robot's own pose drifted past that mask edge, and strand it.
     /// </summary>

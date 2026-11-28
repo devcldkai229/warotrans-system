@@ -242,7 +242,7 @@ public sealed class TrafficState
         robot.X = request.Poses[0].X;
         robot.Y = request.Poses[0].Y;
 
-        if (SemanticReservation.PlanHitsKeepout(_semantic, request.Poses))
+        if (SemanticReservation.PlanHitsKeepout(PolicyFor(robot), request.Poses))
         {
             robot.ProposedPath = [];
             Log($"semantic-reject-keepout:{robot.RobotId}:rev={request.PlanRevision}");
