@@ -78,7 +78,8 @@ public sealed class ProcessRobotHeartbeatHandler(
                 robot.PoseY,
                 robot.LocalizationStatus == Enums.LocalizationStatus.LOCALIZED,
                 robot.LastTelemetryAt,
-                robot.PoseYaw).ConfigureAwait(false);
+                robot.PoseYaw,
+                robot.Code).ConfigureAwait(false);
         }
 
         if (becameOnline)

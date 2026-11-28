@@ -26,7 +26,7 @@ public class ZonesOnlyTrafficTests
     private readonly SemanticTrafficPolicy _policy = new(
         "fp-zones", Guid.NewGuid(), "MAP-ZONES", CellSizeMeters: 0.10, HorizonMeters: 20.0,
         FootprintHalfLength: 0.16, FootprintHalfWidth: 0.135, [], [], PathToleranceMeters: 0.10,
-        TrafficZones: Zones, ZoneChain: true, ZonesOnly: true, ZoneLookahead: 1);
+        TrafficZones: Zones, ZoneChain: true, ZonesOnly: true, ZoneLookahead: 4);
 
     private readonly Guid _r1 = new("00000000-0000-0000-0000-0000000000a1");
     private readonly Guid _r2 = new("00000000-0000-0000-0000-0000000000b2");
@@ -154,5 +154,110 @@ public class ZonesOnlyTrafficTests
         // R2 heading towards R1 waits; R1 driving away from R2 is granted.
         Assert.False(s.AcquireSemanticPlan(Plan(_r2, _cmd2, 1, Path((1.3, 0.1), (0.5, 0.1)))).Granted);
         Assert.True(s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((0.9, 0.0), (0.0, 0.0)))).Granted);
+    }
+
+    // ---- lab 2026-11-28: body rectangle, just-in-time zones, corridors in one piece, per-robot body ----
+
+    private static readonly ImmutableArray<TrafficZone> TwoLanes =
+    [
+        new("WEST", TrafficZoneKind.Yard, Rect(-1.0, 0.0, 0.0, 1.54), [], []),
+        new("LANE-A", TrafficZoneKind.Transit, Rect(0.0, 0.0, 2.0, 0.77), [], []),
+        new("LANE-B", TrafficZoneKind.Transit, Rect(0.0, 0.77, 2.0, 1.54), [], []),
+        new("EAST", TrafficZoneKind.Yard, Rect(2.0, 0.0, 3.0, 1.54), [], [])
+    ];
+
+    private SemanticTrafficPolicy LanePolicy => _policy with { TrafficZones = TwoLanes };
+
+    [Fact]
+    public void Driving_down_the_middle_of_a_0_77_m_corridor_does_not_hold_the_corridor_beside_it()
+    {
+        // The any-heading disc (0.21 + 0.05 m) reached across the shared edge 0.385 m away; the body rectangle does not.
+        var window = SemanticReservation.ZoneWindow(LanePolicy, Path((0.3, 0.385), (1.7, 0.385)), startYaw: 0);
+        Assert.Contains("zone:LANE-A", window);
+        Assert.DoesNotContain("zone:LANE-B", window);
+    }
+
+    [Fact]
+    public void A_zone_ahead_is_asked_for_only_within_the_request_distance()
+    {
+        // From the slot, the corridor starts 0.79 m of driving ahead (body + margin): not yet.
+        var far = SemanticReservation.ZoneWindow(_policy, Path((0, 0), (3.6, 0)), startYaw: 0);
+        Assert.DoesNotContain("zone:SPINE", far);
+        // From 0.5 m on it is 0.29 m ahead: taken, and in one piece through to the bay where it may stop.
+        var near = SemanticReservation.ZoneWindow(_policy, Path((0.5, 0), (3.6, 0)), startYaw: 0);
+        Assert.Contains("zone:SPINE", near);
+        Assert.Contains("zone:BAY-E", near);
+    }
+
+    [Fact]
+    public void A_corridor_is_not_entered_when_the_zone_after_it_is_taken()
+    {
+        var s = NewState();
+        Assert.True(s.AcquireSemanticPlan(Plan(_r2, _cmd2, 1, Path((0, 0), (3.6, 0)))).Granted);
+        // R1 stands in the bay at the end of the corridor.
+        s.MarkOnline(_r1, 3.6, 0.0, localizationOk: true, poseYaw: 0);
+
+        // R2 drives up to the corridor: it gets neither the corridor nor the bay, and waits in the yard for them.
+        s.MarkOnline(_r2, 0.5, 0.0, localizationOk: true, poseYaw: 0);
+        var r2 = View(s, _r2);
+        Assert.DoesNotContain("zone:SPINE", r2.Authority!.ResourceIds);
+        Assert.DoesNotContain(s.Snapshot().Resources, r => r.ResourceId == "zone:SPINE" && r.Holders.Contains(_r2));
+        // No permit cell in the middle of the corridor.
+        Assert.DoesNotContain(SemanticReservation.CellId(20, 0), r2.Authority.ResourceIds);
+    }
+
+    [Fact]
+    public void A_smaller_robot_touches_fewer_zones_than_the_shared_footprint()
+    {
+        // 0.25 m before the corridor, heading for it.
+        var big = _policy with { FootprintHalfLength = 0.16, FootprintHalfWidth = 0.13, FootprintCenterOffset = 0.05 };
+        var small = _policy with { FootprintHalfLength = 0.135, FootprintHalfWidth = 0.12, FootprintCenterOffset = 0.0 };
+        Assert.Contains("SPINE", SemanticReservation.ObbZoneCodes(big, 0.75, 0.0, 0.0, 0.05));
+        Assert.DoesNotContain("SPINE", SemanticReservation.ObbZoneCodes(small, 0.75, 0.0, 0.0, 0.05));
+    }
+
+    [Fact]
+    public void The_permit_grid_never_reaches_into_the_middle_of_a_zone_not_held()
+    {
+        var plans = new[]
+        {
+            Path((0, 0), (3.6, 0)), Path((0.5, 0), (3.6, 0)), ToNorth(), Path((0, 1.2), (0, 0)),
+            Path((0.2, 0.4), (0.8, 0.3), (2.5, 0.2), (2.5, 1.5))
+        };
+        foreach (var poses in plans)
+        {
+            var window = SemanticReservation.ZoneWindow(_policy, poses, poses[0].Yaw);
+            var held = window.Where(r => r.StartsWith("zone:", StringComparison.Ordinal)).Select(r => r[5..]).ToHashSet();
+            var start = new HashSet<string>();
+            SemanticReservation.RectCellsExact(poses[0].X, poses[0].Y, poses[0].Yaw, 0.16 + 0.1, 0.135 + 0.1, 0.10, start);
+            foreach (var cell in window.Where(r => r.StartsWith("cell:", StringComparison.Ordinal) && !start.Contains(r)))
+            {
+                var p = cell.Split(':');
+                var (ix, iy) = (int.Parse(p[1]), int.Parse(p[2]));
+                var pts = new[] { (ix + 0.5, iy + 0.5), (ix, iy), (ix + 1.0, iy), (ix, iy + 1.0), (ix + 1.0, iy + 1.0) };
+                Assert.True(
+                    pts.Any(q => TrafficZones.ZoneAt(Zones, q.Item1 * 0.1, q.Item2 * 0.1) is not { } z || held.Contains(z.Code)),
+                    $"{cell} lies in a zone not held ({string.Join(",", held)})");
+            }
+        }
+    }
+
+    [Fact]
+    public void The_zone_route_follows_the_centre_line_and_ignores_wiggles_in_a_corridor()
+    {
+        var straight = SemanticReservation.ZoneRoute(_policy, Path((0.5, 0), (3.6, 0)));
+        var wiggly = SemanticReservation.ZoneRoute(_policy, Path((0.5, 0), (1.5, 0.15), (2.2, -0.12), (3.6, 0)));
+        Assert.Equal(new[] { "YARD", "SPINE", "BAY-E" }, straight.ToArray());
+        Assert.Equal(straight.ToArray(), wiggly.ToArray());
+    }
+
+    [Fact]
+    public void A_robot_given_its_own_body_holds_by_that_body()
+    {
+        var s = NewState();
+        s.SetRobotFootprint(_r1, 0.135, 0.12, 0.0);
+        // Standing 0.25 m before the corridor facing it: the small body does not reach SPINE, the shared one would.
+        s.MarkOnline(_r1, 0.75, 0.0, localizationOk: true, poseYaw: 0);
+        Assert.DoesNotContain(s.Snapshot().Resources, r => r.ResourceId == "zone:SPINE" && r.Holders.Contains(_r1));
     }
 }

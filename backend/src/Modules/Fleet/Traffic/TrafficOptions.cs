@@ -171,8 +171,36 @@ public sealed class TrafficOptions
 
     public bool ZonesOnlyRequested => string.Equals(SemanticResourceModel, "Zones", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>"Zones" model: how many zones past the one it is in a robot holds ahead of it (1: the next one).</summary>
-    public int SemanticZoneLookahead { get; set; } = 1;
+    /// <summary>
+    /// "Zones" model: at most this many zones past the ones its body is in may be added to a robot's window at once
+    /// (a safety cap; the window itself is bounded by <see cref="SemanticZoneRequestMeters"/> and the Transit rule).
+    /// </summary>
+    public int SemanticZoneLookahead { get; set; } = 4;
+
+    /// <summary>
+    /// "Zones" model: a zone ahead is asked for only once the body would touch it within this distance along the path
+    /// (braking distance + margin). A corridor (Transit) is the exception: it is taken in one piece, through to the
+    /// first zone where the robot may stop, so two robots never meet inside one.
+    /// </summary>
+    public double SemanticZoneRequestMeters { get; set; } = 0.6;
+
+    /// <summary>
+    /// Robot code → its own body (length, width, how far the body centre is ahead of the turning centre). Robots not
+    /// listed use <see cref="Footprint"/>. RBT-001 0.32 x 0.26 (+0.05), RBT-002 0.27 x 0.24 (lab 2026-11-28).
+    /// </summary>
+    public Dictionary<string, RobotFootprintOptions> RobotFootprints { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Half length, half width (padding included) and centre offset of a robot's body.</summary>
+    public (double HalfLength, double HalfWidth, double CenterOffset) FootprintOf(string? robotCode)
+    {
+        if (robotCode is not null && RobotFootprints.TryGetValue(robotCode, out var f) && f.LengthMeters > 0 && f.WidthMeters > 0)
+        {
+            return (f.LengthMeters / 2.0 + Footprint.PaddingMeters, f.WidthMeters / 2.0 + Footprint.PaddingMeters, f.CenterOffsetMeters);
+        }
+
+        return (Math.Max(0.01, Footprint.LengthMeters / 2.0 + Footprint.PaddingMeters),
+            Math.Max(0.01, Footprint.WidthMeters / 2.0 + Footprint.PaddingMeters), 0.0);
+    }
 
     /// <summary>
     /// Grants wait until this host holds the coordinator lease (one coordinator per map) and has announced its epoch
@@ -191,6 +219,8 @@ public sealed class TrafficOptions
         ZoneChain = ZoneChainRequested,
         ZonesOnly = ZonesOnlyRequested,
         ZoneLookahead = Math.Max(1, SemanticZoneLookahead),
+        ZoneRequestMeters = Math.Max(0.1, SemanticZoneRequestMeters),
+        BodyMarginMeters = Math.Max(0, LocalizationMarginMeters),
         FootprintHalfLength = Math.Max(0.01, Footprint.LengthMeters / 2.0 + Footprint.PaddingMeters),
         FootprintHalfWidth = Math.Max(0.01, Footprint.WidthMeters / 2.0 + Footprint.PaddingMeters)
     };
@@ -210,4 +240,15 @@ public sealed class TrafficOptions
 
         return list;
     }
+}
+
+/// <summary>One robot's body (<see cref="TrafficOptions.RobotFootprints"/>).</summary>
+public sealed class RobotFootprintOptions
+{
+    public double LengthMeters { get; set; }
+
+    public double WidthMeters { get; set; }
+
+    /// <summary>How far the body centre is ahead of the robot's turning centre (base_footprint); RBT-001: 0.05.</summary>
+    public double CenterOffsetMeters { get; set; }
 }

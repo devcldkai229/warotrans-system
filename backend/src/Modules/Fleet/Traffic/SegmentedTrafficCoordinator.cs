@@ -332,6 +332,10 @@ public sealed class SegmentedTrafficCoordinator : ISegmentedTrafficCoordinator, 
     public Task<TrafficOpResult> MarkOfflineAsync(Guid robotId, CancellationToken ct = default) =>
         EnqueueAsync(s => s.MarkOffline(robotId), ct);
 
+    public Task<TrafficOpResult> SetRobotFootprintAsync(
+        Guid robotId, double halfLength, double halfWidth, double centerOffset, CancellationToken ct = default) =>
+        EnqueueAsync(s => s.SetRobotFootprint(robotId, halfLength, halfWidth, centerOffset), ct);
+
     public Task<TrafficOpResult> MarkOnlineAsync(
         Guid robotId, CancellationToken ct = default, double? poseX = null, double? poseY = null, bool localizationOk = false,
         double? poseYaw = null) =>

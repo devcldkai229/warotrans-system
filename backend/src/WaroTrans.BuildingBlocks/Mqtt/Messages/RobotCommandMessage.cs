@@ -196,6 +196,8 @@ public sealed class SemanticGeometryPayload
     public double LaneHalfWidthMeters { get; set; }
     public double FootprintHalfLengthMeters { get; set; }
     public double FootprintHalfWidthMeters { get; set; }
+    /// <summary>How far the body centre is ahead of the pose (turning centre); the gate checks the body there.</summary>
+    public double FootprintCenterOffsetMeters { get; set; }
 }
 
 public sealed class RenewAuthorityPayload
