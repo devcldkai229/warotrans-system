@@ -410,11 +410,6 @@ public sealed class RobotCareService(
                 // Zones model (lab 2026-11-26): the robot going home holds only the zone it is in, and driving home is
                 // what frees that zone for the waiting robot. Cancelling its way home kept RBT-001 standing in ROOM-A
                 // for ever while RBT-002 waited at QI for that room. Traffic decides; the trip home goes on.
-                if (trafficOptions?.Value.ZonesOnlyRequested == true)
-                {
-                    continue;
-                }
-
                 bool makingWay;
                 lock (YieldLock)
                 {
@@ -425,8 +420,16 @@ public sealed class RobotCareService(
                 // Giving up takes more than one call (CANCEL, then the NAVIGATE ends, then traffic is reconciled): keep
                 // calling while it stands in the way, not only while it is DEADLOCK_RISK. After the CANCEL it no longer
                 // is, and its intent stayed YIELDING for ever: never "idle", so it never made way (sim V019 2026-11-24).
-                var blockerStill = snapshot.Robots.FirstOrDefault(r => r.RobotId == blockerId) is { } bv
-                                   && bv.Phase != WaroTrans.Fleet.Traffic.TrafficRobotPhase.Authorized;
+                var blockerView = snapshot.Robots.FirstOrDefault(r => r.RobotId == blockerId);
+                var blockerStill = blockerView is { } bv && bv.Phase != WaroTrans.Fleet.Traffic.TrafficRobotPhase.Authorized;
+                // Zones model: a robot driving home keeps going (that frees the zone it is in; cancelling it kept RBT-001
+                // standing in ROOM-A, lab 2026-11-26). One that waits itself, for a zone of the robot with work that waits
+                // for it, gives up its trip home (sim V029 2026-11-29: going home from QUEUE-B it held EAST-N for good).
+                if (trafficOptions?.Value.ZonesOnlyRequested == true
+                    && !(blockerView is { WaitingReason: not WaroTrans.Fleet.Traffic.TrafficWaitingReason.None } w && w.BlockingOwner == waiterId))
+                {
+                    continue;
+                }
                 if ((deadlockIds.Contains(blockerId) || blockerStill) && !makingWay)
                 {
                     await fleet.YieldPositioningAsync(blockerId, Guid.Empty, cancellationToken);
