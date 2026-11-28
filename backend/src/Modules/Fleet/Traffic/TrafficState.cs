@@ -273,7 +273,9 @@ public sealed class TrafficState
         {
             // Its own body, at the real heading the robot puts at the start of its plan.
             var policy = PolicyFor(robot);
-            resources = SemanticReservation.ZoneWindow(policy, request.Poses, request.Poses[0].Yaw);
+            resources = WithoutCreep(robot, SemanticReservation.ZoneWindow(policy, request.Poses, request.Poses[0].Yaw,
+                    code => !PassableSlot(robot, code), passable: code => PassableSlot(robot, code)),
+                previous, request.Poses[0]);
             var route = SemanticReservation.ZoneRoute(policy, request.Poses);
             if (!robot.ZoneRoute.SequenceEqual(route))
             {
@@ -671,8 +673,13 @@ public sealed class TrafficState
         var blocked = new List<string>();
         // Only zones it may take now: the window (and the gate's permit) ends before a zone another robot holds, so a
         // grant never lists the cells of a zone this robot does not hold.
-        var window = SemanticReservation.ZoneWindow(
-            PolicyFor(robot), poses, heading, code => CanTakeZone(robot, code, request.Priority), blocked);
+        var granted = current.ResourceIds
+            .Where(r => _semantic!.IsConflictResource(r))
+            .Select(r => r["zone:".Length..])
+            .ToHashSet(StringComparer.Ordinal);
+        var window = WithoutCreep(robot, SemanticReservation.ZoneWindow(
+            PolicyFor(robot), poses, heading, code => CanTakeZone(robot, code, request.Priority), blocked, granted,
+            code => PassableSlot(robot, code)), current, null);
         // A zone is held while the robot is in it: one its body has left (and not ahead in the window) goes now.
         ReleaseSemanticOccupancyOutside(robot, window);
         var held = current.ResourceIds.ToHashSet(StringComparer.Ordinal);
@@ -723,6 +730,83 @@ public sealed class TrafficState
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// "Zones" model: permit cells in a zone this window does not hold only where the previous grant already had them
+    /// (or, on a first grant, under the body + the gate's stop margin where it stands). Re-anchored on every heartbeat,
+    /// the standing body's cells let a robot that Nav2 kept pushing creep 0.29 m into a corridor the other robot held
+    /// (sim V029 2026-11-29).
+    /// </summary>
+    private ImmutableArray<string> WithoutCreep(
+        RobotRuntime robot, ImmutableArray<string> window, MotionAuthority? previous, SemanticPlanPose? start)
+    {
+        if (_semantic is not { UsesZonesOnly: true })
+        {
+            return window;
+        }
+
+        var c = _semantic.EffectiveCellSize;
+        var mine = window.Where(r => r.StartsWith("zone:", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        // Slots it passes by: the passing body's cells there are its permit.
+        mine.UnionWith(window.Where(r => r.StartsWith("pass:", StringComparison.Ordinal)).Select(r => TrafficZones.ResourceIdOf(r["pass:".Length..])));
+        var before = previous?.ResourceIds.ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
+        if (previous is null && start is not null)
+        {
+            var p = PolicyFor(robot);
+            SemanticReservation.RectCellsExact(
+                start.X + p.FootprintCenterOffset * Math.Cos(start.Yaw), start.Y + p.FootprintCenterOffset * Math.Sin(start.Yaw),
+                start.Yaw, p.FootprintHalfLength + StandingStopMargin, p.FootprintHalfWidth + StandingStopMargin, c, before);
+        }
+
+        var dropped = 0;
+        var kept = window.Where(rid =>
+        {
+            if (!rid.StartsWith("cell:", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            var parts = rid.Split(':');
+            if (parts.Length != 3 || !int.TryParse(parts[1], out var ix) || !int.TryParse(parts[2], out var iy))
+            {
+                return true;
+            }
+
+            var zone = TrafficZones.ZoneAt(_semantic.TrafficZones, (ix + 0.5) * c, (iy + 0.5) * c);
+            if (zone is null || mine.Contains(zone.ResourceId) || before.Contains(rid))
+            {
+                return true;
+            }
+
+            dropped++;
+            return false;
+        }).ToImmutableArray();
+        if (dropped > 0)
+        {
+            Log($"zones-no-creep:{robot.RobotId}:{dropped}");
+        }
+
+        return kept;
+    }
+
+    /// <summary>The robot gate's stop margin around the body (semantic_traffic_client stop_margin_m).</summary>
+    private const double StandingStopMargin = 0.05;
+
+    /// <summary>
+    /// "Zones" model: a stop slot only robots that stand still hold (parked, waiting at an endpoint): a robot driving past
+    /// may brush it with its margin (see <see cref="SemanticReservation.ZoneWindow"/>, pass-by).
+    /// </summary>
+    private bool PassableSlot(RobotRuntime robot, string code)
+    {
+        if (TrafficZones.Find(_semantic!.TrafficZones, code) is not { Kind: TrafficZoneKind.Slot } slot
+            || !_holders.TryGetValue(slot.ResourceId, out var holders))
+        {
+            return false;
+        }
+
+        var others = holders.Where(h => h != robot.RobotId).ToList();
+        return others.Count > 0 && others.All(StandsStill);
     }
 
     /// <summary>"Zones" model: this robot may add the zone to its window now (it holds it, or it is free and nobody waits first).</summary>
@@ -1213,7 +1297,7 @@ public sealed class TrafficState
         {
             // Zones model: every zone its body overlaps (a robot stopped across an edge holds both sides).
             // Its own body rectangle at its heading (+ the zone margin), the turning circle only when the heading is unknown.
-            foreach (var code in BodyZonesNow(robot, x, y, _semantic.BodyMarginMeters, standingYaw))
+            foreach (var code in BodyZonesNow(robot, x, y, SemanticReservation.StandingZoneMarginMeters, standingYaw))
             {
                 set.Add(TrafficZones.ResourceIdOf(code));
             }
@@ -3129,6 +3213,9 @@ public sealed class TrafficState
     /// do not block a plan that takes it away from every such robot (no closer over its first 0.6 m, at least 10 cm
     /// farther after 0.5 m). Everything else is checked as usual.
     /// </summary>
+    /// <summary>"Zones": a robot standing in a zone another robot also holds goes first only if its body is out of it within this.</summary>
+    private const double SharedLeaveMeters = 0.35;
+
     private ImmutableArray<string> WithoutSeparatingShared(
         RobotRuntime robot, ImmutableArray<SemanticPlanPose> poses, ImmutableArray<string> resources)
     {
@@ -3157,6 +3244,40 @@ public sealed class TrafficState
         }
 
         var samples = SemanticReservation.SamplePath(poses, 0.05, 0.6);
+        // Only a robot that LEAVES the shared zone right away (its body out of it within 0.35 m) goes first; one that
+        // would drive through a corridor the other robot stands in does not (sim V029 2026-11-29: R1 crossed LANE-DOWN
+        // past R2 standing in it).
+        var policy = PolicyFor(robot);
+        foreach (var rid in shared)
+        {
+            var code = rid["zone:".Length..];
+            var traveled = 0.0;
+            var left = false;
+            for (var i = 0; i < samples.Count && traveled <= SharedLeaveMeters; i++)
+            {
+                if (i > 0)
+                {
+                    traveled += Math.Sqrt(Math.Pow(samples[i].X - samples[i - 1].X, 2) + Math.Pow(samples[i].Y - samples[i - 1].Y, 2));
+                }
+
+                var heading = i + 1 < samples.Count
+                    ? Math.Atan2(samples[i + 1].Y - samples[i].Y, samples[i + 1].X - samples[i].X)
+                    : poses[0].Yaw;
+                if (!SemanticReservation.ObbZoneCodes(policy, samples[i].X, samples[i].Y, i == 0 ? poses[0].Yaw : heading,
+                        _semantic.BodyMarginMeters).Contains(code))
+                {
+                    left = true;
+                    break;
+                }
+            }
+
+            if (!left)
+            {
+                Log($"zones-separate-refused:{robot.RobotId}:{rid}");
+                return resources;
+            }
+        }
+
         foreach (var id in others)
         {
             if (!_robots.TryGetValue(id, out var o) || o.X is not double ox || o.Y is not double oy)

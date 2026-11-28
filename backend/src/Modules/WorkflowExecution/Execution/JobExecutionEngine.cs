@@ -2399,6 +2399,9 @@ public sealed partial class JobExecutionEngine(
         // and wait points first; a map with too few of them (MAP-ONE V013) also lends any free endpoint no live Job is
         // headed to (a charger never).
         var headedTo = await LiveMoveTargetsAsync(cancellationToken);
+        // Zones traffic: the way there may not run through a zone the other robot holds (a robot inside a dead-end bay
+        // cannot back off through the corridor the other one holds: sim V029 2026-11-29, both waited for good).
+        var reachable = await RetreatReachableAsync(robot, winnerId, cancellationToken);
         var standAside = endpoints.Where(e => Services.WaitPoints.IsStandAside(e, waitPointCodes)).ToList();
         // Borrowed endpoints only close by: a far one (another shelf row) turns giving way into a long round trip.
         var lent = endpoints
@@ -2417,7 +2420,7 @@ public sealed partial class JobExecutionEngine(
         EndpointPoseWithType? Pick(IEnumerable<EndpointPoseWithType> pool)
         {
             var candidates = pool
-            .Where(e => OffItsPath(e.X, e.Y)
+            .Where(e => OffItsPath(e.X, e.Y) && reachable(e.X, e.Y)
                         // the parking place / wait point it stands on counts: it then gives way where it is
                         && (Dist(e.X, e.Y, robot.PoseX, robot.PoseY) > 0.3 || Away(e.X, e.Y) >= WaitClearanceMeters)
                         // not through the other robot: the straight way there passes >= 0.6 m from its body

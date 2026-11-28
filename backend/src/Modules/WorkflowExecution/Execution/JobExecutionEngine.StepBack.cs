@@ -64,6 +64,63 @@ public sealed partial class JobExecutionEngine
     }
 
     /// <summary>
+    /// "Zones" traffic: whether a robot backing off can get to (x, y) without driving through a zone the other robot
+    /// holds, on the bundle's static costmap (A*). Other traffic models, or no bundle: always true.
+    /// </summary>
+    private async Task<Func<double, double, bool>> RetreatReachableAsync(
+        WaroTrans.Fleet.Contracts.RobotSnapshot robot, Guid winnerId, CancellationToken cancellationToken)
+    {
+        var dir = trafficOptions?.Value.SemanticMapDirectory?.Trim();
+        if (trafficOptions?.Value.ZonesOnlyRequested != true || segmentedTraffic is null
+            || string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+        {
+            return (_, _) => true;
+        }
+
+        var grid = Services.RouteCostEvaluator.FromBundle(dir);
+        var policy = WaroTrans.Fleet.Traffic.SemanticReservation.TryLoadFromDirectory(dir, robot.CurrentMapVersionId, "");
+        if (grid is null || policy is null || policy.TrafficZones.IsDefaultOrEmpty)
+        {
+            return (_, _) => true;
+        }
+
+        var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
+        var theirs = snapshot.Resources
+            .Where(r => r.ResourceId.StartsWith("zone:", StringComparison.Ordinal)
+                        && r.Holders.Contains(winnerId) && !r.Holders.Contains(robot.Id))
+            .Select(r => r.ResourceId["zone:".Length..])
+            .ToHashSet(StringComparer.Ordinal);
+        if (theirs.Count == 0)
+        {
+            return (_, _) => true;
+        }
+
+        // The body beside the line, not only its centre: backing off from NORTH to QUEUE-A the body brushed ROOM-B at the
+        // turn, which the other robot held (sim V029 2026-11-29: "reachable" by the centre line, refused by traffic).
+        var (_, halfWidth, _) = trafficOptions.Value.FootprintOf(robot.Code);
+        var reach = halfWidth + Math.Max(0, trafficOptions.Value.LocalizationMarginMeters);
+        return (x, y) =>
+        {
+            var route = Services.RouteCostEvaluator.Plan(grid, robot.PoseX, robot.PoseY, x, y);
+            if (!route.Found)
+            {
+                return false;
+            }
+
+            foreach (var (c, r) in route.Cells)
+            {
+                var (cx, cy) = grid.Center(c, r);
+                if (WaroTrans.Fleet.Traffic.SemanticReservation.BodyZoneCodes(policy, cx, cy, reach).Overlaps(theirs))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+    }
+
+    /// <summary>
     /// Cancels the robot's NAVIGATE and marks its MOVE to step back first (sent from <see cref="StartMoveAsync"/> once
     /// that NAVIGATE has ended), then to wait like a robot that backed off.
     /// </summary>

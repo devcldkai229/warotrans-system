@@ -252,6 +252,70 @@ public class ZonesOnlyTrafficTests
     }
 
     [Fact]
+    public void A_turn_where_it_stands_never_takes_a_zone_another_robot_holds()
+    {
+        // Facing north 0.2 m below BAY-N, about to turn east down the corridor: the turning body reaches into BAY-N
+        // (sim V029 2026-11-29: a robot turning at QUEUE-B took PARKING-A where the other robot was parked).
+        var poses = Path((2.5, 0.40), (3.6, 0.40));
+        var blocked = new List<string>();
+        var window = SemanticReservation.ZoneWindow(_policy, poses, Math.PI / 2, c => c != "BAY-N", blocked);
+        Assert.DoesNotContain("zone:BAY-N", window);
+        Assert.Contains("BAY-N", blocked);
+        // No permit cell in the middle of BAY-N.
+        Assert.DoesNotContain(SemanticReservation.CellId(25, 10), window);
+        // Without the other robot it may turn there, and the swept body (not the whole circle) holds BAY-N.
+        Assert.Contains("zone:BAY-N", SemanticReservation.ZoneWindow(_policy, poses, Math.PI / 2));
+    }
+
+    [Fact]
+    public void A_turn_holds_the_swept_body_not_the_whole_turning_circle()
+    {
+        // Driving east along the corridor at y = 0.25, turning north into BAY-N at x = 2.5: the circle (0.21 + 0.05 m
+        // at the corner) would reach back across x = 2.0 into the yard beside the bay; the swept rectangle does not.
+        var window = SemanticReservation.ZoneWindow(_policy, Path((2.0, 0.25), (2.5, 0.25), (2.5, 1.2)), 0.0);
+        Assert.Contains("zone:BAY-N", window);
+        Assert.DoesNotContain("zone:BAY-E", window);
+    }
+
+    [Fact]
+    public void A_zone_granted_ahead_is_not_dropped_when_a_stale_pose_puts_the_robot_farther_back()
+    {
+        var s = NewState();
+        var g = s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((0.5, 0), (3.6, 0))));
+        Assert.True(g.Granted);
+        Assert.Contains("zone:SPINE", g.Authority!.ResourceIds);
+        // A heartbeat pose 0.4 m behind (1 Hz, the robot drives on): the corridor is now 0.69 m ahead, past the request
+        // distance. It stays granted: the robot may already be driving into it.
+        s.MarkOnline(_r1, 0.1, 0.0, localizationOk: true, poseYaw: 0);
+        Assert.Contains("zone:SPINE", View(s, _r1).Authority!.ResourceIds);
+        Assert.Contains(s.Snapshot().Resources, r => r.ResourceId == "zone:SPINE" && r.Holders.Contains(_r1));
+    }
+
+    [Fact]
+    public void A_robot_may_drive_past_a_parked_robot_s_slot_with_its_margin_but_not_with_its_body()
+    {
+        var s = NewState();
+        // R2 parked in SLOT-A (top edge y = 0.3).
+        s.MarkOnline(_r2, 0.0, 0.0, localizationOk: true, poseYaw: 0);
+        Assert.Contains(s.Snapshot().Resources, r => r.ResourceId == "zone:SLOT-A" && r.Holders.Contains(_r2));
+
+        // R1 drives east along y = 0.47: its body (half width 0.135) stays out of the slot, its 5 cm margin brushes it.
+        var past = s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((-0.8, 0.47), (0.8, 0.47))));
+        Assert.True(past.Granted, $"{past.Reason} {past.WaitingReason} {past.BlockingOwner}");
+        Assert.DoesNotContain("zone:SLOT-A", past.Authority!.ResourceIds);
+        Assert.Contains("pass:SLOT-A", past.Authority.ResourceIds);
+        Assert.DoesNotContain(s.Snapshot().Resources, r => r.ResourceId == "zone:SLOT-A" && r.Holders.Contains(_r1));
+
+        // Along y = 0.40 its body would enter the slot: its window ends before it (no cell of the slot, no slot).
+        var s2 = NewState();
+        s2.MarkOnline(_r2, 0.0, 0.0, localizationOk: true, poseYaw: 0);
+        var into = s2.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((-0.8, 0.40), (0.8, 0.40))));
+        var ids = into.Authority?.ResourceIds ?? [];
+        Assert.DoesNotContain("zone:SLOT-A", ids);
+        Assert.DoesNotContain(SemanticReservation.CellId(0, 2), ids); // centre (0.05, 0.25): in the slot
+    }
+
+    [Fact]
     public void A_step_back_holds_the_body_along_the_reverse_line_without_a_turning_circle()
     {
         // Facing east 0.3 m left of the corridor, it backs 0.3 m west: the body never turns, so the corridor beside the
