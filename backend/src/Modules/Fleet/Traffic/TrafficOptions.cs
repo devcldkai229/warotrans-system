@@ -65,6 +65,16 @@ public sealed class TrafficOptions
     public double LocalizationMarginMeters { get; set; } = 0.05;
 
     /// <summary>
+    /// Body-to-body gap a step-by-step grant leaves to another robot once this one has stopped (operator 2026-11-26:
+    /// 0.20 m). The grant end is that gap + both bodies' half-diagonals + <see cref="StopOvershootMeters"/> from the other
+    /// robot's centre, so the robot never stops inside the disc the other one needs to turn on the spot.
+    /// </summary>
+    public double WaitBodyGapMeters { get; set; } = 0.20;
+
+    /// <summary>How far a robot runs past the end of its grant before the gate has stopped it (lab: ~0.1 m at 0.35 m/s).</summary>
+    public double StopOvershootMeters { get; set; } = 0.12;
+
+    /// <summary>
     /// Margin around the body of a robot that stands still (the cells it holds at an endpoint, and its body as an
     /// obstacle to others). Null: <see cref="LocalizationMarginMeters"/>. The footprint already carries its padding; a
     /// robot waiting for a confirmation held a 0.6 x 0.5 m block and closed the way past it (lab 2026-11-23).
@@ -150,10 +160,19 @@ public sealed class TrafficOptions
     /// (<c>traffic_zones.json</c>) the plan also holds every zone it runs through (one robot per corridor, bay and yard),
     /// the whole plan is granted at once or not at all (no prefix: a robot waits where it stands, which is a stop), a
     /// robot standing still holds the zone it stands in, and a zone is released once the robot has left it.
+    /// "Zones" (lab 2026-11-26): occupancy by zone only. A robot holds the traffic zone it is in and the next
+    /// <see cref="SemanticZoneLookahead"/> zones on its path, nothing else; cells are only the robot gate's permit (the
+    /// cells of those zones), never a conflict between robots. Needs the zone partition like ZoneChain.
     /// </summary>
     public string SemanticResourceModel { get; set; } = "Cells";
 
-    public bool ZoneChainRequested => string.Equals(SemanticResourceModel, "ZoneChain", StringComparison.OrdinalIgnoreCase);
+    public bool ZoneChainRequested =>
+        string.Equals(SemanticResourceModel, "ZoneChain", StringComparison.OrdinalIgnoreCase) || ZonesOnlyRequested;
+
+    public bool ZonesOnlyRequested => string.Equals(SemanticResourceModel, "Zones", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"Zones" model: how many zones past the one it is in a robot holds ahead of it (1: the next one).</summary>
+    public int SemanticZoneLookahead { get; set; } = 1;
 
     /// <summary>
     /// Grants wait until this host holds the coordinator lease (one coordinator per map) and has announced its epoch
@@ -170,6 +189,8 @@ public sealed class TrafficOptions
         PathToleranceMeters = SemanticPathToleranceMeters,
         ZoneMarginMeters = SemanticZoneMarginMeters,
         ZoneChain = ZoneChainRequested,
+        ZonesOnly = ZonesOnlyRequested,
+        ZoneLookahead = Math.Max(1, SemanticZoneLookahead),
         FootprintHalfLength = Math.Max(0.01, Footprint.LengthMeters / 2.0 + Footprint.PaddingMeters),
         FootprintHalfWidth = Math.Max(0.01, Footprint.WidthMeters / 2.0 + Footprint.PaddingMeters)
     };

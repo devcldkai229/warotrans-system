@@ -39,9 +39,11 @@
         "Traffic__Mode": "Semantic",
         "Traffic__SemanticMapDirectory": "E:/programming/my_project/warotrans/ros2_ws/src/warotrans_navigation/maps/map_one_v029",
         "Traffic__SemanticHorizonMeters": "20",
+        "Traffic__SemanticResourceModel": "Zones",
+        "Traffic__SemanticZoneLookahead": "1",
         "Traffic__StandingMarginMeters": "0.0",
         "Traffic__SemanticZoneMarginMeters": "0.05",
-        "Traffic__SemanticLaneHalfWidthMeters": "0.20",
+        "Traffic__SemanticLaneHalfWidthMeters": "0.14",
         "Traffic__SemanticPrefixGrant": "true",
         "Traffic__SemanticCellSizeMeters": "0.10",
         "Traffic__SemanticPathToleranceMeters": "0.15",
@@ -53,7 +55,11 @@
         "FleetIdle__GoalCorridors": "EP-INBOUND=1.00,2.05,2.45,2.90;EP-OUTBOUND=3.70,1.82,4.50,2.90;EP-QUALITY-INSPECTION=3.75,0.72,4.50,1.76",
         "Logging__LogLevel__Default": "Information",
         "Logging__LogLevel__Microsoft.EntityFrameworkCore": "Warning",
-        "Traffic__Footprint__PaddingMeters": "0.01"
+        "Traffic__Footprint__PaddingMeters": "0.0",
+        "ManualDrive__AllowMotionWhileJobPaused": "true",
+        "Traffic__Footprint__LengthMeters": "0.32",
+        "Traffic__Footprint__WidthMeters": "0.27",
+        "Traffic__WaitBodyGapMeters": "0.10"
       }
     },
     "RealRobotZones": {

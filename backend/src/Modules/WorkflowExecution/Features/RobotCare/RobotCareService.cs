@@ -407,6 +407,14 @@ public sealed class RobotCareService(
 
             if (positioning.Contains(blockerId))
             {
+                // Zones model (lab 2026-11-26): the robot going home holds only the zone it is in, and driving home is
+                // what frees that zone for the waiting robot. Cancelling its way home kept RBT-001 standing in ROOM-A
+                // for ever while RBT-002 waited at QI for that room. Traffic decides; the trip home goes on.
+                if (trafficOptions?.Value.ZonesOnlyRequested == true)
+                {
+                    continue;
+                }
+
                 bool makingWay;
                 lock (YieldLock)
                 {

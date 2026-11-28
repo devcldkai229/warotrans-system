@@ -302,6 +302,8 @@ public sealed partial class RobotControlService(
 
     private async Task EnsureNoOperatorPausedJobAsync(Guid robotId, CancellationToken cancellationToken)
     {
+        if (manualDrive?.Value.AllowMotionWhileJobPaused == true)
+            return;
         if (work is not null && await work.HasOperatorPausedJobAsync(robotId, cancellationToken))
             throw new ConflictException("This robot has an operator-paused Job. Resume the Job to release the hold.", "job_paused_robot_held");
     }

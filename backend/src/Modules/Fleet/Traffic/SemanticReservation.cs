@@ -26,8 +26,23 @@ public sealed record SemanticTrafficPolicy(
     /// <summary>The bundle's zone partition (<c>traffic_zones.json</c>); empty on maps drawn for the cell model.</summary>
     ImmutableArray<TrafficZone> TrafficZones = default,
     /// <summary>See <see cref="TrafficOptions.SemanticResourceModel"/>: zone-chain asked for by the host.</summary>
-    bool ZoneChain = false)
+    bool ZoneChain = false,
+    /// <summary>"Zones" model: only traffic zones are resources (cells are the robot gate's permit).</summary>
+    bool ZonesOnly = false,
+    /// <summary>"Zones" model: zones held ahead of the one the robot is in.</summary>
+    int ZoneLookahead = 1)
 {
+    /// <summary>Zone occupancy only: needs the zone partition (and the zone-chain rules that come with it).</summary>
+    public bool UsesZonesOnly => ZonesOnly && UsesZoneChain;
+
+    /// <summary>
+    /// What two robots may not hold at once. Everything in the cell model; in the "Zones" model only the traffic zones
+    /// (cells and single-occupancy zones are in a grant only so the robot gate lets the robot drive there).
+    /// </summary>
+    public bool IsConflictResource(string resourceId) =>
+        !UsesZonesOnly
+        || (resourceId.StartsWith("zone:", StringComparison.Ordinal) && Traffic.TrafficZones.Find(TrafficZones, resourceId) is not null);
+
     /// <summary>
     /// Zone-chain model: on top of the swept cells, every path sample holds the traffic zone its centre is in, and a
     /// robot standing still holds the zone it stands in. Needs both the host setting and a zone partition in the bundle.
@@ -264,6 +279,11 @@ public static class SemanticReservation
             return [];
         }
 
+        if (policy.UsesZonesOnly)
+        {
+            return ZoneWindow(policy, poses);
+        }
+
         var horizon = Math.Max(policy.EffectiveCellSize, policy.HorizonMeters);
         var resources = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sample in SweptSamples(policy, poses, horizon, narrow))
@@ -272,6 +292,120 @@ public static class SemanticReservation
         }
 
         return resources.OrderBy(x => x, StringComparer.Ordinal).ToImmutableArray();
+    }
+
+    /// <summary>
+    /// "Zones" model (lab 2026-11-26): the zone the path starts in and the next <c>ZoneLookahead</c> zones along it,
+    /// in path order; plus, for the robot gate only, every cell whose centre lies in one of them (or in no zone), the
+    /// body's cells where it stands and every single-occupancy zone. The gate stops the robot at the edge of the last
+    /// zone it holds; it asks again (and the host extends the window as it drives) for the next.
+    /// </summary>
+    public static ImmutableArray<string> ZoneWindow(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses)
+    {
+        // The body (with its 5 cm margin) holds every zone it touches, not only the one its centre is in: two robots in
+        // neighbouring zones then stay >= 10 cm apart at the shared edge (lab 2026-11-26: RBT-001 holding QUEUE-B and
+        // RBT-002 holding EAST drove up to that edge face to face, 0.42 m centre to centre).
+        var bodyRadius = policy.FootprintRadiusMeters + 0.05;
+        var start = BodyZoneCodes(policy, poses[0].X, poses[0].Y, bodyRadius);
+        var held = new HashSet<string>(start, StringComparer.Ordinal);
+        var added = 0;
+        var inWindow = new List<(double X, double Y)>();
+        foreach (var (x, y) in SamplePath(poses, policy.SampleStepMeters, double.MaxValue))
+        {
+            var extra = BodyZoneCodes(policy, x, y, bodyRadius).Where(c => !held.Contains(c)).ToList();
+            if (extra.Count > 0)
+            {
+                // What it stands in, plus ZoneLookahead zones ahead: the window ends before the body touches the next.
+                if (added + extra.Count > policy.ZoneLookahead)
+                {
+                    break;
+                }
+
+                held.UnionWith(extra);
+                added += extra.Count;
+            }
+
+            inWindow.Add((x, y));
+        }
+
+        var chain = held.ToList();
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        // The body along the path inside the window (every zone it touches is held above): the gate's permit.
+        foreach (var (x, y) in inWindow)
+        {
+            DiscCells(x, y, bodyRadius + policy.SampleStepMeters / 2.0, policy.EffectiveCellSize, set);
+        }
+
+        foreach (var code in chain)
+        {
+            set.Add(Traffic.TrafficZones.ResourceIdOf(code));
+        }
+
+        ZoneCells(policy, chain, set);
+        DiscCells(poses[0].X, poses[0].Y, policy.FootprintRadiusMeters + 0.05 + policy.SampleStepMeters / 2.0, policy.EffectiveCellSize, set);
+        foreach (var so in policy.SingleOccupancyZones)
+        {
+            set.Add($"zone:{so.Code}");
+        }
+
+        return set.OrderBy(x => x, StringComparer.Ordinal).ToImmutableArray();
+    }
+
+    /// <summary>
+    /// "Zones" model: the traffic zones a body of radius <paramref name="radius"/> at (x, y) touches (zone precedence
+    /// applies: a slot drawn on a yard owns its area), from its centre and points on two circles.
+    /// </summary>
+    public static HashSet<string> BodyZoneCodes(SemanticTrafficPolicy policy, double x, double y, double radius)
+    {
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        void At(double px, double py)
+        {
+            if (Traffic.TrafficZones.ZoneAt(policy.TrafficZones, px, py) is { } z)
+            {
+                codes.Add(z.Code);
+            }
+        }
+
+        At(x, y);
+        for (var k = 0; k < 24; k++)
+        {
+            var a = k * Math.PI / 12.0;
+            At(x + radius * Math.Cos(a), y + radius * Math.Sin(a));
+            if (k % 2 == 0)
+            {
+                At(x + radius / 2.0 * Math.Cos(a), y + radius / 2.0 * Math.Sin(a));
+            }
+        }
+
+        return codes;
+    }
+
+    /// <summary>Cells whose centre is in one of <paramref name="codes"/> or in no traffic zone (inside the partition's box).</summary>
+    private static void ZoneCells(SemanticTrafficPolicy policy, IReadOnlyCollection<string> codes, HashSet<string> into)
+    {
+        if (policy.TrafficZones.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        var c = policy.EffectiveCellSize;
+        var xs = policy.TrafficZones.SelectMany(z => z.Ring).Select(p => p.X).ToList();
+        var ys = policy.TrafficZones.SelectMany(z => z.Ring).Select(p => p.Y).ToList();
+        var ix0 = (int)Math.Floor((xs.Min() - 0.3) / c);
+        var ix1 = (int)Math.Floor((xs.Max() + 0.3) / c);
+        var iy0 = (int)Math.Floor((ys.Min() - 0.3) / c);
+        var iy1 = (int)Math.Floor((ys.Max() + 0.3) / c);
+        for (var ix = ix0; ix <= ix1; ix++)
+        {
+            for (var iy = iy0; iy <= iy1; iy++)
+            {
+                var z = Traffic.TrafficZones.ZoneAt(policy.TrafficZones, (ix + 0.5) * c, (iy + 0.5) * c);
+                if (z is null || codes.Contains(z.Code))
+                {
+                    into.Add(CellId(ix, iy));
+                }
+            }
+        }
     }
 
     /// <summary>Every path sample with what is reserved around it: the unit <see cref="CollectResources"/> adds up.</summary>

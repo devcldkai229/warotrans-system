@@ -347,7 +347,8 @@ public sealed class TrafficState
             request.JobStepId,
             request.JobId);
 
-        if (WouldCreateWaitForCycle(robot.RobotId, resources)
+        var check = WithoutSeparatingShared(robot, request.Poses, resources);
+        if (WouldCreateWaitForCycle(robot.RobotId, check)
             && NarrowPastStillRobots(robot, request, resources) is { } passBy)
         {
             // The cycle only closes through robots that cannot move (no grant): pass them in the narrow band instead of
@@ -355,9 +356,10 @@ public sealed class TrafficState
             // ZONE-CENTER and could not turn into lane BOUND-1 past the first one's turning circle; 3 minutes).
             Log($"grant-narrow-past-still:{robot.RobotId}");
             resources = passBy;
+            check = passBy;
         }
 
-        if (WouldCreateWaitForCycle(robot.RobotId, resources))
+        if (WouldCreateWaitForCycle(robot.RobotId, check))
         {
             robot.WaitingReason = TrafficWaitingReason.DeadlockRisk;
             robot.Phase = TrafficRobotPhase.Waiting;
@@ -369,12 +371,12 @@ public sealed class TrafficState
         Guid? blocker;
         TrafficWaitingReason waitReason;
         // No barging: a robot queued earlier (or with more aged priority) for any of these resources goes first.
-        if (FindPriorWaiter(robot.RobotId, resources, request.Priority) is { } prior)
+        if (FindPriorWaiter(robot.RobotId, check, request.Priority) is { } prior)
         {
             blocker = prior;
             waitReason = TrafficWaitingReason.Capacity;
         }
-        else if (CanAcquire(resources, robot.RobotId, out blocker, out waitReason))
+        else if (CanAcquire(check, robot.RobotId, out blocker, out waitReason))
         {
             blocker = null;
         }
@@ -418,7 +420,7 @@ public sealed class TrafficState
         }
 
         var authority = IssueSemanticAuthority(robot, request, candidate, resources);
-        robot.PartialAuthorityId = null;
+        robot.PartialAuthorityId = _semantic.UsesZonesOnly ? authority.AuthorityId : null;
         robot.WaitingReason = TrafficWaitingReason.None;
         robot.BlockingOwner = null;
         RemoveFromAllQueues(robot.RobotId);
@@ -534,7 +536,7 @@ public sealed class TrafficState
 
             held.UnionWith(here);
             if (i >= minSamples && SemanticReservation.MayWaitAt(policy, samples[i].X, samples[i].Y, zonesAtStart, ZoneMouthClearanceMeters)
-                && others.All(o => Math.Sqrt(Math.Pow(samples[i].X - o.X, 2) + Math.Pow(samples[i].Y - o.Y, 2)) >= WaitClearanceMeters))
+                && others.All(o => Math.Sqrt(Math.Pow(samples[i].X - o.X, 2) + Math.Pow(samples[i].Y - o.Y, 2)) >= WaitClearance(policy)))
             {
                 best = held.OrderBy(x => x, StringComparer.Ordinal).ToImmutableArray();
             }
@@ -573,8 +575,15 @@ public sealed class TrafficState
     /// <summary>Extra room a step-by-step grant leaves before a locked zone it does not hold (the way out of it).</summary>
     private const double ZoneMouthClearanceMeters = 0.30;
 
-    /// <summary>Centre to centre: a step-by-step grant never ends closer to another robot (about 0.25 m body to body).</summary>
-    private const double WaitClearanceMeters = 0.60;
+    /// <summary>
+    /// Centre to centre: a step-by-step grant never ends closer to another robot. Was a fixed 0.60 m; lab 2026-11-26
+    /// (V029): a robot at 0.35 m/s runs ~0.1 m past the end of its grant before the gate stops it, and RBT-002 stopped
+    /// 0.49 m from RBT-001 standing at PARKING-A, inside the disc RBT-001's first turn needs: each robot then needed
+    /// cells the other held, DEADLOCK_RISK for good. Now: both bodies' half-diagonals + the operator's body gap +
+    /// the overshoot (0.223 x 2 + 0.20 + 0.12 = 0.77 m with the lab footprint).
+    /// </summary>
+    private double WaitClearance(SemanticTrafficPolicy policy) =>
+        2 * policy.FootprintRadiusMeters + Math.Max(0, _options.WaitBodyGapMeters) + Math.Max(0, _options.StopOvershootMeters);
 
     /// <summary>
     /// A robot holding part of its plan, re-evaluated (something was freed, or it asked again). The rest of the plan or
@@ -590,6 +599,11 @@ public sealed class TrafficState
         if (robot.Authority is not { } current || robot.PartialAuthorityId != current.AuthorityId)
         {
             return null;
+        }
+
+        if (_semantic!.UsesZonesOnly)
+        {
+            return TryMoveZoneWindow(robot, request, current);
         }
 
         var candidate = new RouteSegmentCandidate(
@@ -623,6 +637,78 @@ public sealed class TrafficState
     }
 
     /// <summary>
+    /// "Zones" model: the window (zone it is in + the next ones) from where the robot is now on its plan. Granted when
+    /// it holds zones the current grant does not and those are free; what it left behind is released by its progress.
+    /// </summary>
+    private AcquireResult? TryMoveZoneWindow(RobotRuntime robot, SemanticPlanProposeRequest request, MotionAuthority current)
+    {
+        var poses = robot.X is double x && robot.Y is double y && !request.Poses.IsDefaultOrEmpty
+            ? TrimProposedPathFromPose(request.Poses, x, y).Path
+            : request.Poses;
+        if (poses.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+
+        var window = SemanticReservation.ZoneWindow(_semantic!, poses);
+        // A zone is held while the robot is in it: one its centre has left (and not ahead in the window) goes now.
+        ReleaseSemanticOccupancyOutside(robot, window);
+        var held = current.ResourceIds.ToHashSet(StringComparer.Ordinal);
+        var newZones = window.Where(r => _semantic!.IsConflictResource(r) && !held.Contains(r)).ToImmutableArray();
+        if (newZones.IsEmpty)
+        {
+            return null;
+        }
+
+        EnsureSemanticCapacities(window);
+        if (FindPriorWaiter(robot.RobotId, newZones, request.Priority) is not null
+            || !CanAcquire(newZones, robot.RobotId, out _, out _)
+            || WouldCreateWaitForCycle(robot.RobotId, newZones))
+        {
+            return null;
+        }
+
+        // The window starts where the robot stands (its body cells are in it); zones it has left are let go below.
+        var resources = window;
+        var candidate = new RouteSegmentCandidate(
+            request.RequestId, request.RobotId, _mapVersionId, _semantic!.SemanticMapFingerprint, 0, 0, [],
+            resources, [], 0, StateVersion, request.Priority, request.JobStepId, request.JobId);
+        var authority = IssueSemanticAuthority(robot, request, candidate, resources);
+        robot.PartialAuthorityId = authority.AuthorityId;
+        robot.WaitingReason = TrafficWaitingReason.None;
+        robot.BlockingOwner = null;
+        RemoveFromAllQueues(robot.RobotId);
+        Log($"zones-window:{robot.RobotId}:{string.Join(",", newZones)}");
+        return AcquireResult.Grant(authority);
+    }
+
+    /// <summary>"Zones" model: a heartbeat with the robot's pose moves its zone window on (no stop at each zone edge).</summary>
+    private void MoveZoneWindowOnHeartbeat(RobotRuntime robot, double x, double y)
+    {
+        if (_semantic is not { UsesZonesOnly: true } || robot.Authority is null || robot.ProposedPath.IsDefaultOrEmpty
+            || robot.ActiveCommandId is null || robot.Phase == TrafficRobotPhase.Quarantined)
+        {
+            return;
+        }
+
+        robot.X = x;
+        robot.Y = y;
+        TryExtendPartialGrant(robot, new SemanticPlanProposeRequest(
+            Guid.NewGuid(),
+            robot.RobotId,
+            robot.RobotId.ToString("N"),
+            _semantic.SemanticMapFingerprint,
+            robot.PlanRevision,
+            robot.ProposedPath,
+            null,
+            robot.JobStepId,
+            null,
+            0,
+            robot.PlanHash,
+            robot.ActiveCommandId));
+    }
+
+    /// <summary>
     /// A waiter of another robot that is ahead of this request on one of <paramref name="resources"/> (higher effective
     /// priority, or same priority and queued earlier). Waiters that are themselves waiting on this robot are skipped:
     /// deferring to them could never be resolved (they need what this robot holds).
@@ -637,7 +723,8 @@ public sealed class TrafficState
             // Only single-occupancy zones keep their queue order. A waiter is queued on every cell of its whole horizon;
             // ordering on cells made a robot standing still at a wait point the "blocker" of cells nobody held, and those
             // made-up wait-for edges ended in DEADLOCK_RISK and needless retreats (MAP-ONE-V013, 2026-11-22).
-            if (!rid.StartsWith("zone:", StringComparison.Ordinal) || !_queues.TryGetValue(rid, out var q))
+            if (!rid.StartsWith("zone:", StringComparison.Ordinal) || !_queues.TryGetValue(rid, out var q)
+                || (_semantic is { UsesZonesOnly: true } && !_semantic.IsConflictResource(rid)))
             {
                 continue;
             }
@@ -830,7 +917,7 @@ public sealed class TrafficState
                 .Concat(_graph.ResourcesCovering(seed.OccupiedEdgeIds))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
-            if (!TryOccupy(robot, resources, out var reason))
+            if (!TryOccupyStanding(robot, resources, out var reason))
             {
                 Quarantine(robot, $"RECONCILE_CONFLICT:{reason}");
                 continue;
@@ -874,7 +961,7 @@ public sealed class TrafficState
                 continue;
             }
 
-            if (!TryOccupy(robot, ResourcesUnder(x, y, StandingYaw(robot, x, y)), out var reason))
+            if (!TryOccupyStanding(robot, ResourcesUnder(x, y, StandingYaw(robot, x, y)), out var reason))
             {
                 Quarantine(robot, $"RECONCILE_CONFLICT:{reason}");
                 continue;
@@ -1008,7 +1095,15 @@ public sealed class TrafficState
 
         // Zone chain: a robot standing still holds the zone it stands in (its slot, its bay, or the corridor it was
         // stopped in, which nobody may then drive through).
-        if (SemanticReservation.StandingZoneResource(_semantic, x, y) is { } standingZone)
+        if (_semantic.UsesZonesOnly)
+        {
+            // Zones model: every zone its body overlaps (a robot stopped across an edge holds both sides).
+            foreach (var code in SemanticReservation.BodyZoneCodes(_semantic, x, y, _semantic.FootprintRadiusMeters))
+            {
+                set.Add(TrafficZones.ResourceIdOf(code));
+            }
+        }
+        else if (SemanticReservation.StandingZoneResource(_semantic, x, y) is { } standingZone)
         {
             set.Add(standingZone);
         }
@@ -1954,6 +2049,11 @@ public sealed class TrafficState
         {
             SeedIfHoldingNothing(robot, poseX, poseY, localizationOk);
             FollowIdlePose(robot, poseX, poseY, localizationOk);
+            if (localizationOk && poseX is double hx && poseY is double hy)
+            {
+                MoveZoneWindowOnHeartbeat(robot, hx, hy);
+            }
+
             return TrafficOpResult.Success();
         }
 
@@ -2009,7 +2109,7 @@ public sealed class TrafficState
         robot.Y = y;
         robot.LocalizationOk = true;
         var under = ResourcesUnder(x, y, StandingYaw(robot, x, y));
-        if (!TryOccupy(robot, under, out var reason))
+        if (!TryOccupyStanding(robot, under, out var reason))
         {
             Quarantine(robot, $"SEED_CONFLICT:{reason}");
             return;
@@ -2057,7 +2157,7 @@ public sealed class TrafficState
         }
 
         var missing = under.Where(rid => !robot.OccupiedResourceIds.Contains(rid)).ToList();
-        var taken = missing.Count > 0 && TryOccupy(robot, missing, out _);
+        var taken = missing.Count > 0 && TryOccupyStanding(robot, missing, out _);
         if (released.Count == 0 && !taken)
         {
             return;
@@ -2087,7 +2187,7 @@ public sealed class TrafficState
         if (robot.OccupiedResourceIds.Count == 0)
         {
             // Held nothing: its spot must still be free to seed.
-            if (!TryOccupy(robot, ResourcesUnder(x, y, StandingYaw(robot, x, y)), out _))
+            if (!TryOccupyStanding(robot, ResourcesUnder(x, y, StandingYaw(robot, x, y)), out _))
             {
                 return false;
             }
@@ -2148,7 +2248,7 @@ public sealed class TrafficState
         {
             // Seed what the robot physically stands on, so another robot cannot be granted into it.
             var under = ResourcesUnder(x, y, StandingYaw(robot, x, y));
-            if (!TryOccupy(robot, under, out var reason))
+            if (!TryOccupyStanding(robot, under, out var reason))
             {
                 Quarantine(robot, $"SEED_CONFLICT:{reason}");
                 return TrafficOpResult.Fail($"SEED_CONFLICT:{reason}");
@@ -2217,7 +2317,7 @@ public sealed class TrafficState
         }
 
         var missing = keep.Where(rid => !robot.OccupiedResourceIds.Contains(rid)).ToList();
-        if (missing.Count > 0 && !TryOccupy(robot, missing, out var reason))
+        if (missing.Count > 0 && !TryOccupyStanding(robot, missing, out var reason))
         {
             Quarantine(robot, $"RECONCILE_CONFLICT:{reason}");
             PromoteWaiters(released);
@@ -2734,6 +2834,11 @@ public sealed class TrafficState
 
         foreach (var rid in resourceIds)
         {
+            if (_semantic is { UsesZonesOnly: true } && !_semantic.IsConflictResource(rid))
+            {
+                continue;
+            }
+
             int capacity;
             if (_semanticCapacities.TryGetValue(rid, out var semCap))
             {
@@ -2812,12 +2917,25 @@ public sealed class TrafficState
             }
 
             // Zone chain: the zone it stands in is taken while it is there, held or not (quarantined, never seeded).
-            if (SemanticReservation.StandingZoneResource(_semantic, ox, oy) is { } standingZone)
+            if (_semantic.UsesZonesOnly)
+            {
+                foreach (var code in SemanticReservation.BodyZoneCodes(_semantic, ox, oy, radius))
+                {
+                    body.Add(TrafficZones.ResourceIdOf(code));
+                }
+            }
+            else if (SemanticReservation.StandingZoneResource(_semantic, ox, oy) is { } standingZone)
             {
                 body.Add(standingZone);
             }
 
             body.ExceptWith(other.OccupiedResourceIds); // what it holds is already counted by capacity
+            if (_semantic.UsesZonesOnly)
+            {
+                // Zones model: another robot is in the way only by the zone it stands in (its body cells are no resource).
+                body.RemoveWhere(r => !_semantic.IsConflictResource(r));
+            }
+
             if (body.Count == 0)
             {
                 continue;
@@ -2864,6 +2982,93 @@ public sealed class TrafficState
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Seeds what a robot's body stands on. "Zones" model: a robot stopped close to another one shares the zones both
+    /// bodies touch instead of being quarantined (SEED_CONFLICT left both stuck until someone pushed one away, lab
+    /// 2026-11-26); the one that drives away from the other is let go first (<see cref="WithoutSeparatingShared"/>).
+    /// </summary>
+    private bool TryOccupyStanding(RobotRuntime robot, IEnumerable<string> resourceIds, out string? reason)
+    {
+        if (_semantic is { UsesZonesOnly: true })
+        {
+            var list = resourceIds.Distinct(StringComparer.Ordinal).ToImmutableArray();
+            if (!CanAcquire(list, robot.RobotId, out var other, out _))
+            {
+                Log($"zones-shared-seed:{robot.RobotId}:with:{other}");
+            }
+
+            Occupy(robot, list);
+            reason = null;
+            return true;
+        }
+
+        return TryOccupy(robot, resourceIds, out reason);
+    }
+
+    /// <summary>
+    /// "Zones" model: the zones this robot's body stands in that another robot also holds (they stopped close together)
+    /// do not block a plan that takes it away from every such robot (no closer over its first 0.6 m, at least 10 cm
+    /// farther after 0.5 m). Everything else is checked as usual.
+    /// </summary>
+    private ImmutableArray<string> WithoutSeparatingShared(
+        RobotRuntime robot, ImmutableArray<SemanticPlanPose> poses, ImmutableArray<string> resources)
+    {
+        if (_semantic is not { UsesZonesOnly: true } || poses.IsDefaultOrEmpty)
+        {
+            return resources;
+        }
+
+        var start = SemanticReservation.BodyZoneCodes(_semantic, poses[0].X, poses[0].Y, _semantic.FootprintRadiusMeters + 0.05)
+            .Select(TrafficZones.ResourceIdOf)
+            .ToHashSet(StringComparer.Ordinal);
+        var shared = new HashSet<string>(StringComparer.Ordinal);
+        var others = new HashSet<Guid>();
+        foreach (var rid in start)
+        {
+            if (_holders.TryGetValue(rid, out var h) && h.Any(o => o != robot.RobotId))
+            {
+                shared.Add(rid);
+                others.UnionWith(h.Where(o => o != robot.RobotId));
+            }
+        }
+
+        if (shared.Count == 0)
+        {
+            return resources;
+        }
+
+        var samples = SemanticReservation.SamplePath(poses, 0.05, 0.6);
+        foreach (var id in others)
+        {
+            if (!_robots.TryGetValue(id, out var o) || o.X is not double ox || o.Y is not double oy)
+            {
+                return resources;
+            }
+
+            double D((double X, double Y) p) => Math.Sqrt(Math.Pow(p.X - ox, 2) + Math.Pow(p.Y - oy, 2));
+            var d0 = D((poses[0].X, poses[0].Y));
+            var traveled = 0.0;
+            var away = samples.Count > 1;
+            for (var i = 1; i < samples.Count && away; i++)
+            {
+                traveled += Math.Sqrt(Math.Pow(samples[i].X - samples[i - 1].X, 2) + Math.Pow(samples[i].Y - samples[i - 1].Y, 2));
+                var d = D(samples[i]);
+                if (d < d0 - 0.03 || (traveled >= 0.5 && d < d0 + 0.10))
+                {
+                    away = false;
+                }
+            }
+
+            if (!away)
+            {
+                return resources;
+            }
+        }
+
+        Log($"zones-separate:{robot.RobotId}:{string.Join(",", shared)}");
+        return resources.Where(r => !shared.Contains(r)).ToImmutableArray();
     }
 
     private bool TryOccupy(RobotRuntime robot, IEnumerable<string> resourceIds, out string? reason)
@@ -2945,6 +3150,14 @@ public sealed class TrafficState
         if (_semantic is { UsesZoneChain: true } && resourceId.StartsWith("zone:", StringComparison.Ordinal)
             && TrafficZones.Find(_semantic.TrafficZones, resourceId) is not null)
         {
+            if (_semantic.UsesZonesOnly)
+            {
+                // Left only when no part of the body (with the localization margin) is in it any more.
+                return !SemanticReservation.BodyZoneCodes(
+                        _semantic, x, y, _semantic.FootprintRadiusMeters + Math.Max(0, _options.LocalizationMarginMeters))
+                    .Contains(resourceId["zone:".Length..]);
+            }
+
             return SemanticReservation.StandingZoneResource(_semantic, x, y) != resourceId;
         }
 
@@ -3051,6 +3264,11 @@ public sealed class TrafficState
 
         foreach (var rid in wanted)
         {
+            if (_semantic is { UsesZonesOnly: true } && !_semantic.IsConflictResource(rid))
+            {
+                continue;
+            }
+
             if (_holders.TryGetValue(rid, out var holders))
             {
                 foreach (var h in holders.Where(h => h != robotId))
