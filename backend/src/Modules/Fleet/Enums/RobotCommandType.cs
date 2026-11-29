@@ -20,5 +20,10 @@ public enum RobotCommandType
     /// </summary>
     AUTO_LOCALIZE,
     START_MAPPING,
-    STOP_MAPPING
+    STOP_MAPPING,
+    /// <summary>
+    /// Back straight off along the robot's heading (payload distanceM, speedMps): two robots stopped too close to part
+    /// ("Zones" traffic). The robot proposes the reverse line as a plan, waits for its grant, checks rear clearance.
+    /// </summary>
+    STEP_BACK
 }

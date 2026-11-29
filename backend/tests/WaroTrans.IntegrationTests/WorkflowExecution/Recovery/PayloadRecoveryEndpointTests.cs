@@ -78,7 +78,7 @@ public sealed class PayloadRecoveryEndpointTests(WaroTransWebApplicationFactory 
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("recovery");
 
     [Fact]
-    public async Task A_technician_assesses_locates_and_secures_the_failed_robot_staff_may_not()
+    public async Task A_technician_confirms_the_failed_robot_cannot_move_staff_may_not()
     {
         var robotId = await SeedRobotAsync();
         var (jobId, caseId) = await SeedRecoveryAsync(robotId);
@@ -102,7 +102,13 @@ public sealed class PayloadRecoveryEndpointTests(WaroTransWebApplicationFactory 
         Assert.Equal("MANUAL", after.GetProperty("recoveryMode").GetString());
         var actions = after.GetProperty("availableActions").EnumerateArray()
             .ToDictionary(a => a.GetProperty("action").GetString()!, a => a);
-        Assert.False(actions["SOURCE_EVACUATE"].GetProperty("allowed").GetBoolean());
+        // Saved once: the assessment form is not offered again (lab 2026-11-29), and the only flow has no self-evacuation.
+        Assert.False(actions["ASSESS"].GetProperty("allowed").GetBoolean());
+        Assert.False(actions.ContainsKey("SOURCE_EVACUATE"));
+        Assert.False(actions.ContainsKey("RESUME_SAME_ROBOT"));
+        var selfDrive = await client.SendWithTokenAsync(HttpMethod.Post, $"{Root}/{jobId}/recovery/assessment", tech,
+            new { caseId, version = 1, result = "SELF_EVACUATION_APPROVED" });
+        Assert.Equal(HttpStatusCode.BadRequest, selfDrive.StatusCode);
 
         // Stale version is refused.
         var stale = await client.SendWithTokenAsync(HttpMethod.Post, $"{Root}/{jobId}/recovery/verify-location", tech,
@@ -114,12 +120,9 @@ public sealed class PayloadRecoveryEndpointTests(WaroTransWebApplicationFactory 
             new { caseId, version = 1, x = 1.0, y = 2.0 });
         Assert.True(located.IsSuccessStatusCode, await located.Content.ReadAsStringAsync());
 
-        var secured = await client.SendWithTokenAsync(HttpMethod.Post, $"{Root}/{jobId}/recovery/source-secure", tech,
+        var removed = await client.SendWithTokenAsync(HttpMethod.Post, $"{Root}/{jobId}/recovery/source-secure", tech,
             new { caseId, version = 2, note = "pushed aside" });
-        Assert.True(secured.IsSuccessStatusCode, await secured.Content.ReadAsStringAsync());
-        var done = await RecoveryAsync(secured);
-        Assert.Equal("SOURCE_SECURED", done.GetProperty("phase").GetString());
-        Assert.NotEqual(JsonValueKind.Null, done.GetProperty("sourceSecuredAt").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
     }
 
     [Fact]

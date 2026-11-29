@@ -104,6 +104,11 @@ public interface ISegmentedTrafficCoordinator
 
     Task<TrafficOpResult> MarkOfflineAsync(Guid robotId, CancellationToken ct = default);
 
+    /// <summary>A robot's own body (Traffic:RobotFootprints) for its reservations.</summary>
+    Task<TrafficOpResult> SetRobotFootprintAsync(
+        Guid robotId, double halfLength, double halfWidth, double centerOffset, CancellationToken ct = default) =>
+        Task.FromResult(TrafficOpResult.Fail("NOT_SUPPORTED"));
+
     /// <summary>Clear OFFLINE quarantine after a verified fresh heartbeat (not traffic_plan).</summary>
     Task<TrafficOpResult> MarkOnlineAsync(
         Guid robotId, CancellationToken ct = default, double? poseX = null, double? poseY = null, bool localizationOk = false,

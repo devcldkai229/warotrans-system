@@ -26,17 +26,41 @@ public sealed record SemanticTrafficPolicy(
     /// <summary>The bundle's zone partition (<c>traffic_zones.json</c>); empty on maps drawn for the cell model.</summary>
     ImmutableArray<TrafficZone> TrafficZones = default,
     /// <summary>See <see cref="TrafficOptions.SemanticResourceModel"/>: zone-chain asked for by the host.</summary>
-    bool ZoneChain = false)
+    bool ZoneChain = false,
+    /// <summary>"Zones" model: only traffic zones are resources (cells are the robot gate's permit).</summary>
+    bool ZonesOnly = false,
+    /// <summary>"Zones" model: at most this many zones added to a window past the ones the body is in (safety cap).</summary>
+    int ZoneLookahead = 4,
+    /// <summary>How far the body centre is ahead of the turning centre (the pose); RBT-001 0.05 m.</summary>
+    double FootprintCenterOffset = 0,
+    /// <summary>"Zones" model: a zone ahead is asked for once the body would touch it within this distance.</summary>
+    double ZoneRequestMeters = 0.6,
+    /// <summary>"Zones" model: margin around the body (localization) when testing which zones it touches.</summary>
+    double BodyMarginMeters = 0.05)
 {
+    /// <summary>Zone occupancy only: needs the zone partition (and the zone-chain rules that come with it).</summary>
+    public bool UsesZonesOnly => ZonesOnly && UsesZoneChain;
+
+    /// <summary>
+    /// What two robots may not hold at once. Everything in the cell model; in the "Zones" model only the traffic zones
+    /// (cells and single-occupancy zones are in a grant only so the robot gate lets the robot drive there).
+    /// </summary>
+    public bool IsConflictResource(string resourceId) =>
+        !UsesZonesOnly
+        || (resourceId.StartsWith("zone:", StringComparison.Ordinal) && Traffic.TrafficZones.Find(TrafficZones, resourceId) is not null);
+
     /// <summary>
     /// Zone-chain model: on top of the swept cells, every path sample holds the traffic zone its centre is in, and a
     /// robot standing still holds the zone it stands in. Needs both the host setting and a zone partition in the bundle.
     /// </summary>
     public bool UsesZoneChain => ZoneChain && !TrafficZones.IsDefaultOrEmpty;
 
-    /// <summary>Circumscribed radius of the (padded) footprint: covers the robot at any heading, so turning in place.</summary>
+    /// <summary>
+    /// Circumscribed radius of the (padded) footprint around the turning centre: covers the robot at any heading, so
+    /// turning in place (a body centre ahead of the turning centre swings its nose wider).
+    /// </summary>
     public double FootprintRadiusMeters =>
-        Math.Sqrt(FootprintHalfLength * FootprintHalfLength + FootprintHalfWidth * FootprintHalfWidth);
+        Math.Sqrt(Math.Pow(FootprintHalfLength + Math.Abs(FootprintCenterOffset), 2) + FootprintHalfWidth * FootprintHalfWidth);
 
     public double EffectiveCellSize => Math.Max(0.1, CellSizeMeters);
 
@@ -264,6 +288,11 @@ public static class SemanticReservation
             return [];
         }
 
+        if (policy.UsesZonesOnly)
+        {
+            return ZoneWindow(policy, poses);
+        }
+
         var horizon = Math.Max(policy.EffectiveCellSize, policy.HorizonMeters);
         var resources = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sample in SweptSamples(policy, poses, horizon, narrow))
@@ -272,6 +301,594 @@ public static class SemanticReservation
         }
 
         return resources.OrderBy(x => x, StringComparer.Ordinal).ToImmutableArray();
+    }
+
+    /// <summary>
+    /// "Zones" model (lab 2026-11-28): what a robot holds from where it stands along its plan.
+    /// <list type="bullet">
+    /// <item>The body is its real rectangle (per robot, centre offset included) grown by <c>BodyMarginMeters</c>, at the
+    /// heading it drives; the turning circle only where it turns (start, sharp bend, final turn). The any-heading disc
+    /// everywhere locked two or three zones in a 0.77 m corridor.</item>
+    /// <item>A zone ahead is asked for only when the body would touch it within <c>ZoneRequestMeters</c> (just in time,
+    /// not "+1 zone" whatever its distance).</item>
+    /// <item>A corridor (Transit) is taken in one piece, through to the first sample where the body lies only in zones a
+    /// robot may stop in (or the goal); when that cannot be held the window ends before the corridor. Two robots then
+    /// never meet inside a corridor. A robot already in a corridor always holds on through to the next stop.</item>
+    /// </list>
+    /// For the robot gate (permit grid): the cells of the held zones, the body's cells along the windowed path clipped to
+    /// held zones (never into a zone it does not hold), the body's cells where it stands, and every single-occupancy zone.
+    /// </summary>
+    public static ImmutableArray<string> ZoneWindow(
+        SemanticTrafficPolicy policy,
+        ImmutableArray<SemanticPlanPose> poses,
+        double? startYaw = null,
+        Func<string, bool>? canTake = null,
+        ICollection<string>? blocked = null,
+        IReadOnlySet<string>? alreadyGranted = null,
+        Func<string, bool>? passable = null)
+    {
+        // Pass-by (sim V029 2026-11-29): a stop slot a parked robot holds may be brushed by the margin of a robot driving
+        // past it, never entered by its body. It is not taken (no zone id, none of its cells), only the passing body's
+        // cells along the path are allowed; the parked robot's body (+0.10 m) lies inside its slot, so >= 0.10 m stays
+        // between the two. Without it a robot turning out of QUEUE-B waited for good beside a robot parked at PARKING-A.
+        var passBy = new HashSet<string>(StringComparer.Ordinal);
+        WindowPath? pathRef = null;
+        bool Passes(string code, int sample) =>
+            passable is not null && passable(code) && pathRef is not null && !pathRef.BareBodyZones(sample).Contains(code);
+        // Zones its current grant already gives it are not "asked for": no request distance, no cap. Dropping one ahead
+        // because the plan moved (pose from a 1 Hz heartbeat, up to 0.4 m stale) handed it to the other robot while this
+        // one was already driving in (sim V029 2026-11-29: a nose 15 cm into LANE-DOWN that the other robot then held).
+        bool IsNew(string code) => alreadyGranted is null || !alreadyGranted.Contains(code);
+        bool Takeable(IEnumerable<string> codes, int sample)
+        {
+            if (canTake is null)
+            {
+                return true;
+            }
+
+            var refused = codes.Where(c => !canTake(c) && !passBy.Contains(c)).ToList();
+            var passing = refused.Where(c => Passes(c, sample)).ToList();
+            passBy.UnionWith(passing);
+            refused.RemoveAll(passing.Contains);
+            foreach (var c in refused)
+            {
+                blocked?.Add(c);
+            }
+
+            return refused.Count == 0;
+        }
+        var path = WindowPath.Of(policy, poses, startYaw);
+        pathRef = path;
+        var n = path.Count;
+        var held = new HashSet<string>(path.BodyZones(0), StringComparer.Ordinal);
+        var inWindow = new List<int> { 0 };
+        var added = 0;
+        var through = !IsStopSet(policy, held);
+        var i = 1;
+        // Where it stands too: turning there may sweep into a zone another robot holds (sim V029 2026-11-29: a robot
+        // about to turn at QUEUE-B took PARKING-A, where the other robot was parked). Then it gets nothing more than it
+        // holds and its start sweep is clipped like the rest; it waits there for the zone.
+        var startRefused = canTake is null ? [] : held.Where(c => !canTake(c)).ToList();
+        foreach (var c in startRefused.Where(c => Passes(c, 0)).ToList())
+        {
+            passBy.Add(c);
+            held.Remove(c);
+            startRefused.Remove(c);
+        }
+
+        if (startRefused.Count > 0)
+        {
+            foreach (var c in startRefused)
+            {
+                blocked?.Add(c);
+            }
+
+            held.ExceptWith(startRefused);
+            i = n;
+        }
+
+        while (i < n)
+        {
+            var need = path.BodyZones(i);
+            // A slot passed by: only while the body stays out of it.
+            if (need.Any(c => passBy.Contains(c) && path.BareBodyZones(i).Contains(c)))
+            {
+                break;
+            }
+
+            need = need.Where(c => !passBy.Contains(c)).ToHashSet(StringComparer.Ordinal);
+            var extra = need.Where(c => !held.Contains(c)).ToList();
+            if (extra.Count == 0)
+            {
+                inWindow.Add(i);
+                if (through && IsStopSet(policy, need))
+                {
+                    through = false;
+                }
+
+                i++;
+                continue;
+            }
+
+            if (!through && path.Distance[i] > policy.ZoneRequestMeters && extra.Any(IsNew))
+            {
+                break;
+            }
+
+            if (!Takeable(extra, i))
+            {
+                // Taken by another robot: the window (and the gate) ends before it.
+                break;
+            }
+
+            // Slots it only passes by are not taken.
+            extra.RemoveAll(passBy.Contains);
+            need.ExceptWith(passBy);
+            if (extra.Count == 0)
+            {
+                inWindow.Add(i);
+                i++;
+                continue;
+            }
+
+            if (through || extra.Any(c => IsTransit(policy, c)))
+            {
+                // One piece, through to where it may stop.
+                var tentative = new HashSet<string>(held, StringComparer.Ordinal);
+                tentative.UnionWith(need);
+                var run = new List<int> { i };
+                var j = i;
+                var stop = IsStopSet(policy, need);
+                while (!stop && j + 1 < n)
+                {
+                    j++;
+                    var nj = path.BodyZones(j);
+                    if (!Takeable(nj.Where(c => !tentative.Contains(c)).ToList(), j)
+                        || nj.Any(c => passBy.Contains(c) && path.BareBodyZones(j).Contains(c)))
+                    {
+                        stop = false;
+                        tentative.Clear();
+                        break;
+                    }
+
+                    nj = nj.Where(c => !passBy.Contains(c)).ToHashSet(StringComparer.Ordinal);
+                    tentative.UnionWith(nj);
+                    run.Add(j);
+                    stop = IsStopSet(policy, nj);
+                }
+
+                var newCount = tentative.Count(c => !held.Contains(c) && IsNew(c));
+                // A corridor run is all or nothing and ends at the first zone it may stop in: no cap on its size (a cap of
+                // 4 kept a robot at the INBOUND edge for good: NORTH + LANE-DOWN + SOUTH + ROOM-A + the zone its turn
+                // brushes are 5; sim V029 2026-11-29).
+                if (tentative.Count == 0 || !Takeable(tentative.Where(c => !held.Contains(c)), i))
+                {
+                    break;
+                }
+
+                held = tentative;
+                added += newCount;
+                inWindow.AddRange(run);
+                through = false;
+                i = j + 1;
+                continue;
+            }
+
+            if (added + extra.Count(IsNew) > policy.ZoneLookahead)
+            {
+                break;
+            }
+
+            held.UnionWith(extra);
+            added += extra.Count(IsNew);
+            inWindow.Add(i);
+            i++;
+        }
+
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var code in held)
+        {
+            set.Add(Traffic.TrafficZones.ResourceIdOf(code));
+        }
+
+        ZoneCells(policy, held, set);
+        var body = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var k in inWindow)
+        {
+            path.BodyCells(k, policy.SampleStepMeters / 2.0, body);
+        }
+
+        var allowed = new HashSet<string>(held, StringComparer.Ordinal);
+        allowed.UnionWith(passBy);
+        // A cell is a zone's by its centre, and a zone edge may cut a cell in two: the body (+ the gate's margin) can
+        // overlap a cell of a FREE zone next to it without touching that zone (sim V029 2026-11-29: PARKING-A's edge at
+        // x = 3.85, the middle of a cell; the robot stood frozen). Free zones are fine (another robot that wants one sees
+        // this body in it); only cells of zones another robot may hold are kept out.
+        set.UnionWith(body.Where(cell => CellTouchesHeldOrFree(policy, cell, allowed, canTake)));
+        foreach (var code in passBy)
+        {
+            set.Add(PassByResourceOf(code));
+        }
+        // Where it stands: its body there (at its heading) is its own, whatever zone the cells lie in.
+        path.StandingCells(policy.SampleStepMeters / 2.0, set);
+        foreach (var so in policy.SingleOccupancyZones)
+        {
+            set.Add($"zone:{so.Code}");
+        }
+
+        return set.OrderBy(x => x, StringComparer.Ordinal).ToImmutableArray();
+    }
+
+    /// <summary>"Zones" model: the zone sequence along the plan's centre line (no body): the robot's route on the zone graph.</summary>
+    public static ImmutableArray<string> ZoneRoute(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses)
+    {
+        var route = new List<string>();
+        foreach (var (x, y) in SamplePath(poses, policy.SampleStepMeters, double.MaxValue))
+        {
+            if (Traffic.TrafficZones.ZoneAt(policy.TrafficZones, x, y) is { } z && (route.Count == 0 || route[^1] != z.Code))
+            {
+                route.Add(z.Code);
+            }
+        }
+
+        return route.ToImmutableArray();
+    }
+
+    private static bool IsTransit(SemanticTrafficPolicy policy, string code) =>
+        Traffic.TrafficZones.Find(policy.TrafficZones, code)?.Kind == TrafficZoneKind.Transit;
+
+    /// <summary>A body touching only these zones may stop there: none of them is a corridor.</summary>
+    private static bool IsStopSet(SemanticTrafficPolicy policy, IEnumerable<string> codes) =>
+        codes.All(c => !IsTransit(policy, c));
+
+    /// <summary>A permit cell belongs to a held zone (or to no zone) by its centre: never reaches into a zone not held.</summary>
+    private static bool CellTouchesHeldOrFree(
+        SemanticTrafficPolicy policy, string cellId, HashSet<string> held, Func<string, bool>? takeable = null)
+    {
+        var parts = cellId.Split(':');
+        if (parts.Length != 3 || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ix)
+            || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var iy))
+        {
+            return true;
+        }
+
+        // By the cell's centre (sim V029 2026-11-29): a cell kept for a corner in a held zone reached up to 0.10 m into
+        // the zone beside it, the gate let the body follow, and the robot then "touched" a corridor the other robot held.
+        var c = policy.EffectiveCellSize;
+        var z = Traffic.TrafficZones.ZoneAt(policy.TrafficZones, (ix + 0.5) * c, (iy + 0.5) * c);
+        return z is null || held.Contains(z.Code) || (takeable is not null && takeable(z.Code));
+    }
+
+    /// <summary>
+    /// "Zones" model: margin around the body of a robot standing still when it TAKES the zones it touches (smaller than
+    /// the robot gate's stop margin of 0.05 m, so a robot stopped at the edge of what it holds does not take the next
+    /// zone). Letting a zone go keeps the localization margin.
+    /// </summary>
+    public const double StandingZoneMarginMeters = 0.02;
+
+    /// <summary>A grant passes by this slot (not a conflict resource; marks the slot's cells as allowed for the gate).</summary>
+    public static string PassByResourceOf(string zoneCode) => $"pass:{zoneCode}";
+
+    /// <summary>|a - b| wrapped to [0, pi].</summary>
+    public static double AngleGap(double a, double b) => Math.Abs(Math.IEEERemainder(a - b, 2 * Math.PI));
+
+    /// <summary>Plan samples with the distance driven to each and the heading the body has there.</summary>
+    private sealed class WindowPath
+    {
+        private const double StartTurnRad = 0.35;
+        private const double BendTurnRad = 0.5;
+        private const double BendBackMeters = 0.15;
+        private const double BendAheadMeters = 0.30;
+        private const double GoalTurnRad = 0.35;
+        private const double ReverseMaxMeters = 0.6;
+        private const double ReverseMinRad = 2.5;
+
+        private readonly SemanticTrafficPolicy _policy;
+        private readonly List<(double X, double Y)> _pts;
+        private readonly double[] _heading;
+        private readonly bool[] _turn;
+        private readonly double[] _turnFrom;
+        private readonly double[] _turnTo;
+        private readonly double _startYaw;
+        private readonly HashSet<string>?[] _zones;
+
+        public double[] Distance { get; }
+
+        public int Count => _pts.Count;
+
+        private WindowPath(SemanticTrafficPolicy policy, List<(double X, double Y)> pts, double startYaw, double goalYaw)
+        {
+            _policy = policy;
+            _pts = pts;
+            var n = pts.Count;
+            Distance = new double[n];
+            _heading = new double[n];
+            _turn = new bool[n];
+            _turnFrom = new double[n];
+            _turnTo = new double[n];
+            _startYaw = startYaw;
+            _zones = new HashSet<string>?[n];
+            for (var i = 1; i < n; i++)
+            {
+                Distance[i] = Distance[i - 1] + Math.Sqrt(Math.Pow(pts[i].X - pts[i - 1].X, 2) + Math.Pow(pts[i].Y - pts[i - 1].Y, 2));
+            }
+
+            // Heading of travel: towards the first sample at least 5 cm ahead (the last ones keep the arrival heading).
+            var last = startYaw;
+            for (var i = 0; i < n; i++)
+            {
+                var k = i + 1;
+                while (k < n && Distance[k] - Distance[i] < 0.05)
+                {
+                    k++;
+                }
+
+                if (k < n)
+                {
+                    last = Math.Atan2(pts[k].Y - pts[i].Y, pts[k].X - pts[i].X);
+                }
+
+                _heading[i] = last;
+            }
+
+            // A short straight line driven backwards (STEP_BACK): the body faces against the way it goes, no turn at all.
+            if (n > 1 && Distance[n - 1] <= ReverseMaxMeters && AngleGap(startYaw, _heading[0]) > ReverseMinRad)
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    _heading[i] = startYaw;
+                }
+
+                return;
+            }
+
+            for (var i = 0; i < n; i++)
+            {
+                var a = i;
+                while (a > 0 && Distance[i] - Distance[a] < BendBackMeters)
+                {
+                    a--;
+                }
+
+                var b = i;
+                while (b < n - 1 && Distance[b] - Distance[i] < BendAheadMeters)
+                {
+                    b++;
+                }
+
+                _turn[i] = AngleGap(_heading[a], _heading[b]) > BendTurnRad;
+                (_turnFrom[i], _turnTo[i]) = (_heading[a], _heading[b]);
+            }
+
+            // Turning on the spot at the start (Nav2 rotates to the path heading first) and at the goal (final yaw).
+            if (n > 0 && AngleGap(startYaw, _heading[0]) > StartTurnRad)
+            {
+                _turn[0] = true;
+                (_turnFrom[0], _turnTo[0]) = (startYaw, _heading[0]);
+            }
+
+            if (n > 0 && AngleGap(_heading[n - 1], goalYaw) > GoalTurnRad)
+            {
+                _turn[n - 1] = true;
+                (_turnFrom[n - 1], _turnTo[n - 1]) = (_heading[n - 1], goalYaw);
+            }
+
+            // The body stands at its real heading where it starts, not the path's.
+            if (n > 0 && !_turn[0])
+            {
+                _heading[0] = startYaw;
+            }
+        }
+
+        public static WindowPath Of(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses, double? startYaw)
+        {
+            var pts = SamplePath(poses, policy.SampleStepMeters, double.MaxValue);
+            if (pts.Count == 0)
+            {
+                pts.Add((poses[0].X, poses[0].Y));
+            }
+
+            var start = startYaw is double s && double.IsFinite(s) ? s : poses[0].Yaw;
+            return new WindowPath(policy, pts, start, poses[^1].Yaw);
+        }
+
+        public HashSet<string> BodyZones(int i)
+        {
+            if (_zones[i] is { } cached)
+            {
+                return cached;
+            }
+
+            var (x, y) = _pts[i];
+            // Where it stands (not turning) a smaller margin than the gate's stop margin: a robot the gate stopped at the
+            // edge of what it holds (body + 0.05 m on that edge) must not take the zone beyond it by standing there (sim
+            // V029 2026-11-29: R2 waiting at the ROOM-B edge took LANE-DOWN, and both robots locked).
+            var m = i == 0 && !_turn[0] ? Math.Min(StandingZoneMarginMeters, Math.Max(0, _policy.BodyMarginMeters))
+                : Math.Max(0, _policy.BodyMarginMeters);
+            HashSet<string> zones;
+            if (_turn[i])
+            {
+                // The rectangle swept from one heading to the other (shortest way), a little wider: not the full circle.
+                zones = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var h in SweepHeadings(_turnFrom[i], _turnTo[i]))
+                {
+                    zones.UnionWith(ObbZoneCodes(_policy, x, y, h, m + TurnSlackMeters));
+                }
+            }
+            else
+            {
+                zones = ObbZoneCodes(_policy, x, y, _heading[i], m);
+            }
+            _zones[i] = zones;
+            return zones;
+        }
+
+        /// <summary>The zones the bare body (no margin) touches at sample i, swept where it turns.</summary>
+        public HashSet<string> BareBodyZones(int i)
+        {
+            var (x, y) = _pts[i];
+            if (!_turn[i])
+            {
+                return ObbZoneCodes(_policy, x, y, _heading[i], 0);
+            }
+
+            var zones = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var h in SweepHeadings(_turnFrom[i], _turnTo[i]))
+            {
+                zones.UnionWith(ObbZoneCodes(_policy, x, y, h, 0));
+            }
+
+            return zones;
+        }
+
+        /// <summary>The body's cells at sample i (same shape as <see cref="BodyZones"/>), grown by <paramref name="extra"/>.</summary>
+        public void BodyCells(int i, double extra, HashSet<string> into)
+        {
+            var (x, y) = _pts[i];
+            var m = Math.Max(0, _policy.BodyMarginMeters) + extra;
+            if (_turn[i])
+            {
+                foreach (var sweep in SweepHeadings(_turnFrom[i], _turnTo[i]))
+                {
+                    Rect(x, y, sweep, m + TurnSlackMeters, into);
+                }
+
+                return;
+            }
+
+            Rect(x, y, _heading[i], m, into);
+        }
+
+        /// <summary>The body where it stands, at the heading it stands at (no turn), grown by the margin.</summary>
+        public void StandingCells(double extra, HashSet<string> into)
+        {
+            var (x, y) = _pts[0];
+            Rect(x, y, _startYaw, Math.Max(0, _policy.BodyMarginMeters) + extra, into);
+        }
+
+        private void Rect(double x, double y, double h, double m, HashSet<string> into) =>
+            RectCellsExact(
+                x + _policy.FootprintCenterOffset * Math.Cos(h), y + _policy.FootprintCenterOffset * Math.Sin(h), h,
+                _policy.FootprintHalfLength + m, _policy.FootprintHalfWidth + m, _policy.EffectiveCellSize, into);
+
+        /// <summary>Extra margin around a turning body (the controller does not turn exactly on the spot).</summary>
+        private const double TurnSlackMeters = 0.02;
+
+        /// <summary>Headings from <paramref name="from"/> to <paramref name="to"/> the short way, at most 0.1 rad apart.</summary>
+        private static IEnumerable<double> SweepHeadings(double from, double to)
+        {
+            var delta = Math.IEEERemainder(to - from, 2 * Math.PI);
+            var steps = Math.Max(1, (int)Math.Ceiling(Math.Abs(delta) / 0.1));
+            for (var k = 0; k <= steps; k++)
+            {
+                yield return from + delta * k / steps;
+            }
+        }
+    }
+
+    /// <summary>
+    /// "Zones" model: the traffic zones the body rectangle at (x, y, yaw) touches, grown by <paramref name="margin"/>
+    /// (centre offset applied; zone precedence applies). Points every 2 cm on its outline plus an inner grid.
+    /// </summary>
+    public static HashSet<string> ObbZoneCodes(SemanticTrafficPolicy policy, double x, double y, double yaw, double margin)
+    {
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        var c = Math.Cos(yaw);
+        var s = Math.Sin(yaw);
+        var cx = x + policy.FootprintCenterOffset * c;
+        var cy = y + policy.FootprintCenterOffset * s;
+        var hl = policy.FootprintHalfLength + Math.Max(0, margin);
+        var hw = policy.FootprintHalfWidth + Math.Max(0, margin);
+        void At(double lx, double ly)
+        {
+            if (Traffic.TrafficZones.ZoneAt(policy.TrafficZones, cx + lx * c - ly * s, cy + lx * s + ly * c) is { } z)
+            {
+                codes.Add(z.Code);
+            }
+        }
+
+        var nl = Math.Max(2, (int)Math.Ceiling(2 * hl / 0.02));
+        var nw = Math.Max(2, (int)Math.Ceiling(2 * hw / 0.02));
+        for (var k = 0; k <= nl; k++)
+        {
+            var lx = -hl + 2 * hl * k / nl;
+            At(lx, -hw);
+            At(lx, hw);
+        }
+
+        for (var k = 1; k < nw; k++)
+        {
+            var ly = -hw + 2 * hw * k / nw;
+            At(-hl, ly);
+            At(hl, ly);
+        }
+
+        for (var a = 1; a < 4; a++)
+        {
+            for (var b = 1; b < 4; b++)
+            {
+                At(-hl + 2 * hl * a / 4, -hw + 2 * hw * b / 4);
+            }
+        }
+
+        return codes;
+    }
+
+    /// <summary>
+    /// "Zones" model: the traffic zones a body of radius <paramref name="radius"/> at (x, y) touches (zone precedence
+    /// applies: a slot drawn on a yard owns its area), from its centre and points on two circles.
+    /// </summary>
+    public static HashSet<string> BodyZoneCodes(SemanticTrafficPolicy policy, double x, double y, double radius)
+    {
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        void At(double px, double py)
+        {
+            if (Traffic.TrafficZones.ZoneAt(policy.TrafficZones, px, py) is { } z)
+            {
+                codes.Add(z.Code);
+            }
+        }
+
+        At(x, y);
+        for (var k = 0; k < 64; k++)
+        {
+            var a = k * Math.PI / 32.0;
+            At(x + radius * Math.Cos(a), y + radius * Math.Sin(a));
+            if (k % 2 == 0)
+            {
+                At(x + radius / 2.0 * Math.Cos(a), y + radius / 2.0 * Math.Sin(a));
+            }
+        }
+
+        return codes;
+    }
+
+    /// <summary>Cells whose centre is in one of <paramref name="codes"/> or in no traffic zone (inside the partition's box).</summary>
+    private static void ZoneCells(SemanticTrafficPolicy policy, IReadOnlyCollection<string> codes, HashSet<string> into)
+    {
+        if (policy.TrafficZones.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        var c = policy.EffectiveCellSize;
+        var xs = policy.TrafficZones.SelectMany(z => z.Ring).Select(p => p.X).ToList();
+        var ys = policy.TrafficZones.SelectMany(z => z.Ring).Select(p => p.Y).ToList();
+        var ix0 = (int)Math.Floor((xs.Min() - 0.3) / c);
+        var ix1 = (int)Math.Floor((xs.Max() + 0.3) / c);
+        var iy0 = (int)Math.Floor((ys.Min() - 0.3) / c);
+        var iy1 = (int)Math.Floor((ys.Max() + 0.3) / c);
+        for (var ix = ix0; ix <= ix1; ix++)
+        {
+            for (var iy = iy0; iy <= iy1; iy++)
+            {
+                var z = Traffic.TrafficZones.ZoneAt(policy.TrafficZones, (ix + 0.5) * c, (iy + 0.5) * c);
+                if (z is null || codes.Contains(z.Code))
+                {
+                    into.Add(CellId(ix, iy));
+                }
+            }
+        }
     }
 
     /// <summary>Every path sample with what is reserved around it: the unit <see cref="CollectResources"/> adds up.</summary>
@@ -530,7 +1147,7 @@ public static class SemanticReservation
     /// <summary>
     /// True when the body certainly overlaps a KEEP_OUT ring somewhere along the full proposed path, whatever its
     /// heading: the path centre comes within half the body width of the ring. This is the backstop, not the margin.
-    /// The planner keeps its distance through the inflated planning mask (0.25 m, more than the footprint radius);
+    /// The planner keeps its distance through the inflated planning mask (0.20 m since 2026-11-28, was 0.25 m);
     /// the gap between the two lets a localization offset of some centimetres through. Rejecting at the footprint
     /// radius would refuse every replan the moment the robot's own pose drifted past that mask edge, and strand it.
     /// </summary>

@@ -37,6 +37,7 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
         new("POST", "/api/fleet/robots/{id:guid}/commands/cancel", Permissions.RobotStop, true),
         new("POST", "/api/fleet/robots/{id:guid}/commands/stop", Permissions.RobotStop, true),
         new("POST", "/api/fleet/robots/{id:guid}/commands/resume", Permissions.RobotConfigure, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/step-back", Permissions.RobotConfigure, true),
         new("POST", "/api/fleet/robots/{id:guid}/commands/localize", Permissions.RobotLocalize, true),
         new("POST", "/api/fleet/robots/{id:guid}/commands/auto-localize", Permissions.RobotLocalize, true),
         new("GET", "/api/fleet/robots/{id:guid}/auto-localize", Permissions.RobotRead, true),

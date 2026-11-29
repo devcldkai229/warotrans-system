@@ -32,11 +32,14 @@ public sealed record RecoveryEndpointCandidate(
     Guid EndpointId, string Code, string Name, string EndpointType, double DistanceMeters, double? PathMeters, string? Unsuitable);
 
 /// <summary>
-/// Payload recovery (WAROTRANS_PAYLOAD_RECOVERY_DESIGN.md): before a second robot comes for the cargo, a technician
-/// assesses the failed robot, confirms where it really stands, lets it drive itself out of the way (a free parking place)
-/// when it is safe to, and confirms it stands secured. The recovery point is the queue point (QUEUE, EP-QUEUE*, EP-WAIT*,
-/// EP-RECOVERY*; one on the lab map): the second robot takes the cargo there. The case keeps the
-/// failed robot's last pose and error from the moment it opened. Every motion goes through traffic like any MOVE.
+/// Payload recovery, one flow only (lab 2026-11-29): the robot failed for good with cargo on board and cannot drive.
+/// 1. Someone asks for a recovery (the Job is PAUSED with cargo on board).
+/// 2. A technician confirms the robot cannot move (MANUAL_RECOVERY_REQUIRED): it is held (STOP).
+/// 3. Staff scan every container off it (they hold the cargo).
+/// 4. Staff carry the robot to a free parking place they picked: it sets its pose there (LOCALIZE), so traffic sees its body
+///    there and a robot that waited behind it drives on.
+/// 5. A second robot is sent to the recovery (queue) point; 6. staff scan every container onto it and confirm;
+/// 7. the Job is resumed on the second robot and delivers. Every drive goes through traffic like any MOVE.
 /// </summary>
 public sealed partial class JobExecutionEngine
 {
@@ -100,11 +103,11 @@ public sealed partial class JobExecutionEngine
     // ------------------------------------------------------------------ technician: assess, locate, evacuate, secure
 
     /// <summary>
-    /// The technician's verdict on the failed robot. Self-evacuation needs the robot online, localized, on the Job's map
-    /// and every checklist item passed; otherwise it is refused and the robot stays where it is.
+    /// The technician confirms the failed robot cannot move by itself (MANUAL_RECOVERY_REQUIRED, the only verdict): it is
+    /// held (STOP) from now on so nothing moves while people take the cargo off and carry it away.
     /// </summary>
     public async Task<JobRecoveryCase> AssessRecoveryAsync(
-        Guid jobId, RecoveryCaseAccess access, string result, IReadOnlyList<RecoveryChecklistItem> checklist, string? note,
+        Guid jobId, RecoveryCaseAccess access, string? result, IReadOnlyList<RecoveryChecklistItem> checklist, string? note,
         CancellationToken cancellationToken = default)
     {
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
@@ -112,32 +115,15 @@ public sealed partial class JobExecutionEngine
         EnsureRecoveryVersion(recovery, access);
         if (recovery.Status != JobRecoveryStatuses.Open)
             throw new ConflictException("A robot is already on its way for this cargo; call it back to assess again.", "recovery_target_assigned");
-        if (recovery.SourceSecuredAt is not null && result == RecoveryAssessmentResults.SelfEvacuationApproved)
-            throw new ConflictException("The failed robot is already secured.", "recovery_source_secured");
 
-        var verdict = (result ?? string.Empty).Trim().ToUpperInvariant();
+        var verdict = string.IsNullOrWhiteSpace(result) ? RecoveryAssessmentResults.ManualRecoveryRequired : result.Trim().ToUpperInvariant();
         if (!RecoveryAssessmentResults.All.Contains(verdict))
             throw new DomainValidationException(
-                $"The result must be one of {string.Join(", ", RecoveryAssessmentResults.All)}.", "recovery_assessment_invalid");
+                "Payload recovery handles one case only: the robot cannot move (MANUAL_RECOVERY_REQUIRED).", "recovery_assessment_invalid");
         var items = (checklist ?? []).Where(i => !string.IsNullOrWhiteSpace(i.Item)).Take(30)
             .Select(i => new RecoveryChecklistItem(i.Item.Trim()[..Math.Min(i.Item.Trim().Length, 120)], i.Ok,
                 string.IsNullOrWhiteSpace(i.Note) ? null : i.Note.Trim()[..Math.Min(i.Note.Trim().Length, 300)]))
             .ToList();
-
-        if (verdict is RecoveryAssessmentResults.SelfEvacuationApproved or RecoveryAssessmentResults.SameRobotRecoverable)
-        {
-            if (items.Count == 0 || items.Any(i => !i.Ok))
-                throw new DomainValidationException(
-                    "Every check must pass before the robot may move again; otherwise choose manual recovery.", "recovery_checklist_failed");
-            var robotId = recovery.FromRobotId ?? throw new ConflictException("This Job had no robot.", "recovery_no_robot");
-            var robot = await fleet.GetRobotAsync(robotId, cancellationToken)
-                ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
-            if (!robot.IsOnline || !robot.IsEnabled)
-                throw new ConflictException($"Robot {robot.Code} is offline or disabled: it cannot move by itself.", "recovery_robot_offline");
-            if (robot.CurrentMapVersionId != job.MapVersionId)
-                throw new ConflictException($"Robot {robot.Code} runs another map than the Job.", "recovery_robot_wrong_map");
-            EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
-        }
 
         var now = DateTimeOffset.UtcNow;
         recovery.AssessmentResult = verdict;
@@ -145,17 +131,17 @@ public sealed partial class JobExecutionEngine
         recovery.AssessedAt = now;
         recovery.AssessmentChecklistJson = JsonSerializer.Serialize(items, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         recovery.AssessmentNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 1000)];
-        recovery.RecoveryMode = verdict switch
-        {
-            RecoveryAssessmentResults.SelfEvacuationApproved => RecoveryModes.SelfEvacuation,
-            RecoveryAssessmentResults.SameRobotRecoverable => RecoveryModes.SameRobot,
-            _ => RecoveryModes.Manual
-        };
+        recovery.RecoveryMode = RecoveryModes.Manual;
         if (recovery.SourceSecuredAt is null)
             recovery.Phase = RecoveryPhases.Assessed;
         recovery.Version++;
         await SaveAndPublishAsync(cancellationToken, transaction);
         logger.LogInformation("Job {JobNo}: recovery assessed {Result} by {Actor}", job.JobNo, verdict, access.Actor);
+
+        // Held from now: people work at the robot.
+        var robot = recovery.FromRobotId is { } id ? await fleet.GetRobotAsync(id, cancellationToken) : null;
+        if (robot is { IsOnline: true, MotionHeld: false })
+            await fleet.StopRobotAsync(robot.Id, "STOP", $"Payload recovery of {job.JobNo}: the robot cannot move", CancellationToken.None);
         return recovery;
     }
 
@@ -188,128 +174,74 @@ public sealed partial class JobExecutionEngine
     }
 
     /// <summary>
-    /// Approved self-evacuation: the failed robot drives itself, with its cargo, out of the way to a free parking place (the
-    /// queue point only when none is free, since that is where the second robot comes), through traffic
-    /// like any MOVE. Its STOP hold is released for that drive only. A failed drive asks for a person.
+    /// Staff took the cargo off the failed robot and carried the robot to a free parking place they picked. The robot sets
+    /// its pose there (LOCALIZE), so traffic sees its body at the new place and stops holding the way it blocked: a robot
+    /// that waited behind it drives on. It stays held (STOP). The second robot may be sent from now on. Pressed again for
+    /// the same place it changes nothing (no second LOCALIZE); a robot that is offline only gets its place recorded.
     /// </summary>
-    public async Task<JobRecoveryCase> EvacuateRecoverySourceAsync(
-        Guid jobId, RecoveryCaseAccess access, Guid? endpointId, CancellationToken cancellationToken = default)
-    {
-        await DispatchGate.WaitAsync(cancellationToken);
-        try
-        {
-            return await EvacuateRecoverySourceCoreAsync(jobId, access, endpointId, cancellationToken);
-        }
-        finally
-        {
-            DispatchGate.Release();
-        }
-    }
-
-    private async Task<JobRecoveryCase> EvacuateRecoverySourceCoreAsync(
-        Guid jobId, RecoveryCaseAccess access, Guid? endpointId, CancellationToken cancellationToken)
+    public async Task<JobRecoveryCase> CarryRecoverySourceAsync(
+        Guid jobId, RecoveryCaseAccess access, Guid endpointId, string? note, CancellationToken cancellationToken = default)
     {
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
+        if (recovery.SourceSecuredAt is not null && recovery.SourceEndpointId == endpointId)
+            return recovery; // pressed twice (lab 2026-11-29: the robot localized twice)
         EnsureRecoveryVersion(recovery, access);
+        if (recovery.AssessmentResult is null)
+            throw new ConflictException("A technician has to confirm the robot cannot move first.", "recovery_assessment_required");
         if (recovery.Status != JobRecoveryStatuses.Open)
-            throw new ConflictException("A second robot is already on its way.", "recovery_target_assigned");
-        if (recovery.RecoveryMode != RecoveryModes.SelfEvacuation)
-            throw new ConflictException("Self-evacuation was not approved for this robot.", "recovery_motion_not_approved");
-        if (recovery.Phase is not (RecoveryPhases.Assessed or RecoveryPhases.InterventionRequired))
-            throw new ConflictException("The failed robot is already moving or secured.", "recovery_source_busy");
+            throw new ConflictException("The second robot is already on its way: call it back before moving the failed robot again.",
+                "recovery_target_assigned");
 
         var robotId = recovery.FromRobotId ?? throw new ConflictException("This Job had no robot.", "recovery_no_robot");
         var robot = await fleet.GetRobotAsync(robotId, cancellationToken)
             ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
-        if (!robot.IsOnline || !robot.IsEnabled || robot.InManualMode)
-            throw new ConflictException($"Robot {robot.Code} cannot drive now (offline, disabled or driven by hand).", "recovery_robot_offline");
-        EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
+        if (robot is { IsOnline: true, MotionHeld: false })
+            throw new ConflictException($"Robot {robot.Code} is not holding still. Stop it before carrying it.", "robot_not_stopped");
+
+        var custody = await RecoveryCustodyAsync(recovery, cancellationToken);
+        var stillOn = custody.Count(c => c.Value.Type == CustodyTypes.Robot && c.Value.Id == robotId);
+        if (stillOn > 0)
+            throw new ConflictException($"{stillOn} container(s) are still on robot {robot.Code}: take them off (scan) before carrying it.",
+                "recovery_cargo_still_on_robot");
 
         var candidates = await RecoveryEndpointCandidatesAsync(job, recovery, forSource: true, cancellationToken);
-        var chosen = endpointId is { } wanted
-            ? candidates.FirstOrDefault(c => c.EndpointId == wanted)
-                ?? throw new DomainValidationException("That endpoint is not a recovery point of this map.", "not_a_recovery_point")
-            : candidates.FirstOrDefault(c => c.Unsuitable is null)
-                ?? throw new ConflictException("No free recovery point: bring the robot to safety by hand.", "no_free_recovery_point");
-        if (chosen.Unsuitable is { } why)
+        var chosen = candidates.FirstOrDefault(c => c.EndpointId == endpointId)
+            ?? throw new DomainValidationException("That endpoint is not a parking / recovery point of this map.", "not_a_recovery_point");
+        if (chosen.Unsuitable is { } why && why is not ("robot_standing_there" or "failed_robot_there" or "no_path"))
             throw new ConflictException($"{chosen.Code} cannot be used now ({why}).", "recovery_point_unsuitable");
-
-        var (task, step, stepKey) = await NewRecoveryMoveAsync(job, robotId, chosen.EndpointId, cancellationToken);
-        recovery.SourceEndpointId = chosen.EndpointId;
-        recovery.SourceMoveStepId = step.Id;
-        recovery.Phase = RecoveryPhases.SourceRepositioning;
-        recovery.Version++;
-        await SaveAndPublishAsync(cancellationToken, transaction);
-
-        // The drive is durable from here: finish sending it even if the caller goes away.
-        cancellationToken = CancellationToken.None;
-        if (robot.MotionHeld)
-            await fleet.ResumeRobotAsync(robotId, cancellationToken);
-        await StartMoveAsync(job, task, step, stepKey, cancellationToken);
-        if (step.Status == JobStepStatus.FAILED)
+        if (chosen.Unsuitable == "robot_standing_there")
         {
-            var problem = step.ErrorMessage;
-            step.Status = JobStepStatus.SKIPPED;
-            task.Status = JobTaskStatus.SKIPPED;
-            recovery.Phase = RecoveryPhases.InterventionRequired;
-            recovery.Version++;
-            await SaveAndPublishAsync(cancellationToken);
-            throw new ConflictException($"Robot {robot.Code} could not be sent: {problem}", "recovery_move_failed");
+            // Some robot stands there: only the failed robot itself may (it was put there already).
+            var pose = await navigation.GetEndpointPoseAsync(endpointId, cancellationToken);
+            if (pose is null || Dist(robot.PoseX, robot.PoseY, pose.X, pose.Y) > 0.30)
+                throw new ConflictException($"Another robot stands on {chosen.Code}.", "recovery_point_unsuitable");
         }
 
-        await SaveAndPublishAsync(cancellationToken);
-        logger.LogInformation("Job {JobNo}: failed robot {Robot} evacuates to {Endpoint}", job.JobNo, robot.Code, chosen.Code);
-        return recovery;
-    }
+        Guid? command = null;
+        if (robot.IsOnline)
+            command = await fleet.LocalizeRobotAtEndpointAsync(robotId, endpointId, CancellationToken.None)
+                ?? throw new ConflictException($"Robot {robot.Code} could not set its place at {chosen.Code}; try again.", "recovery_localize_failed");
 
-    /// <summary>
-    /// The failed robot stands still in a safe place (it arrived at its recovery point, or a technician confirmed where
-    /// it stands): it is held (STOP) and a second robot may now come for the cargo.
-    /// </summary>
-    public async Task<JobRecoveryCase> SecureRecoverySourceAsync(
-        Guid jobId, RecoveryCaseAccess access, string? note, CancellationToken cancellationToken = default)
-    {
-        await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
-        var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
-        EnsureRecoveryVersion(recovery, access);
-        if (recovery.Status != JobRecoveryStatuses.Open)
-            throw new ConflictException("A second robot is already on its way.", "recovery_target_assigned");
-        if (recovery.AssessmentResult is null)
-            throw new ConflictException("Assess the failed robot first.", "recovery_assessment_required");
-        if (recovery.Phase == RecoveryPhases.SourceSecured)
-            return recovery;
-
-        if (recovery.Phase == RecoveryPhases.SourceRepositioning)
-        {
-            var arrived = OrderedSteps(job).Any(x => x.Step.Id == recovery.SourceMoveStepId && x.Step.Status == JobStepStatus.COMPLETED);
-            if (!arrived)
-                throw new ConflictException("The failed robot has not reached its recovery point yet.", "recovery_source_not_arrived");
-        }
-
-        var robot = recovery.FromRobotId is { } id ? await fleet.GetRobotAsync(id, cancellationToken) : null;
-        var placeKnown = recovery.LocationVerified
-            || recovery.Phase == RecoveryPhases.SourceRepositioning
-            || robot is { IsOnline: true, LocalizationStatus: WaroTrans.Fleet.Enums.LocalizationStatus.LOCALIZED };
-        if (!placeKnown)
-            throw new ConflictException("Confirm where the failed robot stands first: its last pose is only a hint.", "recovery_location_unverified");
-        if (recovery.RecoveryMode == RecoveryModes.Manual && !recovery.LocationVerified)
-            throw new ConflictException("A robot recovered by hand needs its place confirmed first.", "recovery_location_unverified");
-
+        var now = DateTimeOffset.UtcNow;
+        var endpointPose = await navigation.GetEndpointPoseAsync(endpointId, cancellationToken);
+        recovery.SourceEndpointId = endpointId;
+        recovery.LocationVerified = true;
+        recovery.VerifiedX = endpointPose?.X;
+        recovery.VerifiedY = endpointPose?.Y;
+        recovery.LocationVerifiedBy = access.Actor;
+        recovery.LocationVerifiedAt = now;
         recovery.Phase = RecoveryPhases.SourceSecured;
         recovery.SourceSecuredBy = access.Actor;
-        recovery.SourceSecuredAt = DateTimeOffset.UtcNow;
-        if (!string.IsNullOrWhiteSpace(note))
-        {
-            var joined = string.Join("\n", new[] { recovery.AssessmentNote, note.Trim() }.Where(n => !string.IsNullOrEmpty(n)));
-            recovery.AssessmentNote = joined.Length <= 1000 ? joined : joined[..1000];
-        }
+        recovery.SourceSecuredAt = now;
+        var text = $"Carried by hand to {chosen.Code}" + (robot.IsOnline ? "" : " (robot offline: place recorded only)")
+            + (string.IsNullOrWhiteSpace(note) ? "" : $": {note.Trim()}");
+        var joined = string.Join("\n", new[] { recovery.AssessmentNote, text }.Where(n => !string.IsNullOrEmpty(n)));
+        recovery.AssessmentNote = joined.Length <= 1000 ? joined : joined[..1000];
         recovery.Version++;
         await SaveAndPublishAsync(cancellationToken, transaction);
-
-        // Held from now: no motion while people take the cargo off.
-        if (robot is { IsOnline: true, MotionHeld: false })
-            await fleet.StopRobotAsync(robot.Id, "STOP", $"Payload recovery of {job.JobNo}: source secured", CancellationToken.None);
+        logger.LogInformation("Job {JobNo}: failed robot {Robot} carried by hand to {Endpoint}; LOCALIZE {Command}",
+            job.JobNo, robot.Code, chosen.Code, command);
         return recovery;
     }
 
@@ -349,8 +281,8 @@ public sealed partial class JobExecutionEngine
             throw new DomainValidationException("Say who holds the cargo now: STAFF or RECOVERY_STATION.", "recovery_holder_invalid");
         if (holderType == CustodyTypes.RecoveryStation && endpointId is null)
             throw new DomainValidationException("Say which recovery point the cargo was left at.", "recovery_holder_invalid");
-        if (RecoveryRequiresSourceSecured && recovery.Phase is not null && recovery.SourceSecuredAt is null)
-            throw new ConflictException("A technician has to confirm the failed robot is secured first.", "recovery_source_not_secured");
+        if (RecoveryRequiresSourceSecured && recovery.Phase is not null && recovery.AssessmentResult is null)
+            throw new ConflictException("A technician has to confirm the robot cannot move first.", "recovery_assessment_required");
 
         var robot = recovery.FromRobotId is { } fromId ? await fleet.GetRobotAsync(fromId, cancellationToken) : null;
         if (robot is { IsOnline: true, MotionHeld: false })
@@ -630,53 +562,7 @@ public sealed partial class JobExecutionEngine
         }
     }
 
-    // ------------------------------------------------------------------ the recovery MOVE (failed robot or second robot)
-
-    /// <summary>A MOVE of this Job for a recovery (executionScope RECOVERY), sorted first, for the given robot and place.</summary>
-    private async Task<(JobTask Task, JobStep Step, string StepKey)> NewRecoveryMoveAsync(
-        Job job, Guid robotId, Guid endpointId, CancellationToken cancellationToken)
-    {
-        var moveDefinition = await db.WorkflowSteps.AsNoTracking()
-            .Where(s => s.WorkflowTask.WorkflowId == job.WorkflowId && s.StepType == StepType.MOVE)
-            .OrderBy(s => s.SequenceNo)
-            .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new ConflictException("This workflow has no MOVE to send a robot with.", "recovery_no_move_step");
-        var now = DateTimeOffset.UtcNow;
-        var task = new JobTask
-        {
-            Id = Guid.NewGuid(),
-            JobId = job.Id,
-            WorkflowTaskId = moveDefinition.WorkflowTaskId,
-            SequenceNo = job.JobTasks.Min(t => t.SequenceNo) - 1,
-            Status = JobTaskStatus.RUNNING,
-            StartedAt = now,
-            ContextValues = new Dictionary<string, JsonElement>
-            {
-                ["executionScope"] = JsonSerializer.SerializeToElement("RECOVERY"),
-                ["stopEndpointId"] = JsonSerializer.SerializeToElement(endpointId)
-            }
-        };
-        var step = new JobStep
-        {
-            Id = Guid.NewGuid(),
-            JobTaskId = task.Id,
-            WorkflowStepId = moveDefinition.Id,
-            SequenceNo = 1,
-            StepType = StepType.MOVE,
-            Status = JobStepStatus.PENDING,
-            TargetEndpointId = endpointId,
-            ResolvedInputs = new Dictionary<string, JsonElement>
-            {
-                ["robotId"] = JsonSerializer.SerializeToElement(robotId),
-                ["targetEndpointId"] = JsonSerializer.SerializeToElement(endpointId)
-            },
-            StartedAt = now
-        };
-        task.JobSteps.Add(step);
-        db.JobTasks.Add(task);
-        job.JobTasks.Add(task);
-        return (task, step, moveDefinition.StepKey);
-    }
+    // ------------------------------------------------------------------ the second robot's MOVE
 
     /// <summary>
     /// A Job in RECOVERY_REQUIRED does not advance, but its recovery MOVEs do: a result moves the case on (arrived,
@@ -689,12 +575,11 @@ public sealed partial class JobExecutionEngine
             return;
 
         var changed = false;
-        foreach (var stepId in new[] { recovery.SourceMoveStepId, recovery.MoveStepId })
+        foreach (var stepId in new[] { recovery.MoveStepId })
         {
             var entry = OrderedSteps(job).FirstOrDefault(x => x.Step.Id == stepId);
             if (entry.Step is not { } step)
                 continue;
-            var isSource = stepId == recovery.SourceMoveStepId;
             switch (step.Status)
             {
                 case JobStepStatus.READY:
@@ -703,13 +588,13 @@ public sealed partial class JobExecutionEngine
                     await StartMoveAsync(job, entry.Task, step, key, cancellationToken);
                     changed = true;
                     break;
-                case JobStepStatus.COMPLETED when !isSource && recovery.Phase == RecoveryPhases.TargetEnRoute:
+                case JobStepStatus.COMPLETED when recovery.Phase == RecoveryPhases.TargetEnRoute:
                     recovery.Phase = RecoveryPhases.AwaitingTransfer;
                     recovery.Version++;
                     changed = true;
                     break;
                 case JobStepStatus.FAILED or JobStepStatus.CANCELLED
-                    when recovery.Phase is RecoveryPhases.SourceRepositioning or RecoveryPhases.TargetEnRoute:
+                    when recovery.Phase is RecoveryPhases.TargetEnRoute:
                     recovery.Phase = RecoveryPhases.InterventionRequired;
                     recovery.Version++;
                     changed = true;

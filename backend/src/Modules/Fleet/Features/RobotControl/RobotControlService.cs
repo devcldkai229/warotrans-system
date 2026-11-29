@@ -302,6 +302,8 @@ public sealed partial class RobotControlService(
 
     private async Task EnsureNoOperatorPausedJobAsync(Guid robotId, CancellationToken cancellationToken)
     {
+        if (manualDrive?.Value.AllowMotionWhileJobPaused == true)
+            return;
         if (work is not null && await work.HasOperatorPausedJobAsync(robotId, cancellationToken))
             throw new ConflictException("This robot has an operator-paused Job. Resume the Job to release the hold.", "job_paused_robot_held");
     }
@@ -551,6 +553,53 @@ public sealed partial class RobotControlService(
 
         return await SendAsync(robot, RobotCommandType.LOCALIZE, RobotCommandTypes.Localize,
             new { x = pose.X, y = pose.Y, yaw = pose.Yaw, frameId = "map", endpointCode = pose.Code }, cancellationToken);
+    }
+
+    // ------------------------------------------------------------------ step back
+
+    /// <summary>Shortest and longest step back a robot is sent (m).</summary>
+    public const double StepBackMinMeters = 0.05;
+    public const double StepBackMaxMeters = 0.50;
+
+    /// <summary>Reverse speed of a step back (m/s): slow, the rear has no bumper.</summary>
+    public const double StepBackSpeedMps = 0.08;
+
+    /// <summary>The largest turn after a step back (the robot's guarded spin checks the floor around it).</summary>
+    public const double StepBackMaxTurnRadians = 1.2;
+
+    /// <summary>
+    /// STEP_BACK: the robot backs straight off <paramref name="distanceMeters"/> along its heading, slowly. Traffic grants
+    /// the reverse line like any plan (the robot proposes it under this command), and the robot's recovery guard checks
+    /// the floor behind it. Refused while the robot holds motion (STOP), is offline or runs another command.
+    /// </summary>
+    public async Task<Guid> StepBackAsync(
+        Guid robotId, double distanceMeters, string? reason, CancellationToken cancellationToken, bool allowWhileCommand = false,
+        double turnRadians = 0)
+    {
+        var robot = await LoadAsync(robotId, cancellationToken);
+        if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
+        if (robot.MotionHeld) throw new ConflictException($"Robot {robot.Code} holds motion (STOP); resume it first.", "robot_motion_held");
+        if (!allowWhileCommand && robot.CurrentCommandId is not null)
+        {
+            throw new ConflictException($"Robot {robot.Code} is running a command; cancel it first.", "robot_busy");
+        }
+
+        if (!double.IsFinite(distanceMeters) || distanceMeters < StepBackMinMeters || distanceMeters > StepBackMaxMeters)
+        {
+            throw new DomainValidationException(
+                FormattableString.Invariant($"Step back {StepBackMinMeters:F2}-{StepBackMaxMeters:F2} m."), "step_back_distance_invalid");
+        }
+
+        if (!double.IsFinite(turnRadians) || Math.Abs(turnRadians) > StepBackMaxTurnRadians)
+        {
+            throw new DomainValidationException(
+                FormattableString.Invariant($"Turn at most {StepBackMaxTurnRadians:F1} rad after stepping back."), "step_back_turn_invalid");
+        }
+
+        object payload = Math.Abs(turnRadians) < 1e-3
+            ? new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator" }
+            : new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator", turnRad = Math.Round(turnRadians, 3) };
+        return await SendAsync(robot, RobotCommandType.STEP_BACK, RobotCommandTypes.StepBack, payload, cancellationToken);
     }
 
     // ------------------------------------------------------------------ helpers

@@ -17,6 +17,13 @@ public sealed class Endpoint
     public bool IsEnabled { get; set; }
 
     /// <summary>
+    /// 2026-11-29 (operator): parking, charger and queue points have a heading the robot must stand on; every other
+    /// endpoint (shelf, INBOUND, OUTBOUND, inspection) is a position only (yaw 0, any heading accepted).
+    /// </summary>
+    public static bool TypeHasHeading(EndpointType type) =>
+        type is EndpointType.PARK or EndpointType.CHARGER or EndpointType.QUEUE;
+
+    /// <summary>
     /// Endpoint of the source map this one was cloned from (new id; code from the system code generator).
     /// On publish, storage locations bound to the source endpoint (or its own sources) move to this one.
     /// </summary>

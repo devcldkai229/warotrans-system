@@ -1,3 +1,4 @@
+import { endpointHasHeading } from '@/shared/map/endpointHeading'
 import type { MapCellSet, MapCostmapImage } from './costmap'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { Edge, EdgeDirection, Endpoint, Point, RobotStatus, Zone } from '@/shared/api/contracts'
@@ -1296,13 +1297,15 @@ export function WarehouseMap({
                         {isFocus || isSelected || isHovered ? (
                           <circle r={ottoEndpointSizeM * 0.96} fill="currentColor" fillOpacity={0.14} />
                         ) : null}
-                        <g transform={`rotate(${headingDeg})`}>
-                          <path
-                            d={`M0 ${-chevBase - chevH} L${chevW} ${-chevBase} L${-chevW} ${-chevBase} Z`}
-                            fill="currentColor"
-                            opacity={0.82}
-                          />
-                        </g>
+                        {endpointHasHeading(endpoint.endpointType) ? (
+                          <g transform={`rotate(${headingDeg})`}>
+                            <path
+                              d={`M0 ${-chevBase - chevH} L${chevW} ${-chevBase} L${-chevW} ${-chevBase} Z`}
+                              fill="currentColor"
+                              opacity={0.82}
+                            />
+                          </g>
+                        ) : null}
                         <g transform={isFocus ? 'scale(1.16)' : undefined}>
                           <rect
                             x={-tileHalf}
@@ -1345,7 +1348,9 @@ export function WarehouseMap({
                         {isFocus || isSelected || hoveredEndpointId === endpoint.id ? (
                           <circle r={1.7} fill="currentColor" fillOpacity={0.16} />
                         ) : null}
-                        <path d="M1.6 0 1.0 -0.32 1.0 0.32Z" fill="currentColor" opacity={0.85} transform={`rotate(${-yawDeg(endpoint.yaw)})`} />
+                        {endpointHasHeading(endpoint.endpointType) ? (
+                          <path d="M1.6 0 1.0 -0.32 1.0 0.32Z" fill="currentColor" opacity={0.85} transform={`rotate(${-yawDeg(endpoint.yaw)})`} />
+                        ) : null}
                         <g transform={isFocus ? 'scale(1.2)' : undefined}>
                           <rect
                             x={-0.7}

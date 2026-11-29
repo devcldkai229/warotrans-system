@@ -741,26 +741,3 @@ export async function armRecoveryTransferButton(
   return validateRecoveryCaseResponse(jobId, data);
 }
 
-export async function resumeRecoveryOnSameRobot(
-  jobId: string,
-  caseId: string,
-  version: number,
-  note?: string | null,
-): Promise<JobDetailResponse> {
-  requireMobileCapability('payloadRecovery');
-  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
-  const normalizedNote = normalizeRecoveryNote(note);
-  const response = await apiFetch<RuntimeJob>(
-    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/resume-same-robot`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        caseId: trimmedCaseId,
-        version,
-        note: normalizedNote,
-      }),
-    },
-    callerToken(),
-  );
-  return (await hydrateJobs([response]))[0];
-}
