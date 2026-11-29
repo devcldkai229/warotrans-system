@@ -87,7 +87,7 @@ export function AppHeader({
             accessibilityLabel="Scan a code"
             style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
           >
-            <ScanLine size={18} color={colors.textPrimary} strokeWidth={2.1} />
+            <ScanLine size={21} color={colors.textPrimary} strokeWidth={2} />
           </Pressable>
 
           <Pressable
@@ -99,7 +99,7 @@ export function AppHeader({
             accessibilityLabel={`Notifications, ${unreadCount} unread`}
             style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
           >
-            <Bell size={18} color={colors.textPrimary} strokeWidth={2.1} />
+            <Bell size={21} color={colors.textPrimary} strokeWidth={2} />
             {unreadCount > 0 && (
               <View style={styles.notifBadge}>
                 <Text style={styles.notifBadgeText}>{unreadCount}</Text>
@@ -112,11 +112,12 @@ export function AppHeader({
               triggerHaptic('tap');
               setIsAccountOpen(true);
             }}
+            hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel={`Account menu for ${operatorName}`}
             style={({ pressed }) => [styles.avatar, pressed && styles.avatarPressed]}
           >
-            <Text variant="label" color="#ffffff" style={styles.avatarText}>
+            <Text variant="label" color={colors.textPrimary} style={styles.avatarText}>
               {avatarInitials}
             </Text>
           </Pressable>
@@ -179,28 +180,25 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     rightGroup: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
+      gap: 4,
       marginLeft: 8,
     },
     iconBtn: {
       width: 40,
       height: 40,
       borderRadius: radii.full,
-      backgroundColor: colors.surfaceSubtle,
-      borderWidth: 1,
-      borderColor: colors.border,
       alignItems: 'center',
       justifyContent: 'center',
       position: 'relative',
     },
     iconBtnPressed: {
-      backgroundColor: colors.surfaceMuted,
-      transform: [{ scale: 0.95 }],
+      opacity: 0.55,
+      transform: [{ scale: 0.94 }],
     },
     notifBadge: {
       position: 'absolute',
-      top: -2,
-      right: -2,
+      top: 4,
+      right: 3,
       minWidth: 16,
       height: 16,
       borderRadius: 8,
@@ -218,14 +216,15 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       lineHeight: 12,
     },
     avatar: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      marginLeft: 6,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? colors.darkAction : '#121317',
-      borderWidth: isDark ? 1 : 0,
-      borderColor: colors.darkActionBorder,
+      backgroundColor: isDark ? colors.darkAction : colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: isDark ? colors.darkActionBorder : colors.border,
     },
     avatarPressed: {
       opacity: 0.85,
@@ -233,7 +232,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     avatarText: {
       fontWeight: '700',
-      fontSize: 14,
-      color: '#ffffff',
+      fontSize: 13,
+      color: colors.textPrimary,
     },
   });
