@@ -19,6 +19,7 @@ export interface AppJobItem extends JobSummary {
   failureMessage?: string | null;
   activeTaskId?: string; assignedStaffId?: string; activeStepId?: string; activeStepOperation?: string;
   hasWaitingHandover?: boolean; assignedRobotId?: string; target: string; route: string; robot: string; isMine: boolean;
+  sourceName?: string; destinationName?: string; startedAt?: string;
   battery: string; speed: string; distanceRemaining?: string; progressPercent?: number; completedAt?: string;
   duration?: string; operator?: string; currentStop: string; stopsCount: number; routeText: string;
   payloadSummary: string; containers: JobContainerItem[]; stopsList: JobStopItem[];
@@ -42,6 +43,228 @@ export function jobTaskFocus(task: AppJobTaskItem): JobStepResponse | undefined 
     || task.steps.find(step => step.status === 'PENDING');
 }
 export function isTerminalJobStatus(status: JobStatus) { return ['COMPLETED', 'FAILED', 'CANCELLED'].includes(status); }
+
+export function humanizeEndpointCode(code: string | null | undefined, fallback = '—'): string {
+  if (!code || !code.trim()) return fallback;
+  const trimmed = code.trim();
+  if (!/^EP-/i.test(trimmed)) return trimmed;
+  const tokens = trimmed
+    .replace(/^EP-/i, '')
+    .split(/[-_\s]+/)
+    .filter(Boolean);
+  if (!tokens.length) return fallback;
+  return tokens
+    .map((token) => {
+      if (/^[A-Za-z]{2,}$/.test(token)) {
+        return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
+      }
+      return token.toUpperCase();
+    })
+    .join(' ');
+}
+
+export function formatPlaceDisplayName(
+  places: { name(key: string | null | undefined, fallback?: string): string },
+  code: string | null | undefined,
+  fallback = '—',
+): string {
+  if (!code || !code.trim()) return fallback;
+  const resolved = places.name(code, '');
+  if (resolved && resolved !== code) {
+    return /^EP-/i.test(resolved.trim()) ? humanizeEndpointCode(resolved, fallback) : resolved;
+  }
+  return humanizeEndpointCode(resolved || code, fallback);
+}
+
+export function formatJobDuration(
+  startIso?: string,
+  endIso?: string,
+  language: 'en' | 'vi' = 'en',
+): string | null {
+  if (!startIso || !endIso) return null;
+  const start = Date.parse(startIso);
+  const end = Date.parse(endIso);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  const totalSec = Math.round((end - start) / 1000);
+  if (totalSec < 60) {
+    return language === 'vi' ? `${totalSec}g` : `${totalSec}s`;
+  }
+  if (totalSec < 3600) {
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return language === 'vi' ? (s ? `${m}p ${s}g` : `${m}p`) : (s ? `${m}m ${s}s` : `${m}m`);
+  }
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  return language === 'vi' ? (m ? `${h}g ${m}p` : `${h}g`) : (m ? `${h}h ${m}m` : `${h}h`);
+}
+
+export function extractJobCancelReason(
+  job: Pick<AppJobItem, 'failureMessage' | 'tasks'>,
+): string | null {
+  if (job.failureMessage?.trim()) return job.failureMessage.trim();
+  for (const task of job.tasks) {
+    for (const step of task.steps) {
+      if (step.status === 'CANCELLED' && step.errorMessage?.trim()) {
+        return step.errorMessage.trim();
+      }
+    }
+  }
+  return null;
+}
+
+export function formatDeadlineCountdown(
+  deadlineIso: string | null | undefined,
+  nowMs: number,
+  language: 'en' | 'vi' = 'en',
+): { text: string; urgent: boolean; expired: boolean } | null {
+  if (!deadlineIso) return null;
+  const deadlineMs = Date.parse(deadlineIso);
+  if (!Number.isFinite(deadlineMs)) return null;
+  const remainingSec = Math.ceil((deadlineMs - nowMs) / 1000);
+  if (remainingSec <= 0) {
+    return {
+      text: language === 'vi' ? 'Quá hạn' : 'Expired',
+      urgent: true,
+      expired: true,
+    };
+  }
+  const mm = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+  const ss = String(remainingSec % 60).padStart(2, '0');
+  return {
+    text: language === 'vi' ? `Còn ${mm}:${ss}` : `${mm}:${ss} left`,
+    urgent: remainingSec <= 30,
+    expired: false,
+  };
+}
+
+const PROBLEM_CODE_LABELS: Record<string, string> = {
+  WRONG_CONTAINER: 'Wrong Container',
+  MISSING_CONTAINER: 'Missing Container',
+  CONTAINER_DAMAGED: 'Container Damaged',
+  BARCODE_UNREADABLE: 'Barcode Unreadable',
+  UNSAFE_LOAD: 'Unsafe Load',
+  SHELF_BLOCKED: 'Shelf Blocked',
+  AMR_PATH_BLOCKED: 'AMR Path Blocked',
+};
+
+export function humanizeProblemCode(code: string | null | undefined): string {
+  if (!code || !code.trim()) return '—';
+  const normalized = code.trim().toUpperCase();
+  return PROBLEM_CODE_LABELS[normalized] ?? readableKey(code);
+}
+
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const VI_MONTHS = [
+  'Thg 1', 'Thg 2', 'Thg 3', 'Thg 4', 'Thg 5', 'Thg 6',
+  'Thg 7', 'Thg 8', 'Thg 9', 'Thg 10', 'Thg 11', 'Thg 12',
+] as const;
+
+export type HistoryListRow =
+  | { type: 'date'; key: string; label: string }
+  | { type: 'job'; key: string; job: AppJobItem };
+
+export function jobHistoryTimestamp(job: Pick<AppJobItem, 'completedAt' | 'createdAtUtc'>): number | null {
+  if (job.completedAt) {
+    const completed = Date.parse(job.completedAt);
+    if (Number.isFinite(completed)) return completed;
+  }
+  if (job.createdAtUtc) {
+    const created = Date.parse(job.createdAtUtc);
+    if (Number.isFinite(created)) return created;
+  }
+  return null;
+}
+
+export function formatJobClockTime(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return null;
+  const date = new Date(parsed);
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
+function localDayKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function formatHistoryDateHeader(
+  iso: string | undefined,
+  now: Date = new Date(),
+  language: 'en' | 'vi' = 'en',
+): string {
+  const parsed = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(parsed)) {
+    return language === 'vi' ? 'Trước đó' : 'Earlier';
+  }
+  const date = new Date(parsed);
+  const day = date.getDate();
+  const monthIdx = date.getMonth();
+  const year = date.getFullYear();
+  const monthLabel = language === 'vi' ? VI_MONTHS[monthIdx] : EN_MONTHS[monthIdx];
+
+  const todayKey = localDayKey(now);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yesterdayKey = localDayKey(yesterday);
+  const targetKey = localDayKey(date);
+
+  if (targetKey === todayKey) {
+    return language === 'vi' ? `Hôm nay · ${day} ${monthLabel}` : `Today · ${day} ${monthLabel}`;
+  }
+  if (targetKey === yesterdayKey) {
+    return language === 'vi' ? `Hôm qua · ${day} ${monthLabel}` : `Yesterday · ${day} ${monthLabel}`;
+  }
+  if (year === now.getFullYear()) {
+    return `${day} ${monthLabel}`;
+  }
+  return language === 'vi' ? `${day} ${monthLabel}, ${year}` : `${day} ${monthLabel} ${year}`;
+}
+
+export function groupHistoryJobs(
+  jobs: AppJobItem[],
+  now: Date = new Date(),
+  language: 'en' | 'vi' = 'en',
+): HistoryListRow[] {
+  const sorted = [...jobs].sort((a, b) => {
+    const ta = jobHistoryTimestamp(a);
+    const tb = jobHistoryTimestamp(b);
+    if (ta === null && tb === null) return 0;
+    if (ta === null) return 1;
+    if (tb === null) return -1;
+    return tb - ta;
+  });
+
+  const rows: HistoryListRow[] = [];
+  let lastDayKey: string | null = null;
+
+  for (const job of sorted) {
+    const ts = jobHistoryTimestamp(job);
+    const rawIso = ts !== null ? new Date(ts).toISOString() : undefined;
+    const dayKey = ts !== null ? localDayKey(new Date(ts)) : 'unknown';
+
+    if (dayKey !== lastDayKey) {
+      lastDayKey = dayKey;
+      rows.push({
+        type: 'date',
+        key: `date-${dayKey}`,
+        label: formatHistoryDateHeader(rawIso, now, language),
+      });
+    }
+
+    rows.push({
+      type: 'job',
+      key: job.id,
+      job,
+    });
+  }
+
+  return rows;
+}
 export interface JobStatusPresentation { label: string; tone: SemanticTone }
 export const JOB_STATUS_PRESENTATION: Record<JobStatus, JobStatusPresentation> = {
   CREATED: { label: 'Created', tone: 'neutral' }, QUEUED: { label: 'Queued', tone: 'neutral' },
@@ -135,6 +358,7 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     assignedRobotCode: robot, sourceEndpointCode: source, destinationEndpointCode: destination,
     activeStepTitle: detail.failureMessage || allSteps.find(({ step }) => step.id === context.activeStepId)?.step.operationCode || 'Job Progress',
     containerCount: detail.containers.length, slots, steps, tasks, createdAtUtc: detail.createdAt,
+    startedAt: detail.startedAt || undefined,
     target: destination, route: `${source} ➔ ${destination}`, robot,
     isMine: Boolean(!isTerminalJobStatus(detail.status) && (claimedByMe || (currentStaffId && assignedStaffId === currentStaffId))),
     battery: typeof context.batteryPercent === 'number' ? `${Math.round(context.batteryPercent)}%` : '—',
