@@ -125,7 +125,7 @@ public sealed class RobotCareService(
     public const double YieldAfterSeconds = 5;
 
     /// <summary>A robot that made way is not moved again for this long (no ping-pong between two waiting robots).</summary>
-    public const double YieldCooldownSeconds = 60;
+    public const double YieldCooldownSeconds = 20; // lab 2026-11-29: was 60
 
     /// <summary>An idle robot making way stops at least this far from the waiting robot's way (then: the closest such place).</summary>
     public const double MakeWayClearMeters = 0.6;
@@ -135,6 +135,18 @@ public sealed class RobotCareService(
 
     private static readonly Dictionary<(Guid Waiter, Guid Blocker), DateTimeOffset> BlockedSince = [];
     private static readonly Dictionary<Guid, DateTimeOffset> LastYield = [];
+
+    /// <summary>
+    /// Where an idle robot was last sent to make way, for which waiting robot (sim V030 2026-11-29, K6: sent to
+    /// EP-PARKING-A again and again, a way the waiting robot itself blocked; both stood still for good).
+    /// </summary>
+    private static readonly Dictionary<Guid, (Guid Target, Guid Waiter, DateTimeOffset At)> LastMakeWay = [];
+
+    /// <summary>Make-way targets that did not free the waiting robot: (idle robot, target) → when given up.</summary>
+    private static readonly Dictionary<(Guid Robot, Guid Target), DateTimeOffset> FailedMakeWay = [];
+
+    /// <summary>How long a make-way target that did not work is not chosen again for that robot.</summary>
+    private const double FailedMakeWaySeconds = 120;
 
     /// <summary>When a waiting robot's unentered reservation was last freed so an idle robot could make way.</summary>
     private static readonly Dictionary<Guid, DateTimeOffset> LastFreedForYield = [];
@@ -405,6 +417,12 @@ public sealed class RobotCareService(
                 continue;
             }
 
+            // The deadlock breaker is sending this idle robot somewhere else right now: hands off (sim V030 K6).
+            if (Execution.JobExecutionEngine.IsIdleRerouted(blockerId, now))
+            {
+                continue;
+            }
+
             if (positioning.Contains(blockerId))
             {
                 // Zones model (lab 2026-11-26): the robot going home holds only the zone it is in, and driving home is
@@ -491,6 +509,22 @@ public sealed class RobotCareService(
                 }
             }
 
+            // Sent before to make way for this same robot and still in its way: that place did not work (its way there was
+            // refused, or crossed the waiting robot). Pick another one this time.
+            HashSet<Guid> failedTargets;
+            lock (YieldLock)
+            {
+                if (LastMakeWay.TryGetValue(blockerId, out var previous) && previous.Waiter == waiterId)
+                {
+                    FailedMakeWay[(blockerId, previous.Target)] = now;
+                }
+
+                failedTargets = FailedMakeWay
+                    .Where(f => f.Key.Robot == blockerId && (now - f.Value).TotalSeconds < FailedMakeWaySeconds)
+                    .Select(f => f.Key.Target)
+                    .ToHashSet();
+            }
+
             var waitPointCodes = WaitPointCodes();
             var endpoints = await navigation.GetEndpointsOnMapAsync(blocker.CurrentMapVersionId, cancellationToken);
             var others = (await fleet.GetDispatchCandidatesAsync(blocker.CurrentMapVersionId, cancellationToken))
@@ -535,10 +569,13 @@ public sealed class RobotCareService(
             bool CrossesItsPath(EndpointPoseWithType e) => waiterPath
                 .Where(p => Math.Sqrt(Math.Pow(p.X - blocker.PoseX, 2) + Math.Pow(p.Y - blocker.PoseY, 2)) > MakeWayClearMeters)
                 .Any(p => DistanceToSegment(p.X, p.Y, blocker.PoseX, blocker.PoseY, e.X, e.Y) < MakeWayPathClearMeters);
+            var clearOfOthers = await ClearOfOthersAsync(blocker, cancellationToken);
             EndpointPoseWithType? Pick(IEnumerable<EndpointPoseWithType> pool) => pool
                 .Where(RouteClear)
+                .Where(e => clearOfOthers(e.X, e.Y))
                 .Where(e => Math.Sqrt(Math.Pow(e.X - blocker.PoseX, 2) + Math.Pow(e.Y - blocker.PoseY, 2)) > 0.5
                             && !targets.Contains(e.Id)
+                            && !failedTargets.Contains(e.Id)
                             && others.All(o => Math.Sqrt(Math.Pow(e.X - o.PoseX, 2) + Math.Pow(e.Y - o.PoseY, 2)) > OccupiedRadius(e)))
                 .OrderByDescending(e => OffItsPath(e))
                 .ThenByDescending(e => !CrossesItsPath(e))
@@ -596,7 +633,12 @@ public sealed class RobotCareService(
             var lastResort = Pick(standAside.Where(e => !laterTargets.Contains(e.Id)))
                              ?? Pick(endpoints.Where(e => e.IsEnabled && e.EndpointType != EndpointType.CHARGER && !standAside.Contains(e)
                                                           && !headedTo.Contains(e.Id) && !laterTargets.Contains(e.Id)
-                                                          && (OffItsPath(e) || OffItsWay(e))));
+                                                          && (OffItsPath(e) || OffItsWay(e))))
+                             // Nothing else: a place a Job goes to only LATER (not where any robot is heading now). Standing in
+                             // the way for good is worse; it makes way again when that Job gets there. Sim V030 2026-11-29
+                             // (C16): idle R1 parked in front of PARKING-B, every other place "on the way", R2 never left.
+                             ?? Pick(endpoints.Where(e => e.IsEnabled && e.EndpointType != EndpointType.CHARGER && !standAside.Contains(e)
+                                                          && !headedTo.Contains(e.Id) && (OffItsPath(e) || OffItsWay(e))));
             // Any free place beats standing in the way of a robot with work (the cooldown stops ping-pong).
             if (target is null || Away(target) <= 0.30)
             {
@@ -654,6 +696,7 @@ public sealed class RobotCareService(
                 lock (YieldLock)
                 {
                     LastYield[blockerId] = now;
+                    LastMakeWay[blockerId] = (pose.Id, waiterId, now);
                 }
 
                 sent++;
@@ -677,6 +720,14 @@ public sealed class RobotCareService(
         var t = len <= 0 ? 0 : Math.Clamp(((px - ax) * vx + (py - ay) * vy) / len, 0, 1);
         return Math.Sqrt(Math.Pow(px - (ax + t * vx), 2) + Math.Pow(py - (ay + t * vy), 2));
     }
+
+    /// <summary>Robots sent for the cargo of an open payload-recovery case (on their way or waiting to be loaded).</summary>
+    private async Task<HashSet<Guid>> RescuerRobotIdsAsync(CancellationToken cancellationToken) =>
+        (await db.JobRecoveryCases.AsNoTracking()
+            .Where(c => c.ResolvedAt == null && c.Status == JobRecoveryStatuses.TargetAssigned && c.ToRobotId != null)
+            .Select(c => c.ToRobotId!.Value)
+            .ToListAsync(cancellationToken))
+        .ToHashSet();
 
     public async Task<int> ReturnIdleRobotsAsync(CancellationToken cancellationToken)
     {
@@ -704,10 +755,18 @@ public sealed class RobotCareService(
             blocking.UnionWith(snap.Waits.Where(w => w.BlockingOwner is not null).Select(w => w.BlockingOwner!.Value));
         }
 
+        // A second robot sent for a failed robot's cargo waits at the transfer point for people to load it: it is not idle
+        // (lab 2026-11-29: RBT-001 arrived at EP-QUEUE-B, was sent home, and the transfer was refused "not available").
+        var rescuers = await RescuerRobotIdsAsync(cancellationToken);
         var sent = 0;
         foreach (var candidate in await fleet.GetIdleRobotsAsync(cancellationToken))
         {
             var robot = candidate.Robot;
+            if (rescuers.Contains(robot.Id))
+            {
+                continue;
+            }
+
             var quietSince = candidate.LastCommandAt;
             bool madeWayRecently;
             lock (YieldLock)
@@ -716,6 +775,8 @@ public sealed class RobotCareService(
             }
 
             if (blocking.Contains(robot.Id) || madeWayRecently
+                || Execution.JobExecutionEngine.IsIdleRerouted(robot.Id, now)
+                || Execution.JobExecutionEngine.IsRescuerCalledBack(robot.Id, now)
                 || positioning.Contains(robot.Id)
                 || (quietSince is { } last && (now - last).TotalSeconds < idle.Value.IdleSeconds)
                 // Its pose decides the nearest free place and what traffic reserves: no guess from a stale or lost pose.
@@ -893,7 +954,12 @@ public sealed class RobotCareService(
             }
 
             var taken = await TakenEndpointsAsync(robot, candidates, cancellationToken);
-            target = candidates.Where(e => !taken.Contains(e.Id)).OrderBy(e => Distance(robot, e)).Select(e => (Guid?)e.Id).FirstOrDefault();
+            var clear = await ClearOfOthersAsync(robot, cancellationToken);
+            // Nearest first, but a way clear of the zones other robots hold before any other (sim V030 K6).
+            target = candidates.Where(e => !taken.Contains(e.Id))
+                .OrderByDescending(e => clear(e.X, e.Y))
+                .ThenBy(e => Distance(robot, e))
+                .Select(e => (Guid?)e.Id).FirstOrDefault();
         }
         else
         {
@@ -985,9 +1051,13 @@ public sealed class RobotCareService(
 
     private async Task<HashSet<Guid>> TakenEndpointsAsync(RobotSnapshot robot, IReadOnlyList<EndpointPoseWithType> endpoints, CancellationToken cancellationToken)
     {
+        // Every body on the map, a failed robot or one in maintenance too: it cannot make way (lab 2026-11-29).
         var others = (await fleet.GetDispatchCandidatesAsync(robot.CurrentMapVersionId, cancellationToken))
             .Concat((await fleet.GetIdleRobotsAsync(cancellationToken)).Select(i => i.Robot))
+            .Concat(await fleet.GetRobotsOnMapAsync(robot.CurrentMapVersionId, cancellationToken))
             .Where(r => r.Id != robot.Id && r.CurrentMapVersionId == robot.CurrentMapVersionId)
+            .GroupBy(r => r.Id)
+            .Select(g => g.First())
             .ToList();
         var busyRobots = await db.JobRobotAssignments.AsNoTracking()
             .Where(a => a.RobotId != robot.Id && a.EndedAt == null)
@@ -1014,6 +1084,11 @@ public sealed class RobotCareService(
                 taken.Add(leg.GetGuid());
             }
         }
+
+        taken.UnionWith(await db.JobRecoveryCases.AsNoTracking()
+            .Where(c => c.ResolvedAt == null && c.SourceEndpointId != null)
+            .Select(c => c.SourceEndpointId!.Value)
+            .ToListAsync(cancellationToken));
 
         foreach (var e in endpoints.Where(e => others.Any(r => Distance(r, e) <= OccupiedRadius(e))))
         {
@@ -1120,6 +1195,61 @@ public sealed class RobotCareService(
         }
 
         return group;
+    }
+
+    /// <summary>
+    /// "Zones" traffic: whether the robot can get to (x, y) without driving through a zone another robot holds (A* on
+    /// the bundle's static costmap, with its body width). Other traffic models, or no bundle: always true. Sim V030
+    /// 2026-11-29 (K6): a robot freed by a cancel was sent to the nearest wait point, whose way led through the zone the
+    /// loaded robot held; the two then blocked each other.
+    /// </summary>
+    private async Task<Func<double, double, bool>> ClearOfOthersAsync(RobotSnapshot robot, CancellationToken cancellationToken)
+    {
+        var dir = trafficOptions?.Value.SemanticMapDirectory?.Trim();
+        if (trafficOptions?.Value.ZonesOnlyRequested != true || traffic is null || string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+        {
+            return (_, _) => true;
+        }
+
+        var grid = Services.RouteCostEvaluator.FromBundle(dir);
+        var policy = WaroTrans.Fleet.Traffic.SemanticReservation.TryLoadFromDirectory(dir, robot.CurrentMapVersionId, "");
+        if (grid is null || policy is null || policy.TrafficZones.IsDefaultOrEmpty)
+        {
+            return (_, _) => true;
+        }
+
+        var snapshot = await traffic.GetTrafficSnapshotAsync(cancellationToken);
+        var theirs = snapshot.Resources
+            .Where(r => r.ResourceId.StartsWith("zone:", StringComparison.Ordinal)
+                        && r.Holders.Any(h => h != robot.Id) && !r.Holders.Contains(robot.Id))
+            .Select(r => r.ResourceId["zone:".Length..])
+            .ToHashSet(StringComparer.Ordinal);
+        if (theirs.Count == 0)
+        {
+            return (_, _) => true;
+        }
+
+        var (_, halfWidth, _) = trafficOptions!.Value.FootprintOf(robot.Code);
+        var reach = halfWidth + Math.Max(0, trafficOptions.Value.LocalizationMarginMeters);
+        return (x, y) =>
+        {
+            var route = Services.RouteCostEvaluator.Plan(grid, robot.PoseX, robot.PoseY, x, y);
+            if (!route.Found)
+            {
+                return false;
+            }
+
+            foreach (var (c, r) in route.Cells)
+            {
+                var (cx, cy) = grid.Center(c, r);
+                if (WaroTrans.Fleet.Traffic.SemanticReservation.BodyZoneCodes(policy, cx, cy, reach).Overlaps(theirs))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
     }
 
     private double OccupiedRadius(EndpointPoseWithType endpoint) => Math.Max(endpoint.PositionTolerance, idle.Value.OccupiedRadiusMeters);

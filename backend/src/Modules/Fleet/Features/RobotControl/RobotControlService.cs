@@ -564,13 +564,17 @@ public sealed partial class RobotControlService(
     /// <summary>Reverse speed of a step back (m/s): slow, the rear has no bumper.</summary>
     public const double StepBackSpeedMps = 0.08;
 
+    /// <summary>The largest turn after a step back (the robot's guarded spin checks the floor around it).</summary>
+    public const double StepBackMaxTurnRadians = 1.2;
+
     /// <summary>
     /// STEP_BACK: the robot backs straight off <paramref name="distanceMeters"/> along its heading, slowly. Traffic grants
     /// the reverse line like any plan (the robot proposes it under this command), and the robot's recovery guard checks
     /// the floor behind it. Refused while the robot holds motion (STOP), is offline or runs another command.
     /// </summary>
     public async Task<Guid> StepBackAsync(
-        Guid robotId, double distanceMeters, string? reason, CancellationToken cancellationToken, bool allowWhileCommand = false)
+        Guid robotId, double distanceMeters, string? reason, CancellationToken cancellationToken, bool allowWhileCommand = false,
+        double turnRadians = 0)
     {
         var robot = await LoadAsync(robotId, cancellationToken);
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
@@ -586,8 +590,16 @@ public sealed partial class RobotControlService(
                 FormattableString.Invariant($"Step back {StepBackMinMeters:F2}-{StepBackMaxMeters:F2} m."), "step_back_distance_invalid");
         }
 
-        return await SendAsync(robot, RobotCommandType.STEP_BACK, RobotCommandTypes.StepBack,
-            new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator" }, cancellationToken);
+        if (!double.IsFinite(turnRadians) || Math.Abs(turnRadians) > StepBackMaxTurnRadians)
+        {
+            throw new DomainValidationException(
+                FormattableString.Invariant($"Turn at most {StepBackMaxTurnRadians:F1} rad after stepping back."), "step_back_turn_invalid");
+        }
+
+        object payload = Math.Abs(turnRadians) < 1e-3
+            ? new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator" }
+            : new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator", turnRad = Math.Round(turnRadians, 3) };
+        return await SendAsync(robot, RobotCommandType.STEP_BACK, RobotCommandTypes.StepBack, payload, cancellationToken);
     }
 
     // ------------------------------------------------------------------ helpers

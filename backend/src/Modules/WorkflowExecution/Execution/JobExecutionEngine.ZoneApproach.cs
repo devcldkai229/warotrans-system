@@ -61,7 +61,11 @@ public sealed partial class JobExecutionEngine
             ? ms.GetDateTimeOffset()
             : null;
 
-        var busy = await ZoneBusyByAsync(job, robot, bay, zoneKey, mySince, cancellationToken);
+        // A robot already driving into the bay holds its place in the line from when its MOVE started: a robot that began
+        // waiting after that (because of it) does not overtake it. Sim V030 2026-11-29 (P4): R2 was on its way into
+        // INBOUND, R1 waited for it, then R2 was told R1 "waited first" and sent away; each waited for the other.
+        var myClaim = mySince ?? step.StartedAt;
+        var busy = await ZoneBusyByAsync(job, robot, bay, zoneKey, myClaim, cancellationToken);
         if (busy is null)
         {
             return new ZoneApproachDecision(goal, null, null, "free", null);
@@ -322,6 +326,15 @@ public sealed partial class JobExecutionEngine
             }
         }
 
+        // This robot already stands in the bay (it works its way through it: pickup A-1 then A-2): nobody else is in it
+        // (checked above), so it keeps the bay for its next stop there. A robot outside that waited for the bay "first"
+        // waits a little longer. Lab V029 2026-11-29 H2: RBT-002 picked up at A-1, was sent out of ROOM-A to EP-QUEUE-B
+        // because RBT-001 had queued for ROOM-A, met RBT-001 on its way in, STEP_BACK twice, about 3 minutes lost.
+        if (SemanticReservation.PointInRing(robot.PoseX, robot.PoseY, bay.Ring))
+        {
+            return null;
+        }
+
         var endpoints = await navigation.GetEndpointsOnMapAsync(job.MapVersionId, cancellationToken);
         var inBay = endpoints.Where(e => SemanticReservation.PointInRing(e.X, e.Y, bay.Ring)).Select(e => e.Id).ToHashSet();
         var others = await db.JobSteps.AsNoTracking()
@@ -329,7 +342,7 @@ public sealed partial class JobExecutionEngine
                         && (s.Status == JobStepStatus.EXECUTING || s.Status == JobStepStatus.WAITING)
                         && s.JobTask.JobId != job.Id
                         && s.JobTask.Job.Status == JobStatus.RUNNING)
-            .Select(s => new { s.JobTask.Job.JobNo, s.Status, s.TargetEndpointId, s.OutputValues, s.ResolvedInputs })
+            .Select(s => new { s.JobTask.Job.JobNo, s.Status, s.TargetEndpointId, s.OutputValues, s.ResolvedInputs, JobStartedAt = s.JobTask.Job.StartedAt })
             .ToListAsync(cancellationToken);
         foreach (var other in others)
         {
@@ -342,6 +355,13 @@ public sealed partial class JobExecutionEngine
             var theirZone = other.OutputValues.TryGetValue(AreaQueueZoneKey, out var z) && z.ValueKind == JsonValueKind.String ? z.GetString() : null;
             if (theirZone == zoneKey)
             {
+                // It waits because of THIS robot (it saw this one on its way in): this one does not wait for it.
+                if (other.OutputValues.TryGetValue(GoalBlockerKey, out var waitsFor) && waitsFor.ValueKind == JsonValueKind.String
+                    && waitsFor.GetGuid() == robot.Id)
+                {
+                    continue;
+                }
+
                 // First come, first served: the one that started waiting earlier goes first, decided once.
                 if (other.OutputValues.TryGetValue(AreaWaitSinceKey, out var since)
                     && (mySince is null || since.GetDateTimeOffset() < mySince))
@@ -355,6 +375,19 @@ public sealed partial class JobExecutionEngine
             if (other.Status == JobStepStatus.EXECUTING && theirZone is null
                 && other.TargetEndpointId is Guid target && inBay.Contains(target))
             {
+                // Both on their way at the same time (sim V030 P4: two trips started together from PARKING-A / -B): only
+                // the one that started later gives way, else each waited for the other.
+                // A MOVE not sent yet has no start time: it counts as the later one; equal times go by robot id, so both
+                // sides decide the same way and exactly one of them gives way.
+                // The Jobs' start times: set once, the same whichever of the two decides first (the MOVE steps' own
+                // times were still being written while the other one looked, and both gave way).
+                var mine = job.StartedAt ?? DateTimeOffset.MaxValue;
+                var theirs = other.JobStartedAt ?? DateTimeOffset.MaxValue;
+                if (mine < theirs || (mine == theirs && robot.Id.CompareTo(theirRobot ?? Guid.Empty) < 0))
+                {
+                    continue;
+                }
+
                 return ($"{other.JobNo} is on its way into {bay.Code}", theirRobot);
             }
         }

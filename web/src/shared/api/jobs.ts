@@ -247,11 +247,12 @@ export type RecoveryPhase =
   | 'AWAITING_TRANSFER'
   | 'INTERVENTION_REQUIRED'
 
-export type RecoveryAssessmentResult = 'SELF_EVACUATION_APPROVED' | 'MANUAL_RECOVERY_REQUIRED' | 'SAME_ROBOT_RECOVERABLE'
+/** One flow only (lab 2026-11-29): the robot cannot move. */
+export type RecoveryAssessmentResult = 'MANUAL_RECOVERY_REQUIRED'
 
 export type RecoveryAction =
-  | 'CLAIM' | 'RELEASE' | 'ASSIGN' | 'UNASSIGN' | 'CONFIRM' | 'ARM_BUTTON' | 'RESUME_SAME_ROBOT' | 'UNLOAD' | 'RESOLVE_MANUALLY'
-  | 'ASSESS' | 'VERIFY_LOCATION' | 'SOURCE_EVACUATE' | 'SOURCE_SECURE'
+  | 'CLAIM' | 'RELEASE' | 'ASSIGN' | 'UNASSIGN' | 'CONFIRM' | 'ARM_BUTTON' | 'UNLOAD' | 'RESOLVE_MANUALLY'
+  | 'ASSESS' | 'VERIFY_LOCATION' | 'SOURCE_CARRY'
 
 export interface RecoveryChecklistItem {
   item: string
@@ -291,7 +292,7 @@ export interface JobRecovery {
   confirmedByRobotId: string | null
   /** Null on cases opened before phases existed. */
   phase: RecoveryPhase | null
-  recoveryMode: 'SELF_EVACUATION' | 'MANUAL' | 'SAME_ROBOT' | null
+  recoveryMode: 'MANUAL' | string | null
   fault: {
     x: number | null
     y: number | null
@@ -302,7 +303,7 @@ export interface JobRecovery {
     online: boolean | null
   } | null
   assessment: {
-    result: RecoveryAssessmentResult
+    result: RecoveryAssessmentResult | string
     assessedBy: string | null
     assessedAt: string | null
     checklist: RecoveryChecklistItem[]
@@ -371,12 +372,9 @@ export function verifyRecoveryLocation(jobId: string, ref: CaseRef, where: { end
   return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/verify-location`, { ...ref, ...where })
 }
 
-export function evacuateRecoverySource(jobId: string, ref: CaseRef, endpointId?: string) {
-  return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/source-evacuate`, { ...ref, endpointId: endpointId ?? null })
-}
-
-export function secureRecoverySource(jobId: string, ref: CaseRef, note?: string) {
-  return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/source-secure`, { ...ref, note: note ?? null })
+/** Staff carried the failed robot (cargo already off) to this parking / recovery point: it localizes there. */
+export function carryRecoverySource(jobId: string, ref: CaseRef, endpointId: string, note?: string) {
+  return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/source-carried`, { ...ref, endpointId, note: note ?? null })
 }
 
 export function assignRecoveryRobot(jobId: string, ref: CaseRef, robotId: string, endpointId: string) {
@@ -404,10 +402,6 @@ export function resolveRecoveryManually(
 
 export function confirmRecoveryTransfer(jobId: string, ref: CaseRef, robotId: string, scans: RecoveryScan[], note?: string) {
   return post<JobDetailDto>(`${recoveryRoot(jobId)}/transfer-confirm`, { ...ref, robotId, scans, note: note ?? null })
-}
-
-export function resumeRecoveryOnSameRobot(jobId: string, ref: CaseRef, note?: string) {
-  return post<JobDetailDto>(`${recoveryRoot(jobId)}/resume-same-robot`, { ...ref, note: note ?? null })
 }
 
 /** FL-07: start this Job as soon as a robot is free. */

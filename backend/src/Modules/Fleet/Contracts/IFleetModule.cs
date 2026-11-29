@@ -35,6 +35,14 @@ public interface IFleetModule
     Task<IReadOnlyList<IdleRobot>> GetIdleRobotsAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<IdleRobot>>([]);
 
+    /// <summary>
+    /// Every online robot on this map whatever its status (busy, held, in maintenance, failed): where bodies stand. A free
+    /// place is free of all of them (lab 2026-11-29: RBT-001 was sent home to EP-PARKING-B, where RBT-002 stood in
+    /// maintenance after a payload recovery, and stood stuck in front of it). Default: none (test doubles).
+    /// </summary>
+    Task<IReadOnlyList<RobotSnapshot>> GetRobotsOnMapAsync(Guid mapVersionId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<RobotSnapshot>>([]);
+
     /// <summary>BOTH-01: the robot's most recent command, whatever its kind. Null when it has none.</summary>
     Task<RobotCommandSummary?> GetLatestCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
         Task.FromResult<RobotCommandSummary?>(null);
@@ -91,6 +99,13 @@ public interface IFleetModule
     Task<bool> CancelNavigationAsync(Guid robotId, Guid navigateCommandId, CancellationToken cancellationToken = default);
 
     /// <summary>STEP_BACK the robot straight back this far (traffic grants it). Null when it was not sent.</summary>
+    /// <summary>
+    /// STEP_BACK that also turns in place by <paramref name="turnRadians"/> (+ = left) once backed off, away from the robot
+    /// it parts from (lab 2026-11-29: a straight reverse put the pair back on the same line). Default: no turn.
+    /// </summary>
+    Task<Guid?> StepBackAndTurnAsync(Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default) =>
+        StepBackAsync(robotId, distanceMeters, reason, cancellationToken);
+
     Task<Guid?> StepBackAsync(Guid robotId, double distanceMeters, string reason, CancellationToken cancellationToken = default) =>
         Task.FromResult<Guid?>(null);
 
@@ -106,6 +121,13 @@ public interface IFleetModule
 
     /// <summary>Releases the motion hold. Returns the command id, or null when the robot is offline.</summary>
     Task<Guid?> ResumeRobotAsync(Guid robotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// People put the robot on this endpoint by hand: it sets its pose estimate there (LOCALIZE), so traffic sees its body
+    /// at the new place. Returns the command id; null when it could not be sent (offline, no localize support).
+    /// </summary>
+    Task<Guid?> LocalizeRobotAtEndpointAsync(Guid robotId, Guid endpointId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Guid?>(null);
 
     /// <summary>
     /// Emergency stop: every command of the robot still open (sent, acknowledged, running) except <paramref name="keep"/>

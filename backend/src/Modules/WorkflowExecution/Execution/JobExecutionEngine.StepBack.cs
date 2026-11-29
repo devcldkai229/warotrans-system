@@ -25,6 +25,25 @@ public sealed partial class JobExecutionEngine
     /// <summary>How far a robot steps back.</summary>
     public const double StepBackMeters = 0.30;
 
+    /// <summary>Set on that MOVE: the turn (rad, + = left) after backing off, away from the other robot.</summary>
+    public const string StepBackTurnKey = "stepBackTurnRad";
+
+    /// <summary>How far a robot turns away after stepping back (about 35 degrees).</summary>
+    public const double StepBackTurnRadians = 0.6;
+
+    /// <summary>
+    /// The turn after a step back (+ = left): away from the other robot, so the next plan leaves the line the two met on
+    /// (lab 2026-11-29: RBT-001 backed straight off, again and again, and drove straight back at RBT-002). The other robot
+    /// on the left: turn right; on the right or straight ahead: turn left.
+    /// </summary>
+    public static double StepBackTurn(double x, double y, double yaw, double otherX, double otherY)
+    {
+        var cross = Math.Cos(yaw) * (otherY - y) - Math.Sin(yaw) * (otherX - x);
+        var distance = Math.Sqrt(Math.Pow(otherX - x, 2) + Math.Pow(otherY - y, 2));
+        // Nearly head-on (within ~6 degrees of the heading): left, the side people keep to in the lab.
+        return distance > 1e-6 && cross / distance > 0.1 ? -StepBackTurnRadians : StepBackTurnRadians;
+    }
+
     /// <summary>Centre to centre: closer than this, a deadlocked pair is parted by a step back first.</summary>
     public const double StepBackTriggerMeters = 0.80;
 
@@ -156,6 +175,7 @@ public sealed partial class JobExecutionEngine
                 [RetreatFromStepKey] = JsonSerializer.SerializeToElement(winnerStepId),
                 [RetreatFromRobotKey] = JsonSerializer.SerializeToElement(winnerId),
                 [StepBackKey] = JsonSerializer.SerializeToElement(StepBackMeters),
+                [StepBackTurnKey] = JsonSerializer.SerializeToElement(StepBackTurn(robot.PoseX, robot.PoseY, robot.PoseYaw, winner.PoseX, winner.PoseY)),
                 [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1)),
                 ["waitingFor"] = JsonSerializer.SerializeToElement($"area_queue:{DeadlockRetreatZone} (stepping back from {winner.Code})")
             };
@@ -196,6 +216,7 @@ public sealed partial class JobExecutionEngine
         bool? Done()
         {
             outputs.Remove(StepBackKey);
+            outputs.Remove(StepBackTurnKey);
             outputs.Remove(StepBackCommandKey);
             outputs.Remove(StepBackSinceKey);
             step.OutputValues = outputs;
@@ -223,7 +244,8 @@ public sealed partial class JobExecutionEngine
         }
 
         var meters = outputs.TryGetValue(StepBackKey, out var m) && m.ValueKind == JsonValueKind.Number ? m.GetDouble() : StepBackMeters;
-        var id = await fleet.StepBackAsync(robotId, meters, "deadlock", cancellationToken);
+        var turn = outputs.TryGetValue(StepBackTurnKey, out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : 0.0;
+        var id = await fleet.StepBackAndTurnAsync(robotId, meters, turn, "deadlock", cancellationToken);
         if (id is not { } sent)
         {
             logger.LogWarning("Job {JobNo} {StepKey}: STEP_BACK could not be sent; the robot waits where it is", job.JobNo, stepKey);

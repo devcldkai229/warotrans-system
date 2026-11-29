@@ -368,6 +368,24 @@ public sealed partial class JobExecutionEngine(
 
         foreach (var (task, step) in OrderedSteps(job).Where(x => x.Step.Status is JobStepStatus.FAILED or JobStepStatus.CANCELLED))
         {
+            // A payload-recovery drive (the failed robot to safety, a rescue robot to the cargo) is one-off: once called
+            // back, replaced or done with, it is never driven again by a resume. Lab 2026-11-29: the rescue robot was
+            // sent again (its first drive CANCELLED); Resume after the transfer re-opened that drive and the Job paused
+            // at once with current_movement_unresolved.
+            if (IsRecoveryTask(task))
+            {
+                step.Status = JobStepStatus.SKIPPED;
+                step.CompletedAt ??= now;
+                if (task.JobSteps.All(s => s.Status is JobStepStatus.COMPLETED or JobStepStatus.SKIPPED))
+                {
+                    task.Status = JobTaskStatus.SKIPPED;
+                    task.CompletedAt ??= now;
+                    task.FailureCode = null;
+                }
+
+                continue;
+            }
+
             ReopenStep(job, task, step, workflowSteps[step.WorkflowStepId].StepKey, now);
         }
 
@@ -1059,7 +1077,7 @@ public sealed partial class JobExecutionEngine(
 
         if (robotId == recovery.FromRobotId)
         {
-            throw new DomainValidationException("That is the robot that failed. Use resume on the same robot instead.", "recovery_same_robot");
+            throw new DomainValidationException("That is the robot that failed: send another robot.", "recovery_same_robot");
         }
 
         // The second robot comes only once a technician secured the failed one (cases opened before phases: as before).
@@ -1077,7 +1095,11 @@ public sealed partial class JobExecutionEngine(
         var robot = await fleet.GetRobotAsync(robotId, cancellationToken)
             ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
         var busy = await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken);
-        EnsureRobotCanTakeJob(robot, job, busy);
+        // FL-08: a robot only on its way to parking takes the rescue like any Job (lab 2026-11-29: RBT-001, sent home after
+        // being called back, was refused "not available EXECUTING" until it stood at PARKING-A). StartMoveAsync waits for
+        // its return to end before the recovery NAVIGATE goes out.
+        var returningToPark = (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(robot.Id);
+        EnsureRobotCanTakeJob(robot, job, busy, returningToPark);
         EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
         await EnsureRecoveryRobotReadyAsync(job, robot, busy, strict: access is not null, cancellationToken);
         var pose = await navigation.GetEndpointPoseAsync(endpointId, cancellationToken);
@@ -1125,6 +1147,7 @@ public sealed partial class JobExecutionEngine(
         };
         task.JobSteps.Add(step);
         db.JobTasks.Add(task);
+        RescuersCalledBack.TryRemove(robotId, out _);
         recovery.Status = JobRecoveryStatuses.TargetAssigned;
         recovery.ToRobotId = robotId;
         recovery.RecoveryEndpointId = endpointId;
@@ -1185,6 +1208,10 @@ public sealed partial class JobExecutionEngine(
             throw new ConflictException("Review the transfer in progress before calling the robot back.", "recovery_button_armed");
 
         await EndRecoveryMoveAsync(job, recovery, cancellationToken);
+        // Called back, it stops where it is for a while instead of heading home at once: staff usually send it again,
+        // to another point (lab 2026-11-29: RBT-001 went home, to the parking place the failed robot stood on).
+        if (recovery.ToRobotId is { } calledBack)
+            RescuersCalledBack[calledBack] = DateTimeOffset.UtcNow.AddSeconds(RescuerCalledBackHoldSeconds);
         recovery.Status = JobRecoveryStatuses.Open;
         recovery.ToRobotId = null;
         recovery.RecoveryEndpointId = null;
@@ -1296,45 +1323,6 @@ public sealed partial class JobExecutionEngine(
         _pendingEvents.Add(new JobStatusChanged(job.Id, job.JobNo, job.Status.ToString(), target, job.FailureCode));
         await SaveAndPublishAsync(cancellationToken, transaction);
         return recovery;
-    }
-
-    /// <summary>The failed robot came back and can still carry the cargo: same Job, same robot. Normal resume checks apply.</summary>
-    public async Task<Job> ResumeRecoveryOnSameRobotAsync(
-        Guid jobId, Guid confirmedBy, string? note, CancellationToken cancellationToken = default, RecoveryCaseAccess? access = null)
-    {
-        await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
-        var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
-        EnsureRecoveryOwner(recovery, access);
-        if (access is not null) await EnsureRecoveryRequestsActiveAsync(job, cancellationToken);
-        if (recovery.Status != JobRecoveryStatuses.Open)
-        {
-            throw new ConflictException("Another robot is on its way; call it back first.", "recovery_target_assigned");
-        }
-
-        // The robot that failed goes on only after a technician judged it repaired (cases opened before phases: as before).
-        if (RecoveryRequiresSourceSecured && recovery.Phase is not null
-            && recovery.AssessmentResult != RecoveryAssessmentResults.SameRobotRecoverable)
-        {
-            throw new ConflictException("A technician has to judge the robot repaired before it goes on.", "recovery_assessment_required");
-        }
-
-        var robotId = recovery.FromRobotId
-            ?? throw new ConflictException("This Job had no robot to go back to.", "recovery_no_robot");
-        var robot = await fleet.GetRobotAsync(robotId, cancellationToken)
-            ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
-        EnsureRobotCanTakeJob(robot, job, await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken));
-        EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
-
-        var now = DateTimeOffset.UtcNow;
-        job.Status = JobStatus.PAUSED;
-        recovery.Status = JobRecoveryStatuses.ResumedSameRobot;
-        recovery.ConfirmedBy = confirmedBy;
-        recovery.ConfirmedAt = now;
-        recovery.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
-        recovery.ResolvedAt = now;
-        recovery.Version++;
-        await SaveAndPublishAsync(cancellationToken, transaction);
-        return await ResumeAsync(jobId, robotId, cancellationToken);
     }
 
     // ------------------------------------------------------------------ claims (WH-03)
@@ -1944,19 +1932,26 @@ public sealed partial class JobExecutionEngine(
     public const double RetreatArrivalToleranceMeters = 0.35;
 
     /// <summary>A wait-for cycle this old is broken: one of the two robots backs off.</summary>
-    public const double DeadlockAfterSeconds = 5;
+    public const double DeadlockAfterSeconds = 2; // lab 2026-11-29: give way faster (was 5)
 
     /// <summary>How long a robot that backed off waits at the retreat point before it drives to its goal again.</summary>
-    public const double DeadlockHoldSeconds = 8;
+    public const double DeadlockHoldSeconds = 4; // was 8
 
     /// <summary>A robot that backed off is not chosen again for this long.</summary>
-    public const double DeadlockCooldownSeconds = 30;
+    public const double DeadlockCooldownSeconds = 12; // was 30
 
     private static readonly Dictionary<Guid, DateTimeOffset> DeadlockSince = [];
     private static readonly Dictionary<Guid, DateTimeOffset> LastRetreat = [];
 
     /// <summary>Who backed off last for a pair of robots: if they lock again soon after, the other one backs off.</summary>
     private static readonly Dictionary<(Guid, Guid), (Guid Loser, DateTimeOffset At)> LastLoserOfPair = [];
+
+    /// <summary>
+    /// When a pair was last parted by a STEP_BACK (robot that stepped back). Locked again soon after: a step back does
+    /// not part them; the same robot then backs off to a place clear of the other one instead of the two taking turns
+    /// stepping back (sim V030 2026-11-29, P4: 15 minutes of R1 / R2 alternate 0.3 m step backs in the parking column).
+    /// </summary>
+    private static readonly Dictionary<(Guid, Guid), (Guid Backer, DateTimeOffset At)> LastStepBackOfPair = [];
 
     /// <summary>How often a pair locked again after a back-off, since when (within <see cref="DeadlockSwapWithinSeconds"/>).</summary>
     private static readonly Dictionary<(Guid, Guid), (int Count, DateTimeOffset Since)> PairRelocks = [];
@@ -2145,9 +2140,22 @@ public sealed partial class JobExecutionEngine(
                         }
                     }
 
+                    // Zones: the idle robot gives way first (another free parking / queue point, a way clear of the
+                    // other robot's zones); the robot with work backs off only when there is none (sim V030 K6).
+                    if (await RerouteIdleRobotAsync(idleId, working, cancellationToken))
+                    {
+                        lock (DeadlockSince)
+                        {
+                            DeadlockSince.Remove(robotId);
+                        }
+
+                        retreats++;
+                        continue;
+                    }
+
                     // Zone chain / Zones: never to a free-floor spot (a spot knows no zones; sim V029 2026-11-29 sent a robot
-                    // into EAST-S, the way the other robot needed out of PARKING-B).
-                    if (await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, Guid.Empty, null,
+                    // into EAST-S, the way the other robot needed out of PARKING-B). A recovery drive never backs off.
+                    if (!working.Recovery && await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, Guid.Empty, null,
                             cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true))
                     {
                         lock (DeadlockSince)
@@ -2185,16 +2193,43 @@ public sealed partial class JobExecutionEngine(
                     ? (mine.Value.Cargo ? theirs.Value : mine.Value)
                     : (mine.Value.StartedAt >= theirs.Value.StartedAt ? mine.Value : theirs.Value);
             var pair = robotId.CompareTo(partnerId) < 0 ? (robotId, partnerId) : (partnerId, robotId);
+            (Guid Backer, DateTimeOffset At) steppedBack = default;
+            bool afterStepBack;
+            lock (DeadlockSince)
+            {
+                afterStepBack = LastStepBackOfPair.TryGetValue(pair, out steppedBack)
+                                && (now - steppedBack.At).TotalSeconds < DeadlockSwapWithinSeconds;
+            }
+
+            if (afterStepBack)
+            {
+                // The robot that stepped back backs off properly now (no turn-taking).
+                loser = steppedBack.Backer == robotId ? mine.Value : theirs.Value;
+            }
+
             lock (DeadlockSince)
             {
                 // Locked again soon after one of them backed off: that retreat did not free them, so the other backs off
                 // (never a robot that stands at its own stop).
-                if (mineAtGoal == theirsAtGoal
+                if (!afterStepBack && mineAtGoal == theirsAtGoal
                     && LastLoserOfPair.TryGetValue(pair, out var previous) && previous.Loser == loser.RobotId
                     && (now - previous.At).TotalSeconds < DeadlockSwapWithinSeconds)
                 {
                     loser = loser.RobotId == robotId ? theirs.Value : mine.Value;
                 }
+            }
+
+            // A payload-recovery drive never backs off (its robot failed, or it goes for that cargo): the other one does,
+            // with a proper retreat (no straight step back into the recovery robot's way). Two recovery drives: people decide.
+            var recoveryPair = mine.Value.Recovery || theirs.Value.Recovery;
+            if (mine.Value.Recovery && theirs.Value.Recovery)
+            {
+                continue;
+            }
+
+            if (recoveryPair)
+            {
+                loser = mine.Value.Recovery ? theirs.Value : mine.Value;
             }
 
             var winnerId = loser.RobotId == robotId ? partnerId : robotId;
@@ -2208,7 +2243,7 @@ public sealed partial class JobExecutionEngine(
 
             var winnerMove = loser.RobotId == robotId ? theirs.Value : mine.Value;
             // Zones traffic: standing too close to drive past or turn away, one of them backs straight off first.
-            if (trafficOptions?.Value.ZonesOnlyRequested == true
+            if (trafficOptions?.Value.ZonesOnlyRequested == true && !afterStepBack && !recoveryPair
                 && await StepBackChoiceAsync(loser, winnerMove, cancellationToken) is { } backer)
             {
                 var other = backer.RobotId == loser.RobotId ? winnerMove : loser;
@@ -2225,6 +2260,7 @@ public sealed partial class JobExecutionEngine(
                     {
                         LastRetreat[backer.RobotId] = now;
                         LastLoserOfPair[pair] = (backer.RobotId, now);
+                        LastStepBackOfPair[pair] = (backer.RobotId, now);
                         DeadlockSince.Remove(robotId);
                     }
 
@@ -2319,7 +2355,10 @@ public sealed partial class JobExecutionEngine(
         }
     }
 
-    private readonly record struct OpenMove(Guid RobotId, Guid JobId, Guid StepId, DateTimeOffset StartedAt, bool Cargo, Guid? Target, bool Retreating = false);
+    /// <param name="Recovery">A payload-recovery drive (the failed robot evacuating with its cargo, or the second robot going
+    /// for it) of a RECOVERY_REQUIRED Job: it never backs off, the other robot of a deadlock does.</param>
+    private readonly record struct OpenMove(
+        Guid RobotId, Guid JobId, Guid StepId, DateTimeOffset StartedAt, bool Cargo, Guid? Target, bool Retreating = false, bool Recovery = false);
 
     /// <summary>The robot stands within <see cref="AtOwnGoalMeters"/> of the target of its open MOVE.</summary>
     private async Task<bool> AtOwnGoalAsync(OpenMove move, CancellationToken cancellationToken)
@@ -2337,14 +2376,23 @@ public sealed partial class JobExecutionEngine(
     /// <summary>The robot's MOVE that has a NAVIGATE out, if any.</summary>
     private async Task<OpenMove?> OpenMoveAsync(Guid robotId, CancellationToken cancellationToken)
     {
+        // Lab 2026-11-29 (real V030): a failed robot evacuating with its cargo (RECOVERY_REQUIRED Job, RECOVERY task) and a
+        // robot with work waited for each other for minutes: only RUNNING Jobs were looked at, so nothing broke the deadlock.
         var steps = await db.JobSteps.AsNoTracking()
             .Where(s => s.StepType == StepType.MOVE && s.Status == JobStepStatus.EXECUTING
-                        && s.JobTask.Job.Status == JobStatus.RUNNING)
-            .Select(s => new { s.Id, s.JobTask.JobId, s.StartedAt, s.ResolvedInputs, s.OutputValues, s.TargetEndpointId })
+                        && (s.JobTask.Job.Status == JobStatus.RUNNING || s.JobTask.Job.Status == JobStatus.RECOVERY_REQUIRED))
+            .Select(s => new
+            {
+                s.Id, s.JobTask.JobId, s.StartedAt, s.ResolvedInputs, s.OutputValues, s.TargetEndpointId,
+                JobStatus = s.JobTask.Job.Status, s.JobTask.ContextValues
+            })
             .ToListAsync(cancellationToken);
         var step = steps.FirstOrDefault(s =>
             s.ResolvedInputs.TryGetValue("robotId", out var r) && r.ValueKind == JsonValueKind.String && r.GetGuid() == robotId
-            && s.OutputValues.ContainsKey(RobotCommandIdKey));
+            && s.OutputValues.ContainsKey(RobotCommandIdKey)
+            && (s.JobStatus == JobStatus.RUNNING
+                || (s.ContextValues.TryGetValue("executionScope", out var scope) && scope.ValueKind == JsonValueKind.String
+                    && scope.GetString() == "RECOVERY")));
         if (step is null)
         {
             return null;
@@ -2355,7 +2403,11 @@ public sealed partial class JobExecutionEngine(
                          && z.GetString() == DeadlockRetreatZone;
         var cargo = await db.JobContainers.AsNoTracking()
             .AnyAsync(c => c.JobId == step.JobId && c.Status == JobContainerStatus.ONBOARD, cancellationToken);
-        return new OpenMove(robotId, step.JobId, step.Id, step.StartedAt ?? DateTimeOffset.MinValue, cargo, step.TargetEndpointId, retreating);
+        var recovery = step.JobStatus == JobStatus.RECOVERY_REQUIRED;
+        cargo |= recovery && await db.JobRecoveryCases.AsNoTracking()
+            .AnyAsync(c => c.JobId == step.JobId && c.ResolvedAt == null && c.FromRobotId == robotId, cancellationToken);
+        return new OpenMove(robotId, step.JobId, step.Id, step.StartedAt ?? DateTimeOffset.MinValue, cargo, step.TargetEndpointId,
+            retreating, recovery);
     }
 
     /// <summary>
@@ -2924,6 +2976,11 @@ public sealed partial class JobExecutionEngine(
                         queueSince = zoneApproach.Since;
                         if (queueZone is not null)
                         {
+                            if (zoneApproach.BlockedBy is { } waitsFor)
+                            {
+                                step.OutputValues[GoalBlockerKey] = JsonSerializer.SerializeToElement(waitsFor);
+                            }
+
                             logger.LogInformation("Job {JobNo} {StepKey}: {Zone} is busy ({Reason}); the robot goes to {Queue} to wait",
                                 job.JobNo, stepKey, queueZone, zoneApproach.Reason, driveTo.Code);
                         }

@@ -157,6 +157,27 @@ public class ZonesOnlyTrafficTests
         Assert.True(s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((0.9, 0.0), (0.0, 0.0)))).Granted);
     }
 
+    [Fact]
+    public void A_robot_finishing_into_its_own_bay_is_not_held_back_by_a_robot_queued_for_a_zone_it_stands_in()
+    {
+        // Lab V030 2026-11-29: RBT-002 stood 7 cm short of PARKING-A with its body still in EAST-N; RBT-001 had queued
+        // for EAST-N, so RBT-002 was told to wait for RBT-001 and neither moved.
+        var s = NewState();
+        s.MarkOnline(_r1, 3.15, 0.0, localizationOk: true); // in BAY-E, body reaching into SPINE
+        Assert.Contains(s.Snapshot().Resources, r => r.ResourceId == "zone:SPINE" && r.Holders.Contains(_r1));
+
+        // R2 comes along the corridor and is queued for it.
+        s.MarkOnline(_r2, 0.75, 0.0, localizationOk: true);
+        var g2 = s.AcquireSemanticPlan(Plan(_r2, _cmd2, 1, Path((0.75, 0), (2.9, 0))));
+        Assert.DoesNotContain("zone:SPINE", g2.Authority?.ResourceIds ?? []);
+        Assert.Contains(s.Snapshot().Resources, r => r.ResourceId == "zone:SPINE" && r.Waiters.Contains(_r2));
+
+        // R1 drives the last bit into its bay (away from the corridor): granted, no wait for R2.
+        var g1 = s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((3.15, 0.0), (3.6, 0.0))));
+        Assert.True(g1.Granted, $"{g1.Reason}");
+        Assert.Equal(TrafficWaitingReason.None, View(s, _r1).WaitingReason);
+    }
+
     // ---- lab 2026-11-28: body rectangle, just-in-time zones, corridors in one piece, per-robot body ----
 
     private static readonly ImmutableArray<TrafficZone> TwoLanes =

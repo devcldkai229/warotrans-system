@@ -882,6 +882,14 @@ public sealed class TrafficState
         var own = FindWaiter(robotId);
         var ownPriority = own is null ? requestPriority : EffectivePriority(own);
         var ownSeq = own?.EnqueueSeq ?? long.MaxValue;
+        // Zones its body stands in right now (the standing hold may have been trimmed just before this check).
+        HashSet<string>? bodyNow = null;
+        if (_semantic is { UsesZonesOnly: true } && _robots.TryGetValue(robotId, out var me) && me.X is double mx && me.Y is double my)
+        {
+            bodyNow = BodyZonesNow(me, mx, my, Math.Max(0, _options.LocalizationMarginMeters))
+                .Select(TrafficZones.ResourceIdOf).ToHashSet(StringComparer.Ordinal);
+        }
+
         foreach (var rid in resources)
         {
             // Only single-occupancy zones keep their queue order. A waiter is queued on every cell of its whole horizon;
@@ -889,6 +897,16 @@ public sealed class TrafficState
             // made-up wait-for edges ended in DEADLOCK_RISK and needless retreats (MAP-ONE-V013, 2026-11-22).
             if (!rid.StartsWith("zone:", StringComparison.Ordinal) || !_queues.TryGetValue(rid, out var q)
                 || (_semantic is { UsesZonesOnly: true } && !_semantic.IsConflictResource(rid)))
+            {
+                continue;
+            }
+
+            // A zone this robot already holds (it stands in it): a robot queued for that zone waits for THIS one to
+            // leave it, never the other way round. Lab V030 2026-11-29: RBT-002 stood 7 cm short of PARKING-A, its body
+            // still in ZONE-EAST-N; RBT-001 had queued for EAST-N, so RBT-002 was told to wait for RBT-001 and neither
+            // moved (the only way to free EAST-N was RBT-002 finishing those 7 cm).
+            if (_semantic is { UsesZonesOnly: true }
+                && ((_holders.TryGetValue(rid, out var holding) && holding.Contains(robotId)) || bodyNow?.Contains(rid) == true))
             {
                 continue;
             }
@@ -3139,8 +3157,12 @@ public sealed class TrafficState
             // Zone chain: the zone it stands in is taken while it is there, held or not (quarantined, never seeded).
             if (_semantic.UsesZonesOnly)
             {
+                // Its real body (+2 cm, as when it takes zones standing), not the 5 cm localization margin: a robot whose
+                // nose only comes near the edge of a zone does not block it. Lab V030 2026-11-29: RBT-001 waiting in the
+                // corridor reached ZONE-EAST-N by its margin only, and RBT-002 standing 7 cm short of PARKING-A in EAST-N
+                // was never let finish (both stood still); sim S2: the same between ROOM-B and LANE-DOWN.
                 foreach (var code in other.LocalizationOk
-                             ? BodyZonesNow(other, ox, oy, Math.Max(0, _options.LocalizationMarginMeters))
+                             ? BodyZonesNow(other, ox, oy, SemanticReservation.StandingZoneMarginMeters)
                              : SemanticReservation.BodyZoneCodes(PolicyFor(other), ox, oy, PolicyFor(other).FootprintRadiusMeters + Math.Max(0, _options.LocalizationMarginMeters)))
                 {
                     body.Add(TrafficZones.ResourceIdOf(code));
@@ -3310,11 +3332,18 @@ public sealed class TrafficState
             var d0 = D((poses[0].X, poses[0].Y));
             var traveled = 0.0;
             var away = samples.Count > 1;
+            // A short last bit (into a slot a few cm away) cannot get 10 cm farther: it only must not come closer.
+            var total = 0.0;
+            for (var i = 1; i < samples.Count; i++)
+            {
+                total += Math.Sqrt(Math.Pow(samples[i].X - samples[i - 1].X, 2) + Math.Pow(samples[i].Y - samples[i - 1].Y, 2));
+            }
+
             for (var i = 1; i < samples.Count && away; i++)
             {
                 traveled += Math.Sqrt(Math.Pow(samples[i].X - samples[i - 1].X, 2) + Math.Pow(samples[i].Y - samples[i - 1].Y, 2));
                 var d = D(samples[i]);
-                if (d < d0 - 0.03 || (traveled >= 0.5 && d < d0 + 0.10))
+                if (d < d0 - 0.03 || (total >= 0.5 && traveled >= 0.5 && d < d0 + 0.10))
                 {
                     away = false;
                 }

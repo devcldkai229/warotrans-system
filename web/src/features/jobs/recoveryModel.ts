@@ -1,12 +1,12 @@
-import type { JobRecovery, RecoveryAction, RecoveryChecklistItem, RecoveryContainer, RecoveryPhase, RecoveryScan } from '@/shared/api/jobs'
+import type { JobDetailDto, JobRecovery, RecoveryAction, RecoveryContainer, RecoveryPhase, RecoveryScan } from '@/shared/api/jobs'
 import { msg, t } from '@/shared/i18n'
 import type { Tone } from '@/shared/ui/statusTones'
 
 export const PHASE_LABEL: Record<RecoveryPhase, string> = {
   ASSESSMENT_REQUIRED: msg('Waiting for a technician'),
-  ASSESSED: msg('Assessed'),
+  ASSESSED: msg('Unload and carry the robot away'),
   SOURCE_REPOSITIONING: msg('Failed robot moving to a recovery point'),
-  SOURCE_SECURED: msg('Failed robot secured'),
+  SOURCE_SECURED: msg('Failed robot carried away'),
   TARGET_EN_ROUTE: msg('Second robot on its way'),
   AWAITING_TRANSFER: msg('Ready for the transfer'),
   INTERVENTION_REQUIRED: msg('A person has to decide'),
@@ -22,11 +22,15 @@ export const PHASE_TONE: Record<RecoveryPhase, Tone> = {
   INTERVENTION_REQUIRED: 'red',
 }
 
-export const RESULT_LABEL: Record<string, string> = {
-  SELF_EVACUATION_APPROVED: msg('Safe to drive itself to a recovery point'),
-  MANUAL_RECOVERY_REQUIRED: msg('Must not move by itself (manual recovery)'),
-  SAME_ROBOT_RECOVERABLE: msg('Repaired: the same robot goes on'),
-}
+/** What a technician may tick as broken when confirming the robot cannot move (kept on the case and its ticket). */
+export const BROKEN_PARTS: string[] = [
+  msg('Motor or driver'),
+  msg('Wheels or encoders'),
+  msg('Lidar or safety sensors'),
+  msg('Computer or connection'),
+  msg('Battery or power'),
+  msg('Frame or lift'),
+]
 
 export const HOLDER_LABEL: Record<string, string> = {
   ROBOT: msg('On a robot'),
@@ -37,19 +41,26 @@ export const HOLDER_LABEL: Record<string, string> = {
 
 /** Why an action or a place cannot be used, in words; a code this list does not know is shown readable. */
 const REASONS: Record<string, string> = {
-  recovery_claim_required: msg('Claim the case first'),
+  recovery_claim_required: msg('Take on the case first (step 2)'),
   recovery_claimed: msg('Someone else claimed this case'),
-  recovery_source_not_secured: msg('A technician has to secure the failed robot first'),
-  recovery_assessment_required: msg('A technician has to assess the robot first'),
+  recovery_source_not_secured: msg('Carry the failed robot to a parking place first (step 4)'),
+  recovery_assessment_required: msg('A technician has to confirm the robot cannot move first (step 1)'),
+  recovery_assessed: msg('Already confirmed'),
   recovery_target_assigned: msg('A second robot is already on its way'),
   recovery_no_target: msg('Send a second robot first'),
   recovery_robot_not_arrived: msg('The second robot has not arrived yet'),
-  recovery_motion_not_approved: msg('Self-evacuation was not approved'),
   recovery_source_busy: msg('The failed robot is moving or already secured'),
-  recovery_source_not_arrived: msg('The failed robot has not reached its recovery point'),
   recovery_source_secured: msg('Already secured'),
   recovery_not_open: msg('The case is not open'),
   recovery_nothing_on_robot: msg('Nothing left on the failed robot'),
+  recovery_cargo_still_on_robot: msg('Take the cargo off the robot first (step 3)'),
+  robot_not_available: msg('busy or not available'),
+  robot_telemetry_stale: msg('no fresh position'),
+  container_limit_exceeded: msg('cannot carry all containers'),
+  battery_low: msg('battery low'),
+  robot_offline: msg('offline'),
+  robot_not_localized: msg('position not known'),
+  map_mismatch: msg('on another map'),
   job_not_in_recovery: msg('The Job is not in recovery'),
   recovery_request_inactive: msg('The transport request is no longer active'),
   forbidden: msg('You do not have the right for this'),
@@ -71,30 +82,41 @@ export function actionState(recovery: JobRecovery | null | undefined, action: Re
   return { allowed: entry.allowed, reason: entry.allowed ? null : (entry.reason ?? null) }
 }
 
-/** The steps a recovery goes through, and how far this one is: done, current or to come. */
-export function recoverySteps(recovery: JobRecovery): { label: string; state: 'done' | 'current' | 'todo' }[] {
-  const order: RecoveryPhase[] = ['ASSESSMENT_REQUIRED', 'ASSESSED', 'SOURCE_SECURED', 'TARGET_EN_ROUTE', 'AWAITING_TRANSFER']
-  const labels = [t('Assess'), t('Evacuate / locate'), t('Secure'), t('Second robot'), t('Transfer')]
-  const resolved = recovery.resolvedAt !== null
-  const phase: RecoveryPhase = recovery.phase === 'SOURCE_REPOSITIONING' ? 'ASSESSED'
-    : recovery.phase === 'INTERVENTION_REQUIRED' ? (recovery.sourceSecuredAt ? 'TARGET_EN_ROUTE' : 'ASSESSED')
-    : (recovery.phase ?? 'SOURCE_SECURED')
-  const at = order.indexOf(phase)
-  return labels.map((label, i) => ({ label, state: resolved || i < at ? 'done' : i === at ? 'current' : 'todo' }))
-}
+export type RecoveryStepKey = 'ASSESS' | 'CLAIM' | 'UNLOAD' | 'CARRY' | 'SEND' | 'LOAD' | 'RESUME'
 
-/** The checklist a technician starts from; every item must pass before the robot may move again. */
-export function defaultRecoveryChecklist(): RecoveryChecklistItem[] {
-  return [
-    t('Motor and driver stop safely'),
-    t('Encoders / odometry trusted'),
-    t('Lidar and safety sensors work'),
-    t('Pose is right on the map'),
-    t('Connection is stable'),
-    t('Cargo sits firmly'),
-    t('STOP, collision monitor and watchdog active'),
-    t('Battery enough for the way'),
-  ].map((item) => ({ item, ok: false }))
+/** What each step's own action is called, for lists (the recovery inbox's "your turn"). */
+export const ACTION_LABEL: Partial<Record<RecoveryAction, string>> = {
+  ASSESS: msg('Confirm the robot cannot move'),
+  CLAIM: msg('Take on the case'),
+  UNLOAD: msg('Take the cargo off the failed robot'),
+  SOURCE_CARRY: msg('Carry the robot to a parking place'),
+  ASSIGN: msg('Send a second robot'),
+  CONFIRM: msg('Load the cargo onto the second robot'),
+}
+export type StepState = 'done' | 'current' | 'todo'
+
+/**
+ * The one flow (robot broken for good) and how far this case is: every step done or not from the case itself; the first
+ * one not done is the current one.
+ */
+export function recoverySteps(recovery: JobRecovery, job?: Pick<JobDetailDto, 'status'>): { key: RecoveryStepKey; state: StepState }[] {
+  const transferred = recovery.status === 'TRANSFERRED'
+  const closed = recovery.resolvedAt !== null
+  const release = actionState(recovery, 'RELEASE')
+  const mine = release.allowed || release.reason === 'recovery_target_assigned'
+  const onFailed = (recovery.containers ?? []).some((c) => c.holderType === 'ROBOT' && c.holderId === recovery.fromRobotId)
+  const done: Record<RecoveryStepKey, boolean> = {
+    ASSESS: closed || recovery.assessment !== null || recovery.phase === null,
+    CLAIM: closed || mine,
+    UNLOAD: closed || !onFailed,
+    CARRY: closed || recovery.sourceSecuredAt !== null,
+    SEND: closed || (recovery.toRobotId !== null && recovery.robotArrived),
+    LOAD: transferred,
+    RESUME: transferred && (job?.status === 'RUNNING' || job?.status === 'COMPLETED'),
+  }
+  const order: RecoveryStepKey[] = ['ASSESS', 'CLAIM', 'UNLOAD', 'CARRY', 'SEND', 'LOAD', 'RESUME']
+  const current = order.find((key) => !done[key])
+  return order.map((key) => ({ key, state: done[key] ? 'done' : key === current ? 'current' : 'todo' }))
 }
 
 /** A typed or scanned label → the container it belongs to (case-insensitive), or null. */
