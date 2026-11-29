@@ -46,6 +46,7 @@ import { worldToPixel, type PixelCoord, type WorldCoord } from '@/shared/map/map
 import { WorkflowEditor } from '@/features/workflows/workflow-editor-page'
 import { EndpointStorageField } from './EndpointStorageField'
 import { HeadingDial } from './HeadingDial'
+import { endpointHasHeading } from '@/shared/map/endpointHeading'
 import { EDGE_TEMPLATES, ENDPOINT_TEMPLATES, ZONE_TEMPLATES } from './constants'
 import { EndpointGroupsPanel } from './editor/EndpointGroupsPanel'
 import { PublishMapDialog } from './PublishMapDialog'
@@ -1188,11 +1189,13 @@ export function MapEditorPage() {
                   }}
                 />
               </label>
-              <HeadingDial
-                variant="panel"
-                yaw={mode.yawDeg}
-                onChange={(yaw) => setMode({ ...mode, yawDeg: yaw })}
-              />
+              {endpointHasHeading(mode.endpointType) ? (
+                <HeadingDial
+                  variant="panel"
+                  yaw={mode.yawDeg}
+                  onChange={(yaw) => setMode({ ...mode, yawDeg: yaw })}
+                />
+              ) : null}
               <select
                 className={controlClass('sm')}
                 value={mode.endpointType}
@@ -1328,6 +1331,8 @@ export function MapEditorPage() {
                 />
               </Field>
             </FieldRow>
+            {/* Heading only for parking, charger and queue points (2026-11-29); the rest is position only. */}
+            {endpointHasHeading(epDraft.endpointType) ? (<>
             <Field label={t('Yaw ({value}° → rad)', { value: radToDeg(epDraft.yaw ?? 0).toFixed(1) })}>
               <input
                 className={controlClass()}
@@ -1343,6 +1348,7 @@ export function MapEditorPage() {
               yaw={radToDeg(epDraft.yaw ?? 0)}
               onChange={(deg) => isDraft && setEpDraft({ ...epDraft, yaw: degToRad(normalizeYaw(deg)) })}
             />
+            </>) : null}
             <FieldRow>
               <Field label={t('Pos. tol (m)')}>
                 <input
@@ -1354,6 +1360,7 @@ export function MapEditorPage() {
                   onChange={(e) => setEpDraft({ ...epDraft, positionTolerance: Number(e.target.value) })}
                 />
               </Field>
+              {endpointHasHeading(epDraft.endpointType) ? (
               <Field label={t('Yaw tol (°)')}>
                 <input
                   className={controlClass()}
@@ -1364,6 +1371,7 @@ export function MapEditorPage() {
                   onChange={(e) => setEpDraft({ ...epDraft, yawTolerance: degToRad(Number(e.target.value)) })}
                 />
               </Field>
+              ) : null}
             </FieldRow>
             <label className="flex items-center gap-2 text-sm">
               <input

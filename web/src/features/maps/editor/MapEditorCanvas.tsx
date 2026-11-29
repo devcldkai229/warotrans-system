@@ -29,6 +29,7 @@ import {
   type WorldCoord,
 } from '@/shared/map/mapCoordinateTransform'
 import { t } from '@/shared/i18n'
+import { endpointHasHeading } from '@/shared/map/endpointHeading'
 export type EditorTool = 'select' | 'pan' | 'endpoint' | 'edge' | 'zone'
 
 export interface MapEditorCanvasProps {
@@ -624,16 +625,18 @@ export function MapEditorCanvas({
               >
                 {/* invisible hit area: the dot is small, the click target is not */}
                 <circle r={px(9)} fill="transparent" />
-                <line
-                  x1={0}
-                  y1={0}
-                  x2={px(11)}
-                  y2={0}
-                  stroke={isSel ? '#2d88ff' : '#f59e0b'}
-                  strokeWidth={px(2)}
-                  strokeLinecap="round"
-                  transform={`rotate(${headingDeg(ep.yaw)})`}
-                />
+                {endpointHasHeading(ep.endpointType) ? (
+                  <line
+                    x1={0}
+                    y1={0}
+                    x2={px(11)}
+                    y2={0}
+                    stroke={isSel ? '#2d88ff' : '#f59e0b'}
+                    strokeWidth={px(2)}
+                    strokeLinecap="round"
+                    transform={`rotate(${headingDeg(ep.yaw)})`}
+                  />
+                ) : null}
                 {ep.storageLocation ? (
                   // A storage location (a shelf): a square instead of a dot; dashed while it is only marked in the draft.
                   <rect

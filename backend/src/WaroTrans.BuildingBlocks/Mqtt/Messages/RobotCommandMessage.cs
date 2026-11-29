@@ -97,6 +97,12 @@ public sealed class NavigateToPosePayload
     /// Null = the robot's own default.
     /// </summary>
     public double? PositionTolerance { get; set; }
+
+    /// <summary>
+    /// 2026-11-29 (operator): true = the robot must stand on the goal heading (parking, charger, queue point); false =
+    /// only the position counts (shelf, INBOUND, OUTBOUND, inspection). Null = an old sender: the robot's own setting.
+    /// </summary>
+    public bool? HeadingRequired { get; set; }
 }
 
 /// <summary>Authorized edge set for a NAVIGATE_TO_POSE under traffic coordination.</summary>
