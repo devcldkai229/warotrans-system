@@ -17,6 +17,13 @@ public sealed record RecoveryRobotCandidate(Guid RobotId, string RobotCode, int 
 
 public sealed partial class JobExecutionEngine
 {
+    /// <summary>
+    /// How far the rescue robot may stand from the transfer point when people load it. A robot arrives within its own
+    /// arrival tolerance (0.10 m on the lab robots), wider than the endpoint's 0.05 m: lab 2026-11-29 RBT-001 arrived
+    /// 0.077 m off EP-QUEUE-B, and the transfer would have been refused as "no longer at the transfer point".
+    /// </summary>
+    private const double RecoveryTransferToleranceMeters = 0.15;
+
     internal async Task<bool> CanArmRecoveryButtonAsync(Guid robotId, CancellationToken cancellationToken) =>
         recoveryOptions?.Value.EnableTransferButton == true
         && await fleet.GetRobotAsync(robotId, cancellationToken) is { IsEnabled: true, IsOnline: true } robot
@@ -136,7 +143,8 @@ public sealed partial class JobExecutionEngine
             ? await navigation.GetEndpointPoseAsync(endpointId, cancellationToken)
             : null;
         if (endpoint is not { IsEnabled: true } || endpoint.MapVersionId != job.MapVersionId
-            || Math.Sqrt(Math.Pow(robot.PoseX - endpoint.X, 2) + Math.Pow(robot.PoseY - endpoint.Y, 2)) > endpoint.PositionTolerance)
+            || Math.Sqrt(Math.Pow(robot.PoseX - endpoint.X, 2) + Math.Pow(robot.PoseY - endpoint.Y, 2))
+               > Math.Max(endpoint.PositionTolerance, RecoveryTransferToleranceMeters))
             throw new ConflictException("The recovery robot is no longer at the transfer point.", "recovery_robot_not_arrived");
     }
 

@@ -281,7 +281,7 @@ public sealed class TrafficAuthorityPublisher(
                     : evt.Authority.ResourceIds.ToList(),
                 ExpiresAt = expiresAt,
                 PlanHash = evt.Authority.PlanHash,
-                Geometry = evt.Authority.PlanRevision > 0 ? SemanticGeometry() : null,
+                Geometry = evt.Authority.PlanRevision > 0 ? SemanticGeometry(robot.Code) : null,
                 FinalGoal = finalGoal,
                 Maneuvers = evt.Authority.Maneuvers.IsDefaultOrEmpty
                     ? null
@@ -322,10 +322,17 @@ public sealed class TrafficAuthorityPublisher(
     /// Geometry of the bound semantic policy: built from the same options both binds apply
     /// (<see cref="TrafficOptions.ApplySemanticOverrides"/>), so the robot computes the cells the backend reserved.
     /// </summary>
-    private SemanticGeometryPayload SemanticGeometry()
+    private SemanticGeometryPayload SemanticGeometry(string? robotCode)
     {
+        // This robot's own body (Traffic:RobotFootprints), as the host reserved for it.
+        var (hl, hw, off) = options.Value.FootprintOf(robotCode);
         var policy = options.Value.ApplySemanticOverrides(
-            new SemanticTrafficPolicy("", Guid.Empty, "", 0, 0, 0, 0, [], []));
+            new SemanticTrafficPolicy("", Guid.Empty, "", 0, 0, 0, 0, [], [])) with
+        {
+            FootprintHalfLength = hl,
+            FootprintHalfWidth = hw,
+            FootprintCenterOffset = off
+        };
         return new SemanticGeometryPayload
         {
             CellSizeMeters = policy.EffectiveCellSize,
@@ -335,7 +342,8 @@ public sealed class TrafficAuthorityPublisher(
             FootprintRadiusMeters = policy.FootprintRadiusMeters,
             LaneHalfWidthMeters = policy.LaneHalfWidthMeters,
             FootprintHalfLengthMeters = policy.FootprintHalfLength,
-            FootprintHalfWidthMeters = policy.FootprintHalfWidth
+            FootprintHalfWidthMeters = policy.FootprintHalfWidth,
+            FootprintCenterOffsetMeters = policy.FootprintCenterOffset
         };
     }
 

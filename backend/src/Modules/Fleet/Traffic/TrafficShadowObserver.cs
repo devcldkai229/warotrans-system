@@ -121,6 +121,16 @@ public sealed class TrafficShadowObserver(
             ct).ConfigureAwait(false);
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _footprintsApplied = new();
+
+    private async Task ApplyFootprintThenOnlineAsync(
+        Guid robotId, double halfLength, double halfWidth, double centerOffset, CancellationToken ct,
+        double? poseX, double? poseY, bool localized, DateTimeOffset? lastTelemetryAt, double? poseYaw)
+    {
+        await segmented.SetRobotFootprintAsync(robotId, halfLength, halfWidth, centerOffset, ct).ConfigureAwait(false);
+        await OnOnlineAsync(robotId, ct, poseX, poseY, localized, lastTelemetryAt, poseYaw).ConfigureAwait(false);
+    }
+
     public Task OnOfflineAsync(Guid robotId, CancellationToken ct = default) =>
         segmented.MarkOfflineAsync(robotId, ct);
 
@@ -135,8 +145,17 @@ public sealed class TrafficShadowObserver(
         double? poseY = null,
         bool localized = false,
         DateTimeOffset? lastTelemetryAt = null,
-        double? poseYaw = null)
+        double? poseYaw = null,
+        string? robotCode = null)
     {
+        if (robotCode is not null && trafficOptions.Value.RobotFootprints.ContainsKey(robotCode)
+            && _footprintsApplied.TryAdd(robotId, true))
+        {
+            // Its own body (Traffic:RobotFootprints), once per robot and host run.
+            var (hl, hw, off) = trafficOptions.Value.FootprintOf(robotCode);
+            return ApplyFootprintThenOnlineAsync(robotId, hl, hw, off, ct, poseX, poseY, localized, lastTelemetryAt, poseYaw);
+        }
+
         var maxAge = TimeSpan.FromSeconds(Math.Max(0.5, trafficOptions.Value.PoseMaxAgeSec));
         var fresh = localized && lastTelemetryAt is { } at && DateTimeOffset.UtcNow - at <= maxAge;
         return segmented.MarkOnlineAsync(robotId, ct, fresh ? poseX : null, fresh ? poseY : null, fresh, fresh ? poseYaw : null);

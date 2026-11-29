@@ -56,13 +56,12 @@ public sealed record RecoveryLocationDto(double? X, double? Y, Guid? VerifiedBy,
 
 public sealed record RequestRecoveryRequest(string? Reason);
 
-public sealed record AssessRecoveryRequest(Guid CaseId, int Version, string Result, IReadOnlyList<RecoveryChecklistItem>? Checklist, string? Note);
+public sealed record AssessRecoveryRequest(Guid CaseId, int Version, string? Result, IReadOnlyList<RecoveryChecklistItem>? Checklist, string? Note);
 
 public sealed record VerifyRecoveryLocationRequest(Guid CaseId, int Version, Guid? EndpointId, double? X, double? Y);
 
-public sealed record EvacuateRecoverySourceRequest(Guid CaseId, int Version, Guid? EndpointId);
-
-public sealed record SecureRecoverySourceRequest(Guid CaseId, int Version, string? Note);
+/// <summary>Staff carried the failed robot to this parking / recovery point (its cargo already taken off).</summary>
+public sealed record CarryRecoverySourceRequest(Guid CaseId, int Version, Guid EndpointId, string? Note);
 
 /// <param name="HolderType">Who holds it now: ROBOT (the failed one, or the second after the transfer), STAFF or RECOVERY_STATION.</param>
 public sealed record RecoveryContainerDto(Guid ContainerId, string? Barcode, string HolderType = "ROBOT", Guid? HolderId = null);
@@ -80,9 +79,7 @@ public sealed record AssignRecoveryRobotRequest(Guid CaseId, int Version, Guid R
 public sealed record ConfirmRecoveryTransferRequest(
     Guid CaseId, int Version, Guid RobotId, IReadOnlyList<HandoverStopScan>? Scans, string? Note);
 
-public sealed record ResumeRecoveryRequest(Guid CaseId, int Version, string? Note);
-
-/// <summary>WFX-04: fetch the cargo of a failed robot, or go on with the same robot once it is back.</summary>
+/// <summary>WFX-04: a robot failed for good with cargo on board; staff unload it, carry it away and a second robot takes the cargo on.</summary>
 public static class JobRecoveryEndpoints
 {
     public static void Map(RouteGroupBuilder group)
@@ -202,27 +199,6 @@ public static class JobRecoveryEndpoints
             .RequirePermission(Permissions.JobOperate).Audited("job.recovery_button_armed", "JOB", "id")
             .WithName("ArmRecoveryTransferButton").WithTags("Jobs");
 
-        group.MapPost("/jobs/{id:guid}/recovery/resume-same-robot", async (
-                Guid id,
-                ResumeRecoveryRequest request,
-                JobExecutionEngine engine,
-                JobQueries queries,
-                ICurrentUser currentUser,
-                StaffWarehouseScope warehouseScope,
-                CancellationToken cancellationToken) =>
-            {
-                await warehouseScope.EnsureJobAccessAsync(id, currentUser, cancellationToken);
-                var actor = Actor(currentUser);
-                if (request.Note?.Length > 500)
-                    throw new DomainValidationException("Keep the recovery note to 500 characters.", "recovery_note_too_long");
-                await engine.ResumeRecoveryOnSameRobotAsync(id, actor, request.Note, cancellationToken, new(request.CaseId, request.Version, actor));
-                return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
-            })
-            .RequirePermission(Permissions.JobOperate)
-            .Audited("job.recovery_resumed_same_robot", "JOB", "id")
-            .WithName("ResumeJobRecoveryOnSameRobot")
-            .WithSummary("The failed robot is back and still has the cargo: continue with it")
-            .WithTags("Jobs");
     }
 
     /// <summary>
@@ -319,7 +295,7 @@ public static class JobRecoveryEndpoints
             .RequirePermission(Permissions.RecoveryAssess)
             .Audited("job.recovery_assessed", "JOB", "id")
             .WithName("AssessJobRecovery")
-            .WithSummary("Technical assessment of the failed robot: SELF_EVACUATION_APPROVED, MANUAL_RECOVERY_REQUIRED or SAME_ROBOT_RECOVERABLE")
+            .WithSummary("A technician confirms the failed robot cannot move (MANUAL_RECOVERY_REQUIRED, the only flow): it is held (STOP)")
             .WithTags("Jobs");
 
         group.MapPost("/jobs/{id:guid}/recovery/verify-location", async (
@@ -338,35 +314,20 @@ public static class JobRecoveryEndpoints
             .WithSummary("A technician found the failed robot at this endpoint or point")
             .WithTags("Jobs");
 
-        group.MapPost("/jobs/{id:guid}/recovery/source-evacuate", async (
-                Guid id, EvacuateRecoverySourceRequest request, JobExecutionEngine engine, WorkflowExecutionDbContext db, IRobotAccessScope robotScope,
+        group.MapPost("/jobs/{id:guid}/recovery/source-carried", async (
+                Guid id, CarryRecoverySourceRequest request, JobExecutionEngine engine, WorkflowExecutionDbContext db, IRobotAccessScope robotScope,
                 ICurrentUser currentUser, StaffWarehouseScope warehouseScope, IWarehouseModule warehouse, CancellationToken cancellationToken) =>
             {
                 await warehouseScope.EnsureJobAccessAsync(id, currentUser, cancellationToken);
                 await EnsureFailedRobotInScopeAsync(id, db, robotScope, cancellationToken);
-                await engine.EvacuateRecoverySourceAsync(id, new(request.CaseId, request.Version, Actor(currentUser)), request.EndpointId,
-                    cancellationToken);
+                await engine.CarryRecoverySourceAsync(id, new(request.CaseId, request.Version, Actor(currentUser)), request.EndpointId,
+                    request.Note, cancellationToken);
                 return Results.Ok(new { recovery = await ReadAsync(id, db, warehouse, engine, currentUser, cancellationToken) });
             })
-            .RequirePermission(Permissions.RecoveryApproveMotion)
-            .Audited("job.recovery_source_evacuated", "JOB", "id")
-            .WithName("EvacuateJobRecoverySource")
-            .WithSummary("The failed robot drives itself, with its cargo, to a free recovery point (through traffic)")
-            .WithTags("Jobs");
-
-        group.MapPost("/jobs/{id:guid}/recovery/source-secure", async (
-                Guid id, SecureRecoverySourceRequest request, JobExecutionEngine engine, WorkflowExecutionDbContext db, IRobotAccessScope robotScope,
-                ICurrentUser currentUser, StaffWarehouseScope warehouseScope, IWarehouseModule warehouse, CancellationToken cancellationToken) =>
-            {
-                await warehouseScope.EnsureJobAccessAsync(id, currentUser, cancellationToken);
-                await EnsureFailedRobotInScopeAsync(id, db, robotScope, cancellationToken);
-                await engine.SecureRecoverySourceAsync(id, new(request.CaseId, request.Version, Actor(currentUser)), request.Note, cancellationToken);
-                return Results.Ok(new { recovery = await ReadAsync(id, db, warehouse, engine, currentUser, cancellationToken) });
-            })
-            .RequirePermission(Permissions.RecoveryConfirmClearance)
-            .Audited("job.recovery_source_secured", "JOB", "id")
-            .WithName("SecureJobRecoverySource")
-            .WithSummary("The failed robot stands still and safe: a second robot may come for the cargo")
+            .RequirePermission(Permissions.RecoveryConfirmLocation)
+            .Audited("job.recovery_source_carried", "JOB", "id")
+            .WithName("CarryJobRecoverySource")
+            .WithSummary("Staff carried the failed robot (cargo already off) to a parking / recovery point: it localizes there")
             .WithTags("Jobs");
     }
 
@@ -401,11 +362,10 @@ public static class JobRecoveryEndpoints
         var canArm = confirmDenial is null && recovery.ToRobotId is { } targetId && await engine.CanArmRecoveryButtonAsync(targetId, cancellationToken);
         var phased = recovery.Phase is not null && engine.RecoveryRequiresSourceSecured;
         var open = active && recovery.Status == JobRecoveryStatuses.Open;
-        var sourceArrived = recovery.SourceMoveStepId is { } sourceStep
-            && await db.JobSteps.AsNoTracking().AnyAsync(s => s.Id == sourceStep && s.Status == Enums.JobStepStatus.COMPLETED, cancellationToken);
         var secured = recovery.SourceSecuredAt is not null;
+        var assessed = recovery.AssessmentResult is not null;
         var assignDenial = phased && !secured ? "recovery_source_not_secured" : null;
-        var sameRobotDenial = phased && recovery.AssessmentResult != RecoveryAssessmentResults.SameRobotRecoverable ? "recovery_assessment_required" : null;
+        var cargoOnFailedRobot = custody.Values.Any(c => c.Type == "ROBOT" && c.Id == recovery.FromRobotId);
         var checklist = string.IsNullOrWhiteSpace(recovery.AssessmentChecklistJson)
             ? new List<RecoveryChecklistItem>()
             : System.Text.Json.JsonSerializer.Deserialize<List<RecoveryChecklistItem>>(recovery.AssessmentChecklistJson,
@@ -423,22 +383,18 @@ public static class JobRecoveryEndpoints
                     : recovery.ButtonArmId is not null ? "recovery_button_armed" : null), canOperate),
                 ActionAvailability.Of("CONFIRM", confirmDenial, canOperate),
                 ActionAvailability.Of("ARM_BUTTON", confirmDenial ?? (canArm ? null : "recovery_button_unavailable"), canOperate),
-                ActionAvailability.Of("RESUME_SAME_ROBOT", ownership ?? requestDenial ?? (target ? "recovery_target_assigned" : sameRobotDenial), canOperate),
                 ActionAvailability.Of("RESOLVE_MANUALLY", ownership ?? (target ? "recovery_target_assigned" : null), canOperate),
-                ActionAvailability.Of("UNLOAD", ownership ?? (assignDenial ?? (custody.Values.Any(c => c.Type == "ROBOT" && c.Id == recovery.FromRobotId)
-                    ? null : "recovery_nothing_on_robot")), canOperate),
+                ActionAvailability.Of("UNLOAD", ownership ?? (phased && !assessed ? "recovery_assessment_required"
+                    : cargoOnFailedRobot ? null : "recovery_nothing_on_robot"), canOperate),
                 // The robot side: a technician's, no claim needed.
-                ActionAvailability.Of("ASSESS", !open ? "recovery_not_open" : null, user.Can(Permissions.RecoveryAssess)),
+                ActionAvailability.Of("ASSESS", !open ? "recovery_not_open" : assessed ? "recovery_assessed" : null,
+                    user.Can(Permissions.RecoveryAssess)),
                 ActionAvailability.Of("VERIFY_LOCATION", !active ? "job_not_in_recovery" : null, user.Can(Permissions.RecoveryConfirmLocation)),
-                ActionAvailability.Of("SOURCE_EVACUATE", !open ? "recovery_not_open"
-                    : recovery.RecoveryMode != RecoveryModes.SelfEvacuation ? "recovery_motion_not_approved"
-                    : recovery.Phase is not (RecoveryPhases.Assessed or RecoveryPhases.InterventionRequired) ? "recovery_source_busy"
-                    : null, user.Can(Permissions.RecoveryApproveMotion)),
-                ActionAvailability.Of("SOURCE_SECURE", !open ? "recovery_not_open"
-                    : recovery.AssessmentResult is null ? "recovery_assessment_required"
-                    : secured ? "recovery_source_secured"
-                    : recovery.Phase == RecoveryPhases.SourceRepositioning && !sourceArrived ? "recovery_source_not_arrived"
-                    : null, user.Can(Permissions.RecoveryConfirmClearance))
+                ActionAvailability.Of("SOURCE_CARRY", !active ? "job_not_in_recovery"
+                    : !assessed ? "recovery_assessment_required"
+                    : target ? "recovery_target_assigned"
+                    : cargoOnFailedRobot ? "recovery_cargo_still_on_robot"
+                    : null, user.Can(Permissions.RecoveryConfirmLocation))
             ], active && recovery.ButtonArmId is not null, recovery.ConfirmedByRobotId,
             recovery.Phase, recovery.RecoveryMode,
             new RecoveryFaultDto(recovery.LastPoseX, recovery.LastPoseY, recovery.LastPoseYaw, recovery.LastPoseAt,
@@ -448,6 +404,6 @@ public static class JobRecoveryEndpoints
             recovery.LocationVerified
                 ? new RecoveryLocationDto(recovery.VerifiedX, recovery.VerifiedY, recovery.LocationVerifiedBy, recovery.LocationVerifiedAt)
                 : null,
-            recovery.SourceEndpointId, sourceArrived, recovery.SourceSecuredAt, recovery.SourceSecuredBy);
+            recovery.SourceEndpointId, false, recovery.SourceSecuredAt, recovery.SourceSecuredBy);
     }
 }

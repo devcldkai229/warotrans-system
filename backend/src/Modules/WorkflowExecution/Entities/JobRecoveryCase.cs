@@ -101,21 +101,14 @@ public static class RecoveryPhases
 
 public static class RecoveryModes
 {
-    public const string SelfEvacuation = "SELF_EVACUATION";
+    /// <summary>The only mode (lab 2026-11-29): the robot cannot move; people unload it and carry it away.</summary>
     public const string Manual = "MANUAL";
-    public const string SameRobot = "SAME_ROBOT";
 }
 
 public static class RecoveryAssessmentResults
 {
-    /// <summary>The failed robot may drive itself to a recovery point (every safety check passed).</summary>
-    public const string SelfEvacuationApproved = "SELF_EVACUATION_APPROVED";
-
-    /// <summary>It must not move by itself: people bring it (or its cargo) to safety.</summary>
+    /// <summary>It must not move by itself: people take its cargo off and carry it to a parking place.</summary>
     public const string ManualRecoveryRequired = "MANUAL_RECOVERY_REQUIRED";
 
-    /// <summary>Fixed where it stands: the same robot goes on with the Job.</summary>
-    public const string SameRobotRecoverable = "SAME_ROBOT_RECOVERABLE";
-
-    public static readonly string[] All = [SelfEvacuationApproved, ManualRecoveryRequired, SameRobotRecoverable];
+    public static readonly string[] All = [ManualRecoveryRequired];
 }

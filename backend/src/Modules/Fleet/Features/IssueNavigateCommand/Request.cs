@@ -13,4 +13,5 @@ public sealed record IssueNavigateCommandRequest(
     RouteGrantPayload? Route = null,
     AuthorityPayload? Authority = null,
     double? TimeoutSeconds = null,
-    double? PositionTolerance = null);
+    double? PositionTolerance = null,
+    bool? HeadingRequired = null);

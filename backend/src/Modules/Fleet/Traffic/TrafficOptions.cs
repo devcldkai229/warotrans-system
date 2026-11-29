@@ -65,6 +65,16 @@ public sealed class TrafficOptions
     public double LocalizationMarginMeters { get; set; } = 0.05;
 
     /// <summary>
+    /// Body-to-body gap a step-by-step grant leaves to another robot once this one has stopped (operator 2026-11-26:
+    /// 0.20 m). The grant end is that gap + both bodies' half-diagonals + <see cref="StopOvershootMeters"/> from the other
+    /// robot's centre, so the robot never stops inside the disc the other one needs to turn on the spot.
+    /// </summary>
+    public double WaitBodyGapMeters { get; set; } = 0.20;
+
+    /// <summary>How far a robot runs past the end of its grant before the gate has stopped it (lab: ~0.1 m at 0.35 m/s).</summary>
+    public double StopOvershootMeters { get; set; } = 0.12;
+
+    /// <summary>
     /// Margin around the body of a robot that stands still (the cells it holds at an endpoint, and its body as an
     /// obstacle to others). Null: <see cref="LocalizationMarginMeters"/>. The footprint already carries its padding; a
     /// robot waiting for a confirmation held a 0.6 x 0.5 m block and closed the way past it (lab 2026-11-23).
@@ -150,10 +160,47 @@ public sealed class TrafficOptions
     /// (<c>traffic_zones.json</c>) the plan also holds every zone it runs through (one robot per corridor, bay and yard),
     /// the whole plan is granted at once or not at all (no prefix: a robot waits where it stands, which is a stop), a
     /// robot standing still holds the zone it stands in, and a zone is released once the robot has left it.
+    /// "Zones" (lab 2026-11-26): occupancy by zone only. A robot holds the traffic zone it is in and the next
+    /// <see cref="SemanticZoneLookahead"/> zones on its path, nothing else; cells are only the robot gate's permit (the
+    /// cells of those zones), never a conflict between robots. Needs the zone partition like ZoneChain.
     /// </summary>
     public string SemanticResourceModel { get; set; } = "Cells";
 
-    public bool ZoneChainRequested => string.Equals(SemanticResourceModel, "ZoneChain", StringComparison.OrdinalIgnoreCase);
+    public bool ZoneChainRequested =>
+        string.Equals(SemanticResourceModel, "ZoneChain", StringComparison.OrdinalIgnoreCase) || ZonesOnlyRequested;
+
+    public bool ZonesOnlyRequested => string.Equals(SemanticResourceModel, "Zones", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// "Zones" model: at most this many zones past the ones its body is in may be added to a robot's window at once
+    /// (a safety cap; the window itself is bounded by <see cref="SemanticZoneRequestMeters"/> and the Transit rule).
+    /// </summary>
+    public int SemanticZoneLookahead { get; set; } = 4;
+
+    /// <summary>
+    /// "Zones" model: a zone ahead is asked for only once the body would touch it within this distance along the path
+    /// (braking distance + margin). A corridor (Transit) is the exception: it is taken in one piece, through to the
+    /// first zone where the robot may stop, so two robots never meet inside one.
+    /// </summary>
+    public double SemanticZoneRequestMeters { get; set; } = 0.6;
+
+    /// <summary>
+    /// Robot code → its own body (length, width, how far the body centre is ahead of the turning centre). Robots not
+    /// listed use <see cref="Footprint"/>. RBT-001 0.32 x 0.26 (+0.05), RBT-002 0.27 x 0.24 (lab 2026-11-28).
+    /// </summary>
+    public Dictionary<string, RobotFootprintOptions> RobotFootprints { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Half length, half width (padding included) and centre offset of a robot's body.</summary>
+    public (double HalfLength, double HalfWidth, double CenterOffset) FootprintOf(string? robotCode)
+    {
+        if (robotCode is not null && RobotFootprints.TryGetValue(robotCode, out var f) && f.LengthMeters > 0 && f.WidthMeters > 0)
+        {
+            return (f.LengthMeters / 2.0 + Footprint.PaddingMeters, f.WidthMeters / 2.0 + Footprint.PaddingMeters, f.CenterOffsetMeters);
+        }
+
+        return (Math.Max(0.01, Footprint.LengthMeters / 2.0 + Footprint.PaddingMeters),
+            Math.Max(0.01, Footprint.WidthMeters / 2.0 + Footprint.PaddingMeters), 0.0);
+    }
 
     /// <summary>
     /// Grants wait until this host holds the coordinator lease (one coordinator per map) and has announced its epoch
@@ -170,6 +217,10 @@ public sealed class TrafficOptions
         PathToleranceMeters = SemanticPathToleranceMeters,
         ZoneMarginMeters = SemanticZoneMarginMeters,
         ZoneChain = ZoneChainRequested,
+        ZonesOnly = ZonesOnlyRequested,
+        ZoneLookahead = Math.Max(1, SemanticZoneLookahead),
+        ZoneRequestMeters = Math.Max(0.1, SemanticZoneRequestMeters),
+        BodyMarginMeters = Math.Max(0, LocalizationMarginMeters),
         FootprintHalfLength = Math.Max(0.01, Footprint.LengthMeters / 2.0 + Footprint.PaddingMeters),
         FootprintHalfWidth = Math.Max(0.01, Footprint.WidthMeters / 2.0 + Footprint.PaddingMeters)
     };
@@ -189,4 +240,15 @@ public sealed class TrafficOptions
 
         return list;
     }
+}
+
+/// <summary>One robot's body (<see cref="TrafficOptions.RobotFootprints"/>).</summary>
+public sealed class RobotFootprintOptions
+{
+    public double LengthMeters { get; set; }
+
+    public double WidthMeters { get; set; }
+
+    /// <summary>How far the body centre is ahead of the robot's turning centre (base_footprint); RBT-001: 0.05.</summary>
+    public double CenterOffsetMeters { get; set; }
 }

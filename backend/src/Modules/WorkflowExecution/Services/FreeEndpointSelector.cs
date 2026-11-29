@@ -60,10 +60,13 @@ public sealed class FreeEndpointSelector(
     public async Task<(HashSet<Guid> Taken, List<(double X, double Y)> Others)> TakenAsync(
         RobotSnapshot robot, Guid? exceptJobId, CancellationToken cancellationToken)
     {
+        // Every body on the map counts, a failed or maintained robot too (it cannot be driven out of the way).
         var others = (await fleet.GetDispatchCandidatesAsync(robot.CurrentMapVersionId, cancellationToken))
             .Concat((await fleet.GetIdleRobotsAsync(cancellationToken)).Select(i => i.Robot))
+            .Concat(await fleet.GetRobotsOnMapAsync(robot.CurrentMapVersionId, cancellationToken))
             .Where(r => r.Id != robot.Id && r.CurrentMapVersionId == robot.CurrentMapVersionId)
-            .Select(r => (r.PoseX, r.PoseY))
+            .GroupBy(r => r.Id)
+            .Select(g => (g.First().PoseX, g.First().PoseY))
             .ToList();
 
         var taken = (await fleet.GetPositioningTargetsAsync(robot.CurrentMapVersionId, cancellationToken)).ToHashSet();
@@ -95,6 +98,12 @@ public sealed class FreeEndpointSelector(
                 select step.TargetEndpointId!.Value)
             .ToListAsync(cancellationToken);
         taken.UnionWith(moving);
+
+        // An open payload recovery: the failed robot's place (carried there by hand) stays taken while the case is open.
+        taken.UnionWith(await db.JobRecoveryCases.AsNoTracking()
+            .Where(c => c.ResolvedAt == null && c.SourceEndpointId != null && c.JobId != exceptJobId)
+            .Select(c => c.SourceEndpointId!.Value)
+            .ToListAsync(cancellationToken));
         return (taken, others);
     }
 

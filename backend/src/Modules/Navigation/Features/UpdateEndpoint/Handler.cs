@@ -61,9 +61,10 @@ public sealed class UpdateEndpointHandler(
         endpoint.EndpointType = Enum.Parse<EndpointType>(request.EndpointType, ignoreCase: true);
         endpoint.X = request.X;
         endpoint.Y = request.Y;
-        endpoint.Yaw = request.Yaw;
+        // 2026-11-29 (operator): only parking, charger and queue points have a heading; the rest is position only.
+        endpoint.Yaw = WaroTrans.Navigation.Entities.Endpoint.TypeHasHeading(endpoint.EndpointType) ? request.Yaw : 0;
         endpoint.PositionTolerance = request.PositionTolerance;
-        endpoint.YawTolerance = request.YawTolerance;
+        endpoint.YawTolerance = WaroTrans.Navigation.Entities.Endpoint.TypeHasHeading(endpoint.EndpointType) ? request.YawTolerance : Math.PI;
         endpoint.IsEnabled = request.IsEnabled;
         endpoint.StorageLocationCode = EndpointStorage.Normalize(request.StorageLocationCode);
 
