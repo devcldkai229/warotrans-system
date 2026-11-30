@@ -113,10 +113,14 @@ export interface JobDetailDto extends Omit<JobSummaryDto, 'containerCount'> {
   deadlineAt?: string | null
   queuedAt?: string | null
   blockingReason?: string | null
+  /** A person named this robot while it was busy: the queued Job waits for it. */
+  reservedRobotId?: string | null
+  reservedBy?: string | null
+  reservedAt?: string | null
   containers: JobContainerDto[]
   tasks: JobTaskDto[]
   /** BOTH-04: START / PAUSE / RESUME / CANCEL as the server decides them for this user. */
-  availableActions: ActionAvailability<'START' | 'PAUSE' | 'RESUME' | 'CANCEL'>[]
+  availableActions: ActionAvailability<'START' | 'PAUSE' | 'RESUME' | 'CANCEL' | 'REASSIGN'>[]
 }
 
 export interface ListJobsParams {
@@ -314,6 +318,15 @@ export interface JobRecovery {
   sourceArrived: boolean
   sourceSecuredAt: string | null
   sourceSecuredBy: string | null
+  /** How the second robot was asked for; waiting = asked, no robot on its way yet. */
+  rescue?: {
+    mode: 'SYSTEM' | 'ROBOT'
+    robotId: string | null
+    endpointId: string | null
+    requestedBy: string | null
+    requestedAt: string | null
+    waiting: boolean
+  } | null
 }
 
 export interface RecoveryRobotCandidate {
@@ -322,6 +335,17 @@ export interface RecoveryRobotCandidate {
   maxContainers: number
   eligible: boolean
   reasons: string[]
+  /** Lower is better; only for eligible robots. */
+  score?: number | null
+  distanceMeters?: number | null
+  distanceKind?: 'PATH' | 'STRAIGHT' | null
+  batteryPercent?: number | null
+  status?: string | null
+  /** Busy for now: it can be named, the recovery waits for it. */
+  waitable?: boolean
+  /** The robot the system would choose now. */
+  suggested?: boolean
+  transferEndpointId?: string | null
 }
 
 export interface RecoveryEndpointCandidate {
@@ -377,7 +401,11 @@ export function carryRecoverySource(jobId: string, ref: CaseRef, endpointId: str
   return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/source-carried`, { ...ref, endpointId, note: note ?? null })
 }
 
-export function assignRecoveryRobot(jobId: string, ref: CaseRef, robotId: string, endpointId: string) {
+/**
+ * Ask for the second robot. robotId null: the system chooses (and sends one as soon as one is free); a named busy robot
+ * is waited for. endpointId null: the best free queue / parking point.
+ */
+export function assignRecoveryRobot(jobId: string, ref: CaseRef, robotId: string | null, endpointId: string | null) {
   return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/assign`, { ...ref, robotId, endpointId })
 }
 
@@ -402,6 +430,22 @@ export function resolveRecoveryManually(
 
 export function confirmRecoveryTransfer(jobId: string, ref: CaseRef, robotId: string, scans: RecoveryScan[], note?: string) {
   return post<JobDetailDto>(`${recoveryRoot(jobId)}/transfer-confirm`, { ...ref, robotId, scans, note: note ?? null })
+}
+
+/**
+ * A paused Job with nothing on board goes to another robot: the system chooses (never the robot it is taken from), or the
+ * named robot takes it (a busy one is waited for).
+ */
+export function reassignJob(jobId: string, robotId: string | null) {
+  return apiRequest<JobDetailDto>(`/api/workflow-execution/jobs/${jobId}/reassign`, {
+    method: 'POST',
+    body: JSON.stringify({ robotId }),
+  })
+}
+
+/** The queued Job stops waiting for the robot a person named: the system chooses again. */
+export function releaseJobReservation(jobId: string) {
+  return apiRequest<JobDetailDto>(`/api/workflow-execution/jobs/${jobId}/reservation`, { method: 'DELETE' })
 }
 
 /** FL-07: start this Job as soon as a robot is free. */

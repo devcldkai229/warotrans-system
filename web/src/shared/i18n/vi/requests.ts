@@ -68,6 +68,8 @@ export const vi_requests: Record<string, string> = {
   'Click an endpoint on the map to set {mapPickTarget}': 'Bấm một endpoint trên bản đồ để đặt {mapPickTarget}',
   'Discard this transport request draft?': 'Bỏ bản nháp yêu cầu vận chuyển này?',
   'Created {requestCode}': 'Đã tạo {requestCode}',
+  'Created {requestCode}, but it could not be queued: {error}': 'Đã tạo {requestCode} nhưng chưa đưa vào hàng chờ được: {error}',
+  'Created {requestCode}: its first trip waits for a free robot': 'Đã tạo {requestCode}: chuyến đầu đang chờ robot rảnh',
   'Map is required.': 'Cần chọn bản đồ.',
   'Workflow is required.': 'Cần chọn quy trình.',
   'Selected map does not belong to the warehouse.': 'Bản đồ đã chọn không thuộc kho này.',
@@ -111,7 +113,8 @@ export const vi_requests: Record<string, string> = {
   'Resuming…': 'Đang tiếp tục…',
   'Resume {jobNo} on robot': 'Tiếp tục {jobNo} trên robot',
   'View {jobNo}': 'Xem {jobNo}',
-  'Plans the route, starts the best free robot on this map and opens the live view.': 'Lập tuyến đường, khởi động robot rảnh phù hợp nhất trên bản đồ này và mở chế độ xem trực tiếp.',
+  'Plans the route and puts the first trip in the robot queue: the best free robot on this map takes it (it waits while every robot is busy).':
+    'Lập tuyến đường và đưa chuyến đầu vào hàng chờ robot: robot rảnh phù hợp nhất trên bản đồ này sẽ nhận (nếu mọi robot đang bận thì chờ).',
   'New request': 'Yêu cầu mới',
   'Search request code or container': 'Tìm theo mã yêu cầu hoặc container',
   'Filter': 'Lọc',

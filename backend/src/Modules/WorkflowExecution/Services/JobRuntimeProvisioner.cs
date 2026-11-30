@@ -36,7 +36,8 @@ public sealed class JobRuntimeProvisioner(
             .FirstOrDefaultAsync(w => w.Id == request.WorkflowId, cancellationToken)
             ?? throw new NotFoundException($"Workflow '{request.WorkflowId}' was not found.", "workflow_not_found");
 
-        if (workflow.Status != WorkflowStatus.PUBLISHED)
+        // A request made on a version that a newer one has since replaced (ARCHIVED) still runs on it.
+        if (workflow.Status is not (WorkflowStatus.PUBLISHED or WorkflowStatus.ARCHIVED))
         {
             throw new DomainValidationException(
                 $"Workflow must be PUBLISHED (current: {workflow.Status}).",

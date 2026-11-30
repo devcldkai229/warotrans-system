@@ -116,7 +116,8 @@ export function TransportRequestDetailScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const canStartJobs = sessionCan(session, PERMISSIONS.jobOperate);
   // Jobs planned but not started yet (queued without "start right away", or a start that found no free robot).
-  const unstarted = (jobs.data?.items || []).filter(job => job.status === 'CREATED' || job.status === 'QUEUED');
+  // Start puts the first planned trip in the robot queue; QUEUED trips already wait for a robot.
+  const unstarted = (jobs.data?.items || []).filter(job => job.status === 'CREATED');
   const afterAction = () => {
     void queryClient.invalidateQueries({ queryKey: requestKey });
     void queryClient.invalidateQueries({ queryKey: jobsKey });
@@ -135,7 +136,7 @@ export function TransportRequestDetailScreen() {
     try {
       const results = await startQueuedJobs(unstarted.map(job => ({ jobId: job.id, jobNo: job.jobNo })));
       const failed = results.filter(item => item.error);
-      results.filter(item => !item.error).forEach(item => toast.success(`${item.jobNo} started${item.robot ? ` on ${item.robot}` : ''}.`));
+      results.filter(item => !item.error).forEach(item => toast.success(t('{job} is waiting for a free robot.', { job: item.jobNo })));
       if (failed.length) setActionError(failed.map(item => `${item.jobNo}: ${item.error}`).join(' · '));
       afterAction();
     } finally { setBusy(null); }
@@ -165,7 +166,7 @@ export function TransportRequestDetailScreen() {
           {isActionAllowed(data, 'QUEUE') || (canStartJobs && unstarted.length > 0) || isActionAllowed(data, 'CANCEL') || isActionAllowed(data, 'REJECT') ? (
             <Card gap={10}>
               {isActionAllowed(data, 'QUEUE') ? <Button title="Queue Request" onPress={queue} loading={busy === 'queue'} disabled={!!busy} fullWidth /> : null}
-              {canStartJobs && unstarted.length > 0 ? <Button title={unstarted.length > 1 ? `Start ${unstarted.length} Jobs On Robots` : 'Start On Robot'}
+              {canStartJobs && unstarted.length > 0 ? <Button title="Start"
                 onPress={startOnRobot} loading={busy === 'start'} disabled={!!busy} fullWidth /> : null}
               {isActionAllowed(data, 'CANCEL') ? <Button title="Cancel Request" variant="outline" onPress={() => setSheet('cancel')} disabled={!!busy} fullWidth /> : null}
               {isActionAllowed(data, 'REJECT') ? <Button title="Reject Request" variant="outline" onPress={() => setSheet('reject')} disabled={!!busy} fullWidth /> : null}

@@ -31,5 +31,34 @@ public static class JobQueueEndpoints
             .WithName("EnqueueJob")
             .WithSummary("Start this Job as soon as a robot is free")
             .WithTags("Jobs");
+
+        group.MapPost("/jobs/{id:guid}/reassign", async (
+                Guid id, ReassignJobRequest? request, JobExecutionEngine engine, JobQueries queries, ICurrentUser currentUser,
+                StaffWarehouseScope warehouseScope, CancellationToken cancellationToken) =>
+            {
+                await warehouseScope.EnsureJobAccessAsync(id, currentUser, cancellationToken);
+                await engine.ReassignAsync(id, request?.RobotId, currentUser.AccountId, cancellationToken,
+                    isAdministrator: currentUser.Role == WaroTrans.BuildingBlocks.Authorization.AppRoles.Admin);
+                return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
+            })
+            .RequirePermission(Permissions.JobOperate)
+            .Audited("job.reassigned", "JOB", "id")
+            .WithName("ReassignJob")
+            .WithSummary("A paused Job with nothing on board goes to another robot: the system chooses (no robotId), or the named one (waited for while busy)")
+            .WithTags("Jobs");
+
+        group.MapDelete("/jobs/{id:guid}/reservation", async (Guid id, JobExecutionEngine engine, JobQueries queries, CancellationToken cancellationToken) =>
+            {
+                await engine.ReleaseReservationAsync(id, cancellationToken);
+                return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
+            })
+            .RequirePermission(Permissions.JobOperate)
+            .Audited("job.reservation_released", "JOB", "id")
+            .WithName("ReleaseJobReservation")
+            .WithSummary("The queued Job stops waiting for the robot a person named; the system chooses its robot again")
+            .WithTags("Jobs");
     }
 }
+
+/// <param name="RobotId">The robot to give the Job to; null: the system chooses (never the robot it is taken from).</param>
+public sealed record ReassignJobRequest(Guid? RobotId);

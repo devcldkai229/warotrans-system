@@ -48,6 +48,13 @@ export const vi_workflows: Record<string, string> = {
   'Save draft': 'Lưu bản nháp',
   'Publishing…': 'Đang xuất bản…',
   'New version': 'Phiên bản mới',
+  'New version from this one': 'Tạo phiên bản mới từ bản này',
+  Replaced: 'Bị thay thế',
+  'Older versions ({count})': 'Phiên bản cũ ({count})',
+  'Replaced when a newer version was published. New transport requests cannot pick them; open one to read it, or create a new version from it to bring it back.':
+    'Bị thay thế khi một phiên bản mới hơn được publish. Yêu cầu vận chuyển mới không chọn được các bản này; mở ra để xem, hoặc tạo phiên bản mới từ một bản để dùng lại.',
+  'This version was replaced when a newer version of the same workflow was published. New transport requests cannot pick it; requests made on it before still run on it. To bring it back, create a new version from it and publish that.':
+    'Phiên bản này đã bị thay thế khi một phiên bản mới hơn của cùng workflow được publish. Yêu cầu vận chuyển mới không chọn được nó; các yêu cầu đã tạo trên nó trước đó vẫn chạy bình thường. Muốn dùng lại, hãy tạo phiên bản mới từ bản này rồi publish.',
   'Deleting…': 'Đang xóa…',
   'NEW DRAFT': 'BẢN NHÁP MỚI',
   'New workflow template': 'Mẫu quy trình mới',

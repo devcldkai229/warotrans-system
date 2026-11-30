@@ -9,8 +9,12 @@ import type { MapCallout, MapMovement } from '@/shared/map/WarehouseMap'
 import { MovementBuilderPanel } from './MovementBuilderPanel'
 import { RequestSetupPanel } from './RequestSetupPanel'
 import { applyFixedStops } from './fixedStops'
+import { shelfLocations } from './labels'
 import { buildComposerMapPreview } from './mapPreview'
 import { submitTransportRequest } from './submitTransportRequest'
+import { queueAndStart } from '../runOnRobot'
+import { useAuth } from '@/features/auth/authContext'
+import { PERMISSIONS } from '@/shared/auth/permissions'
 import { mapsForWarehouse, useTransportRequestComposerData } from './useTransportRequestComposerData'
 import type { ComposerPrefill } from './voucherPrefill'
 import {
@@ -53,6 +57,7 @@ export function TransportRequestComposer({
   prefill,
 }: TransportRequestComposerProps) {
   const queryClient = useQueryClient()
+  const mayOperate = useAuth().can(PERMISSIONS.jobOperate)
   const [draft, setDraft] = useState<TransportRequestDraft>(() => prefill?.draft ?? emptyDraft())
   const data = useTransportRequestComposerData({
     warehouseId: draft.warehouseId,
@@ -102,10 +107,14 @@ export function TransportRequestComposer({
     [draft, data.endpoints, activeMovementId],
   )
 
+  const { storageLocations, endpoints, workflowKind } = data
   const handleEndpointClick = useCallback(
     (endpointId: string) => {
       if (!mapPickTarget || !activeMovementId) return
-      const location = data.storageLocations.find((item) => item.endpointId === endpointId) ?? null
+      const location = shelfLocations({ storageLocations, endpoints }).find((item) => item.endpointId === endpointId) ?? null
+      // INBOUND / OUTBOUND / INTERNAL_RELOCATION move between storage locations: an endpoint that is not a shelf is not a
+      // place to pick (as in the staff app); keep picking.
+      if (workflowKind !== null && !location) return
       setDraft((current) => ({
         ...current,
         movements: current.movements.map((movement) => {
@@ -131,7 +140,9 @@ export function TransportRequestComposer({
       }))
       setMapPickTarget(null)
     },
-    [mapPickTarget, activeMovementId, data.storageLocations],
+    // The memoized lists, never `data` itself: a new object every render made this callback new every render, and the
+    // map state effect below re-ran and re-rendered without end (blank page).
+    [mapPickTarget, activeMovementId, storageLocations, endpoints, workflowKind],
   )
 
   useLayoutEffect(() => {
@@ -143,7 +154,9 @@ export function TransportRequestComposer({
       uiInset: showPanel2 ? 500 : 0,
       onEndpointClick: mapPickTarget ? handleEndpointClick : undefined,
       pickHint: mapPickTarget
-        ? t('Click an endpoint on the map to set {mapPickTarget}', { mapPickTarget })
+        ? data.workflowKind !== null
+          ? t('Click a shelf on the map to set {mapPickTarget}', { mapPickTarget })
+          : t('Click an endpoint on the map to set {mapPickTarget}', { mapPickTarget })
         : null,
       endpoints: data.endpoints.length ? data.endpoints : composerGeometry.endpoints,
       edges: composerGeometry.edges,
@@ -158,6 +171,7 @@ export function TransportRequestComposer({
     handleEndpointClick,
     onMapState,
     data.endpoints,
+    data.workflowKind,
     composerGeometry,
   ])
 
@@ -185,8 +199,28 @@ export function TransportRequestComposer({
         data.staffInputFields.map((field) => [field.key, field.dataType]),
       )
       const result = await submitTransportRequest(draft, staffInputTypes)
-      await queryClient.invalidateQueries({ queryKey: ['transport-requests'] })
-      onBanner?.(t('Created {requestCode}', { requestCode: result.requestCode }))
+      // A new request goes straight to the robot queue (QUEUED, then IN_PROGRESS once a robot takes it). It stays
+      // SUBMITTED only when it cannot be queued (planning refused, or the creator may not run Jobs); "Run on robot"
+      // then queues it by hand.
+      let queueError: string | null = null
+      if (mayOperate) {
+        try {
+          await queueAndStart(result.id)
+        } catch (error) {
+          queueError = error instanceof Error ? error.message : t('Create failed')
+        }
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['transport-requests'] }),
+        queryClient.invalidateQueries({ queryKey: ['jobs'] }),
+      ])
+      onBanner?.(
+        queueError
+          ? t('Created {requestCode}, but it could not be queued: {error}', { requestCode: result.requestCode, error: queueError })
+          : mayOperate
+            ? t('Created {requestCode}: its first trip waits for a free robot', { requestCode: result.requestCode })
+            : t('Created {requestCode}', { requestCode: result.requestCode }),
+      )
       onSubmitted({ id: result.id, requestCode: result.requestCode })
     } catch (error) {
       const message =

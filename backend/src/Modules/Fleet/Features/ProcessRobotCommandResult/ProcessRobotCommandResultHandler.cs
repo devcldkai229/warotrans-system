@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.Mqtt.Messages;
+using WaroTrans.Fleet.Contracts;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
 using WaroTrans.BuildingBlocks.IntegrationEvents;
@@ -20,7 +21,8 @@ public sealed class ProcessRobotCommandResultHandler(
     ShadowSingleMoverGuard? shadowMoverGuard,
     ILogger<ProcessRobotCommandResultHandler> logger,
     IOptions<TrafficOptions>? trafficOptions = null,
-    ISegmentedTrafficCoordinator? segmentedTraffic = null)
+    ISegmentedTrafficCoordinator? segmentedTraffic = null,
+    IRobotWorkQuery? work = null)
 {
     public async Task HandleAsync(RobotCommandResultMessage message, CancellationToken cancellationToken)
     {
@@ -100,7 +102,8 @@ public sealed class ProcessRobotCommandResultHandler(
             logger.LogInformation(
                 "NAVIGATE {CommandId} robot {RobotCode} outcome {Outcome} error {ErrorCode} detail {Detail}",
                 command.Id, message.RobotCode, message.Outcome, message.ErrorCode, message.Result?.GetRawText());
-            robot?.MarkAvailable(utcNow);
+            var hasAssignedJob = robot is not null && work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
+            robot?.MarkAvailable(utcNow, hasAssignedJob);
 
             var endReason = message.Outcome switch
             {
@@ -120,7 +123,8 @@ public sealed class ProcessRobotCommandResultHandler(
                 target.TryApplyResult(RobotCommandOutcomes.Canceled, message.ErrorCode, utcNow);
                 if (robot?.CurrentCommandId == target.Id)
                 {
-                    robot.MarkAvailable(utcNow);
+                    var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
+                    robot.MarkAvailable(utcNow, hasAssignedJob);
                 }
 
                 if (target.JobAssignmentId is { } tid)

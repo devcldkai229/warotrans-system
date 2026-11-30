@@ -5,9 +5,11 @@ import { ApiError } from '@/shared/api/client'
 import {
   autoLocalizeRobot,
   getAutoLocalize,
+  getLocalizationCheck,
   localizeRobotAtPose,
   type AutoLocalizeStatus,
   type AutoLocalizeSuggestion,
+  type LocalizationCheckView,
 } from '@/shared/api/fleet'
 import { t } from '@/shared/i18n'
 import { formatRelativeTime } from '@/shared/lib/format'
@@ -82,6 +84,7 @@ export function AutoLocalizeSection({ robot, mayLocalize }: { robot: RobotView; 
       <p className="text-xs text-muted">
         {t('The robot matches its lidar scan against the map and takes a pose only when it is sure.')}
       </p>
+      <PoseCheck robotId={robot.id} />
 
       {status && status.state !== 'NONE' ? <Outcome status={status} /> : null}
 
@@ -112,6 +115,50 @@ export function AutoLocalizeSection({ robot, mayLocalize }: { robot: RobotView; 
         </Button>
       </div>
       {error ? <p className="text-xs text-red-ink">{error instanceof ApiError ? error.message : (error as Error).message}</p> : null}
+    </div>
+  )
+}
+
+const CHECK_LABEL: Record<LocalizationCheckView['check'], string> = {
+  NOT_REQUIRED: t('Not checked (traffic mode)'),
+  VERIFIED: t('Pose confirmed'),
+  VERIFYING: t('Confirming its pose…'),
+  UNVERIFIED: t('Pose not confirmed'),
+}
+
+const METHOD_LABEL: Record<string, string> = {
+  HOME: t('it stands at its home'),
+  AUTO_LOCALIZE: t('its scan matched the map'),
+  LOCALIZE: t('a person localized it'),
+}
+
+/**
+ * Semantic traffic hands out floor by the reported pose: after the Host or the robot restarted, the robot takes new work
+ * only once its pose is confirmed (home, its own scan, or a person). Shown so nobody wonders why it gets no work.
+ */
+function PoseCheck({ robotId }: { robotId: string }) {
+  const query = useQuery({
+    queryKey: ['robot-localization-check', robotId],
+    queryFn: () => getLocalizationCheck(robotId),
+    refetchInterval: (q) => (q.state.data?.check === 'VERIFIED' || q.state.data?.check === 'NOT_REQUIRED' ? 15_000 : 2_000),
+  })
+  const check = query.data
+  if (!check || check.check === 'NOT_REQUIRED') return null
+  const tone = check.check === 'VERIFIED' ? 'green' : check.check === 'VERIFYING' ? 'amber' : 'red'
+  return (
+    <div className="flex flex-col gap-1 rounded-md bg-container px-3 py-2 text-xs">
+      <span className="flex items-center gap-2">
+        <StatusBadge tone={tone} withDot>{CHECK_LABEL[check.check]}</StatusBadge>
+        {check.check === 'VERIFIED' && check.method ? (
+          <span className="text-muted">{METHOD_LABEL[check.method] ?? check.method}{check.verifiedAt ? ` · ${formatRelativeTime(check.verifiedAt)}` : ''}</span>
+        ) : null}
+      </span>
+      {check.check === 'VERIFYING' ? <span className="text-muted">{t('After a restart the robot checks its pose before it takes new work (a few seconds).')}</span> : null}
+      {check.check === 'UNVERIFIED' ? (
+        <span className="text-red-ink">
+          {t('Its scan matched nothing for sure ({failure}). It takes no new work until you confirm where it stands: pick a suggestion below or set its pose on the map.', { failure: check.lastFailure ?? '?' })}
+        </span>
+      ) : null}
     </div>
   )
 }

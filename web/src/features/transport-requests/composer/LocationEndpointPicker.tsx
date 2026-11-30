@@ -3,7 +3,7 @@ import { cx } from '@/shared/lib/cx'
 import { controlClass } from '@/shared/ui/controlClass'
 import { SearchInput } from '@/shared/ui/Field'
 import { DIRECT_ENDPOINT_TYPES } from './constants'
-import { endpointById, locationById } from './labels'
+import { endpointById, locationById, shelfLocations } from './labels'
 import type { ComposerData } from './types'
 import { t } from '@/shared/i18n'
 export interface PlaceSelection {
@@ -21,6 +21,11 @@ interface LocationEndpointPickerProps {
   onMapPick?: () => void
   picking?: boolean
   error?: string
+  /**
+   * Storage locations only (INBOUND, OUTBOUND, INTERNAL_RELOCATION), as in the staff app: no raw endpoint. Off only for a
+   * workflow that moves between endpoints (point to point).
+   */
+  locationsOnly?: boolean
 }
 
 type Mode = 'location' | 'endpoint'
@@ -41,13 +46,14 @@ export function LocationEndpointPicker({
   onMapPick,
   picking,
   error,
+  locationsOnly = false,
 }: LocationEndpointPickerProps) {
   const placeKey = placeKeyOf(value)
   // Key local UI to the place identity so bulk "Set same source/destination" resets
   // mode + search filter without remounting the card.
   const [modeState, setModeState] = useState({ placeKey, mode: inferredMode(value) })
   const [queryState, setQueryState] = useState({ placeKey, query: '' })
-  const mode = modeState.placeKey === placeKey ? modeState.mode : inferredMode(value)
+  const mode = locationsOnly ? 'location' : modeState.placeKey === placeKey ? modeState.mode : inferredMode(value)
   const query = queryState.placeKey === placeKey ? queryState.query : ''
   const setMode = (next: Mode) => setModeState({ placeKey, mode: next })
   const setQuery = (next: string) => setQueryState({ placeKey, query: next })
@@ -57,15 +63,14 @@ export function LocationEndpointPicker({
 
   const locations = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    return data.storageLocations.filter(
+    return shelfLocations({ storageLocations: data.storageLocations, endpoints: data.endpoints }).filter(
       (item) =>
-        item.isActive &&
         (!needle ||
           item.code.toLowerCase().includes(needle) ||
           item.name.toLowerCase().includes(needle) ||
           item.endpointName.toLowerCase().includes(needle)),
     )
-  }, [data.storageLocations, query])
+  }, [data.storageLocations, data.endpoints, query])
 
   const directEndpoints = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -93,6 +98,7 @@ export function LocationEndpointPicker({
             )}
             onClick={() => setMode('location')}
           >{t('Location')}</button>
+          {locationsOnly ? null : (
           <button
             type="button"
             className={cx(
@@ -101,6 +107,7 @@ export function LocationEndpointPicker({
             )}
             onClick={() => setMode('endpoint')}
           >{t('Endpoint')}</button>
+          )}
           {onMapPick ? (
             <button
               type="button"

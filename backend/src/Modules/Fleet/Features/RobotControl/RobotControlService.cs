@@ -118,7 +118,7 @@ public sealed partial class RobotControlService(
         var open = await db.RobotCommands.AsNoTracking()
             .Where(c => c.RobotId == robotId && c.Id != keep
                 && (c.Status == RobotCommandStatus.SENT || c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING))
-            .Select(c => new { c.Id, c.Type })
+            .Select(c => new { c.Id, c.Type, c.JobAssignmentId })
             .ToListAsync(cancellationToken);
         var ids = open.Select(c => c.Id).ToList();
         if (ids.Count > 0)
@@ -131,14 +131,29 @@ public sealed partial class RobotControlService(
                     .SetProperty(c => c.Outcome, "CLEARED")
                     .SetProperty(c => c.ErrorCode, "EMERGENCY_STOP")
                     .SetProperty(c => c.CompletedAt, now), cancellationToken);
+
+            // The Job assignments of those commands end with them: one left open kept the Job "on this robot" in Fleet,
+            // so no other robot could be sent for it (lab V030 2026-11-30: the second robot of a payload recovery was
+            // refused with a duplicate active assignment of the failed robot's Job).
+            var assignmentIds = open.Where(c => c.JobAssignmentId is not null).Select(c => c.JobAssignmentId!.Value).Distinct().ToList();
+            if (assignmentIds.Count > 0)
+            {
+                await db.JobAssignments
+                    .Where(a => assignmentIds.Contains(a.Id) && a.Status != JobAssignmentStatus.ENDED)
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(a => a.Status, JobAssignmentStatus.ENDED)
+                        .SetProperty(a => a.EndedAt, now)
+                        .SetProperty(a => a.EndReason, AssignmentEndReason.CANCELLED), cancellationToken);
+            }
         }
 
+        var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robotId, cancellationToken);
         await db.Robots
             .Where(r => r.Id == robotId && r.CurrentCommandId != null && r.CurrentCommandId != keep)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(r => r.CurrentCommandId, (Guid?)null)
                 .SetProperty(r => r.Status, r => r.Status == RobotStatus.EXECUTING
-                    ? (r.IsOnline ? RobotStatus.AVAILABLE : RobotStatus.OFFLINE)
+                    ? (hasAssignedJob ? RobotStatus.EXECUTING : (r.IsOnline ? RobotStatus.AVAILABLE : RobotStatus.OFFLINE))
                     : r.Status)
                 .SetProperty(r => r.UpdatedAt, now), cancellationToken);
 
@@ -367,7 +382,7 @@ public sealed partial class RobotControlService(
             throw new ConflictException($"Robot {robot.Code} is already in maintenance.", "robot_in_maintenance");
         }
 
-        if (robot.Status is RobotStatus.RESERVED or RobotStatus.EXECUTING || robot.CurrentCommandId is not null)
+        if (robot.CurrentCommandId is not null || (work is null && robot.Status is RobotStatus.RESERVED or RobotStatus.EXECUTING))
         {
             throw new ConflictException($"Robot {robot.Code} is working on a job; finish or cancel it first.", "robot_busy");
         }
@@ -459,7 +474,10 @@ public sealed partial class RobotControlService(
             ], record.Notes, cancellationToken);
         }
 
-        robot.Status = robot.IsOnline ? RobotStatus.AVAILABLE : RobotStatus.OFFLINE;
+        var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robotId, cancellationToken);
+        robot.Status = !robot.IsOnline
+            ? RobotStatus.OFFLINE
+            : (hasAssignedJob ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE);
         robot.MaintenanceReason = null;
         robot.MaintenanceSince = null;
         robot.UpdatedAt = now;
@@ -538,7 +556,7 @@ public sealed partial class RobotControlService(
 
         var robot = await LoadAsync(robotId, cancellationToken);
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
-        if (robot.CurrentCommandId is not null || robot.Status is RobotStatus.EXECUTING)
+        if (robot.CurrentCommandId is not null)
         {
             throw new ConflictException($"Robot {robot.Code} is running a command; cancel or stop it first.", "robot_busy");
         }

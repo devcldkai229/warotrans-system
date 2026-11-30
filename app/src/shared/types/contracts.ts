@@ -270,7 +270,7 @@ export interface ListRobotsResponse {
 /* -------------------------------------------------------------------------- */
 
 /** `WorkflowExecution/Enums/WorkflowStatus.cs`. */
-export type WorkflowStatus = 'DRAFT' | 'PUBLISHED';
+export type WorkflowStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
 /** `WorkflowExecution/Enums/JobStatus.cs`. */
 export type JobStatus =

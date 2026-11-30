@@ -240,6 +240,18 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("queued_at");
 
+                    b.Property<DateTimeOffset?>("ReservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserved_at");
+
+                    b.Property<Guid?>("ReservedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reserved_by");
+
+                    b.Property<Guid?>("ReservedRobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reserved_robot_id");
+
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -264,6 +276,9 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                     b.HasIndex("ProvisioningKey")
                         .IsUnique()
                         .HasDatabaseName("i_x_jobs_provisioning_key");
+
+                    b.HasIndex("ReservedRobotId")
+                        .HasDatabaseName("i_x_jobs_reserved_robot_id");
 
                     b.HasIndex("Status")
                         .HasDatabaseName("i_x_jobs_status");
@@ -499,6 +514,27 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("recovery_mode");
+
+                    b.Property<Guid?>("RescueEndpointId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescue_endpoint_id");
+
+                    b.Property<string>("RescueMode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("rescue_mode");
+
+                    b.Property<DateTimeOffset?>("RescueRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rescue_requested_at");
+
+                    b.Property<Guid?>("RescueRequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescue_requested_by");
+
+                    b.Property<Guid?>("RescueRobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescue_robot_id");
 
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("timestamp with time zone")
@@ -869,6 +905,10 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
 
                     b.Property<string>("Code")
                         .IsRequired()

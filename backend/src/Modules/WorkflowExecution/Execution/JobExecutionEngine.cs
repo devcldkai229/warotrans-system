@@ -67,7 +67,8 @@ public sealed partial class JobExecutionEngine(
     StockHandoverDispatcher? stockHandovers = null,
     WaroTrans.WorkflowExecution.Services.FreeEndpointSelector? freeEndpoints = null,
     IContainerHolds? containerHolds = null,
-    WaroTrans.BuildingBlocks.Mqtt.LiveCostmapStore? liveCostmaps = null)
+    WaroTrans.BuildingBlocks.Mqtt.LiveCostmapStore? liveCostmaps = null,
+    WaroTrans.WorkflowExecution.Services.DispatchPathService? dispatchPaths = null)
 {
     public const string AssignedRobotKey = "assignedRobotId";
 
@@ -187,41 +188,84 @@ public sealed partial class JobExecutionEngine(
         var busyRobots = await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken);
         // FL-01 / FLT-01: every robot is evaluated (eligible or not, and why) and the decision is stored.
         var candidates = await EvaluateDispatchAsync(job, busyRobots, cancellationToken);
+        var plan = dispatchOverride?.Plan;
         RobotSnapshot robot;
+        string source;
+        DispatchExplanation explanation;
         if (robotId is { } requested)
         {
             robot = await fleet.GetRobotAsync(requested, cancellationToken)
                 ?? throw new NotFoundException($"Robot '{requested}' was not found.", "robot_not_found");
+            var mine = candidates.FirstOrDefault(c => c.RobotId == requested);
+
+            // A person names a robot that is only busy for now: the Job waits for it in the queue (no refusal).
+            if (plan is null && dispatchOverride?.RobotCare != true
+                && job.Status is JobStatus.CREATED or JobStatus.QUEUED
+                && mine is { Eligible: false } && mine.Reasons.All(DispatchReasons.IsWaitable))
+            {
+                await ReserveRobotAsync(job, robot, dispatchOverride?.ActorId, mine, cancellationToken);
+                return (job, false);
+            }
+
             try
             {
                 EnsureRobotCanTakeJob(robot, job, busyRobots,
                     (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(robot.Id));
-                EnsureCapacityAllows(candidates.FirstOrDefault(c => c.RobotId == requested), robot);
-                EnsureRobotReportsReady(candidates.FirstOrDefault(c => c.RobotId == requested), robot);
+                EnsureCapacityAllows(mine, robot);
+                EnsureRobotReportsReady(mine, robot);
+                await EnsureLocalizationConfirmedAsync(mine, robot, job, dispatchOverride?.RobotCare == true, cancellationToken);
                 if (dispatchOverride?.RobotCare != true)
                 {
-                    EnsureBatteryAllowsDispatch(candidates.FirstOrDefault(c => c.RobotId == requested), robot, dispatchOverride);
+                    EnsureBatteryAllowsDispatch(mine, robot, dispatchOverride);
                 }
             }
             catch (AppException refused)
             {
-                // BOTH-03: an operator's choice that was refused is part of the Job's history.
-                await fleet.RecordDispatchDecisionAsync(
-                    new DispatchDecisionRecord(job.Id, requested, DispatchTriggers.Start, dispatchOverride?.ActorId, dispatchOverride?.Reason, candidates)
-                    {
-                        RefusalCode = refused.Code ?? "refused"
-                    },
-                    cancellationToken);
+                // BOTH-03: an operator's choice that was refused is part of the Job's history. A choice of the
+                // dispatcher that was refused is recorded by the dispatcher, which tries the next robot.
+                if (plan is null)
+                {
+                    await fleet.RecordDispatchDecisionAsync(
+                        new DispatchDecisionRecord(job.Id, requested, DispatchTriggers.Start, dispatchOverride?.ActorId, dispatchOverride?.Reason,
+                            WithOutcomes(candidates, null, refused: (requested, refused.Code ?? "refused")))
+                        {
+                            RefusalCode = refused.Code ?? "refused",
+                            Source = DispatchSources.Operator,
+                            Explanation = OperatorExplanation(dispatchOverride?.ActorId, DispatchExplanations.Operator)
+                        },
+                        cancellationToken);
+                }
+
                 throw;
+            }
+
+            if (plan is not null)
+            {
+                (source, explanation) = (plan.Source, plan.Explanation);
+            }
+            else
+            {
+                source = DispatchSources.Operator;
+                explanation = OperatorExplanation(dispatchOverride?.ActorId, DispatchExplanations.Operator);
             }
         }
         else
         {
+            // A person asks the system to choose: a robot named earlier no longer holds this Job.
+            if (job.ReservedRobotId is not null)
+            {
+                ClearReservation(job);
+            }
+
             var best = candidates.FirstOrDefault(c => c.Eligible);
             if (best is null)
             {
                 await fleet.RecordDispatchDecisionAsync(
-                    new DispatchDecisionRecord(job.Id, null, DispatchTriggers.Start, dispatchOverride?.ActorId, null, candidates), cancellationToken);
+                    new DispatchDecisionRecord(job.Id, null, DispatchTriggers.Start, dispatchOverride?.ActorId, null, WithOutcomes(candidates, null))
+                    {
+                        Source = DispatchSources.System
+                    },
+                    cancellationToken);
                 throw new ConflictException(
                     "No robot on the Job's map version is eligible to take this Job" + DescribeRejections(candidates) + ".",
                     "no_robot_available");
@@ -229,15 +273,17 @@ public sealed partial class JobExecutionEngine(
 
             robot = await fleet.GetRobotAsync(best.RobotId, cancellationToken)
                 ?? throw new NotFoundException($"Robot '{best.RobotId}' was not found.", "robot_not_found");
+            source = DispatchSources.System;
+            explanation = new DispatchExplanation(DispatchExplanations.LowestScore);
         }
 
-        await EnsureRobotAtHomeForFirstJobAsync(robot, job, cancellationToken, dispatchOverride?.RobotCare == true);
-
         var now = DateTimeOffset.UtcNow;
-        job.ContextValues = new Dictionary<string, JsonElement>(job.ContextValues)
+        var started = new Dictionary<string, JsonElement>(job.ContextValues)
         {
             [AssignedRobotKey] = JsonSerializer.SerializeToElement(robot.Id)
         };
+        started.Remove(ReassignedFromKey); // it has its new robot: the exclusion of the old one is over
+        job.ContextValues = started;
         job.Status = JobStatus.RUNNING;
         job.QueuedAt ??= now;
         job.StartedAt = now;
@@ -250,7 +296,13 @@ public sealed partial class JobExecutionEngine(
         _pendingEvents.Add(new JobStatusChanged(job.Id, job.JobNo, job.Status.ToString(), robot.Id, null));
         await SaveAndPublishAsync(cancellationToken);
         await fleet.RecordDispatchDecisionAsync(
-            new DispatchDecisionRecord(job.Id, robot.Id, DispatchTriggers.Start, dispatchOverride?.ActorId, dispatchOverride?.Reason, candidates),
+            new DispatchDecisionRecord(job.Id, robot.Id, DispatchTriggers.Start, dispatchOverride?.ActorId, dispatchOverride?.Reason,
+                plan?.Candidates ?? WithOutcomes(candidates, robot.Id))
+            {
+                Source = source,
+                Explanation = explanation,
+                Alternatives = plan?.Alternatives
+            },
             cancellationToken);
         logger.LogInformation("Job {JobNo} started on robot {RobotCode}", job.JobNo, robot.Code);
         await fleet.YieldPositioningAsync(robot.Id, job.Id, cancellationToken);
@@ -305,6 +357,13 @@ public sealed partial class JobExecutionEngine(
             throw new AppException("Only the operator who paused this Job or an Administrator can resume it.", 403, ownershipDenial);
         }
 
+        if (JobActionPolicy.RobotFaultReason(job, isAdministrator) is { } faultDenial)
+        {
+            throw new AppException(
+                $"Job {job.JobNo} stopped because its robot failed ({job.FailureCode ?? job.Status.ToString()}): only an Administrator can let it go on. Report the fault instead.",
+                403, faultDenial);
+        }
+
         // The cancellation's "deliver anyway" is that review (sim 2026-11-30 C10-TH5: cargo moved to the rescue robot, request
         // cancelled, "deliver" refused "review the cargo before resuming" for good).
         if (!deliverAfterCancel && await TransferredRecoveryResumeDenialAsync(job, cancellationToken) is { } recoveryDenial)
@@ -323,7 +382,11 @@ public sealed partial class JobExecutionEngine(
         var releaseJobHold = job.FailureCode is OperatorPausedCode or CargoOnboardCancelCode && robot.Id == previousRobot;
         var busyForResume = await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken);
         var returningToPark = (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(robot.Id);
-        EnsureRobotCanTakeJob(releaseJobHold ? robot with { MotionHeld = false } : robot, job, busyForResume, returningToPark);
+        // Its own robot stays EXECUTING while the Job is paused (it is still held by this Job, not by other work): that
+        // is no reason to refuse the resume (lab V030 2026-11-30: NAVIGATION_BLOCKED auto-resume refused 3 times).
+        var heldByThisJob = robot.Id == previousRobot && robot.Status == RobotStatus.EXECUTING && !busyForResume.Contains(robot.Id);
+        RobotSnapshot AsFree(RobotSnapshot r) => heldByThisJob && r.Status == RobotStatus.EXECUTING ? r with { Status = RobotStatus.AVAILABLE } : r;
+        EnsureRobotCanTakeJob(AsFree(releaseJobHold ? robot with { MotionHeld = false } : robot), job, busyForResume, returningToPark);
         EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
         // A robot whose battery is known to be low takes no more work; an unknown battery does not block a resume
         // (the robot was already on this job), it is recorded in the decision.
@@ -356,7 +419,7 @@ public sealed partial class JobExecutionEngine(
         {
             await fleet.ResumeRobotAsync(robot.Id, cancellationToken);
             robot = await fleet.GetRobotAsync(targetRobotId, cancellationToken) ?? robot;
-            EnsureRobotCanTakeJob(robot, job, busyForResume, returningToPark);
+            EnsureRobotCanTakeJob(AsFree(robot), job, busyForResume, returningToPark);
             EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
         }
 
@@ -807,7 +870,7 @@ public sealed partial class JobExecutionEngine(
 
     // ------------------------------------------------------------------ recovery (WFX-04, FL-06)
 
-    private const string PayloadTransferredCode = "payload_transferred";
+    public const string PayloadTransferredCode = "payload_transferred";
 
     /// <summary>
     /// Holds the Job for a person. Cargo stays ONBOARD and the robot keeps what it occupies in traffic: nothing here
@@ -952,7 +1015,9 @@ public sealed partial class JobExecutionEngine(
 
             try
             {
-                await ResumeAsync(job.Id, robotId, cancellationToken);
+                // The system's own retry (robot back with its cargo): not a person resuming a robot fault, which only an
+                // Administrator may (JobActionPolicy.RobotFaultReason); refused, the trip stood still for good.
+                await ResumeAsync(job.Id, robotId, cancellationToken, actor: null, isAdministrator: true);
                 resumed++;
                 logger.LogWarning("Job {JobNo}: robot {Robot} is back online with its cargo; the trip goes on", job.JobNo, robot.Code);
             }
@@ -1005,43 +1070,8 @@ public sealed partial class JobExecutionEngine(
             var lostRobot = AssignedRobot(job);
             var lostCode = lostRobot is { } rid ? (await fleet.GetRobotAsync(rid, cancellationToken))?.Code : null;
             var why = job.FailureCode;
-            var now = DateTimeOffset.UtcNow;
-            var workflowSteps = await db.WorkflowSteps.AsNoTracking()
-                .Where(s => s.WorkflowTask.WorkflowId == job.WorkflowId)
-                .ToDictionaryAsync(s => s.Id, cancellationToken);
-
-            foreach (var (task, step) in OrderedSteps(job)
-                         .Where(x => x.Step.Status is JobStepStatus.FAILED or JobStepStatus.CANCELLED
-                                     or JobStepStatus.EXECUTING or JobStepStatus.WAITING or JobStepStatus.PAUSED))
-            {
-                ReopenStep(job, task, step, workflowSteps[step.WorkflowStepId].StepKey, now);
-            }
-
-            ReopenCurrentStopMove(job, workflowSteps, now);
-
-            foreach (var task in job.JobTasks.Where(t => t.Status == JobTaskStatus.FAILED
-                                                        || (t.Status == JobTaskStatus.RUNNING && t.JobSteps.All(s => s.Status == JobStepStatus.PENDING))))
-            {
-                task.Status = task.JobSteps.Any(s => s.Status == JobStepStatus.COMPLETED) ? JobTaskStatus.RUNNING : JobTaskStatus.PENDING;
-                task.CompletedAt = null;
-                task.FailureCode = null;
-            }
-
-            foreach (var container in job.JobContainers.Where(c => c.Status == JobContainerStatus.ASSIGNED))
-            {
-                SetContainerStatus(job, container, JobContainerStatus.PENDING, now);
-            }
-
-            var context = new Dictionary<string, JsonElement>(job.ContextValues);
-            context.Remove(AssignedRobotKey);
-            job.ContextValues = context;
-            job.Status = JobStatus.QUEUED;
-            job.QueuedAt ??= now;
-            job.FailureCode = null;
-            job.FailureMessage = null;
-            job.BlockingReason = $"{RequeuedAfterRobotLost}: robot {lostCode ?? "?"} was lost ({why ?? "reassign"}); waiting for a free robot.";
-            _pendingEvents.Add(new JobStatusChanged(job.Id, job.JobNo, job.Status.ToString(), lostRobot, RequeuedAfterRobotLost));
-            await SaveAndPublishAsync(cancellationToken);
+            await RequeueJobAsync(job, $"{RequeuedAfterRobotLost}: robot {lostCode ?? "?"} was lost ({why ?? "reassign"}); waiting for a free robot.",
+                null, cancellationToken);
             logger.LogWarning(
                 "Job {JobNo}: robot {RobotCode} lost ({Reason}) with nothing on board; back in the queue for the next free robot",
                 job.JobNo, lostCode, why);
@@ -1049,6 +1079,54 @@ public sealed partial class JobExecutionEngine(
         }
 
         return requeued;
+    }
+
+    /// <summary>
+    /// The Job (nothing on board) goes back to the queue for the next robot: its open steps start again (the current
+    /// stop's MOVE too: the next robot stands somewhere else), confirmations already given stay done, its robot lets go.
+    /// <paramref name="excludeRobotId"/>: the robot it is taken from is not chosen for it again by the system.
+    /// </summary>
+    private async Task RequeueJobAsync(Job job, string blockingReason, Guid? excludeRobotId, CancellationToken cancellationToken)
+    {
+        var lostRobot = AssignedRobot(job);
+        var now = DateTimeOffset.UtcNow;
+        var workflowSteps = await db.WorkflowSteps.AsNoTracking()
+            .Where(s => s.WorkflowTask.WorkflowId == job.WorkflowId)
+            .ToDictionaryAsync(s => s.Id, cancellationToken);
+
+        foreach (var (task, step) in OrderedSteps(job)
+                     .Where(x => x.Step.Status is JobStepStatus.FAILED or JobStepStatus.CANCELLED
+                                 or JobStepStatus.EXECUTING or JobStepStatus.WAITING or JobStepStatus.PAUSED))
+        {
+            ReopenStep(job, task, step, workflowSteps[step.WorkflowStepId].StepKey, now);
+        }
+
+        ReopenCurrentStopMove(job, workflowSteps, now);
+
+        foreach (var task in job.JobTasks.Where(t => t.Status == JobTaskStatus.FAILED
+                                                    || (t.Status == JobTaskStatus.RUNNING && t.JobSteps.All(s => s.Status == JobStepStatus.PENDING))))
+        {
+            task.Status = task.JobSteps.Any(s => s.Status == JobStepStatus.COMPLETED) ? JobTaskStatus.RUNNING : JobTaskStatus.PENDING;
+            task.CompletedAt = null;
+            task.FailureCode = null;
+        }
+
+        foreach (var container in job.JobContainers.Where(c => c.Status == JobContainerStatus.ASSIGNED))
+        {
+            SetContainerStatus(job, container, JobContainerStatus.PENDING, now);
+        }
+
+        var context = new Dictionary<string, JsonElement>(job.ContextValues);
+        context.Remove(AssignedRobotKey);
+        if (excludeRobotId is { } excluded) context[ReassignedFromKey] = JsonSerializer.SerializeToElement(excluded);
+        job.ContextValues = context;
+        job.Status = JobStatus.QUEUED;
+        job.QueuedAt ??= now;
+        job.FailureCode = null;
+        job.FailureMessage = null;
+        job.BlockingReason = blockingReason;
+        _pendingEvents.Add(new JobStatusChanged(job.Id, job.JobNo, job.Status.ToString(), lostRobot, RequeuedAfterRobotLost));
+        await SaveAndPublishAsync(cancellationToken);
     }
 
     /// <summary>
@@ -1097,13 +1175,20 @@ public sealed partial class JobExecutionEngine(
     /// comes back the usual way. It holds no assignment yet: the Job stays with the first robot until a person says the
     /// cargo moved. It counts as busy meanwhile.
     /// </summary>
+    /// <param name="robotId">
+    /// The robot a person names; null: the system chooses (the dispatcher sends one as soon as one is free). A named robot
+    /// that is only busy for now is waited for.
+    /// </param>
+    /// <param name="endpointId">The transfer point; null: the best free queue / parking point, chosen when the robot is sent.</param>
+    /// <param name="plan">The dispatcher's decision when it sends the robot (access is null then).</param>
     public async Task<JobRecoveryCase> AssignRecoveryRobotAsync(
-        Guid jobId, Guid robotId, Guid endpointId, CancellationToken cancellationToken = default, RecoveryCaseAccess? access = null)
+        Guid jobId, Guid? robotId, Guid? endpointId, CancellationToken cancellationToken = default, RecoveryCaseAccess? access = null,
+        PlannedDispatch? plan = null)
     {
         await DispatchGate.WaitAsync(cancellationToken);
         try
         {
-            return await AssignRecoveryRobotCoreAsync(jobId, robotId, endpointId, access, cancellationToken);
+            return await AssignRecoveryRobotCoreAsync(jobId, robotId, endpointId, access, plan, cancellationToken);
         }
         finally
         {
@@ -1112,18 +1197,25 @@ public sealed partial class JobExecutionEngine(
     }
 
     private async Task<JobRecoveryCase> AssignRecoveryRobotCoreAsync(
-        Guid jobId, Guid robotId, Guid endpointId, RecoveryCaseAccess? access, CancellationToken cancellationToken)
+        Guid jobId, Guid? requestedRobotId, Guid? requestedEndpointId, RecoveryCaseAccess? access, PlannedDispatch? plan,
+        CancellationToken cancellationToken)
     {
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
-        EnsureRecoveryOwner(recovery, access);
-        if (access is not null) await EnsureRecoveryRequestsActiveAsync(job, cancellationToken);
+        // The dispatcher acts on what the person who holds the case asked for: it does not hold the case itself.
+        if (plan is null) EnsureRecoveryOwner(recovery, access);
+        if (access is not null || plan is not null) await EnsureRecoveryRequestsActiveAsync(job, cancellationToken);
         if (recovery.Status != JobRecoveryStatuses.Open)
         {
             throw new ConflictException("A robot is already on its way for this recovery.", "recovery_target_assigned");
         }
 
-        if (robotId == recovery.FromRobotId)
+        if (plan is not null && recovery.RescueMode is null)
+        {
+            throw new ConflictException("Nobody asked for a second robot (any more).", "recovery_not_requested");
+        }
+
+        if (requestedRobotId == recovery.FromRobotId)
         {
             throw new DomainValidationException("That is the robot that failed: send another robot.", "recovery_same_robot");
         }
@@ -1135,10 +1227,39 @@ public sealed partial class JobExecutionEngine(
                 "recovery_source_not_secured");
         }
 
-        if (endpointId == recovery.SourceEndpointId)
+        if (requestedEndpointId is { } chosenPoint && chosenPoint == recovery.SourceEndpointId)
         {
             throw new DomainValidationException("The failed robot stands there: choose another place.", "recovery_point_unsuitable");
         }
+
+        // A person asks for the second robot: the system chooses it, or the named one is waited for while it is busy.
+        if (access is not null)
+        {
+            if (requestedRobotId is null)
+            {
+                RequestRescue(recovery, RescueModes.System, null, requestedEndpointId, access.Actor);
+                await SaveAndPublishAsync(cancellationToken, transaction);
+                logger.LogInformation("Job {JobNo}: recovery robot to be chosen by the system", job.JobNo);
+                return recovery;
+            }
+
+            var (named, _) = await EvaluateRescueAsync(job, recovery, requestedEndpointId, cancellationToken);
+            if (named.FirstOrDefault(c => c.RobotId == requestedRobotId) is { Eligible: false } waiting
+                && waiting.Reasons.All(DispatchReasons.IsWaitable))
+            {
+                RequestRescue(recovery, RescueModes.Robot, requestedRobotId, requestedEndpointId, access.Actor);
+                await SaveAndPublishAsync(cancellationToken, transaction);
+                logger.LogInformation("Job {JobNo}: recovery waits for robot {Robot} ({Reasons})", job.JobNo, waiting.RobotCode,
+                    string.Join(", ", waiting.Reasons));
+                return recovery;
+            }
+
+        }
+
+        var robotId = requestedRobotId ?? throw new DomainValidationException("Name the robot to send.", "robot_required");
+        var endpointId = requestedEndpointId ?? recovery.RescueEndpointId
+            ?? (await RecoveryEndpointCandidatesAsync(job, recovery, forSource: false, cancellationToken)).FirstOrDefault(c => c.Unsuitable is null)?.EndpointId
+            ?? throw new ConflictException("No free queue or parking point to bring the cargo to.", "recovery_no_free_point");
 
         var robot = await fleet.GetRobotAsync(robotId, cancellationToken)
             ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
@@ -1196,6 +1317,16 @@ public sealed partial class JobExecutionEngine(
         task.JobSteps.Add(step);
         db.JobTasks.Add(task);
         RescuersCalledBack.TryRemove(robotId, out _);
+        if (access is not null)
+        {
+            // A person named this robot and it was free: recorded as named (a failed trip is theirs to choose again).
+            recovery.RescueMode = RescueModes.Robot;
+            recovery.RescueRobotId = robotId;
+            recovery.RescueEndpointId = requestedEndpointId;
+            recovery.RescueRequestedBy = access.Actor;
+            recovery.RescueRequestedAt = now;
+        }
+
         recovery.Status = JobRecoveryStatuses.TargetAssigned;
         recovery.ToRobotId = robotId;
         recovery.RecoveryEndpointId = endpointId;
@@ -1217,13 +1348,50 @@ public sealed partial class JobExecutionEngine(
             recovery.RecoveryEndpointId = null;
             recovery.MoveStepId = null;
             if (recovery.Phase is not null) recovery.Phase = RecoveryPhases.SourceSecured;
+            // A person who named it hears the refusal and chooses again; the dispatcher tries another robot.
+            if (access is not null) ClearRescueRequest(recovery);
             recovery.Version++;
             await SaveAndPublishAsync(cancellationToken);
             throw new ConflictException($"Robot {robot.Code} could not be sent: {problem}", "recovery_move_failed");
         }
 
         await SaveAndPublishAsync(cancellationToken);
+        var (candidates, _) = plan is null ? await EvaluateRescueAsync(job, recovery, endpointId, cancellationToken) : (plan.Candidates, (Guid?)endpointId);
+        await fleet.RecordDispatchDecisionAsync(
+            new DispatchDecisionRecord(job.Id, robot.Id, DispatchTriggers.Recovery, access?.Actor ?? recovery.RescueRequestedBy, null,
+                plan?.Candidates ?? WithOutcomes(candidates, robot.Id))
+            {
+                Source = plan?.Source ?? DispatchSources.Operator,
+                Explanation = plan?.Explanation ?? OperatorExplanation(access?.Actor, DispatchExplanations.Operator),
+                Alternatives = plan?.Alternatives
+            },
+            cancellationToken);
         return recovery;
+    }
+
+    private static void RequestRescue(JobRecoveryCase recovery, string mode, Guid? robotId, Guid? endpointId, Guid actor)
+    {
+        recovery.RescueMode = mode;
+        recovery.RescueRobotId = robotId;
+        recovery.RescueEndpointId = endpointId;
+        recovery.RescueRequestedBy = actor;
+        recovery.RescueRequestedAt = DateTimeOffset.UtcNow;
+        recovery.Version++;
+    }
+
+    /// <summary>
+    /// The robots for the second trip of a recovery, scored to the transfer point (the one asked for, else the best free
+    /// queue / parking point), without the failed robot; and that point.
+    /// </summary>
+    public async Task<(IReadOnlyList<DispatchCandidate> Candidates, Guid? EndpointId)> EvaluateRescueAsync(
+        Job job, JobRecoveryCase recovery, Guid? endpointId, CancellationToken cancellationToken)
+    {
+        var point = endpointId ?? recovery.RescueEndpointId
+            ?? (await RecoveryEndpointCandidatesAsync(job, recovery, forSource: false, cancellationToken)).FirstOrDefault(c => c.Unsuitable is null)?.EndpointId;
+        var pose = point is { } id ? await navigation.GetEndpointPoseAsync(id, cancellationToken) : null;
+        var busy = await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken);
+        var candidates = await EvaluateRecoveryDispatchAsync(job, busy, cancellationToken, pose?.X, pose?.Y);
+        return (candidates.Where(c => c.RobotId != recovery.FromRobotId).ToList(), point);
     }
 
     /// <summary>Calls back the robot that was on its way, so another can be sent or the first resumed.</summary>
@@ -1247,6 +1415,15 @@ public sealed partial class JobExecutionEngine(
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
         EnsureRecoveryOwner(recovery, access);
+        // Still waiting for a robot (the system's choice, or a named busy robot): the request is withdrawn.
+        if (recovery.Status == JobRecoveryStatuses.Open && recovery.RescueMode is not null)
+        {
+            ClearRescueRequest(recovery);
+            recovery.Version++;
+            await SaveAndPublishAsync(cancellationToken, transaction);
+            return recovery;
+        }
+
         if (recovery.Status != JobRecoveryStatuses.TargetAssigned)
         {
             throw new ConflictException("No robot is on its way for this recovery.", "recovery_no_target");
@@ -1260,6 +1437,8 @@ public sealed partial class JobExecutionEngine(
         // to another point (lab 2026-11-29: RBT-001 went home, to the parking place the failed robot stood on).
         if (recovery.ToRobotId is { } calledBack)
             RescuersCalledBack[calledBack] = DateTimeOffset.UtcNow.AddSeconds(RescuerCalledBackHoldSeconds);
+        // A person decides again how the next robot is chosen.
+        ClearRescueRequest(recovery);
         recovery.Status = JobRecoveryStatuses.Open;
         recovery.ToRobotId = null;
         recovery.RecoveryEndpointId = null;
@@ -4197,6 +4376,7 @@ public sealed partial class JobExecutionEngine(
                 case HumanTaskOffered e: await events.PublishAsync(e, cancellationToken); break;
                 case HumanStepOverdue e: await events.PublishAsync(e, cancellationToken); break;
                 case JobRobotAssignmentChanged e: await events.PublishAsync(e, cancellationToken); break;
+                case DispatchReservationDropped e: await events.PublishAsync(e, cancellationToken); break;
             }
         }
     }
@@ -4327,7 +4507,18 @@ public sealed partial class JobExecutionEngine(
 
     /// <summary>An operator who dispatches a robot the policy would not pick automatically (FL-02).</summary>
     /// <param name="RobotCare">The Job looks after the robot itself (park, charger, maintenance): a low battery must not stop it going.</param>
-    public sealed record DispatchOverride(Guid? ActorId, string? Reason, bool RobotCare = false);
+    /// <param name="Plan">
+    /// The dispatcher chose this robot (or started a Job a person named a robot for): the decision as it was made, stored
+    /// as such. Null: a person called Start.
+    /// </param>
+    public sealed record DispatchOverride(Guid? ActorId, string? Reason, bool RobotCare = false, PlannedDispatch? Plan = null);
+
+    /// <summary>What the dispatcher decided for one Job: who chose, why, on which candidates, against which pairings.</summary>
+    public sealed record PlannedDispatch(
+        string Source,
+        DispatchExplanation Explanation,
+        IReadOnlyList<DispatchCandidate> Candidates,
+        IReadOnlyList<DispatchAlternative>? Alternatives = null);
 
     /// <summary>FL-01 evaluation for this Job: pickup = the stop of its first task, busy = robots on other active Jobs.</summary>
     public async Task<IReadOnlyList<DispatchCandidate>> EvaluateDispatchAsync(Job job, IReadOnlySet<Guid> busyRobots, CancellationToken cancellationToken)
@@ -4351,14 +4542,35 @@ public sealed partial class JobExecutionEngine(
         var total = weights.Count == open.Count && weights.All(w => w.WeightKg is not null) ? weights.Sum(w => w.WeightKg) : null;
 
         var mapCode = (await navigation.GetMapVersionAsync(job.MapVersionId, cancellationToken))?.Code;
-        return await fleet.EvaluateDispatchAsync(
+        var context = await DispatchContextAsync(job.Id, cancellationToken);
+        var candidates = await fleet.EvaluateDispatchAsync(
             new DispatchQuery(job.MapVersionId, px, py, busyRobots)
             {
                 ContainerCount = open.Count,
                 TotalWeightKg = total,
-                MapVersionCode = string.IsNullOrWhiteSpace(mapCode) ? null : mapCode
+                MapVersionCode = string.IsNullOrWhiteSpace(mapCode) ? null : mapCode,
+                PathMeters = px is { } x && py is { } y ? await MeasurePathsAsync(job.MapVersionId, x, y, cancellationToken) : null,
+                LastJobEndedAt = context.LastJobEndedAt,
+                HeldFor = context.HeldFor
             },
             cancellationToken);
+
+        // Reassigned by a person: the robot it was taken from is not given it back by the system, while another robot
+        // can take it. With no other robot able to (lab V030 2026-11-30: one robot online), the Job does not wait for
+        // ever: its old robot may take it again.
+        if (job.ContextValues.TryGetValue(ReassignedFromKey, out var from) && from.ValueKind == JsonValueKind.String
+            && Guid.TryParse(from.GetString(), out var reassignedFrom)
+            && candidates.Any(c => c.Eligible && c.RobotId != reassignedFrom))
+        {
+            candidates = candidates
+                .Select(c => c.RobotId == reassignedFrom
+                    ? c with { Eligible = false, Reasons = [.. c.Reasons, DispatchReasons.ReassignedFrom] }
+                    : c)
+                .OrderByDescending(c => c.Eligible)
+                .ToList();
+        }
+
+        return candidates;
     }
 
     public async Task<IReadOnlyList<DispatchCandidate>> EvaluateDispatchAsync(Guid jobId, CancellationToken cancellationToken)
@@ -4458,11 +4670,6 @@ public sealed partial class JobExecutionEngine(
     }
 
     /// <summary>
-    /// A robot with a configured home (Traffic:RobotHomeEndpoints) starts its first Job after this host started from
-    /// there, localized: its map pose must agree with where the operator placed it. Later Jobs start wherever the last
-    /// one ended (the workflow has no return-to-parking step). "First" = the coordinator has seen no plan from it yet.
-    /// </summary>
-    /// <summary>
     /// A robot does not count its load, so a pickup that would put more on it than it carries is refused here
     /// (<see cref="WaroTrans.BuildingBlocks.RobotLoad"/>). A robot runs one Job at a time, so its load is the Job's ONBOARD.
     /// </summary>
@@ -4481,43 +4688,6 @@ public sealed partial class JobExecutionEngine(
             throw new ConflictException(
                 $"The robot of Job {job.JobNo} carries {onboard} container(s) and cannot take {pickups} more; its limit is {most}.",
                 "robot_capacity_full");
-        }
-    }
-
-    private async Task EnsureRobotAtHomeForFirstJobAsync(RobotSnapshot robot, Job job, CancellationToken cancellationToken, bool robotCare = false)
-    {
-        if (trafficOptions?.Value is not { Mode: TrafficCoordinatorMode.Semantic } options
-            || segmentedTraffic is null
-            || !options.RobotHomeEndpoints.TryGetValue(robot.Code, out var homeCode))
-        {
-            return;
-        }
-
-        var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
-        if (snapshot.Robots.Any(r => r.RobotId == robot.Id && r.PlanRevision > 0))
-        {
-            return;
-        }
-
-        EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
-        var pose = await navigation.GetEndpointPoseByCodeAsync(job.MapVersionId, homeCode, cancellationToken)
-            ?? throw new ConflictException(
-                $"Robot {robot.Code} has home endpoint '{homeCode}', which is not on the Job's map.", "robot_home_not_on_map");
-        // Sending the robot home IS how it gets back there (after a safety stop mid-floor and a Host restart, the only
-        // move it was allowed was the one refused here). It still has to be localized (checked above).
-        if (robotCare && job.ContextValues.TryGetValue("parkEndpointId", out var park)
-            && park.ValueKind == JsonValueKind.String && Guid.TryParse(park.GetString(), out var parkId) && parkId == pose.Id)
-        {
-            return;
-        }
-
-        var distance = Math.Sqrt(Math.Pow(robot.PoseX - pose.X, 2) + Math.Pow(robot.PoseY - pose.Y, 2));
-        if (distance > options.RobotHomeToleranceMeters)
-        {
-            throw new ConflictException(
-                $"Robot {robot.Code} must start at {homeCode}, but it is localized {distance:F2} m away from it "
-                + $"(({robot.PoseX:F2}, {robot.PoseY:F2}) vs ({pose.X:F2}, {pose.Y:F2})). Place it there and set its pose.",
-                "robot_not_at_home");
         }
     }
 

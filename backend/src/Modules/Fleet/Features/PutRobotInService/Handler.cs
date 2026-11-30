@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using WaroTrans.BuildingBlocks.Exceptions;
+using WaroTrans.Fleet.Contracts;
 using WaroTrans.Fleet.Features.Shared;
 using WaroTrans.Fleet.Persistence;
 
 namespace WaroTrans.Fleet.Features.PutRobotInService;
 
-public sealed class PutRobotInServiceHandler(FleetDbContext db)
+public sealed class PutRobotInServiceHandler(FleetDbContext db, IRobotWorkQuery? work = null)
 {
     private const int MaxSaveAttempts = 5;
 
@@ -33,7 +34,8 @@ public sealed class PutRobotInServiceHandler(FleetDbContext db)
             throw new NotFoundException($"Robot '{id}' was not found.", "robot_not_found");
         }
 
-        robot.PutInService(DateTimeOffset.UtcNow);
+        var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
+        robot.PutInService(DateTimeOffset.UtcNow, hasAssignedJob);
         await db.SaveChangesAsync(cancellationToken);
 
         return RobotResponse.From(robot);

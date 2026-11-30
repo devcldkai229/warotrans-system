@@ -1,3 +1,4 @@
+import { blockingReasonText } from '@/features/jobs/dispatchText'
 import type { ReactNode } from 'react'
 import { CancellationProgressPanel } from './CancellationProgressPanel'
 import type { TransportRequestTripView, TransportRequestView } from '@/shared/api/contracts'
@@ -16,7 +17,6 @@ import { MAX_CONTAINERS_PER_TRIP } from './constants'
 import { detailProgress } from './derive'
 import { Drawer, DrawerHeading, FailureNote, LineItem, MetaList, MetaRow } from './panelParts'
 import { t } from '@/shared/i18n'
-import { humanize } from '@/shared/lib/format'
 
 const CONTAINER_IN_TRIP: Record<string, { label: string; tone: 'grey' | 'blue' | 'green' | 'red' }> = {
   PENDING: { label: 'Waiting for pickup', tone: 'grey' },
@@ -78,7 +78,7 @@ function TripCard({
       </span>
       <span className="flex items-center gap-1.5 text-xs text-muted">
         <Icon name="navigate" size={13} /> {robot}
-        {waiting && trip.blockingReason ? <span>· {humanize(trip.blockingReason)}</span> : null}
+        {waiting && trip.blockingReason ? <span>· {blockingReasonText(trip.blockingReason)}</span> : null}
       </span>
       {line ? <span className="text-xs">{line}</span> : null}
       {trip.containers && trip.containers.length > 0 ? (

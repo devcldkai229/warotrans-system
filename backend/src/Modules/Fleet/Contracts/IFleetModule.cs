@@ -204,6 +204,13 @@ public interface IFleetModule
 
     /// <summary>Closes intents whose NAVIGATE ended with no Job waiting (ARRIVED / FAILED).</summary>
     Task<int> SettlePositioningAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+    /// <summary>
+    /// Synchronizes operational <see cref="RobotStatus"/> when a robot's Job assignment opens or closes:
+    /// EXECUTING while any Job is assigned (unless MAINTENANCE/CHARGING), and AVAILABLE once no Job or command remains.
+    /// </summary>
+    Task SyncRobotJobOccupancyAsync(Guid robotId, bool hasAssignedJob, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }
 
 public sealed record RobotSnapshot(
@@ -234,6 +241,10 @@ public sealed record RobotSnapshot(
 public interface IRobotWorkQuery
 {
     Task<bool> HasActiveJobAsync(Guid robotId, CancellationToken cancellationToken = default);
+
+    /// <summary>True when the robot holds any open Job assignment (including PAUSED and RECOVERY_REQUIRED).</summary>
+    Task<bool> HasAssignedJobAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        HasActiveJobAsync(robotId, cancellationToken);
 
     Task<bool> HasOperatorPausedJobAsync(Guid robotId, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);

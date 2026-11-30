@@ -382,6 +382,35 @@ public sealed class FleetModuleApi(
         }
     }
 
+    public async Task SyncRobotJobOccupancyAsync(Guid robotId, bool hasAssignedJob, CancellationToken cancellationToken = default)
+    {
+        const int maxAttempts = 5;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var robot = await db.Robots.FirstOrDefaultAsync(r => r.Id == robotId, cancellationToken);
+                if (robot is null)
+                {
+                    return;
+                }
+
+                var now = DateTimeOffset.UtcNow;
+                if (!robot.SyncJobOccupancy(hasAssignedJob, now))
+                {
+                    return;
+                }
+
+                await db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < maxAttempts)
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+    }
+
     private static RobotSnapshot ToSnapshot(Robot r) => new(
         r.Id,
         r.Code,

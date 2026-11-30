@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { SectionHead } from '@/features/management/SectionHead'
 import { listAuditLogs, type AuditLogEntry } from '@/shared/api/operations'
 import { cx } from '@/shared/lib/cx'
-import { formatIsoDateTime, jsonText } from '@/shared/lib/format'
+import { formatIsoDateTime } from '@/shared/lib/format'
 import { pageCountOf } from '@/shared/lib/pagination'
 import { useDebouncedValue } from '@/shared/lib/useDebouncedValue'
 import { SearchInput } from '@/shared/ui/Field'
@@ -12,19 +12,10 @@ import { controlClass } from '@/shared/ui/controlClass'
 import { Pagination } from '@/shared/ui/Pagination'
 import { EmptyRow, Table, Td, Th, Tr } from '@/shared/ui/Table'
 import { t } from '@/shared/i18n'
+import { AuditEntryDetail } from './AuditEntryDetail'
+import { auditChangeSummary } from './auditChanges'
 const ENTITY_TYPES = ['', 'ACCOUNT', 'ROBOT', 'JOB', 'JOB_STEP', 'REQUEST', 'MAP', 'CONTAINER', 'ISSUE', 'WORKFLOW']
 const PAGE_SIZE = 50
-
-function changes(entry: AuditLogEntry): string {
-  const keys = new Set([...Object.keys(entry.before ?? {}), ...Object.keys(entry.after ?? {})])
-  return [...keys]
-    .map((key) => {
-      const before = entry.before?.[key]
-      const after = entry.after?.[key]
-      return before === undefined ? `${key}: ${jsonText(after)}` : `${key}: ${jsonText(before)} → ${jsonText(after)}`
-    })
-    .join(' · ')
-}
 
 /** SY-05 / OPS-02: who did what, newest first. A Technician sees their robots and their own actions only. */
 export function AuditLogPage() {
@@ -76,6 +67,7 @@ export function AuditLogPage() {
     if (settled && page > pageCount) setParam('page', pageCount > 1 ? String(pageCount) : '')
   }, [settled, page, pageCount, setParam])
 
+  const [opened, setOpened] = useState<AuditLogEntry | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const goToPage = (target: number) => {
     setParam('page', target > 1 ? String(target) : '')
@@ -86,9 +78,9 @@ export function AuditLogPage() {
     <div ref={scroller} className="h-full overflow-auto">
       <div className="mx-auto max-w-[1500px] px-10 pt-8 pb-16">
         <SectionHead title={t('Audit log')}>
-          <SearchInput className="w-64" placeholder={t('Action prefix, e.g. account.')} value={text} onChange={setText} />
+          <SearchInput className="w-64 shrink-0" placeholder={t('Action prefix, e.g. account.')} value={text} onChange={setText} />
           <select
-            className={controlClass('pill')}
+            className={controlClass('pill', 'w-48 shrink-0')}
             aria-label={t('Filter by entity')}
             value={entityType}
             onChange={(event) => setParam('entity', event.target.value)}
@@ -113,7 +105,7 @@ export function AuditLogPage() {
             </thead>
             <tbody>
               {items.map((entry) => (
-                <Tr key={entry.id}>
+                <Tr key={entry.id} onClick={() => setOpened(entry)}>
                   <Td tone="faint" className="whitespace-nowrap tabular-nums">
                     {formatIsoDateTime(entry.occurredAt)}
                   </Td>
@@ -127,10 +119,19 @@ export function AuditLogPage() {
                     {entry.entityId ? <span className="ml-1 font-mono text-xs text-muted">{entry.entityId.slice(0, 8)}</span> : null}
                   </Td>
                   <Td className="max-w-[520px] text-xs">
-                    <span className="block truncate" title={changes(entry)}>
+                    {/* One line with "…"; the whole entry opens on click (or Enter on this button). */}
+                    <button
+                      type="button"
+                      className="block w-full truncate text-left text-ink-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-blue/40"
+                      title={t('Show the whole change')}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setOpened(entry)
+                      }}
+                    >
                       {entry.reason ? `“${entry.reason}” ` : ''}
-                      {changes(entry)}
-                    </span>
+                      {auditChangeSummary(entry) || <span className="text-muted">{t('Details')}</span>}
+                    </button>
                   </Td>
                 </Tr>
               ))}
@@ -140,6 +141,7 @@ export function AuditLogPage() {
             </tbody>
           </Table>
         </div>
+        {opened ? <AuditEntryDetail entry={opened} onClose={() => setOpened(null)} /> : null}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-muted">
             {items.length > 0

@@ -92,6 +92,8 @@ public static class WorkflowExecutionModule
         services.AddScoped<Services.JobQueueProcessor>();
         services.Configure<Features.RobotCare.FleetIdleOptions>(configuration.GetSection(Features.RobotCare.FleetIdleOptions.SectionName));
         services.AddScoped<Services.FreeEndpointSelector>();
+        services.AddSingleton<Services.DispatchPathService>();
+        services.AddScoped<Services.DispatchPlanner>();
         services.AddScoped<Features.RobotCare.RobotCareService>();
         services.AddScoped<Features.RobotCare.EmergencyStopService>();
         services.AddHostedService<Services.JobQueueHostedService>();
@@ -121,6 +123,7 @@ public static class WorkflowExecutionModule
         services.AddScoped<IIntegrationEventHandler<RobotInteractionConfirmed>, RobotInteractionConfirmedHandler>();
         services.AddScoped<IIntegrationEventHandler<RobotConnectivityChanged>, RobotConnectivityRearmHandler>();
         services.AddScoped<IIntegrationEventHandler<RobotGatewayRestarted>, RobotConnectivityRearmHandler>();
+        services.AddScoped<IIntegrationEventHandler<JobRobotAssignmentChanged>, JobRobotAssignmentStatusSyncHandler>();
 
         return services;
     }

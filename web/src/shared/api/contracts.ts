@@ -113,7 +113,8 @@ export type WorkflowVariableSource = 'ADMIN_INPUT' | 'STAFF_INPUT' | 'SYSTEM_VAL
 
 export type BindingSourceType = 'WORKFLOW_VAR' | 'CURRENT_MOVEMENT' | 'STEP_OUTPUT' | 'CONSTANT'
 
-export type WorkflowStatus = 'DRAFT' | 'PUBLISHED'
+/** ARCHIVED: replaced when a newer version of the same code was published; new requests cannot pick it. */
+export type WorkflowStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
 
 export type MapStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
 
@@ -317,6 +318,46 @@ export interface DispatchCandidate {
   score: number | null
   status: string
   isOnline: boolean
+  /** Things worth knowing that did not refuse the robot: capacity_unknown, distance_straight_line. */
+  notes?: string[]
+  /** PATH: the way on the map; STRAIGHT: no map bundle, the straight line times a detour factor. */
+  distanceKind?: 'PATH' | 'STRAIGHT' | null
+  /** The parts of the score: distance + missing battery + idle bonus (negative). */
+  distanceTerm?: number | null
+  batteryTerm?: number | null
+  idleTerm?: number | null
+  /** Semantic traffic: whether its pose was confirmed since the Host or the robot restarted. */
+  localizationCheck?: LocalizationCheck | null
+  /** In a stored decision: what became of this robot. */
+  outcome?: DispatchOutcome | null
+  /** The Job it went to, or is held for. */
+  outcomeRef?: string | null
+  /** The refusal code when it was refused at the start. */
+  outcomeDetail?: string | null
+}
+
+export type LocalizationCheck = 'NOT_REQUIRED' | 'VERIFIED' | 'VERIFYING' | 'UNVERIFIED'
+
+export type DispatchOutcome = 'SELECTED' | 'ASSIGNED_TO_OTHER' | 'HELD_FOR' | 'REFUSED_AT_START' | 'NOT_CHOSEN' | 'INELIGIBLE'
+
+/** Who chose the robot: the system, or a person who named it. */
+export type DispatchSource = 'SYSTEM' | 'OPERATOR'
+
+/**
+ * Why the robot of a decision is the one. LOWEST_SCORE · SAME_REQUEST (previousJob) · BATCH (lowerRobot, lowerScore,
+ * chosenScore, otherJob, otherScore, total, alternativeTotal) · FALLBACK (refusedRobot, refusedCode) · OPERATOR /
+ * OPERATOR_RESERVED (actor, at).
+ */
+export interface DispatchExplanation {
+  code: 'LOWEST_SCORE' | 'SAME_REQUEST' | 'BATCH' | 'FALLBACK' | 'OPERATOR' | 'OPERATOR_RESERVED' | string
+  params?: Record<string, string> | null
+}
+
+/** One way of pairing the waiting work with the free robots, weighed in a decision. */
+export interface DispatchAlternative {
+  pairings: { jobId: string; jobNo: string; robotId: string; robotCode: string; score: number }[]
+  total: number
+  chosen: boolean
 }
 
 /** FLT-01: GET /jobs/{id}/dispatch-decisions. */
@@ -325,13 +366,17 @@ export interface DispatchDecision {
   jobId: string
   selectedRobotId: string | null
   type: DispatchDecisionType
-  trigger: 'START' | 'RESUME'
+  trigger: 'START' | 'RESUME' | 'RECOVERY'
   actorId: string | null
   overrideReason: string | null
   /** Set when the named robot was refused (type REFUSED). */
   refusalCode?: string | null
   createdAt: string
   candidates: DispatchCandidate[]
+  /** Null on decisions stored before 2026-11-30. */
+  source?: DispatchSource | null
+  explanation?: DispatchExplanation | null
+  alternatives?: DispatchAlternative[] | null
 }
 
 /* ------------------------------------------------------- Workflow definitions */

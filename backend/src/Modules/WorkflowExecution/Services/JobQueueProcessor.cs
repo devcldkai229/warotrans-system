@@ -8,6 +8,7 @@ using WaroTrans.WorkflowExecution.Persistence;
 
 namespace WaroTrans.WorkflowExecution.Services;
 
+/// <param name="ReservedRobotId">A person named this robot: the Job waits for it (null: the system chooses).</param>
 public sealed record QueuedJobDto(
     Guid JobId,
     string JobNo,
@@ -16,17 +17,19 @@ public sealed record QueuedJobDto(
     DateTimeOffset? DeadlineAt,
     DateTimeOffset QueuedAt,
     double Score,
-    string? BlockingReason);
+    string? BlockingReason,
+    Guid? ReservedRobotId = null);
 
 /// <summary>
-/// FL-07: starts queued Jobs on free robots, best score first, and writes down why the others could not go. WH-08: when a
-/// started request's running Job has ended, its next Job joins the queue. A request nobody started never moves by itself.
+/// FL-07: starts queued Jobs on free robots through the dispatcher (<see cref="DispatchPlanner"/>), and writes down why
+/// the others could not go. WH-08: when a started request's running Job has ended, its next Job joins the queue. A
+/// request nobody started never moves by itself.
 /// </summary>
 public sealed class JobQueueProcessor(
     WorkflowExecutionDbContext db,
     JobExecutionEngine engine,
     IOptions<JobQueueOptions> options,
-    ILogger<JobQueueProcessor> logger)
+    DispatchPlanner planner)
 {
 
     /// <summary>
@@ -72,7 +75,7 @@ public sealed class JobQueueProcessor(
     {
         var rows = await db.Jobs.AsNoTracking()
             .Where(j => j.Status == JobStatus.QUEUED)
-            .Select(j => new { j.Id, j.JobNo, j.Priority, j.DeadlineAt, j.QueuedAt, j.CreatedAt, j.BlockingReason })
+            .Select(j => new { j.Id, j.JobNo, j.Priority, j.DeadlineAt, j.QueuedAt, j.CreatedAt, j.BlockingReason, j.ReservedRobotId })
             .ToListAsync(cancellationToken);
 
         return rows
@@ -82,7 +85,8 @@ public sealed class JobQueueProcessor(
             .ThenBy(x => x.QueuedAt)
             .ThenBy(x => x.Job.JobNo, StringComparer.Ordinal)
             .Select((x, index) => new QueuedJobDto(
-                x.Job.Id, x.Job.JobNo, index + 1, x.Job.Priority, x.Job.DeadlineAt, x.QueuedAt, Math.Round(x.Score, 1), x.Job.BlockingReason))
+                x.Job.Id, x.Job.JobNo, index + 1, x.Job.Priority, x.Job.DeadlineAt, x.QueuedAt, Math.Round(x.Score, 1), x.Job.BlockingReason,
+                x.Job.ReservedRobotId))
             .ToList();
     }
 
@@ -101,38 +105,7 @@ public sealed class JobQueueProcessor(
             db.ChangeTracker.Clear();
         }
 
-        var started = 0;
-        foreach (var queued in await ListAsync(DateTimeOffset.UtcNow, cancellationToken))
-        {
-            try
-            {
-                await engine.StartAsync(queued.JobId, null, cancellationToken);
-                started++;
-                logger.LogInformation("Queue started Job {JobNo}", queued.JobNo);
-            }
-            catch (AppException refused)
-            {
-                db.ChangeTracker.Clear();
-                await NoteWhyNotAsync(queued, refused, cancellationToken);
-            }
-
-            db.ChangeTracker.Clear();
-        }
-
-        return started;
-    }
-
-    private async Task NoteWhyNotAsync(QueuedJobDto queued, AppException refused, CancellationToken cancellationToken)
-    {
-        var reason = $"{refused.Code}: {refused.Message}";
-        reason = reason.Length > 500 ? reason[..500] : reason;
-        if (reason == queued.BlockingReason)
-        {
-            return;
-        }
-
-        var job = await db.Jobs.FirstAsync(j => j.Id == queued.JobId, cancellationToken);
-        job.BlockingReason = reason;
-        await db.SaveChangesAsync(cancellationToken);
+        // Queued Jobs and recoveries waiting for their second robot: one dispatcher decides who takes what.
+        return await planner.RunAsync(cancellationToken);
     }
 }

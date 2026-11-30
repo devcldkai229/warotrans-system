@@ -1,23 +1,20 @@
-import { startJob } from '../../shared/api/executionApi';
+import { enqueueJob } from '../../shared/api/executionApi';
 
 export interface JobStartResult { jobId: string; jobNo: string; robot: string | null; error: string | null }
 
 /**
- * Starts queued Jobs one by one (the web's "Run on robot": queue, then start). Without a robot id the backend picks the
- * best free robot on the request's map; a Job no robot can take keeps its own error and stays startable later.
+ * Start of a request, as on the web: the first planned trip goes into the robot queue (the request is QUEUED) and the
+ * dispatcher gives it to the best free robot on the request's map (the request becomes IN_PROGRESS). With no robot free
+ * it waits instead of failing; the request's other trips join the queue by themselves. Only the first trip is sent.
  */
-export async function startQueuedJobs(jobs: { jobId: string; jobNo: string }[], start: typeof startJob = startJob): Promise<JobStartResult[]> {
-  const results: JobStartResult[] = [];
-  for (const job of jobs) {
-    try {
-      const started = await start(job.jobId);
-      const code = started?.contextValues?.assignedRobotCode;
-      const id = started?.contextValues?.assignedRobotId;
-      results.push({ jobId: job.jobId, jobNo: job.jobNo,
-        robot: typeof code === 'string' && code !== 'Unassigned' ? code : typeof id === 'string' ? id : null, error: null });
-    } catch (error) {
-      results.push({ jobId: job.jobId, jobNo: job.jobNo, robot: null, error: error instanceof Error ? error.message : 'The job could not be started.' });
-    }
+export async function startQueuedJobs(jobs: { jobId: string; jobNo: string }[], enqueue: typeof enqueueJob = enqueueJob): Promise<JobStartResult[]> {
+  const first = jobs[0];
+  if (!first) return [];
+  try {
+    const queued = await enqueue(first.jobId);
+    const code = queued?.contextValues?.assignedRobotCode;
+    return [{ jobId: first.jobId, jobNo: first.jobNo, robot: typeof code === 'string' && code !== 'Unassigned' ? code : null, error: null }];
+  } catch (error) {
+    return [{ jobId: first.jobId, jobNo: first.jobNo, robot: null, error: error instanceof Error ? error.message : 'The job could not be queued.' }];
   }
-  return results;
 }

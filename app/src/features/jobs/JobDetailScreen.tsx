@@ -282,6 +282,12 @@ export function JobDetailScreen() {
   const canStart = canOperate && isJobActionAllowed(job, 'START', true);
   const canPause = mobileCapabilities.pauseJob && sessionCan(session, PERMISSIONS.jobPause) && isJobActionAllowed(job, 'PAUSE', job.status === 'RUNNING');
   const canResume = canOperate && isJobActionAllowed(job, 'RESUME', true);
+  // The robot failed: only an Administrator lets the Job go on; Staff report the fault instead (server rule).
+  const robotFault = resumeAction?.reason === 'resume_robot_fault_admin_only';
+  const reportRobotFault = () => {
+    setIssueModalCategory('ROBOT_FAULT');
+    setIsIssueOpen(true);
+  };
   const actionReasonText = (code?: string | null) => code ? localizeServerMessage(code, code.replace(/_/g, ' ')) : null;
   const robotCode = robotQuery.data?.code ?? (job.robot !== 'Unassigned' ? job.robot : undefined);
   const live = robotCode ? robotTelemetry[robotCode] : undefined;
@@ -867,7 +873,11 @@ export function JobDetailScreen() {
             </Text>
           ) : null}
           {(job.status === 'PAUSED' || job.status === 'REASSIGNING') && !canResume && resumeAction?.reason ? (
-            <Text variant="caption" color={colors.warningText}>{actionReasonText(resumeAction.reason)}</Text>
+            <Text variant="caption" color={colors.warningText}>
+              {robotFault
+                ? t('The robot stopped with an error ({code}). Only an Administrator can let this Job go on: report it.', { code: job.failureCode ?? job.status })
+                : actionReasonText(resumeAction.reason)}
+            </Text>
           ) : null}
 
           <View style={styles.consoleCtaRow}>
@@ -880,6 +890,15 @@ export function JobDetailScreen() {
                 loading={isStartingJob}
                 disabled={!canStart || isStartingJob}
                 onPress={handleStartJob}
+              />
+            ) : (job.status === 'PAUSED' || job.status === 'REASSIGNING') && robotFault ? (
+              <Button
+                title="Report To Admin"
+                variant="danger"
+                size="lg"
+                fullWidth
+                icon={AlertTriangle}
+                onPress={reportRobotFault}
               />
             ) : job.status === 'PAUSED' || job.status === 'REASSIGNING' ? (
               <Button

@@ -68,6 +68,20 @@ test('a staff incident becomes an IssueReport on the operations API', async () =
   assert.equal(request.body.problemCode, 'WRONG_CONTAINER');
   assert.equal(request.body.jobStepId, null);
 
+  // A robot fault goes to the Administrators as a ROBOT issue of the Job and its robot (Staff cannot resume it).
+  await load('src/shared/api/executionApi.ts').reportTaskProblem(
+    undefined,
+    { reason: 'ROBOT_FAULT', note: 'stopped on the way' },
+    undefined,
+    { jobId: 'job-1', robotId: 'robot-1' },
+  );
+  assert.equal(request.body.issueType, 'ROBOT');
+  assert.equal(request.body.severity, 'HIGH');
+  assert.equal(request.body.robotId, 'robot-1');
+  assert.equal(request.body.problemCode, null);
+  await load('src/shared/api/executionApi.ts').reportTaskProblem(undefined, { reason: 'ROBOT_FAULT', note: '' }, undefined, { jobId: 'job-1' });
+  assert.equal(request.body.issueType, 'JOB'); // no robot left on the Job
+
   // Without containerId, problemCode stays null so CreateIssueValidator (Requires JobId + ContainerId) never breaks.
   await load('src/shared/api/executionApi.ts').reportTaskProblem(
     undefined,

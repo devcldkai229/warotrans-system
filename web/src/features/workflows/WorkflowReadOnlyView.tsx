@@ -13,8 +13,10 @@ function operationOf(metadata: WorkflowMetadata, stepType: string, operationCode
 }
 
 /** Why the workflow cannot be changed here, and what to do instead: an "i" beside the status badge. */
-export function ReadOnlyInfo({ published, canWrite }: { published: boolean; canWrite: boolean }) {
-  const text = published
+export function ReadOnlyInfo({ published, archived = false, canWrite }: { published: boolean; archived?: boolean; canWrite: boolean }) {
+  const text = archived
+    ? t('This version was replaced when a newer version of the same workflow was published. New transport requests cannot pick it; requests made on it before still run on it. To bring it back, create a new version from it and publish that.')
+    : published
     ? canWrite
       ? t('This workflow is published, so it is fixed: Jobs that ran on it can always be traced back to what it said. Everything is open to read below. To change it, create a new version; the new version starts as a draft.')
       : t('This workflow is published, so it is fixed. Everything is open to read below.')

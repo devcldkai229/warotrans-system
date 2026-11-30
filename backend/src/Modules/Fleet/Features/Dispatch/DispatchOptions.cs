@@ -42,4 +42,10 @@ public sealed class DispatchOptions
     public double IdleBonus { get; set; } = 0.5;
 
     public int IdleCapSeconds { get; set; } = 600;
+
+    /// <summary>
+    /// No map bundle to plan on: the distance is the straight line times this, so it is not mistaken for a real way
+    /// (a way between shelves and one-way lanes is rarely shorter than 1.4 times the straight line).
+    /// </summary>
+    public double StraightLineDetourFactor { get; set; } = 1.4;
 }

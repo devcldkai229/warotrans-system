@@ -90,6 +90,9 @@ public static class FleetModule
         services.Configure<Features.Dispatch.BatteryOptions>(configuration.GetSection(Features.Dispatch.BatteryOptions.SectionName));
         services.Configure<Features.Dispatch.DispatchOptions>(configuration.GetSection(Features.Dispatch.DispatchOptions.SectionName));
         services.AddScoped<Features.Dispatch.DispatchService>();
+        services.Configure<Features.Dispatch.LocalizationCheckOptions>(configuration.GetSection(Features.Dispatch.LocalizationCheckOptions.SectionName));
+        services.AddSingleton<Features.Dispatch.LocalizationVerificationStore>();
+        services.AddHostedService<Features.Dispatch.LocalizationVerificationHostedService>();
         services.AddScoped<Features.Positioning.RobotPositioningService>();
         services.AddHttpClient(StreamRobotCameraHandler.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
         services.AddScoped<StreamRobotCameraHandler>();
@@ -146,6 +149,7 @@ public static class FleetModule
         group.MapIssueCancelCommand();
         group.MapTeleopRobot();
         WaroTrans.Fleet.Features.RobotControl.RobotControlEndpoints.MapRobotControl(group);
+        Features.Dispatch.LocalizationCheckEndpoint.MapLocalizationCheck(group);
         WaroTrans.Fleet.Features.Mapping.MappingEndpoints.MapMapping(group);
         WaroTrans.Fleet.Features.RobotHealth.RobotHealthEndpoint.MapRobotHealth(group);
         group.MapStreamRobotCamera();

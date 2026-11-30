@@ -43,7 +43,15 @@ public sealed record JobRecoveryDto(
     Guid? SourceEndpointId = null,
     bool SourceArrived = false,
     DateTimeOffset? SourceSecuredAt = null,
-    Guid? SourceSecuredBy = null);
+    Guid? SourceSecuredBy = null,
+    RecoveryRescueDto? Rescue = null);
+
+/// <summary>
+/// How the second robot is asked for: SYSTEM (the system chooses) or ROBOT (a person named it, it may be busy and is
+/// waited for). Waiting: asked for, no robot on its way yet.
+/// </summary>
+public sealed record RecoveryRescueDto(
+    string Mode, Guid? RobotId, Guid? EndpointId, Guid? RequestedBy, DateTimeOffset? RequestedAt, bool Waiting);
 
 /// <summary>The failed robot when the case opened. A hint for finding it, never proof of where it stands now.</summary>
 public sealed record RecoveryFaultDto(
@@ -74,7 +82,9 @@ public sealed record UnloadRecoveryCargoRequest(
 
 public sealed record RecoveryVersionRequest(Guid CaseId, int Version);
 
-public sealed record AssignRecoveryRobotRequest(Guid CaseId, int Version, Guid RobotId, Guid EndpointId);
+/// <param name="RobotId">The robot to send; null: the system chooses (and sends one as soon as one is free).</param>
+/// <param name="EndpointId">The transfer point; null: the best free queue / parking point.</param>
+public sealed record AssignRecoveryRobotRequest(Guid CaseId, int Version, Guid? RobotId, Guid? EndpointId);
 
 public sealed record ConfirmRecoveryTransferRequest(
     Guid CaseId, int Version, Guid RobotId, IReadOnlyList<HandoverStopScan>? Scans, string? Note);
@@ -137,7 +147,7 @@ public static class JobRecoveryEndpoints
             .RequirePermission(Permissions.JobOperate)
             .Audited("job.recovery_robot_assigned", "JOB", "id")
             .WithName("AssignJobRecoveryRobot")
-            .WithSummary("Send a second robot to a safe endpoint to take the cargo")
+            .WithSummary("Ask for the second robot: the system chooses it (no robotId), or the named one (waited for while busy)")
             .WithTags("Jobs");
 
         group.MapPost("/jobs/{id:guid}/recovery/unassign", async (
@@ -152,7 +162,7 @@ public static class JobRecoveryEndpoints
             .RequirePermission(Permissions.JobOperate)
             .Audited("job.recovery_robot_unassigned", "JOB", "id")
             .WithName("UnassignJobRecoveryRobot")
-            .WithSummary("Call back the robot that was on its way")
+            .WithSummary("Call back the robot that was on its way, or withdraw a request still waiting for a robot")
             .WithTags("Jobs");
 
         group.MapPost("/jobs/{id:guid}/recovery/transfer-confirm", async (
@@ -356,6 +366,7 @@ public static class JobRecoveryEndpoints
         var own = recovery.ClaimedBy == user.AccountId;
         var ownership = !active ? "job_not_in_recovery" : own ? null : "recovery_claim_required";
         var target = recovery.Status == JobRecoveryStatuses.TargetAssigned;
+        var waiting = recovery.Status == JobRecoveryStatuses.Open && recovery.RescueMode is not null;
         var canOperate = RolePermissionMatrix.RoleHas(user.Role, Permissions.JobOperate);
         var requestDenial = active ? await engine.RecoveryRequestDenialAsync(jobId, cancellationToken) : null;
         var confirmDenial = ownership ?? requestDenial ?? (!target ? "recovery_no_target" : !arrived ? "recovery_robot_not_arrived" : null);
@@ -379,7 +390,7 @@ public static class JobRecoveryEndpoints
                 ActionAvailability.Of("CLAIM", !active ? "job_not_in_recovery" : recovery.ClaimedBy is null ? null : "recovery_claimed", canOperate),
                 ActionAvailability.Of("RELEASE", ownership ?? (target ? "recovery_target_assigned" : null), canOperate),
                 ActionAvailability.Of("ASSIGN", ownership ?? requestDenial ?? (target ? "recovery_target_assigned" : assignDenial), canOperate),
-                ActionAvailability.Of("UNASSIGN", ownership ?? (!target ? "recovery_no_target"
+                ActionAvailability.Of("UNASSIGN", ownership ?? (waiting ? null : !target ? "recovery_no_target"
                     : recovery.ButtonArmId is not null ? "recovery_button_armed" : null), canOperate),
                 ActionAvailability.Of("CONFIRM", confirmDenial, canOperate),
                 ActionAvailability.Of("ARM_BUTTON", confirmDenial ?? (canArm ? null : "recovery_button_unavailable"), canOperate),
@@ -404,6 +415,9 @@ public static class JobRecoveryEndpoints
             recovery.LocationVerified
                 ? new RecoveryLocationDto(recovery.VerifiedX, recovery.VerifiedY, recovery.LocationVerifiedBy, recovery.LocationVerifiedAt)
                 : null,
-            recovery.SourceEndpointId, false, recovery.SourceSecuredAt, recovery.SourceSecuredBy);
+            recovery.SourceEndpointId, false, recovery.SourceSecuredAt, recovery.SourceSecuredBy,
+            recovery.RescueMode is null ? null
+                : new RecoveryRescueDto(recovery.RescueMode, recovery.RescueRobotId, recovery.RescueEndpointId, recovery.RescueRequestedBy,
+                    recovery.RescueRequestedAt, waiting));
     }
 }

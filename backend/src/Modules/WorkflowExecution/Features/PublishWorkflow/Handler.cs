@@ -26,9 +26,21 @@ public sealed class PublishWorkflowHandler(WorkflowExecutionDbContext db, ICurre
         var model = WorkflowMapping.ToDefinitionModel(workflow);
         WorkflowMapping.ThrowIfInvalid(WorkflowDefinitionValidator.ValidateForPublish(model));
 
+        var now = DateTimeOffset.UtcNow;
         workflow.Status = WorkflowStatus.PUBLISHED;
-        workflow.PublishedAt = DateTimeOffset.UtcNow;
+        workflow.PublishedAt = now;
         workflow.PublishedBy = currentUser.AccountId;
+
+        // One PUBLISHED version per code: the versions this one replaces are archived.
+        var replaced = await db.Workflows
+            .Where(w => w.Code == workflow.Code && w.Id != workflow.Id && w.Status == WorkflowStatus.PUBLISHED)
+            .ToListAsync(cancellationToken);
+        foreach (var old in replaced)
+        {
+            old.Status = WorkflowStatus.ARCHIVED;
+            old.ArchivedAt = now;
+        }
+
         await db.SaveChangesAsync(cancellationToken);
 
         await audit.RecordAsync(
@@ -40,7 +52,8 @@ public sealed class PublishWorkflowHandler(WorkflowExecutionDbContext db, ICurre
                 {
                     ["code"] = workflow.Code,
                     ["versionNo"] = workflow.VersionNo,
-                    ["publishedBy"] = workflow.PublishedBy
+                    ["publishedBy"] = workflow.PublishedBy,
+                    ["archivedVersions"] = replaced.Select(w => w.VersionNo).OrderBy(v => v).ToList()
                 }),
             cancellationToken);
 
