@@ -1258,7 +1258,7 @@ export function MapEditorPage() {
                 <p className="px-2 py-4 text-sm text-muted">{t('Loading…')}</p>
               ) : (
                 (workflowsQuery.data?.items ?? [])
-                  .filter((w) => w.name.toLowerCase().includes(lowered))
+                  .filter((w) => w.status !== 'ARCHIVED' && w.name.toLowerCase().includes(lowered))
                   .map((w) => (
                     <button
                       key={w.id}

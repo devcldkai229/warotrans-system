@@ -113,7 +113,8 @@ export type WorkflowVariableSource = 'ADMIN_INPUT' | 'STAFF_INPUT' | 'SYSTEM_VAL
 
 export type BindingSourceType = 'WORKFLOW_VAR' | 'CURRENT_MOVEMENT' | 'STEP_OUTPUT' | 'CONSTANT'
 
-export type WorkflowStatus = 'DRAFT' | 'PUBLISHED'
+/** ARCHIVED: replaced when a newer version of the same code was published; new requests cannot pick it. */
+export type WorkflowStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
 
 export type MapStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
 

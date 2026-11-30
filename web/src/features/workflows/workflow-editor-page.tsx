@@ -20,6 +20,7 @@ import type {
   WorkflowStepDraft,
   WorkflowTaskDraft,
   WorkflowUpsert,
+  WorkflowStatus,
   WorkflowVariable,
 } from '@/shared/api/types'
 import {
@@ -315,7 +316,7 @@ export function WorkflowEditor({
   const [draftKey, setDraftKey] = useState<string | null>(null)
   const [selectedTask, setSelectedTask] = useState(0)
   const [selectedStep, setSelectedStep] = useState(0)
-  const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED'>('DRAFT')
+  const [status, setStatus] = useState<WorkflowStatus>('DRAFT')
   const [serverErrors, setServerErrors] = useState<string[]>([])
   const [message, setMessage] = useState<string | null>(null)
   const [showPublishWarnings, setShowPublishWarnings] = useState(false)
@@ -343,7 +344,7 @@ export function WorkflowEditor({
 
   // A published workflow is fixed, and only someone who may change workflows (workflow.write) edits a draft.
   const canWrite = useAuth().can(PERMISSIONS.workflowWrite)
-  const readOnly = status === 'PUBLISHED' || !canWrite
+  const readOnly = status !== 'DRAFT' || !canWrite
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -550,7 +551,7 @@ export function WorkflowEditor({
   }
 
   const saveLabel = isNew ? t('Create workflow') : t('Save draft')
-  const statusTone: Tone = status === 'PUBLISHED' ? 'green' : 'amber'
+  const statusTone: Tone = status === 'PUBLISHED' ? 'green' : status === 'ARCHIVED' ? 'grey' : 'amber'
   const stepCount = draft.tasks.reduce((n, t) => n + t.steps.length, 0)
 
   const actionButtons = (
@@ -566,12 +567,12 @@ export function WorkflowEditor({
           {publishMutation.isPending ? t('Publishing…') : t('Publish')}
         </Button>
       )}
-      {!isNew && status === 'PUBLISHED' && canWrite && (
+      {!isNew && status !== 'DRAFT' && canWrite && (
         <Button
           variant="primary"
           disabled={versionMutation.isPending}
           onClick={() => versionMutation.mutate()}
-        >{t('New version')}</Button>
+        >{status === 'ARCHIVED' ? t('New version from this one') : t('New version')}</Button>
       )}
       {!isNew && canWrite && (
         <Button variant="dangerGhost" disabled={deleteMutation.isPending} onClick={runDelete}>
@@ -606,7 +607,7 @@ export function WorkflowEditor({
               <StatusBadge tone={statusTone} withDot>
                 {status}
               </StatusBadge>
-              {readOnly ? <ReadOnlyInfo published={status === 'PUBLISHED'} canWrite={canWrite} /> : null}
+              {readOnly ? <ReadOnlyInfo published={status !== 'DRAFT'} archived={status === 'ARCHIVED'} canWrite={canWrite} /> : null}
             </span>
             {!isNew && id && detailQuery.data ? (
               <StaffVisibilityToggle workflowId={id} staffVisible={detailQuery.data.staffVisible ?? true} canWrite={canWrite} />
@@ -651,7 +652,7 @@ export function WorkflowEditor({
           {!isNew && detailQuery.data ? (
             <span className="muted">v{detailQuery.data.versionNo}</span>
           ) : null}
-          {readOnly ? <ReadOnlyInfo published={status === 'PUBLISHED'} canWrite={canWrite} /> : null}
+          {readOnly ? <ReadOnlyInfo published={status !== 'DRAFT'} archived={status === 'ARCHIVED'} canWrite={canWrite} /> : null}
           {!isNew && id && detailQuery.data ? (
             <StaffVisibilityToggle workflowId={id} staffVisible={detailQuery.data.staffVisible ?? true} canWrite={canWrite} />
           ) : null}

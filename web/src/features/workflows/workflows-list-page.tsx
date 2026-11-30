@@ -5,13 +5,14 @@ import { PERMISSIONS } from '@/shared/auth/permissions'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import type { WorkflowListItem, WorkflowStatus } from '@/shared/api/types'
-import { deleteWorkflow, listWorkflows } from '@/shared/api/workflows'
+import { createWorkflowVersion, deleteWorkflow, listWorkflows } from '@/shared/api/workflows'
 import { cx } from '@/shared/lib/cx'
 import { formatDateTimeWithYear } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
 import { Icon } from '@/shared/ui/Icon'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { StaffHiddenBadge } from './StaffVisibilityToggle'
+import { groupWorkflowVersions } from './workflowVersions'
 import type { Tone } from '@/shared/ui/statusTones'
 import { t } from '@/shared/i18n'
 import './workflows.css'
@@ -19,16 +20,21 @@ import './workflows.css'
 const WORKFLOW_STATUS_TONE: Record<WorkflowStatus, Tone> = {
   DRAFT: 'amber',
   PUBLISHED: 'green',
+  ARCHIVED: 'grey',
 }
 
 function WorkflowCard({
   workflow,
   deleting,
   onDelete,
+  onNewVersion,
+  versioning = false,
 }: {
   workflow: WorkflowListItem
   deleting: boolean
   onDelete: () => void
+  onNewVersion?: () => void
+  versioning?: boolean
 }) {
   const navigate = useNavigate()
   const canWrite = useAuth().can(PERMISSIONS.workflowWrite)
@@ -37,7 +43,9 @@ function WorkflowCard({
   const tint =
     workflow.status === 'DRAFT'
       ? 'border-amber/40 bg-amber-soft/40'
-      : 'border-green/40 bg-green-soft/40'
+      : workflow.status === 'ARCHIVED'
+        ? 'border-outline-soft bg-container'
+        : 'border-green/40 bg-green-soft/40'
 
   return (
     <article
@@ -90,12 +98,18 @@ function WorkflowCard({
               {formatDateTimeWithYear(workflow.createdAt)}
             </dd>
           </div>
-          <div className="col-span-2">
+          <div className={workflow.archivedAt ? '' : 'col-span-2'}>
             <dt className="text-muted">{t('Published')}</dt>
             <dd className="mt-0.5 font-medium text-ink">
               {formatDateTimeWithYear(workflow.publishedAt)}
             </dd>
           </div>
+          {workflow.archivedAt ? (
+            <div>
+              <dt className="text-muted">{t('Replaced')}</dt>
+              <dd className="mt-0.5 font-medium text-ink">{formatDateTimeWithYear(workflow.archivedAt)}</dd>
+            </div>
+          ) : null}
         </dl>
       </div>
 
@@ -110,8 +124,15 @@ function WorkflowCard({
           </Button>
         </Can>
         <Button variant="surface" size="sm" onClick={() => navigate(href)}>
-          {workflow.status === 'PUBLISHED' || !canWrite ? t('View') : t('Edit')}
+          {workflow.status !== 'DRAFT' || !canWrite ? t('View') : t('Edit')}
         </Button>
+        {workflow.status === 'ARCHIVED' && onNewVersion ? (
+          <Can permission={PERMISSIONS.workflowWrite}>
+            <Button variant="primary" size="sm" disabled={versioning} onClick={onNewVersion}>
+              {versioning ? t('Creating…') : t('New version from this one')}
+            </Button>
+          </Can>
+        ) : null}
         {workflow.status === 'DRAFT' ? (
           <Button variant="primary" size="sm" onClick={() => navigate(href)}>{t('Open to publish')}</Button>
         ) : null}
@@ -136,6 +157,18 @@ export function WorkflowsListPage() {
     onError: (err: Error) => setDeleteError(err.message),
   })
 
+  // Bring an older version back: a new DRAFT copied from it, published by hand like any draft.
+  const versionMutation = useMutation({
+    mutationFn: (id: string) => createWorkflowVersion(id),
+    onMutate: () => setDeleteError(null),
+    onSuccess: async (created) => {
+      await queryClient.invalidateQueries({ queryKey: ['workflows'] })
+      navigate(`/configure/workflows/${created.id}`)
+    },
+    onError: (err: Error) => setDeleteError(err.message),
+  })
+  const [showArchived, setShowArchived] = useState(false)
+
   function confirmDelete(workflow: WorkflowListItem) {
     const label = `${workflow.code} v${workflow.versionNo}`
     const note = workflow.status === 'PUBLISHED' ? t(' It is published: transport requests can no longer pick it.') : ''
@@ -143,12 +176,13 @@ export function WorkflowsListPage() {
   }
 
   const items = data?.items ?? []
+  const groups = useMemo(() => groupWorkflowVersions(data?.items ?? []), [data])
   const stats = useMemo(() => {
     const list = data?.items ?? []
     const draft = list.filter((w) => w.status === 'DRAFT').length
     const published = list.filter((w) => w.status === 'PUBLISHED').length
-    return { total: list.length, draft, published }
-  }, [data])
+    return { total: groups.codes, draft, published }
+  }, [data, groups])
 
   return (
     <div className="h-full overflow-auto">
@@ -230,15 +264,48 @@ export function WorkflowsListPage() {
               </Can>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {items.map((workflow) => (
+              {groups.current.map((workflow) => (
                 <WorkflowCard
                   key={workflow.id}
                   workflow={workflow}
                   deleting={deleteMutation.isPending && deleteMutation.variables === workflow.id}
                   onDelete={() => confirmDelete(workflow)}
+                  onNewVersion={() => versionMutation.mutate(workflow.id)}
+                  versioning={versionMutation.isPending && versionMutation.variables === workflow.id}
                 />
               ))}
             </div>
+          </section>
+        )}
+
+        {groups.archived.length > 0 && (
+          <section className="mt-10">
+            <button
+              type="button"
+              className="mb-4 flex items-center gap-2 text-xl font-book text-ink-2 hover:text-ink"
+              aria-expanded={showArchived}
+              onClick={() => setShowArchived((v) => !v)}
+            >
+              <Icon name={showArchived ? 'chevronDown' : 'chevronRight'} size={16} />
+              {t('Older versions ({count})', { count: groups.archived.length })}
+            </button>
+            {showArchived ? (
+              <>
+                <p className="mb-4 text-sm text-muted">{t('Replaced when a newer version was published. New transport requests cannot pick them; open one to read it, or create a new version from it to bring it back.')}</p>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {groups.archived.map((workflow) => (
+                    <WorkflowCard
+                      key={workflow.id}
+                      workflow={workflow}
+                      deleting={deleteMutation.isPending && deleteMutation.variables === workflow.id}
+                      onDelete={() => confirmDelete(workflow)}
+                      onNewVersion={() => versionMutation.mutate(workflow.id)}
+                      versioning={versionMutation.isPending && versionMutation.variables === workflow.id}
+                    />
+                  ))}
+                </div>
+              </>
+            ) : null}
           </section>
         )}
       </div>

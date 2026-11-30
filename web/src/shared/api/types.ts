@@ -1,4 +1,5 @@
-export type WorkflowStatus = 'DRAFT' | 'PUBLISHED'
+/** ARCHIVED: replaced when a newer version of the same code was published; new requests cannot pick it. */
+export type WorkflowStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
 
 export type BindingSourceType = 'WORKFLOW_VAR' | 'CURRENT_MOVEMENT' | 'STEP_OUTPUT' | 'CONSTANT'
 
@@ -152,6 +153,8 @@ export interface WorkflowListItem {
   publishedAt?: string | null
   /** Shown to Staff accounts (and its Jobs); robot care workflows are hidden. Admins / Technicians see all. */
   staffVisible?: boolean
+  /** When a newer version of the same code replaced this one. */
+  archivedAt?: string | null
 }
 
 export interface WorkflowDetail extends WorkflowListItem {
