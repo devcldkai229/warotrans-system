@@ -103,5 +103,5 @@ test('the destination policy says where each robot goes next', () => {
 test('next steps come from the server, with the old flags only for an older server', () => {
   assert.deepEqual([...openActions({ ...item, actions: ['SEND_TO_RECOVERY'] })], ['SEND_TO_RECOVERY']);
   assert.deepEqual([...openActions({ ...item, actions: undefined })].sort(), ['CONTINUE_DELIVERY', 'UNLOAD_BY_SCAN']);
-  assert.equal(CANCELLATION_STAGE_TEXT.AT_RECOVERY, 'At The Recovery Point');
+  assert.equal(CANCELLATION_STAGE_TEXT.AT_RECOVERY, 'At Recovery');
 });

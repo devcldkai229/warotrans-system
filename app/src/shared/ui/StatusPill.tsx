@@ -189,32 +189,45 @@ function getTonePalette(
   colors: ThemeColors,
   isDark: boolean,
 ): Record<SemanticTone, { container: ViewStyle; text: string; dot: string }> {
+  const darkBorder = 'rgba(255, 255, 255, 0.10)';
   return {
     neutral: {
       container: {
-        backgroundColor: colors.surfaceSubtle,
-        borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(33, 34, 38, 0.14)',
+        backgroundColor: isDark ? colors.surfaceSubtle : 'rgba(33, 34, 38, 0.06)',
+        borderColor: isDark ? darkBorder : 'transparent',
       },
       text: colors.textSecondary,
       dot: colors.textMuted,
     },
     info: {
-      container: { backgroundColor: colors.infoBg, borderColor: colors.infoBorder },
+      container: {
+        backgroundColor: isDark ? colors.infoBg : 'rgba(2, 132, 199, 0.10)',
+        borderColor: isDark ? darkBorder : 'transparent',
+      },
       text: colors.infoText,
       dot: colors.info,
     },
     success: {
-      container: { backgroundColor: colors.successBg, borderColor: colors.successBorder },
+      container: {
+        backgroundColor: isDark ? colors.successBg : 'rgba(5, 150, 105, 0.10)',
+        borderColor: isDark ? darkBorder : 'transparent',
+      },
       text: colors.successText,
       dot: colors.success,
     },
     warning: {
-      container: { backgroundColor: colors.warningBg, borderColor: colors.warningBorder },
+      container: {
+        backgroundColor: isDark ? colors.warningBg : 'rgba(217, 119, 6, 0.12)',
+        borderColor: isDark ? darkBorder : 'transparent',
+      },
       text: colors.warningText,
       dot: colors.warning,
     },
     danger: {
-      container: { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder },
+      container: {
+        backgroundColor: isDark ? colors.dangerBg : 'rgba(220, 38, 38, 0.10)',
+        borderColor: isDark ? darkBorder : 'transparent',
+      },
       text: colors.dangerText,
       dot: colors.danger,
     },
@@ -226,7 +239,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radii.pill,
     maxWidth: '100%',
   },

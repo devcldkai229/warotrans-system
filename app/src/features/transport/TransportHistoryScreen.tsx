@@ -16,7 +16,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Box,
-  CheckCircle2,
   Clock,
   MapPin,
   Printer,
@@ -35,7 +34,7 @@ import { typography } from '../../shared/theme/typography';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { ProgressMeter } from '../../shared/ui';
+import { ProgressMeter, StatusPill } from '../../shared/ui';
 import {
   listTransportRequests,
   queueTransportRequest,
@@ -443,11 +442,10 @@ export function TransportHistoryScreen() {
             </View>
           ) : (
             filteredOrders.map((order) => {
-              const isSubmitted = order.rawStatus === 'SUBMITTED';
               const isQueued = order.rawStatus === 'QUEUED';
               const isInProgress =
                 (order.status === 'IN_PROGRESS' || order.rawStatus === 'IN_PROGRESS') &&
-                !isSubmitted &&
+                order.rawStatus !== 'SUBMITTED' &&
                 !isQueued;
               const isCompleted = order.status === 'COMPLETED' || order.rawStatus === 'COMPLETED';
               const isCancelled =
@@ -469,34 +467,7 @@ export function TransportHistoryScreen() {
                   <View style={styles.cardHeaderTop}>
                     <Text style={styles.orderId}>{order.id}</Text>
 
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        isSubmitted && styles.statusBadgeSubmitted,
-                        isQueued && styles.statusBadgeQueued,
-                        isInProgress && styles.statusBadgeWarning,
-                        isCompleted && styles.statusBadgeSuccess,
-                        isCancelled && styles.statusBadgeDanger,
-                      ]}
-                    >
-                      {isSubmitted && <Clock size={13} color={colors.primaryText} style={{ marginRight: 4 }} />}
-                      {isQueued && <View style={[styles.pulsingDot, { backgroundColor: colors.info }]} />}
-                      {isInProgress && <View style={styles.pulsingDot} />}
-                      {isCompleted && <CheckCircle2 size={13} color={colors.successText} style={{ marginRight: 4 }} />}
-                      {isCancelled && <AlertTriangle size={13} color={colors.dangerText} style={{ marginRight: 4 }} />}
-                      <Text
-                        style={[
-                          styles.statusBadgeText,
-                          isSubmitted && { color: colors.primaryText },
-                          isQueued && { color: colors.infoText },
-                          isInProgress && { color: colors.warningText },
-                          isCompleted && { color: colors.successText },
-                          isCancelled && { color: colors.dangerText },
-                        ]}
-                      >
-                        {order.rawStatus || order.statusText}
-                      </Text>
-                    </View>
+                    <StatusPill status={order.rawStatus || order.statusText} size="sm" dot />
                   </View>
 
                   {/* Row 2: Workflow Name */}
@@ -876,40 +847,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     fontWeight: '600',
     color: colors.textSecondary,
     textTransform: 'capitalize',
-    fontFamily: typography.fontSans,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  statusBadgeSubmitted: {
-    backgroundColor: colors.primaryLight,
-  },
-  statusBadgeQueued: {
-    backgroundColor: colors.infoBg,
-  },
-  statusBadgeWarning: {
-    backgroundColor: colors.warningBg,
-  },
-  statusBadgeSuccess: {
-    backgroundColor: colors.successBg,
-  },
-  statusBadgeDanger: {
-    backgroundColor: colors.dangerBg,
-  },
-  pulsingDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.warning,
-    marginRight: 5,
-  },
-  statusBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
     fontFamily: typography.fontSans,
   },
   workflowTitle: {

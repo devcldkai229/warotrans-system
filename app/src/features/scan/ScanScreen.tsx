@@ -77,7 +77,7 @@ function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOp
           <Text variant="title" style={{ fontFamily: 'monospace' }} numberOfLines={1}>{container.barcode}</Text>
           <Text variant="caption" color="textSecondary" numberOfLines={1}>{container.productName} · {container.productSku}</Text>
         </View>
-        <StatusPill status={container.status} size="sm" />
+        <StatusPill status={container.status} size="sm" dot />
       </View>
       <View style={styles.infoRow}><MapPin size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{location.primary}</Text></View>
       {container.contentsQuantity != null ? (

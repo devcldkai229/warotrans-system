@@ -559,7 +559,7 @@ export function JobsScreen() {
                   compact
                   tone="warning"
                   title="Could Not Load Handover Queue"
-                  message={getUserErrorMessage(stopsQuery.error, 'Could not load open handover offers. Try again.')}
+                  message={getUserErrorMessage(stopsQuery.error, 'Could not load pending handovers. Try again.')}
                   actionTitle="Retry"
                   onAction={() => { void refetchStops(); }}
                 />
@@ -568,8 +568,8 @@ export function JobsScreen() {
                 <View style={styles.stopsSection}>
                   <Text variant="label" color="textSecondary" style={styles.stopsSectionTitle}>
                     {scope === 'mine'
-                      ? t('My Claimed Handovers ({count})', { count: visibleStops.length })
-                      : t('Open Handover Offers ({count})', { count: visibleStops.length })}
+                      ? t('My Handovers ({count})', { count: visibleStops.length })
+                      : t('Waiting for Handover ({count})', { count: visibleStops.length })}
                   </Text>
                   {visibleStops.map((stop) => {
                     const stopJob = jobsById.get(stop.jobId);

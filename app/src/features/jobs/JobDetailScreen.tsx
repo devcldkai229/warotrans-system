@@ -778,11 +778,11 @@ export function JobDetailScreen() {
         {waitingForHandoverOffer ? (
           <Card padding="md" gap={8}>
             <View style={styles.cardHeaderRow}>
-              <Text variant="headline">{t('Waiting For Handover Offer')}</Text>
+              <Text variant="headline">{t('Waiting for Handover')}</Text>
               <StatusPill status="WAITING" size="sm" dot />
             </View>
             <Text variant="body" color={colors.textSecondary}>
-              {t('This stop uses the grouped handover queue. Wait for the offer to appear here or refresh the queue.')}
+              {t('Waiting for this stop to open for handover. Refresh to check again.')}
             </Text>
             {canOperate ? (
               <Button

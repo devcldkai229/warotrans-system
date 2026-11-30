@@ -30,6 +30,7 @@ import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
 import { Button } from '../../shared/components/Button';
 import { Input } from '../../shared/components/Input';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
+import { StatusPill } from '../../shared/ui';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { RawText as Text, Text as StatusText } from '../../shared/ui/Text';
 import { containerLocationFilters, getContainerLocation, groupInventoryByProduct, summarizeWarehouseStock } from './inventoryData';
@@ -473,27 +474,7 @@ export function InventoryLookupScreen() {
                 <View style={styles.containerCardHeader}>
                   <View style={styles.headerLeftGroup}>
                     <Text style={styles.containerBarcode}>{c.barcode}</Text>
-                    <View
-                      style={[
-                        styles.statusPill,
-                        isStored ? styles.statusPillStored : styles.statusPillOther,
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.statusDot,
-                          isStored ? styles.statusDotStored : styles.statusDotOther,
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.statusText,
-                          isStored ? styles.statusTextStored : styles.statusTextOther,
-                        ]}
-                      >
-                        {statusText}
-                      </Text>
-                    </View>
+                    <StatusPill status={c.status || 'UNKNOWN'} size="sm" dot />
                   </View>
 
                   {isStored && c.currentStorageLocationId && !c.inActiveTransport ? <Pressable
@@ -871,46 +852,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     color: colors.textPrimary,
     fontFamily: typography.fontMono,
     letterSpacing: 0.3,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  statusPillStored: {
-    backgroundColor: colors.successBg,
-    borderWidth: 1,
-    borderColor: colors.successBorder,
-  },
-  statusPillOther: {
-    backgroundColor: colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusDotStored: {
-    backgroundColor: colors.success,
-  },
-  statusDotOther: {
-    backgroundColor: colors.textMuted,
-  },
-  statusText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-    fontFamily: typography.fontMono,
-  },
-  statusTextStored: {
-    color: colors.successText,
-  },
-  statusTextOther: {
-    color: colors.textSecondary,
   },
   relocateBtn: {
     flexDirection: 'row',
