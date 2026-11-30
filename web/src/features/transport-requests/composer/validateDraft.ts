@@ -1,3 +1,4 @@
+import { isShelfLocation } from './labels'
 import type { ComposerData, DraftValidation, TransportRequestDraft } from './types'
 import { t } from '@/shared/i18n'
 export function validateDraft(draft: TransportRequestDraft, data: ComposerData): DraftValidation {
@@ -42,6 +43,17 @@ export function validateDraft(draft: TransportRequestDraft, data: ComposerData):
       movement.sourceEndpointId === movement.destinationEndpointId
     ) {
       local.push(t('Source and destination must differ.'))
+    }
+
+    // INBOUND / OUTBOUND / INTERNAL_RELOCATION: the places that are not the workflow's own gate are storage locations of
+    // this map (as in the staff app), never a raw endpoint or a location of another map.
+    if (data.workflowKind !== null) {
+      if (!data.fixedDropoffEndpointId && movement.destinationEndpointId && !isShelfLocation(data, movement.destinationStorageLocationId)) {
+        local.push(t('Choose a storage location on this map as the destination.'))
+      }
+      if (!data.fixedPickupEndpointId && movement.sourceEndpointId && !isShelfLocation(data, movement.sourceStorageLocationId)) {
+        local.push(t('The container is not at a storage location on this map.'))
+      }
     }
 
     if (local.length) movementErrors[movement.localId] = local

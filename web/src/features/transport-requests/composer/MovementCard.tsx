@@ -126,6 +126,7 @@ export function MovementCard({
             endpointId: movement.sourceEndpointId,
             levelNo: movement.sourceLevelNo,
           }}
+          locationsOnly={data.workflowKind !== null}
           picking={activeForMapPick && mapPickTarget === 'source'}
           onMapPick={() => onMapPick('source')}
           onChange={(place) =>
@@ -150,6 +151,7 @@ export function MovementCard({
             endpointId: movement.destinationEndpointId,
             levelNo: movement.destinationLevelNo,
           }}
+          locationsOnly={data.workflowKind !== null}
           picking={activeForMapPick && mapPickTarget === 'destination'}
           onMapPick={() => onMapPick('destination')}
           onChange={(place) =>
