@@ -1,16 +1,17 @@
-import { startJob } from '@/shared/api/jobs'
+import { enqueueJob } from '@/shared/api/jobs'
 import { createTransportRequest, getTransportRequest, queueTransportRequest } from '@/shared/api/transportRequests'
 import { t } from '@/shared/i18n'
 /**
-
- * SUBMITTED request → queue (plan its Job) → start the Job. Without a robot id the backend picks the best
- * free robot on the request's map. Returns the started Job id (for the live view).
+ * Start of a SUBMITTED request: plan its trips (the request becomes QUEUED), then put the first trip in the robot
+ * queue. The dispatcher gives it to the best free robot on the request's map (the request becomes IN_PROGRESS); with
+ * no robot free it waits in the queue instead of failing. The other trips follow by themselves. Returns the first
+ * Job id (for the live view).
  */
 export async function queueAndStart(transportRequestId: string): Promise<string> {
   const queued = await queueTransportRequest(transportRequestId)
   const first = queued.jobs[0]
   if (!first) throw new Error(t('The request was queued but no job was planned.'))
-  await startJob(first.jobId)
+  await enqueueJob(first.jobId)
   return first.jobId
 }
 

@@ -62,17 +62,21 @@ test('request actions follow the server availableActions only', () => {
   assert.equal(isActionAllowed({}, 'CANCEL'), false);
 });
 
-test('start right away starts every queued job and keeps a failed one startable', async () => {
-  const load = createLoader({ 'src/shared/api/executionApi.ts': { startJob: async () => ({}) } }, { Error });
+test('start right away puts only the first trip in the robot queue', async () => {
+  const load = createLoader({ 'src/shared/api/executionApi.ts': { enqueueJob: async () => ({}) } }, { Error });
   const { startQueuedJobs } = load('src/features/transport/startQueuedJobs.ts');
+  // Start sends only the first trip to the robot queue; the other trips follow by themselves.
+  const sent = [];
   const results = await startQueuedJobs([{ jobId: 'a', jobNo: 'JOB-A' }, { jobId: 'b', jobNo: 'JOB-B' }], async id => {
-    if (id === 'b') throw new Error('No robot available');
-    return { contextValues: { assignedRobotCode: 'RBT-001', assignedRobotId: 'r1' } };
+    sent.push(id);
+    return { status: 'QUEUED', contextValues: {} };
   });
-  assert.deepEqual(plain(results), [
-    { jobId: 'a', jobNo: 'JOB-A', robot: 'RBT-001', error: null },
-    { jobId: 'b', jobNo: 'JOB-B', robot: null, error: 'No robot available' },
-  ]);
+  assert.deepEqual(sent, ['a']);
+  assert.deepEqual(plain(results), [{ jobId: 'a', jobNo: 'JOB-A', robot: null, error: null }]);
+
+  const refused = await startQueuedJobs([{ jobId: 'c', jobNo: 'JOB-C' }], async () => { throw new Error('Job cannot be queued'); });
+  assert.deepEqual(plain(refused), [{ jobId: 'c', jobNo: 'JOB-C', robot: null, error: 'Job cannot be queued' }]);
+  assert.deepEqual(plain(await startQueuedJobs([], async () => { throw new Error('never'); })), []);
 });
 
 test('claim state and batch candidates match the web console rule', () => {

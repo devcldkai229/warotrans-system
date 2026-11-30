@@ -11,7 +11,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '@/shared/api/client'
 import type { TransportRequestStatus, TransportRequestView } from '@/shared/api/contracts'
 import { listRobots } from '@/shared/api/fleet'
-import { listJobs, resumeJob, startJob, type JobSummaryDto } from '@/shared/api/jobs'
+import { enqueueJob, listJobs, resumeJob, type JobSummaryDto } from '@/shared/api/jobs'
 import { getTransportRequest, listTransportRequests } from '@/shared/api/transportRequests'
 import { getActiveMapVersion } from '@/shared/api/navigation'
 import { getStockVoucher } from '@/shared/api/warehouses'
@@ -120,7 +120,7 @@ function RunControls({ request, jobs }: { request: TransportRequestView; jobs: J
   })
 
   const start = useMutation({
-    mutationFn: (jobId: string) => startJob(jobId).then(() => jobId),
+    mutationFn: (jobId: string) => enqueueJob(jobId).then(() => jobId),
     onSuccess: async (jobId) => {
       setError(null)
       await refresh()
@@ -164,7 +164,7 @@ function RunControls({ request, jobs }: { request: TransportRequestView; jobs: J
         ),
       )}
       {request.status === 'SUBMITTED' && jobs.length === 0 && mayOperate ? (
-        <p className="text-xs text-muted">{t('Plans the route, starts the best free robot on this map and opens the live view.')}</p>
+        <p className="text-xs text-muted">{t('Plans the route and puts the first trip in the robot queue: the best free robot on this map takes it (it waits while every robot is busy).')}</p>
       ) : null}
       {error ? <p className="text-xs text-red-ink">{error}</p> : null}
     </>

@@ -190,6 +190,11 @@ export async function startJob(jobId: string, robotId?: string | null): Promise<
   });
   return (await hydrateJobs([response]))[0];
 }
+/** FL-07: the Job waits in the robot queue; the dispatcher gives it to the best free robot (as the web's Start). */
+export async function enqueueJob(jobId: string): Promise<JobDetailResponse> {
+  const response = await apiFetch<RuntimeJob>(`/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/enqueue`, { method: 'POST' });
+  return (await hydrateJobs([response]))[0];
+}
 export async function pauseJob(jobId: string, reason: string): Promise<JobDetailResponse> {
   requireMobileCapability('pauseJob');
   const trimmed = reason.trim();

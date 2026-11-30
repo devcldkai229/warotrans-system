@@ -81,7 +81,6 @@ export function TransportComposerScreen() {
   const [scanner, setScanner] = useState(false);
   const [pick, setPick] = useState<PickTarget>(null);
   const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [startNow, setStartNow] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -240,8 +239,8 @@ export function TransportComposerScreen() {
         workflowInputs,
         note: null,
         details,
-      }, true);
-      const started = startNow && canStartJobs && result.queued ? await startQueuedJobs(result.queued.jobs) : [];
+      }, canStartJobs); // goes straight to the robot queue; stays SUBMITTED when the creator may not run Jobs
+      const started = canStartJobs && result.queued ? await startQueuedJobs(result.queued.jobs) : [];
       triggerHaptic('success');
       setReceipt({ ...result, started });
     } catch (failure) {
@@ -462,17 +461,11 @@ export function TransportComposerScreen() {
               keyboardType={field.dataType === 'INTEGER' ? 'number-pad' : field.dataType === 'DECIMAL' ? 'decimal-pad' : 'default'}
               placeholder={field.description ?? undefined} />;
           })}
-          {canStartJobs ? <Pressable style={styles.startToggle} accessibilityRole="checkbox" accessibilityState={{ checked: startNow }} onPress={() => setStartNow(value => !value)}>
-            <View style={[styles.check, startNow && styles.checkOn]}>{startNow ? <Check size={14} color="#fff" strokeWidth={3} /> : null}</View>
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyMedium" fontWeight="700">Start on a robot right away</Text>
-              <Text variant="caption" color="textSecondary">The system picks a free robot for each job.</Text>
-            </View>
-          </Pressable> : null}
+          {canStartJobs ? <Text variant="caption" color="textSecondary">The first trip waits in the robot queue until the system gives it to a free robot.</Text> : null}
           {error ? <View style={styles.error}><Text variant="body" color="dangerText" accessibilityRole="alert">{error}</Text></View> : null}
         </ScrollView>
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          <Button title={startNow && canStartJobs ? 'Create And Start' : 'Create Request'} fullWidth loading={pending} disabled={pending} onPress={() => { void submit(); }} />
+          <Button title="Create Request" fullWidth loading={pending} disabled={pending} onPress={() => { void submit(); }} />
         </View>
       </KeyboardAvoidingView> : null}
     </>}
@@ -577,11 +570,12 @@ function ReceiptView({ receipt, onOpenJob, onOpenRequest, onDone }: {
     </View>
     {jobs.map(job => {
       const start = receipt.started.find(item => item.jobId === job.jobId);
+      const sent = receipt.started.length > 0 && !receipt.started.some(item => item.error);
       return <Pressable key={job.jobId} style={({ pressed }) => [styles.reviewRow, pressed && styles.pressed]} onPress={() => onOpenJob(job.jobId)} accessibilityRole="button">
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="code" fontWeight="700">{job.jobNo}</Text>
           <Text variant="caption" color={start?.error ? 'warningText' : 'textSecondary'}>
-            {start ? start.error ?? t('Running on {robot}', { robot: start.robot ?? t('a robot') }) : t('Queued')}
+            {start?.error ?? (start?.robot ? t('Running on {robot}', { robot: start.robot }) : sent ? t('Waiting for a free robot') : t('Planned'))}
           </Text>
         </View>
         <ChevronRight size={18} color={colors.textMuted} />
@@ -625,7 +619,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   reviewHero: { alignItems: 'flex-start', gap: 4, padding: 16, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   reviewRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   routeLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  startToggle: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   error: { padding: 12, borderRadius: radii.md, backgroundColor: colors.dangerBg },
   sheet: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
   workflowOption: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radii.lg, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border },
