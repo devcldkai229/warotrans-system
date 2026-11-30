@@ -92,6 +92,11 @@ test('i18n translates exact strings, parameterized templates, and mixed JSX prim
   assert.equal(t('Browse Fleet Queue ({count})', { count: 4 }), 'Xem hàng chờ (4)');
   assert.equal(t('All Jobs Clear'), 'Toàn kho đang trống');
   assert.equal(t('Browse All Jobs ({count})', { count: 4 }), 'Xem toàn kho (4)');
+  assert.equal(t('At Stop'), 'Đã tới');
+  assert.equal(t('Claim Pickup'), 'Nhận lấy hàng');
+  assert.equal(t('Waiting for Handover ({count})', { count: 2 }), 'Chờ bàn giao (2)');
+  assert.equal(t('Recalling'), 'Đang thu hồi');
+  assert.equal(t('At Recovery'), 'Tại điểm thu hồi');
   assert.equal(t('WES connected · Standing by'), 'Đã kết nối WES · Đang trực');
   assert.equal(t('Reconnecting to WES…'), 'Đang kết nối lại WES…');
   assert.equal(t('Report an Issue'), 'Báo cáo sự cố');

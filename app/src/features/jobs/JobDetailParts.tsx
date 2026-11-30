@@ -258,9 +258,9 @@ export function JobOverviewCard({
 }
 
 const CONTAINER_STATE: Record<string, { label: string; tone: Tone }> = {
-  PICKUP: { label: 'Waiting for pick-up', tone: 'info' },
-  'KEEP ONBOARD': { label: 'On the robot', tone: 'warning' },
-  UNLOAD: { label: 'To unload here', tone: 'warning' },
+  PICKUP: { label: 'Pending Pickup', tone: 'info' },
+  'KEEP ONBOARD': { label: 'Onboard', tone: 'warning' },
+  UNLOAD: { label: 'Unload', tone: 'warning' },
   DELIVERED: { label: 'Delivered', tone: 'success' },
 };
 

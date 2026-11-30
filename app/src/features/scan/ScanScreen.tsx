@@ -6,7 +6,7 @@ import { Scanner } from '../../shared/scan/Scanner';
 import { resolveScan, type ContainerTask, type ScanTarget } from '../../shared/scan/scanRouter';
 import { createScanApi } from '../../shared/scan/scanApi';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, Text } from '../../shared/ui';
+import { Button, StatusPill, Text } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
@@ -77,7 +77,7 @@ function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOp
           <Text variant="title" style={{ fontFamily: 'monospace' }} numberOfLines={1}>{container.barcode}</Text>
           <Text variant="caption" color="textSecondary" numberOfLines={1}>{container.productName} · {container.productSku}</Text>
         </View>
-        <View style={styles.statusPill}><Text variant="caption" fontWeight="700">{container.status}</Text></View>
+        <StatusPill status={container.status} size="sm" dot />
       </View>
       <View style={styles.infoRow}><MapPin size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{where}</Text></View>
       {container.voucher ? <View style={styles.infoRow}><FileText size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{container.voucher.code}</Text></View> : null}
@@ -152,7 +152,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   sheet: { paddingHorizontal: 20, paddingBottom: 28, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headIcon: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
-  statusPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.surfaceMuted },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
   choiceRow: { flexDirection: 'row', gap: 10 },
   choice: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 18, borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },

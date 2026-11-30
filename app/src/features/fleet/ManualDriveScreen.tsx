@@ -580,7 +580,7 @@ export function ManualDriveScreen() {
                       ? t('Held by You')
                       : lease?.active
                         ? t('Held by {name}', { name: lease.holderName || t('Another Operator') })
-                        : t('No Active Lease')
+                        : t('Available')
                   }
                   tone={lease?.heldByMe ? 'success' : lease?.active ? 'warning' : 'neutral'}
                   size="sm"

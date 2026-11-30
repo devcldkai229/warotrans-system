@@ -708,7 +708,7 @@ export function PayloadRecoveryScreen() {
                     {recovery.status === 'TARGET_ASSIGNED' ? (
                       <StatusPill
                         status={scanned ? 'CONFIRMED' : 'WAITING'}
-                        label={scanned ? t('Scanned') : t('Scan Required')}
+                        label={scanned ? t('Scanned') : t('To Scan')}
                         tone={scanned ? 'success' : 'neutral'}
                         size="sm"
                         dot
@@ -755,7 +755,7 @@ export function PayloadRecoveryScreen() {
                     <Text variant="headline">Step 1 · Case Ownership</Text>
                     <StatusPill
                       status={recovery.claimedBy === session?.id ? 'ACTIVE' : 'PENDING'}
-                      label={recovery.claimedBy === session?.id ? t('Claimed by You') : t('Unclaimed')}
+                      label={recovery.claimedBy === session?.id ? t('Yours') : t('Unclaimed')}
                       tone={recovery.claimedBy === session?.id ? 'success' : 'neutral'}
                       size="sm"
                       dot
@@ -1065,7 +1065,7 @@ export function PayloadRecoveryScreen() {
                       </Text>
                       <StatusPill
                         status={recovery.robotArrived ? 'READY' : 'EN_ROUTE'}
-                        label={recovery.robotArrived ? t('Arrived at Point') : t('En Route')}
+                        label={recovery.robotArrived ? t('Arrived') : t('En Route')}
                         tone={recovery.robotArrived ? 'success' : 'info'}
                         size="sm"
                         dot

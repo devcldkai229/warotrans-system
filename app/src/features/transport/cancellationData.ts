@@ -4,28 +4,28 @@ import type {
 
 /** What each stage of a cancelled Job means for the person looking at it (TRN-03). */
 export const CANCELLATION_STAGE_TEXT: Record<CancellationStage, string> = {
-  PENDING: 'Being Cancelled',
-  STOP_REQUESTED: 'Stop Sent, Waiting For The Robot To Hold Still',
-  WAITING_ROBOT: 'Robot Offline Or Not Confirming Its Stop',
-  CARGO_ON_ROBOT: 'Stopped With Cargo',
-  DELIVERING: 'Delivering The Cargo On Board',
-  TO_RECOVERY: 'Driving To The Recovery Point',
-  AT_RECOVERY: 'At The Recovery Point',
-  AT_DROPOFF: 'At The Drop-Off',
-  HANDOVER_REQUESTED: 'Handover Requested',
-  SAFE_STOP: 'Safe Stop: Technician Needed',
-  MANUAL: 'Needs A Person',
+  PENDING: 'Cancelling',
+  STOP_REQUESTED: 'Stopping',
+  WAITING_ROBOT: 'No Response',
+  CARGO_ON_ROBOT: 'Cargo Onboard',
+  DELIVERING: 'Delivering',
+  TO_RECOVERY: 'To Recovery',
+  AT_RECOVERY: 'At Recovery',
+  AT_DROPOFF: 'At Drop-off',
+  HANDOVER_REQUESTED: 'Handover',
+  SAFE_STOP: 'Safe Stop',
+  MANUAL: 'Manual Action',
   DONE: 'Done',
 };
 
 export const CANCELLATION_STATUS_TEXT: Record<CancellationStatus, string> = {
-  REQUESTED: 'Cancel Requested',
-  STOPPING: 'Stopping Robots',
-  WAITING_ROBOT: 'Waiting For A Robot',
-  RECOVERING: 'Cargo Being Delivered Or Unloaded',
-  MANUAL_INTERVENTION: 'Needs A Person',
-  PARKING_ROBOTS: 'Sending Robots To Parking',
-  FINALIZED: 'Cancellation Finished',
+  REQUESTED: 'Cancelling',
+  STOPPING: 'Stopping',
+  WAITING_ROBOT: 'Awaiting Robot',
+  RECOVERING: 'Recovering',
+  MANUAL_INTERVENTION: 'Action Needed',
+  PARKING_ROBOTS: 'Returning',
+  FINALIZED: 'Cancelled',
 };
 
 /** Why a next step is closed, as the server says it. */

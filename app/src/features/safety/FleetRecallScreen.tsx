@@ -340,7 +340,13 @@ export function FleetRecallScreen() {
                           {isOnline ? 'Online' : 'Offline'}
                         </Text>
                       </View>
-                      <StatusPill status={robot.status} label={robot.recalledAt ? 'Cancel Requested · Awaiting ACK' : robot.status} size="sm" dot />
+                      <StatusPill
+                        status={robot.status}
+                        label={robot.recalledAt ? 'Recalling' : undefined}
+                        tone={robot.recalledAt ? 'warning' : undefined}
+                        size="sm"
+                        dot
+                      />
                     </View>
                   </View>
 
