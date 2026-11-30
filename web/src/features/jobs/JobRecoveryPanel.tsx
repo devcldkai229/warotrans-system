@@ -30,6 +30,7 @@ import { usePaths } from '@/shared/routing/usePaths'
 import { Button } from '@/shared/ui/Button'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { controlClass } from '@/shared/ui/controlClass'
+import { distanceText, reasonText as dispatchReasonText } from './dispatchText'
 import {
   actionState,
   BROKEN_PARTS,
@@ -466,9 +467,9 @@ function SendStep({ job, recovery, refCase, act, busy, robotCode, endpointCode }
 }) {
   const assign = actionState(recovery, 'ASSIGN')
   const unassign = actionState(recovery, 'UNASSIGN')
-  const [robotId, setRobotId] = useState('')
   const [pointId, setPointId] = useState('')
   const [askBack, setAskBack] = useState(false)
+  const [changing, setChanging] = useState(false)
   const robotCandidates = useQuery({
     queryKey: ['job', job.id, 'recovery', 'robots'],
     queryFn: () => listRecoveryRobotCandidates(job.id),
@@ -485,7 +486,10 @@ function SendStep({ job, recovery, refCase, act, busy, robotCode, endpointCode }
   if (recovery.toRobotId) {
     return (
       <div className="flex flex-col gap-1.5 text-xs">
-        <p>{t('{robot} is on its way to {place}. Wait for it there.', { robot: robotCode(recovery.toRobotId), place: endpointCode(recovery.recoveryEndpointId) })}</p>
+        <p>
+          {t('{robot} is on its way to {place}. Wait for it there.', { robot: robotCode(recovery.toRobotId), place: endpointCode(recovery.recoveryEndpointId) })}
+          {recovery.rescue ? <span className="ml-1 text-muted">({recovery.rescue.mode === 'SYSTEM' ? t('chosen by the system') : t('named by a person')})</span> : null}
+        </p>
         {unassign.allowed ? (
           askBack ? (
             <span className="flex flex-wrap items-center gap-2">
@@ -501,43 +505,87 @@ function SendStep({ job, recovery, refCase, act, busy, robotCode, endpointCode }
     )
   }
 
+  // Asked for, no robot on its way yet: the system sends one as soon as one is free, or the named robot comes once free.
+  const waiting = recovery.rescue?.waiting ? recovery.rescue : null
+  if (waiting && !changing) {
+    return (
+      <div className="flex flex-col gap-1.5 text-xs">
+        <p className="text-amber-ink">
+          {waiting.mode === 'SYSTEM'
+            ? t('Waiting for the system to send a robot (as soon as one is free).')
+            : t('Waiting for {robot}: it comes once it has finished its own work.', { robot: robotCode(waiting.robotId) })}
+        </p>
+        <p className="text-muted">
+          {t('Transfer point: {place}', { place: waiting.endpointId ? endpointCode(waiting.endpointId) : t('the best free point, chosen when the robot is sent') })}
+        </p>
+        <span className="flex flex-wrap gap-2">
+          {assign.allowed ? <Button size="sm" variant="ghost" onClick={() => setChanging(true)}>{t('Change')}</Button> : null}
+          {unassign.allowed ? (
+            <Button size="sm" variant="dangerGhost" disabled={busy} onClick={() => act(() => unassignRecoveryRobot(job.id, refCase))}>{t('Withdraw the request')}</Button>
+          ) : null}
+        </span>
+      </div>
+    )
+  }
+
   if (!assign.allowed) return assign.reason === 'forbidden' ? <NoRight /> : <Blocked reason={assign.reason} />
   const robotsList = robotCandidates.data?.items ?? []
   const pointsList = points.data?.items ?? []
-  const chosenRobot = robotsList.find((r) => r.robotId === robotId)
-  const chosenPoint = pointsList.find((p) => p.endpointId === pointId)
+  const point = pointId || null
+  const send = (robotId: string | null) => {
+    setChanging(false)
+    act(() => assignRecoveryRobot(job.id, refCase, robotId, point))
+  }
   return (
     <div className="flex flex-col gap-2 text-xs">
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="flex flex-col gap-1">
-          <span className="text-muted">{t('Second robot')}</span>
-          <select className={controlClass('sm')} value={robotId} onChange={(e) => setRobotId(e.target.value)}>
-            <option value="">{t('Choose a robot…')}</option>
-            {robotsList.map((r) => (
-              <option key={r.robotId} value={r.robotId} disabled={!r.eligible}>
-                {r.robotCode}{r.eligible ? ` — ${t('ready')}` : ` — ${r.reasons.map((x) => reasonText(x)).join(', ')}`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-muted">{t('Transfer point')}</span>
-          <select className={controlClass('sm')} value={pointId} onChange={(e) => setPointId(e.target.value)}>
-            <option value="">{t('Choose where it waits…')}</option>
-            {pointsList.map((p) => (
-              <option key={p.endpointId} value={p.endpointId} disabled={!!p.unsuitable}>
-                {p.name || p.code} ({p.code}) · {p.pathMeters ?? p.distanceMeters} m{p.unsuitable ? ` — ${reasonText(p.unsuitable)}` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <label className="flex max-w-md flex-col gap-1">
+        <span className="text-muted">{t('Transfer point')}</span>
+        <select className={controlClass('sm')} value={pointId} onChange={(e) => setPointId(e.target.value)}>
+          <option value="">{t('The system chooses the best free point')}</option>
+          {pointsList.map((p) => (
+            <option key={p.endpointId} value={p.endpointId} disabled={!!p.unsuitable}>
+              {p.name || p.code} ({p.code}) · {p.pathMeters ?? p.distanceMeters} m{p.unsuitable ? ` — ${reasonText(p.unsuitable)}` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
       <div>
-        <Button size="sm" variant="primary" disabled={busy || !chosenRobot || !chosenPoint}
-          onClick={() => act(() => assignRecoveryRobot(job.id, refCase, robotId, pointId))}>
-          {chosenRobot && chosenPoint ? t('Send {robot} to {place}', { robot: chosenRobot.robotCode, place: chosenPoint.code }) : t('Choose the robot and the transfer point')}
-        </Button>
+        <Button size="sm" variant="primary" disabled={busy} onClick={() => send(null)}>{t('Let the system choose the robot')}</Button>
       </div>
+      <p className="text-muted">{t('Or name a robot (a busy one is waited for):')}</p>
+      <table className="w-full text-left">
+        <thead className="text-muted">
+          <tr>
+            <th className="py-1 font-normal">{t('Robot')}</th>
+            <th className="py-1 font-normal">{t('Way to the transfer point')}</th>
+            <th className="py-1 font-normal">{t('Battery')}</th>
+            <th className="py-1 font-normal">{t('Score')}</th>
+            <th className="py-1 font-normal">{t('State')}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {robotsList.map((r) => (
+            <tr key={r.robotId} className="border-t border-outline-soft">
+              <td className="py-1.5 font-mono">{r.robotCode}{r.suggested ? <span className="ml-1 text-blue-ink">★ {t('suggested')}</span> : null}</td>
+              <td className="py-1.5 tabular-nums">{distanceText({ distanceMeters: r.distanceMeters ?? null, distanceKind: r.distanceKind ?? null })}</td>
+              <td className="py-1.5 tabular-nums">{r.batteryPercent === null || r.batteryPercent === undefined ? '—' : `${Math.round(r.batteryPercent)}%`}</td>
+              <td className="py-1.5 tabular-nums">{r.score === null || r.score === undefined ? '—' : r.score.toFixed(2)}</td>
+              <td className={cx('py-1.5', r.eligible ? 'text-green-ink' : r.waitable ? 'text-amber-ink' : 'text-red-ink')}>
+                {r.eligible ? t('ready') : r.reasons.map(dispatchReasonText).join(', ')}
+              </td>
+              <td className="py-1.5 text-right">
+                {r.eligible || r.waitable ? (
+                  <Button size="sm" variant="surface" disabled={busy} onClick={() => send(r.robotId)}>
+                    {r.eligible ? t('Send {robot}', { robot: r.robotCode }) : t('Name it (wait for it)')}
+                  </Button>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {changing ? <div><Button size="sm" variant="ghost" onClick={() => setChanging(false)}>{t('Keep the current request')}</Button></div> : null}
     </div>
   )
 }

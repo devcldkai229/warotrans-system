@@ -475,6 +475,25 @@ export function getAutoLocalize(id: string) {
   return apiFetch<AutoLocalizeStatus>(`/api/fleet/robots/${id}/auto-localize`)
 }
 
+/**
+ * Semantic traffic: whether the robot's pose was confirmed since the Host or the robot restarted (it stands at its home,
+ * its own scan matched, or a person localized it). Until then it takes no new work.
+ */
+export interface LocalizationCheckView {
+  robotId: string
+  check: 'NOT_REQUIRED' | 'VERIFIED' | 'VERIFYING' | 'UNVERIFIED'
+  /** HOME, AUTO_LOCALIZE or LOCALIZE. */
+  method: string | null
+  verifiedAt: string | null
+  lastAttemptAt: string | null
+  lastFailure: string | null
+  hostStartedAt: string
+}
+
+export function getLocalizationCheck(id: string) {
+  return apiFetch<LocalizationCheckView>(`/api/fleet/robots/${id}/localization-check`)
+}
+
 /** The robot sets its pose estimate to this endpoint of its map (where it was placed). Watch localizationStatus. */
 export function localizeRobot(id: string, endpointId: string) {
   return apiFetch<{ commandId: string }>(`/api/fleet/robots/${id}/commands/localize`, {
