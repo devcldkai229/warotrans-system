@@ -114,9 +114,9 @@ public sealed class EndpointEndpointTests(WaroTransWebApplicationFactory factory
         Assert.Equal("WAYPOINT", reader.GetString(2));
         Assert.Equal(12.5, reader.GetDouble(3));
         Assert.Equal(3.25, reader.GetDouble(4));
-        Assert.Equal(1.57, reader.GetDouble(5));
+        Assert.Equal(0.0, reader.GetDouble(5)); // a WAYPOINT is a position only: its heading is not kept (2026-11-29)
         Assert.Equal(0.1, reader.GetDouble(6));
-        Assert.Equal(0.2, reader.GetDouble(7));
+        Assert.Equal(Math.PI, reader.GetDouble(7), 6); // any heading accepted
         Assert.True(reader.GetBoolean(8));
     }
 
