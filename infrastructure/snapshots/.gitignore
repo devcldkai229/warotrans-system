@@ -1,0 +1,5 @@
+# Raw lab snapshots hold real accounts and stay local. Only the cleaned snapshot in clean/ is committed.
+*
+!.gitignore
+!clean/
+!clean/**
