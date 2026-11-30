@@ -119,7 +119,7 @@ public sealed partial class JobExecutionEngine
 
         var robotId = AssignedRobot(job);
         var robot = robotId is { } rid ? await fleet.GetRobotAsync(rid, cancellationToken) : null;
-        if (robot is { IsOnline: true, MotionHeld: false })
+        if (!await HoldingStillAsync(robot, cancellationToken))
         {
             throw new ConflictException(
                 $"Robot {robot.Code} is not holding still. Stop it (it holds motion after a STOP) before taking cargo off.",

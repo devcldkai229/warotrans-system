@@ -47,6 +47,17 @@ public interface IFleetModule
     Task<RobotCommandSummary?> GetLatestCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
         Task.FromResult<RobotCommandSummary?>(null);
 
+    /// <summary>The robot's most recent STOP or RESUME (whichever came last). Null when it has none.</summary>
+    Task<RobotCommandSummary?> GetLatestHoldCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<RobotCommandSummary?>(null);
+
+    /// <summary>
+    /// A robot held by STOP still reports a NAVIGATE this backend has closed (it dropped off the network while driving):
+    /// tell it to let go now (CANCEL), instead of after the usual orphan grace. True when a CANCEL went out.
+    /// </summary>
+    Task<bool> CancelClosedCommandOfHeldRobotAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
     /// <summary>Robots that may take new work on a map (FL-01 eligible, ignoring other Jobs); best first.</summary>
     Task<IReadOnlyList<RobotSnapshot>> GetDispatchCandidatesAsync(
         Guid mapVersionId,
@@ -103,7 +114,9 @@ public interface IFleetModule
     /// STEP_BACK that also turns in place by <paramref name="turnRadians"/> (+ = left) once backed off, away from the robot
     /// it parts from (lab 2026-11-29: a straight reverse put the pair back on the same line). Default: no turn.
     /// </summary>
-    Task<Guid?> StepBackAndTurnAsync(Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default) =>
+    /// <param name="thenBackMeters">After the turn, back on this far at the new heading (a sideways shift, lab 2026-11-30).</param>
+    Task<Guid?> StepBackAndTurnAsync(Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default,
+        double thenBackMeters = 0) =>
         StepBackAsync(robotId, distanceMeters, reason, cancellationToken);
 
     Task<Guid?> StepBackAsync(Guid robotId, double distanceMeters, string reason, CancellationToken cancellationToken = default) =>

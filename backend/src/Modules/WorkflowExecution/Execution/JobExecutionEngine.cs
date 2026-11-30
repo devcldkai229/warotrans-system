@@ -290,7 +290,7 @@ public sealed partial class JobExecutionEngine(
     /// </summary>
     public async Task<Job> ResumeAsync(
         Guid jobId, Guid? robotId, CancellationToken cancellationToken = default,
-        Guid? actor = null, bool isAdministrator = false)
+        Guid? actor = null, bool isAdministrator = false, bool deliverAfterCancel = false)
     {
         var job = await LoadJobAsync(jobId, cancellationToken);
         if (JobActionPolicy.StateReason(JobActionPolicy.Resume, job.Status) is { } notResumable)
@@ -305,7 +305,9 @@ public sealed partial class JobExecutionEngine(
             throw new AppException("Only the operator who paused this Job or an Administrator can resume it.", 403, ownershipDenial);
         }
 
-        if (await TransferredRecoveryResumeDenialAsync(job, cancellationToken) is { } recoveryDenial)
+        // The cancellation's "deliver anyway" is that review (sim 2026-11-30 C10-TH5: cargo moved to the rescue robot, request
+        // cancelled, "deliver" refused "review the cargo before resuming" for good).
+        if (!deliverAfterCancel && await TransferredRecoveryResumeDenialAsync(job, cancellationToken) is { } recoveryDenial)
             throw new ConflictException("The transport request has stopped. Review the cargo before resuming.", recoveryDenial);
 
         var previousRobot = AssignedRobot(job);
@@ -915,6 +917,52 @@ public sealed partial class JobExecutionEngine(
         }
 
         return handled;
+    }
+
+    /// <summary>A robot back online this long (fresh telemetry) takes its paused trip with cargo up again by itself.</summary>
+    public const double ReconnectSettleSeconds = 3;
+
+    /// <summary>
+    /// A robot that dropped off the network with cargo on board and is back (online, localized, not held, fresh
+    /// telemetry): its Job, PAUSED by the lost command, resumes on it by itself. A robot that stays silent past the grace
+    /// period gets a payload recovery instead (<see cref="HandleOfflineRobotsAsync"/>).
+    /// </summary>
+    /// <returns>How many Jobs were resumed.</returns>
+    public async Task<int> ResumeJobsOfReconnectedRobotsAsync(CancellationToken cancellationToken = default)
+    {
+        var ids = await db.Jobs.AsNoTracking()
+            .Where(j => j.Status == JobStatus.PAUSED && j.FailureCode != null && RobotLostCodes.Contains(j.FailureCode))
+            .Where(j => j.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD))
+            .Where(j => !db.JobRecoveryCases.Any(c => c.JobId == j.Id && c.ResolvedAt == null))
+            .Select(j => j.Id)
+            .ToListAsync(cancellationToken);
+        var resumed = 0;
+        var now = DateTimeOffset.UtcNow;
+        foreach (var id in ids)
+        {
+            var job = await LoadJobAsync(id, cancellationToken);
+            if (AssignedRobot(job) is not { } robotId || await fleet.GetRobotAsync(robotId, cancellationToken) is not { } robot
+                || !robot.IsOnline || robot.MotionHeld || robot.LocalizationStatus != LocalizationStatus.LOCALIZED
+                || robot.LastTelemetryAt is not { } seen || (now - seen).TotalSeconds > 5
+                || OrderedSteps(job).Select(x => x.Step).Where(st => st.ErrorCode is { } e && RobotLostCodes.Contains(e))
+                    .Max(st => st.CompletedAt) is { } lostAt && (now - lostAt).TotalSeconds < ReconnectSettleSeconds)
+            {
+                continue;
+            }
+
+            try
+            {
+                await ResumeAsync(job.Id, robotId, cancellationToken);
+                resumed++;
+                logger.LogWarning("Job {JobNo}: robot {Robot} is back online with its cargo; the trip goes on", job.JobNo, robot.Code);
+            }
+            catch (Exception refused) when (refused is AppException)
+            {
+                logger.LogInformation("Job {JobNo}: robot {Robot} back online, not resumed yet: {Reason}", job.JobNo, robot.Code, refused.Message);
+            }
+        }
+
+        return resumed;
     }
 
     /// <summary>Codes a Job stops with when its robot dropped off the network while a command was out.</summary>
@@ -1918,6 +1966,9 @@ public sealed partial class JobExecutionEngine(
     /// <summary>A transient refusal lasting longer than this is not transient: the MOVE fails instead of retrying forever.</summary>
     public const int TransientRetryLimitSeconds = 60;
 
+    /// <summary>A MOVE whose robot is still online but silent waits this long for the heartbeat timeout to decide.</summary>
+    public const int StaleTelemetryWaitSeconds = 30;
+
     /// <summary>
     /// Traffic refusals a retreat may meet right after its NAVIGATE was cancelled, while that route's authority or the
     /// cancel's quarantine is still being cleared (<c>QUARANTINED:NAVIGATE:NAVIGATION_CANCELED</c>).
@@ -1933,6 +1984,15 @@ public sealed partial class JobExecutionEngine(
 
     /// <summary>A wait-for cycle this old is broken: one of the two robots backs off.</summary>
     public const double DeadlockAfterSeconds = 2; // lab 2026-11-29: give way faster (was 5)
+
+    /// <summary>
+    /// After a STEP_BACK the other robot may ask again this soon (was <see cref="DeadlockHoldSeconds"/>): it gets what the
+    /// one stepping back leaves as soon as that body is out of it, so it drives on while the other still turns away.
+    /// </summary>
+    public const double StepBackHoldSeconds = 1.5;
+
+    /// <summary>A robot in a wait-for cycle that has stood still this long is parted at once (no further wait).</summary>
+    public const double CycleStillSeconds = 1.0;
 
     /// <summary>How long a robot that backed off waits at the retreat point before it drives to its goal again.</summary>
     public const double DeadlockHoldSeconds = 4; // was 8
@@ -2093,6 +2153,16 @@ public sealed partial class JobExecutionEngine(
             .Where(r => r.WaitingReason == WaroTrans.Fleet.Traffic.TrafficWaitingReason.DeadlockRisk || Mutual(r))
             .Select(r => r.RobotId)
             .ToHashSet();
+        // Granted, not moving, the other robot right in front: Nav2 will not drive into it, traffic sees no wait.
+        var physical = await PhysicallyBlockedAsync(snapshot, now, cancellationToken);
+        foreach (var (blockedRobot, inFront) in physical)
+        {
+            if (stuck.Add(blockedRobot))
+            {
+                logger.LogInformation("Deadlock: robot {Robot} stands still behind robot {Other} with its way granted (physically blocked)",
+                    blockedRobot, inFront);
+            }
+        }
         List<Guid> due;
         lock (DeadlockSince)
         {
@@ -2106,13 +2176,21 @@ public sealed partial class JobExecutionEngine(
                 DeadlockSince.TryAdd(robot, now);
             }
 
-            due = stuck.Where(r => (now - DeadlockSince[r]).TotalSeconds >= DeadlockAfterSeconds).ToList();
+            // Decide at once when it is certain (lab 2026-11-30): a robot physically blocked has already stood still long
+            // enough; one in a wait-for cycle (or refused with DEADLOCK_RISK) that stands still is not going to get free
+            // by itself. Otherwise (still rolling up to the edge of its grant) the short wait.
+            due = stuck.Where(r => physical.ContainsKey(r)
+                                   || (now - DeadlockSince[r]).TotalSeconds >= DeadlockAfterSeconds
+                                   || (StillSince.TryGetValue(r, out var st) && (now - st.Since).TotalSeconds >= CycleStillSeconds))
+                .ToList();
         }
 
+        ForgetEndedLocks(now);
         var retreats = 0;
         foreach (var robotId in due)
         {
-            var partner = snapshot.Robots.FirstOrDefault(o => o.RobotId != robotId && o.BlockingOwner == robotId)?.RobotId
+            var partner = (physical.TryGetValue(robotId, out var ahead) ? ahead : (Guid?)null)
+                          ?? snapshot.Robots.FirstOrDefault(o => o.RobotId != robotId && o.BlockingOwner == robotId)?.RobotId
                           ?? snapshot.Robots.FirstOrDefault(o => o.RobotId != robotId
                                                                  && o.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None)?.RobotId;
             if (partner is not { } partnerId)
@@ -2128,8 +2206,10 @@ public sealed partial class JobExecutionEngine(
                 // way for stands across its only way out (a robot left in a dead-end bay). That one backs off first.
                 var idleId = mine is null ? robotId : partnerId;
                 var working = (mine ?? theirs)!.Value;
-                if ((await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(idleId)
-                    && !(working.Retreating && RetreatStillFresh(working.RobotId, now)))
+                // An idle robot parked right in front of a robot with work (physically blocked) is moved too.
+                var movable = (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(idleId)
+                              || (physical.ContainsKey(working.RobotId) && await IsFreeIdleRobotAsync(idleId, cancellationToken));
+                if (movable && !(working.Retreating && RetreatStillFresh(working.RobotId, now)))
                 {
                     lock (DeadlockSince)
                     {
@@ -2179,20 +2259,28 @@ public sealed partial class JobExecutionEngine(
             // One of them is already backing off: give that retreat time to finish. Only for a while — a retreat that
             // is itself held by the other robot never finishes, and skipping it forever left both waiting until the
             // NAVIGATE timed out.
-            if ((mine.Value.Retreating && RetreatStillFresh(mine.Value.RobotId, now))
-                || (theirs.Value.Retreating && RetreatStillFresh(theirs.Value.RobotId, now)))
+            var pair = robotId.CompareTo(partnerId) < 0 ? (robotId, partnerId) : (partnerId, robotId);
+            var episodeAge = NotePairLocked(pair, now);
+            if (((mine.Value.Retreating && RetreatStillFresh(mine.Value.RobotId, now))
+                 || (theirs.Value.Retreating && RetreatStillFresh(theirs.Value.RobotId, now)))
+                && episodeAge < DeadlockHardLimitSeconds)
             {
                 continue;
             }
 
             var mineAtGoal = await AtOwnGoalAsync(mine.Value, cancellationToken);
             var theirsAtGoal = await AtOwnGoalAsync(theirs.Value, cancellationToken);
+            // Who gives way, one fixed order (lab 2026-11-30): the robot at its own stop never; then the one with nothing on
+            // board; then the one farther from its goal; then the later Job (the smaller Job number goes first).
+            var mineLeft = await GoalDistanceAsync(mine.Value, cancellationToken);
+            var theirsLeft = await GoalDistanceAsync(theirs.Value, cancellationToken);
             var loser = mineAtGoal != theirsAtGoal
                 ? (mineAtGoal ? theirs.Value : mine.Value)
                 : mine.Value.Cargo != theirs.Value.Cargo
                     ? (mine.Value.Cargo ? theirs.Value : mine.Value)
-                    : (mine.Value.StartedAt >= theirs.Value.StartedAt ? mine.Value : theirs.Value);
-            var pair = robotId.CompareTo(partnerId) < 0 ? (robotId, partnerId) : (partnerId, robotId);
+                    : Math.Abs(mineLeft - theirsLeft) > GoalDistanceTieMeters
+                        ? (mineLeft > theirsLeft ? mine.Value : theirs.Value)
+                        : (await LaterJobAsync(mine.Value, theirs.Value, cancellationToken));
             (Guid Backer, DateTimeOffset At) steppedBack = default;
             bool afterStepBack;
             lock (DeadlockSince)
@@ -2233,6 +2321,51 @@ public sealed partial class JobExecutionEngine(
             }
 
             var winnerId = loser.RobotId == robotId ? partnerId : robotId;
+            var winnerMove = loser.RobotId == robotId ? theirs.Value : mine.Value;
+
+            // Hard bound (lab 2026-11-30): a pair that is still locked after DeadlockHardLimitSeconds, whatever was tried,
+            // is parted for sure: the one that gives way goes to a free parking / queue place (no cooldown, no step back);
+            // still locked after DeadlockReportSeconds, a technician is told where the two stand.
+            if (episodeAge >= DeadlockReportSeconds && MarkPairReported(pair))
+            {
+                await ReportStuckPairAsync(loser, winnerId, episodeAge, cancellationToken);
+            }
+
+            if (episodeAge >= DeadlockHardLimitSeconds && MarkPairForced(pair))
+            {
+                var forcedLoser = loser;
+                var forced = await RetreatAsync(loser.JobId, loser.StepId, loser.RobotId, loser.Target, winnerId, winnerMove.StepId,
+                    winnerMove.Target, cancellationToken, allowSpot: false);
+                if (!forced && !recoveryPair)
+                {
+                    var other = loser.RobotId == robotId ? theirs.Value : mine.Value;
+                    if (!(other.RobotId == robotId ? mineAtGoal : theirsAtGoal))
+                    {
+                        forced = await RetreatAsync(other.JobId, other.StepId, other.RobotId, other.Target, loser.RobotId, loser.StepId,
+                            loser.Target, cancellationToken, allowSpot: false);
+                        forcedLoser = forced ? other : loser;
+                    }
+                }
+
+                logger.LogWarning("Deadlock: robots {A} and {B} still locked after {Seconds:F0} s: {Robot} {Outcome}",
+                    robotId, partnerId, episodeAge, forcedLoser.RobotId,
+                    forced ? "sent to a free parking / queue place" : "has no free place to go");
+                if (forced)
+                {
+                    var forcedWinner = forcedLoser.RobotId == robotId ? partnerId : robotId;
+                    await segmentedTraffic.ReleaseUnenteredReservationAsync(forcedWinner, DeadlockHoldSeconds, "DEADLOCK_FORCED_RETREAT", cancellationToken);
+                    lock (DeadlockSince)
+                    {
+                        LastRetreat[forcedLoser.RobotId] = now;
+                        LastLoserOfPair[pair] = (forcedLoser.RobotId, now);
+                        DeadlockSince.Remove(robotId);
+                    }
+
+                    retreats++;
+                    continue;
+                }
+            }
+
             lock (DeadlockSince)
             {
                 if (LastRetreat.TryGetValue(loser.RobotId, out var last) && (now - last).TotalSeconds < DeadlockCooldownSeconds)
@@ -2241,16 +2374,16 @@ public sealed partial class JobExecutionEngine(
                 }
             }
 
-            var winnerMove = loser.RobotId == robotId ? theirs.Value : mine.Value;
             // Zones traffic: standing too close to drive past or turn away, one of them backs straight off first.
             if (trafficOptions?.Value.ZonesOnlyRequested == true && !afterStepBack && !recoveryPair
-                && await StepBackChoiceAsync(loser, winnerMove, cancellationToken) is { } backer)
+                && await EscapeChoiceAsync(loser, winnerMove, cancellationToken) is { } escape)
             {
+                var backer = escape.Backer;
                 var other = backer.RobotId == loser.RobotId ? winnerMove : loser;
-                if (await StepBackAsync(backer, other.RobotId, other.StepId, cancellationToken))
+                if (await StepBackAsync(backer, other.RobotId, other.StepId, cancellationToken, escape.Maneuver))
                 {
                     var freedForStep = await segmentedTraffic.ReleaseUnenteredReservationAsync(
-                        other.RobotId, DeadlockHoldSeconds, "DEADLOCK_STEP_BACK", cancellationToken);
+                        other.RobotId, StepBackHoldSeconds, "DEADLOCK_STEP_BACK", cancellationToken);
                     if (!freedForStep.Ok)
                     {
                         logger.LogWarning("Deadlock: could not free what robot {Robot} was granted: {Reason}", other.RobotId, freedForStep.Reason);
@@ -2371,6 +2504,133 @@ public sealed partial class JobExecutionEngine(
         }
 
         return Math.Sqrt(Math.Pow(robot.PoseX - goal.X, 2) + Math.Pow(robot.PoseY - goal.Y, 2)) <= AtOwnGoalMeters;
+    }
+
+    /// <summary>A pair still locked this long (from the first look, whatever was tried) is parted for sure.</summary>
+    public const double DeadlockHardLimitSeconds = 20;
+
+    /// <summary>A pair still locked this long: a technician is told (once per lock).</summary>
+    public const double DeadlockReportSeconds = 45;
+
+    /// <summary>A lock not seen for this long has ended (a retreat in progress leaves the pair unlocked for a while).</summary>
+    private const double LockEndedAfterSeconds = 8;
+
+    private sealed class PairLock
+    {
+        public DateTimeOffset Since { get; init; }
+        public DateTimeOffset LastSeen { get; set; }
+        public bool Forced { get; set; }
+        public bool Reported { get; set; }
+    }
+
+    /// <summary>Pairs locked now: since when (first look), and whether the hard bound / the report already acted.</summary>
+    private static readonly Dictionary<(Guid, Guid), PairLock> PairLocks = [];
+
+    private static double NotePairLocked((Guid, Guid) pair, DateTimeOffset now)
+    {
+        lock (DeadlockSince)
+        {
+            if (!PairLocks.TryGetValue(pair, out var l))
+            {
+                PairLocks[pair] = l = new PairLock { Since = now };
+            }
+
+            l.LastSeen = now;
+            return (now - l.Since).TotalSeconds;
+        }
+    }
+
+    private static bool MarkPairForced((Guid, Guid) pair)
+    {
+        lock (DeadlockSince)
+        {
+            if (!PairLocks.TryGetValue(pair, out var l) || l.Forced)
+            {
+                return false;
+            }
+
+            l.Forced = true;
+            return true;
+        }
+    }
+
+    private static bool MarkPairReported((Guid, Guid) pair)
+    {
+        lock (DeadlockSince)
+        {
+            if (!PairLocks.TryGetValue(pair, out var l) || l.Reported)
+            {
+                return false;
+            }
+
+            l.Reported = true;
+            return true;
+        }
+    }
+
+    private static void ForgetEndedLocks(DateTimeOffset now)
+    {
+        lock (DeadlockSince)
+        {
+            foreach (var key in PairLocks.Where(kv => (now - kv.Value.LastSeen).TotalSeconds > LockEndedAfterSeconds)
+                         .Select(kv => kv.Key).ToList())
+            {
+                PairLocks.Remove(key);
+            }
+        }
+    }
+
+    private async Task ReportStuckPairAsync(OpenMove loser, Guid otherRobotId, double ageSeconds, CancellationToken cancellationToken)
+    {
+        var a = await fleet.GetRobotAsync(loser.RobotId, cancellationToken);
+        var b = await fleet.GetRobotAsync(otherRobotId, cancellationToken);
+        var jobNo = await db.Jobs.AsNoTracking().Where(j => j.Id == loser.JobId).Select(j => j.JobNo).FirstOrDefaultAsync(cancellationToken) ?? "";
+        var where = $"{a?.Code ?? loser.RobotId.ToString()} at ({a?.PoseX:F2}, {a?.PoseY:F2}), "
+                    + $"{b?.Code ?? otherRobotId.ToString()} at ({b?.PoseX:F2}, {b?.PoseY:F2})";
+        logger.LogError("Deadlock: robots still locked after {Seconds:F0} s, a technician is needed: {Where}", ageSeconds, where);
+        if (issueReporter is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await issueReporter.ReportAsync(new SystemIssueDraft(
+                $"deadlock:{loser.RobotId:N}:{otherRobotId:N}:{DateTimeOffset.UtcNow:yyyyMMddHHmm}",
+                loser.JobId, jobNo, null, loser.RobotId, null,
+                $"Two robots have been waiting for each other for {ageSeconds:F0} s and the fleet could not part them: {where}. "
+                + "Look at the floor between them, then move one of them (STEP_BACK or by hand) or stop its Job.",
+                High: true), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Deadlock: the technician issue could not be opened");
+        }
+    }
+
+    /// <summary>Goal distances closer than this are a tie (the Job number decides).</summary>
+    public const double GoalDistanceTieMeters = 0.5;
+
+    /// <summary>Straight-line distance from the robot to the target of its MOVE; +inf when unknown.</summary>
+    private async Task<double> GoalDistanceAsync(OpenMove move, CancellationToken cancellationToken)
+    {
+        if (move.Target is not { } target
+            || await fleet.GetRobotAsync(move.RobotId, cancellationToken) is not { } robot
+            || await navigation.GetEndpointPoseAsync(target, cancellationToken) is not { } goal)
+        {
+            return double.PositiveInfinity;
+        }
+
+        return Math.Sqrt(Math.Pow(robot.PoseX - goal.X, 2) + Math.Pow(robot.PoseY - goal.Y, 2));
+    }
+
+    /// <summary>The move of the later Job (bigger Job number); the leg that started later when the numbers are equal.</summary>
+    private async Task<OpenMove> LaterJobAsync(OpenMove a, OpenMove b, CancellationToken cancellationToken)
+    {
+        var numbers = await db.Jobs.AsNoTracking().Where(j => j.Id == a.JobId || j.Id == b.JobId)
+            .Select(j => new { j.Id, j.JobNo }).ToDictionaryAsync(j => j.Id, j => j.JobNo, cancellationToken);
+        var cmp = string.CompareOrdinal(numbers.GetValueOrDefault(a.JobId), numbers.GetValueOrDefault(b.JobId));
+        return cmp != 0 ? (cmp > 0 ? a : b) : (a.StartedAt >= b.StartedAt ? a : b);
     }
 
     /// <summary>The robot's MOVE that has a NAVIGATE out, if any.</summary>
@@ -2885,6 +3145,24 @@ public sealed partial class JobExecutionEngine(
                 var poseAge = DateTimeOffset.UtcNow - (robot.LastTelemetryAt ?? DateTimeOffset.MinValue);
                 if (poseAge > TimeSpan.FromSeconds(Math.Max(0.5, trafficOptions.Value.PoseMaxAgeSec)))
                 {
+                    // Sim PR5 2026-11-30: the robot dropped off the network and the next leg started before the heartbeat
+                    // timeout marked it offline; the empty trip was PAUSED for an operator instead of going back to the
+                    // queue. Offline: same outcome as ROBOT_OFFLINE (requeue when empty, wait for it with cargo). Still
+                    // "online" with a short gap: wait for the fleet to decide. Online but silent for long: safety pause.
+                    if (!robot.IsOnline)
+                    {
+                        Fail(job, task, step, stepKey, "robot_offline",
+                            $"Semantic Mode cannot move the robot: it is offline (no telemetry for {poseAge.TotalSeconds:F0} s).",
+                            DateTimeOffset.UtcNow);
+                        return true;
+                    }
+
+                    if (poseAge < TimeSpan.FromSeconds(StaleTelemetryWaitSeconds))
+                    {
+                        return await RetryLaterAsync(job, task, step, stepKey, now,
+                            $"no telemetry for {poseAge.TotalSeconds:F0} s", cancellationToken);
+                    }
+
                     Fail(job, task, step, stepKey, TrafficRobotUnavailable,
                         $"Semantic Mode cannot move the robot: no telemetry for {poseAge.TotalSeconds:F0} s.", DateTimeOffset.UtcNow);
                     return true;
@@ -3733,7 +4011,13 @@ public sealed partial class JobExecutionEngine(
         // robot (RequeueTripsOfLostRobotsAsync) whatever the step's OnFailure says; with cargo, recovery below.
         var robotLost = step.ErrorCode is { } lostCode && RobotLostCodes.Contains(lostCode)
                         && recoveryOptions?.Value.AutoRequeueWithoutCargo != false;
-        job.Status = robotLost ? JobStatus.REASSIGNING
+        // With cargo: the robot dropped off the network, it did not break. The Job waits PAUSED for it: back online it goes
+        // on by itself (ResumeJobsOfReconnectedRobotsAsync); still silent after the grace period, a payload recovery is
+        // opened (HandleOfflineRobotsAsync). Sim 2026-11-30: a 5 s heartbeat gap opened a recovery at once.
+        var lostWithCargo = step.ErrorCode is { } cargoLostCode && RobotLostCodes.Contains(cargoLostCode)
+                            && job.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD);
+        job.Status = lostWithCargo ? JobStatus.PAUSED
+            : robotLost ? JobStatus.REASSIGNING
             : pauseForSafety ? JobStatus.PAUSED
             : workflowStep.OnFailure switch
             {

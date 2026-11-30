@@ -196,7 +196,7 @@ public sealed partial class JobExecutionEngine
         var robotId = recovery.FromRobotId ?? throw new ConflictException("This Job had no robot.", "recovery_no_robot");
         var robot = await fleet.GetRobotAsync(robotId, cancellationToken)
             ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
-        if (robot is { IsOnline: true, MotionHeld: false })
+        if (!await HoldingStillAsync(robot, cancellationToken))
             throw new ConflictException($"Robot {robot.Code} is not holding still. Stop it before carrying it.", "robot_not_stopped");
 
         var custody = await RecoveryCustodyAsync(recovery, cancellationToken);
@@ -220,7 +220,7 @@ public sealed partial class JobExecutionEngine
 
         Guid? command = null;
         if (robot.IsOnline)
-            command = await fleet.LocalizeRobotAtEndpointAsync(robotId, endpointId, CancellationToken.None)
+            command = await LocalizeAfterStopAsync(robotId, endpointId)
                 ?? throw new ConflictException($"Robot {robot.Code} could not set its place at {chosen.Code}; try again.", "recovery_localize_failed");
 
         var now = DateTimeOffset.UtcNow;
@@ -243,6 +243,50 @@ public sealed partial class JobExecutionEngine
         logger.LogInformation("Job {JobNo}: failed robot {Robot} carried by hand to {Endpoint}; LOCALIZE {Command}",
             job.JobNo, robot.Code, chosen.Code, command);
         return recovery;
+    }
+
+    /// <summary>A STOP sent this recently counts as held while the robot's telemetry still says otherwise.</summary>
+    private const double StopInFlightSeconds = 15;
+
+    /// <summary>
+    /// The robot holds still: offline, holding motion, or a STOP just went out to it (its telemetry reports the hold about a
+    /// second later; sim 2026-11-30 C10: the unload right after the assessment's STOP was refused "not holding still").
+    /// </summary>
+    /// <summary>
+    /// LOCALIZE of the failed robot. A STOP sent a moment ago (staff stopped it, then carried it) is still the robot's
+    /// running command and LOCALIZE is refused as busy (sim PR2 2026-11-30: 60 ms apart): wait for that STOP, a few seconds
+    /// at most, and send it again. Null when the robot still does not take it.
+    /// </summary>
+    private async Task<Guid?> LocalizeAfterStopAsync(Guid robotId, Guid endpointId)
+    {
+        var until = DateTimeOffset.UtcNow.AddSeconds(LocalizeAfterStopWaitSeconds);
+        while (true)
+        {
+            var command = await fleet.LocalizeRobotAtEndpointAsync(robotId, endpointId, CancellationToken.None);
+            if (command is not null || DateTimeOffset.UtcNow >= until)
+                return command;
+            var hold = await fleet.GetLatestHoldCommandAsync(robotId, CancellationToken.None);
+            if (hold is not { Type: "STOP" } || (DateTimeOffset.UtcNow - hold.IssuedAt).TotalSeconds >= StopInFlightSeconds)
+                return null; // busy with something else than a fresh STOP: nothing to wait for
+            // Back on the network after an outage it may still report the NAVIGATE this backend closed while it was
+            // away (sim PR2 2026-11-30: > 5 s): held by the STOP, it is told to let go of it now.
+            await fleet.CancelClosedCommandOfHeldRobotAsync(robotId, CancellationToken.None);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), CancellationToken.None);
+        }
+    }
+
+    private const int LocalizeAfterStopWaitSeconds = 8;
+
+    private async Task<bool> HoldingStillAsync(WaroTrans.Fleet.Contracts.RobotSnapshot? robot, CancellationToken cancellationToken)
+    {
+        if (robot is null || !robot.IsOnline || robot.MotionHeld)
+        {
+            return true;
+        }
+
+        return await fleet.GetLatestHoldCommandAsync(robot.Id, cancellationToken) is { Type: "STOP" } stop
+               && stop.Status is "SENT" or "ACKED" or "RUNNING" or "COMPLETED"
+               && (DateTimeOffset.UtcNow - stop.IssuedAt).TotalSeconds < StopInFlightSeconds;
     }
 
     // ------------------------------------------------------------------ custody (who holds each container)
@@ -285,7 +329,7 @@ public sealed partial class JobExecutionEngine
             throw new ConflictException("A technician has to confirm the robot cannot move first.", "recovery_assessment_required");
 
         var robot = recovery.FromRobotId is { } fromId ? await fleet.GetRobotAsync(fromId, cancellationToken) : null;
-        if (robot is { IsOnline: true, MotionHeld: false })
+        if (!await HoldingStillAsync(robot, cancellationToken))
             throw new ConflictException($"Robot {robot.Code} is not holding still. Stop it before taking cargo off.", "robot_not_stopped");
 
         var custody = await RecoveryCustodyAsync(recovery, cancellationToken);
@@ -339,7 +383,7 @@ public sealed partial class JobExecutionEngine
             throw new ConflictException("Call the second robot back before taking the cargo off by hand.", "recovery_target_assigned");
 
         var robot = recovery.FromRobotId is { } fromId ? await fleet.GetRobotAsync(fromId, cancellationToken) : null;
-        if (robot is { IsOnline: true, MotionHeld: false })
+        if (!await HoldingStillAsync(robot, cancellationToken))
             throw new ConflictException($"Robot {robot.Code} is not holding still. Stop it before taking cargo off.", "robot_not_stopped");
 
         var onBoard = job.JobContainers.Where(c => c.Status == JobContainerStatus.ONBOARD).Select(c => c.ContainerId).ToHashSet();

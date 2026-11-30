@@ -680,8 +680,111 @@ public static class SemanticReservation
             }
         }
 
+        /// <summary>
+        /// A STEP_BACK maneuver (lab 2026-11-30): backing off, a turn in place, maybe backing on at the new heading. The
+        /// poses carry the body's heading (it drives against it), so the samples take the pose headings and the turn is
+        /// swept where the heading changes on the spot. Null when the plan is not one (driven forwards, or long).
+        /// </summary>
+        private static WindowPath? Maneuver(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses)
+        {
+            if (poses.Length < 2)
+            {
+                return null;
+            }
+
+            var length = 0.0;
+            var backwards = 0.0;
+            for (var i = 1; i < poses.Length; i++)
+            {
+                var dx = poses[i].X - poses[i - 1].X;
+                var dy = poses[i].Y - poses[i - 1].Y;
+                var d = Math.Sqrt(dx * dx + dy * dy);
+                length += d;
+                if (d > 1e-4 && AngleGap(Math.Atan2(dy, dx), poses[i - 1].Yaw) > ReverseMinRad)
+                {
+                    backwards += d;
+                }
+            }
+
+            // Every metre of it driven backwards, and short: a STEP_BACK (a forward plan's yaws follow the way it goes).
+            if (length > ManeuverMaxMeters || length < 0.02 || backwards < length - 0.02)
+            {
+                return null;
+            }
+
+            var pts = new List<(double X, double Y)>();
+            var heading = new List<double>();
+            var turnFrom = new List<double>();
+            var turnTo = new List<double>();
+            var turn = new List<bool>();
+            pts.Add((poses[0].X, poses[0].Y));
+            heading.Add(poses[0].Yaw);
+            turn.Add(false);
+            turnFrom.Add(poses[0].Yaw);
+            turnTo.Add(poses[0].Yaw);
+            for (var i = 1; i < poses.Length; i++)
+            {
+                var (a, b) = (poses[i - 1], poses[i]);
+                var d = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+                if (d < 1e-4)
+                {
+                    if (AngleGap(a.Yaw, b.Yaw) > 1e-3)
+                    {
+                        // Turn on the spot: the sample where it stands sweeps from one heading to the other.
+                        pts.Add((b.X, b.Y));
+                        heading.Add(b.Yaw);
+                        turn.Add(true);
+                        turnFrom.Add(a.Yaw);
+                        turnTo.Add(b.Yaw);
+                    }
+
+                    continue;
+                }
+
+                var steps = Math.Max(1, (int)Math.Ceiling(d / policy.SampleStepMeters));
+                for (var k = 1; k <= steps; k++)
+                {
+                    pts.Add((a.X + (b.X - a.X) * k / steps, a.Y + (b.Y - a.Y) * k / steps));
+                    heading.Add(a.Yaw);
+                    turn.Add(false);
+                    turnFrom.Add(a.Yaw);
+                    turnTo.Add(a.Yaw);
+                }
+            }
+
+            return new WindowPath(policy, pts, [.. heading], [.. turn], [.. turnFrom], [.. turnTo]);
+        }
+
+        /// <summary>The longest plan read as a STEP_BACK maneuver (0.50 m back + a turn + 0.40 m back on).</summary>
+        private const double ManeuverMaxMeters = 0.95;
+
+        private WindowPath(SemanticTrafficPolicy policy, List<(double X, double Y)> pts, double[] heading, bool[] turn,
+            double[] turnFrom, double[] turnTo)
+        {
+            _policy = policy;
+            _pts = pts;
+            var n = pts.Count;
+            Distance = new double[n];
+            for (var i = 1; i < n; i++)
+            {
+                Distance[i] = Distance[i - 1] + Math.Sqrt(Math.Pow(pts[i].X - pts[i - 1].X, 2) + Math.Pow(pts[i].Y - pts[i - 1].Y, 2));
+            }
+
+            _heading = heading;
+            _turn = turn;
+            _turnFrom = turnFrom;
+            _turnTo = turnTo;
+            _startYaw = heading[0];
+            _zones = new HashSet<string>?[n];
+        }
+
         public static WindowPath Of(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses, double? startYaw)
         {
+            if (Maneuver(policy, poses) is { } maneuver)
+            {
+                return maneuver;
+            }
+
             var pts = SamplePath(poses, policy.SampleStepMeters, double.MaxValue);
             if (pts.Count == 0)
             {

@@ -276,9 +276,9 @@ public sealed class TrafficState
             var policy = PolicyFor(robot);
             // The same test as when the window moves: the window ends before a zone another robot holds, and the robot
             // is queued on that zone (or flagged DEADLOCK_RISK) below, once the grant is decided.
-            resources = WithoutCreep(robot, SemanticReservation.ZoneWindow(policy, request.Poses, request.Poses[0].Yaw,
+            resources = WithStandOff(robot, WithoutCreep(robot, SemanticReservation.ZoneWindow(policy, request.Poses, request.Poses[0].Yaw,
                     code => CanTakeZone(robot, code, request.Priority), initialBlocked, passable: code => PassableSlot(robot, code)),
-                previous, request.Poses[0]);
+                previous, request.Poses[0]), request.Poses);
             var route = SemanticReservation.ZoneRoute(policy, request.Poses);
             if (!robot.ZoneRoute.SequenceEqual(route))
             {
@@ -441,7 +441,8 @@ public sealed class TrafficState
             }
 
             Enqueue(robot, candidate, waitReason, b);
-            var detail = b is Guid bb ? $"{waitReason}:blocker={bb:N}" : waitReason.ToString();
+            var detail = b is Guid bb ? $"{waitReason}:blocker={bb:N}:on={BlockedOn(check, bb)}" : waitReason.ToString();
+            Log($"semantic-queue:{robot.RobotId}:{detail}");
             return AcquireResult.Queue(waitReason, b, detail);
         }
 
@@ -688,6 +689,7 @@ public sealed class TrafficState
         var window = WithoutCreep(robot, SemanticReservation.ZoneWindow(
             PolicyFor(robot), poses, heading, code => CanTakeZone(robot, code, request.Priority), blocked, granted,
             code => PassableSlot(robot, code)), current, null);
+        window = WithStandOff(robot, window, poses);
         // A zone is held while the robot is in it: one its body has left (and not ahead in the window) goes now.
         ReleaseSemanticOccupancyOutside(robot, window);
         var held = current.ResourceIds.ToHashSet(StringComparer.Ordinal);
@@ -815,6 +817,171 @@ public sealed class TrafficState
     private const double StandingStopMargin = 0.05;
 
     /// <summary>
+    /// Stand-off (lab 2026-11-30): permit cells whose centre lies closer than this to the body of a robot in the way are
+    /// left out, so the gate stops the robot about 0.3 m short of it (body + gate margin + half a cell) instead of nose
+    /// to nose at 2-8 cm, where only a back-off-turn-back-off could part them (19 s in sim H1).
+    /// </summary>
+    public const double StandOffMeters = 0.35;
+
+    /// <summary>A robot is "in the way" when the body along the next this many metres of the plan would touch it.</summary>
+    public const double StandOffLookaheadMeters = 1.2;
+
+    /// <summary>Contact margin of that test: a robot passed at more than this (a parked one, 0.10 m) is not in the way.</summary>
+    private const double InTheWayMarginMeters = 0.03;
+
+    /// <summary>
+    /// "Zones" model: leaves out the permit cells near each robot the plan would run into (see <see cref="StandOffMeters"/>),
+    /// except under the body where it stands (plus the gate margin): it may always stay, turn away or back off.
+    /// </summary>
+    private ImmutableArray<string> WithStandOff(RobotRuntime robot, ImmutableArray<string> window, ImmutableArray<SemanticPlanPose> poses)
+    {
+        if (_semantic is not { UsesZonesOnly: true } || poses.Length == 0 || robot.X is not double rx || robot.Y is not double ry)
+        {
+            return window;
+        }
+
+        var me = PolicyFor(robot);
+        var inTheWay = new List<(double X, double Y, double Yaw, double Hl, double Hw)>();
+        foreach (var other in _robots.Values)
+        {
+            if (other.RobotId == robot.RobotId || other.X is not double ox || other.Y is not double oy || !other.LocalizationOk)
+            {
+                continue;
+            }
+
+            var op = PolicyFor(other);
+            // Unknown heading: the disc it may turn in.
+            var yaw = other.YawAt is { } ya && Math.Abs(ya.X - ox) <= 0.10 && Math.Abs(ya.Y - oy) <= 0.10 ? ya.Yaw
+                : other.HeadingAt is { } h && Math.Abs(h.X - ox) <= 0.10 && Math.Abs(h.Y - oy) <= 0.10 ? h.Yaw
+                : (double?)null;
+            var (cx, cy, hl, hw) = yaw is double y0
+                ? (ox + op.FootprintCenterOffset * Math.Cos(y0), oy + op.FootprintCenterOffset * Math.Sin(y0), op.FootprintHalfLength, op.FootprintHalfWidth)
+                : (ox, oy, Math.Sqrt(op.FootprintHalfLength * op.FootprintHalfLength + op.FootprintHalfWidth * op.FootprintHalfWidth) + Math.Abs(op.FootprintCenterOffset), 0.0);
+            var body = (cx, cy, yaw ?? 0.0, hl, yaw is null ? hl : hw);
+            if (Math.Sqrt((cx - rx) * (cx - rx) + (cy - ry) * (cy - ry)) > StandOffLookaheadMeters + 0.6)
+            {
+                continue;
+            }
+
+            if (PlanRunsInto(me, poses, body))
+            {
+                inTheWay.Add(body);
+            }
+        }
+
+        if (inTheWay.Count == 0)
+        {
+            return window;
+        }
+
+        var c = _semantic.EffectiveCellSize;
+        var standing = new HashSet<string>(StringComparer.Ordinal);
+        var standYaw = FreshHeading(robot, rx, ry) ?? poses[0].Yaw;
+        SemanticReservation.RectCellsExact(
+            rx + me.FootprintCenterOffset * Math.Cos(standYaw), ry + me.FootprintCenterOffset * Math.Sin(standYaw),
+            standYaw, me.FootprintHalfLength + StandingStopMargin, me.FootprintHalfWidth + StandingStopMargin, c, standing);
+        var dropped = 0;
+        var kept = window.Where(rid =>
+        {
+            if (!rid.StartsWith("cell:", StringComparison.Ordinal) || standing.Contains(rid))
+            {
+                return true;
+            }
+
+            var parts = rid.Split(':');
+            if (parts.Length != 3 || !int.TryParse(parts[1], out var ix) || !int.TryParse(parts[2], out var iy))
+            {
+                return true;
+            }
+
+            var (px, py) = ((ix + 0.5) * c, (iy + 0.5) * c);
+            if (inTheWay.Any(b => DistanceToBox(px, py, b) < StandOffMeters))
+            {
+                dropped++;
+                return false;
+            }
+
+            return true;
+        }).ToImmutableArray();
+        if (dropped > 0)
+        {
+            Log($"zones-stand-off:{robot.RobotId}:{dropped}");
+        }
+
+        return kept;
+    }
+
+    /// <summary>The body along the first <see cref="StandOffLookaheadMeters"/> of the plan touches this box.</summary>
+    private static bool PlanRunsInto(SemanticTrafficPolicy me, ImmutableArray<SemanticPlanPose> poses,
+        (double X, double Y, double Yaw, double Hl, double Hw) box)
+    {
+        var travelled = 0.0;
+        for (var i = 0; i < poses.Length && travelled <= StandOffLookaheadMeters; i++)
+        {
+            if (i > 0)
+            {
+                var seg = Math.Sqrt(Math.Pow(poses[i].X - poses[i - 1].X, 2) + Math.Pow(poses[i].Y - poses[i - 1].Y, 2));
+                // Every 0.05 m along the segment.
+                var steps = Math.Max(1, (int)Math.Ceiling(seg / 0.05));
+                for (var s = 1; s <= steps && travelled <= StandOffLookaheadMeters; s++)
+                {
+                    var t = (double)s / steps;
+                    var x = poses[i - 1].X + t * (poses[i].X - poses[i - 1].X);
+                    var y = poses[i - 1].Y + t * (poses[i].Y - poses[i - 1].Y);
+                    var yaw = seg > 1e-6 ? Math.Atan2(poses[i].Y - poses[i - 1].Y, poses[i].X - poses[i - 1].X) : poses[i].Yaw;
+                    if (BoxesTouch(me, x, y, yaw, box))
+                    {
+                        return true;
+                    }
+                }
+
+                travelled += seg;
+            }
+            else if (BoxesTouch(me, poses[0].X, poses[0].Y, poses[0].Yaw, box))
+            {
+                return false; // already touching where it starts: the escape / deadlock breaker parts them, not this
+            }
+        }
+
+        return false;
+    }
+
+    private static bool BoxesTouch(SemanticTrafficPolicy me, double x, double y, double yaw,
+        (double X, double Y, double Yaw, double Hl, double Hw) box)
+    {
+        var cx = x + me.FootprintCenterOffset * Math.Cos(yaw);
+        var cy = y + me.FootprintCenterOffset * Math.Sin(yaw);
+        var a = (cx, cy, yaw, me.FootprintHalfLength + InTheWayMarginMeters, me.FootprintHalfWidth + InTheWayMarginMeters);
+        // Separating axis test of two oriented rectangles.
+        foreach (var axis in new[] { a.yaw, a.yaw + Math.PI / 2, box.Yaw, box.Yaw + Math.PI / 2 })
+        {
+            var (ux, uy) = (Math.Cos(axis), Math.Sin(axis));
+            var d = Math.Abs((box.X - a.cx) * ux + (box.Y - a.cy) * uy);
+            var ra = Extent(a.Item4, a.Item5, a.yaw, ux, uy);
+            var rb = Extent(box.Hl, box.Hw, box.Yaw, ux, uy);
+            if (d > ra + rb)
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        static double Extent(double hl, double hw, double yaw, double ux, double uy) =>
+            hl * Math.Abs(Math.Cos(yaw) * ux + Math.Sin(yaw) * uy) + hw * Math.Abs(-Math.Sin(yaw) * ux + Math.Cos(yaw) * uy);
+    }
+
+    private static double DistanceToBox(double px, double py, (double X, double Y, double Yaw, double Hl, double Hw) box)
+    {
+        var (dx, dy) = (px - box.X, py - box.Y);
+        var lx = dx * Math.Cos(box.Yaw) + dy * Math.Sin(box.Yaw);
+        var ly = -dx * Math.Sin(box.Yaw) + dy * Math.Cos(box.Yaw);
+        var ex = Math.Max(0, Math.Abs(lx) - box.Hl);
+        var ey = Math.Max(0, Math.Abs(ly) - box.Hw);
+        return Math.Sqrt(ex * ex + ey * ey);
+    }
+
+    /// <summary>
     /// "Zones" model: a stop slot only robots that stand still hold (parked, waiting at an endpoint): a robot driving past
     /// may brush it with its margin (see <see cref="SemanticReservation.ZoneWindow"/>, pass-by).
     /// </summary>
@@ -879,6 +1046,7 @@ public sealed class TrafficState
     /// </summary>
     private Guid? FindPriorWaiter(Guid robotId, ImmutableArray<string> resources, int requestPriority)
     {
+        _lastPriorWaiterResource = null;
         var own = FindWaiter(robotId);
         var ownPriority = own is null ? requestPriority : EffectivePriority(own);
         var ownSeq = own?.EnqueueSeq ?? long.MaxValue;
@@ -922,12 +1090,46 @@ public sealed class TrafficState
                 var ahead = p > ownPriority || (Math.Abs(p - ownPriority) < 1e-9 && w.EnqueueSeq < ownSeq);
                 if (ahead && !WaitsOn(w.RobotId, robotId))
                 {
+                    _lastPriorWaiterResource = rid;
                     return w.RobotId;
                 }
             }
         }
 
         return null;
+    }
+
+    /// <summary>The resource the last <see cref="FindPriorWaiter"/> found a robot queued ahead on (for the log).</summary>
+    private string? _lastPriorWaiterResource;
+
+    /// <summary>For the log: the first conflict resource of the request the blocker holds, is queued on, or stands in.</summary>
+    private string BlockedOn(ImmutableArray<string> resources, Guid blocker)
+    {
+        if (_lastPriorWaiterResource is { } prior)
+        {
+            _lastPriorWaiterResource = null;
+            return $"prior:{prior}";
+        }
+
+        foreach (var rid in resources)
+        {
+            if (_semantic is { UsesZonesOnly: true } && !_semantic.IsConflictResource(rid))
+            {
+                continue;
+            }
+
+            if (_holders.TryGetValue(rid, out var h) && h.Contains(blocker))
+            {
+                return $"held:{rid}";
+            }
+
+            if (_queues.TryGetValue(rid, out var q) && q.Any(w => w.RobotId == blocker))
+            {
+                return $"queued:{rid}";
+            }
+        }
+
+        return "body";
     }
 
     /// <summary>Wait-for reachability: <paramref name="from"/> transitively waits on <paramref name="to"/>.</summary>
@@ -3195,6 +3397,16 @@ public sealed class TrafficState
             }
 
             body.ExceptWith(own);
+            if (_semantic.UsesZonesOnly && _robots.TryGetValue(robotId, out var asker))
+            {
+                // A zone the asking robot already holds was decided when it got it: another robot whose body (+2 cm) has
+                // since come to that zone's edge from its own zone does not take it back (its bare body stays out: the
+                // permit never reaches into a zone another robot holds). Sim V030 S2 2026-11-30: RBT-002, granted
+                // NORTH > LANE-DOWN > LANE-UP on its way home, replanned and was told to wait for RBT-001, whose nose
+                // stood 2 cm from LANE-DOWN in ROOM-B waiting for LANE-DOWN: both waited for good.
+                body.ExceptWith(asker.OccupiedResourceIds);
+            }
+
             if (resourceIds.Any(body.Contains))
             {
                 return other.RobotId;

@@ -98,6 +98,30 @@ public sealed class FleetModuleApi(
             .Select(c => new RobotCommandSummary(c.Id, c.Type.ToString(), c.Status.ToString(), c.IssuedAt, c.AckedAt, c.CompletedAt))
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<RobotCommandSummary?> GetLatestHoldCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        await db.RobotCommands
+            .AsNoTracking()
+            .Where(c => c.RobotId == robotId && (c.Type == WaroTrans.Fleet.Enums.RobotCommandType.STOP || c.Type == WaroTrans.Fleet.Enums.RobotCommandType.RESUME))
+            .OrderByDescending(c => c.IssuedAt)
+            .Select(c => new RobotCommandSummary(c.Id, c.Type.ToString(), c.Status.ToString(), c.IssuedAt, c.AckedAt, c.CompletedAt))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>A robot held this way cannot be driving the NAVIGATE it still reports: cancel that one after this grace.</summary>
+    private static readonly TimeSpan HeldOrphanGrace = TimeSpan.FromSeconds(1);
+
+    public async Task<bool> CancelClosedCommandOfHeldRobotAsync(Guid robotId, CancellationToken cancellationToken = default)
+    {
+        var robot = await db.Robots.AsNoTracking().FirstOrDefaultAsync(r => r.Id == robotId, cancellationToken);
+        if (robot is not { IsOnline: true, CurrentCommandId: { } reported })
+        {
+            return false;
+        }
+
+        var held = robot.MotionHeld
+                   || await GetLatestHoldCommandAsync(robotId, cancellationToken) is { Type: "STOP", Status: "COMPLETED" };
+        return held && await issueCancelCommandHandler.CancelOrphanAsync(robotId, reported, cancellationToken, HeldOrphanGrace);
+    }
+
     public async Task<IReadOnlyList<IdleRobot>> GetIdleRobotsAsync(CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
@@ -308,11 +332,13 @@ public sealed class FleetModuleApi(
         robotControl.ClearOpenCommandsAsync(robotId, keep, reason, cancellationToken);
 
     public async Task<Guid?> StepBackAndTurnAsync(
-        Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default)
+        Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default,
+        double thenBackMeters = 0)
     {
         try
         {
-            return await robotControl.StepBackAsync(robotId, distanceMeters, reason, cancellationToken, allowWhileCommand: true, turnRadians);
+            return await robotControl.StepBackAsync(robotId, distanceMeters, reason, cancellationToken, allowWhileCommand: true, turnRadians,
+                thenBackMeters);
         }
         catch (AppException ex)
         {

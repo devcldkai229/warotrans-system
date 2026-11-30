@@ -33,14 +33,16 @@ public sealed class IssueCancelCommandHandler(
     /// Whether a CANCEL goes out for a NAVIGATE the robot still reports: the NAVIGATE is closed (whatever its outcome)
     /// and has been for <see cref="OrphanGrace"/>, and no CANCEL for it is in flight or was sent within that grace.
     /// </summary>
-    public static bool OrphanCancelDue(RobotCommand target, IEnumerable<RobotCommand> earlierCancels, DateTimeOffset now)
+    public static bool OrphanCancelDue(RobotCommand target, IEnumerable<RobotCommand> earlierCancels, DateTimeOffset now,
+        TimeSpan? grace = null)
     {
-        if (target.IsInFlight || (target.CompletedAt is { } completedAt && now - completedAt < OrphanGrace))
+        var g = grace ?? OrphanGrace;
+        if (target.IsInFlight || (target.CompletedAt is { } completedAt && now - completedAt < g))
         {
             return false;
         }
 
-        return !earlierCancels.Any(c => c.IsInFlight || now - c.IssuedAt < OrphanGrace);
+        return !earlierCancels.Any(c => c.IsInFlight || now - c.IssuedAt < g);
     }
 
     /// <summary>
@@ -49,7 +51,10 @@ public sealed class IssueCancelCommandHandler(
     /// robot still driving it must be stopped — but one at a time: not while a CANCEL for it is in flight or was sent
     /// within <see cref="OrphanGrace"/>. A CANCEL that failed or timed out is therefore sent again.
     /// </summary>
-    public async Task<bool> CancelOrphanAsync(Guid robotId, Guid targetCommandId, CancellationToken cancellationToken)
+    /// <param name="grace">Shorter than <see cref="OrphanGrace"/> only for a robot held by STOP (it cannot be driving that
+    /// command any more; payload recovery 2026-11-30: it blocked LOCALIZE of a carried robot for 10 s).</param>
+    public async Task<bool> CancelOrphanAsync(Guid robotId, Guid targetCommandId, CancellationToken cancellationToken,
+        TimeSpan? grace = null)
     {
         var now = DateTimeOffset.UtcNow;
         var target = await db.RobotCommands.AsNoTracking().FirstOrDefaultAsync(
@@ -64,7 +69,7 @@ public sealed class IssueCancelCommandHandler(
             .Where(c => c.RobotId == robotId && c.Type == RobotCommandType.CANCEL && c.TargetCommandId == targetCommandId)
             .ToListAsync(cancellationToken);
         var robot = await db.Robots.FirstOrDefaultAsync(r => r.Id == robotId, cancellationToken);
-        if (robot is null || !OrphanCancelDue(target, earlierCancels, now))
+        if (robot is null || !OrphanCancelDue(target, earlierCancels, now, grace))
         {
             return false;
         }

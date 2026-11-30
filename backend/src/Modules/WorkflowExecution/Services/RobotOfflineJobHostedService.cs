@@ -12,7 +12,7 @@ public sealed class RobotOfflineJobHostedService(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
@@ -20,7 +20,10 @@ public sealed class RobotOfflineJobHostedService(
                 try
                 {
                     await using var scope = scopeFactory.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<JobExecutionEngine>().HandleOfflineRobotsAsync(stoppingToken).ConfigureAwait(false);
+                    var engine = scope.ServiceProvider.GetRequiredService<JobExecutionEngine>();
+                    await engine.HandleOfflineRobotsAsync(stoppingToken).ConfigureAwait(false);
+                    // A robot back after a short outage with its cargo: its trip goes on (no payload recovery).
+                    await engine.ResumeJobsOfReconnectedRobotsAsync(stoppingToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

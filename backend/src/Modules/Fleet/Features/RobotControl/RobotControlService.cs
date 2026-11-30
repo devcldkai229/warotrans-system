@@ -562,10 +562,13 @@ public sealed partial class RobotControlService(
     public const double StepBackMaxMeters = 0.50;
 
     /// <summary>Reverse speed of a step back (m/s): slow, the rear has no bumper.</summary>
-    public const double StepBackSpeedMps = 0.08;
+    public const double StepBackSpeedMps = 0.12; // lab 2026-11-30: part faster (was 0.08; the robot accepts up to 0.15, rear LiDAR guard unchanged)
 
     /// <summary>The largest turn after a step back (the robot's guarded spin checks the floor around it).</summary>
     public const double StepBackMaxTurnRadians = 1.2;
+
+    /// <summary>The longest reverse after the turn (thenBackM): a sideways shift out of the other robot's way.</summary>
+    public const double StepBackMaxThenMeters = 0.40;
 
     /// <summary>
     /// STEP_BACK: the robot backs straight off <paramref name="distanceMeters"/> along its heading, slowly. Traffic grants
@@ -574,7 +577,7 @@ public sealed partial class RobotControlService(
     /// </summary>
     public async Task<Guid> StepBackAsync(
         Guid robotId, double distanceMeters, string? reason, CancellationToken cancellationToken, bool allowWhileCommand = false,
-        double turnRadians = 0)
+        double turnRadians = 0, double thenBackMeters = 0)
     {
         var robot = await LoadAsync(robotId, cancellationToken);
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
@@ -596,9 +599,21 @@ public sealed partial class RobotControlService(
                 FormattableString.Invariant($"Turn at most {StepBackMaxTurnRadians:F1} rad after stepping back."), "step_back_turn_invalid");
         }
 
+        if (!double.IsFinite(thenBackMeters) || thenBackMeters < 0 || thenBackMeters > StepBackMaxThenMeters)
+        {
+            throw new DomainValidationException(
+                FormattableString.Invariant($"Back on at most {StepBackMaxThenMeters:F2} m after the turn."), "step_back_then_invalid");
+        }
+
         object payload = Math.Abs(turnRadians) < 1e-3
             ? new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator" }
-            : new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator", turnRad = Math.Round(turnRadians, 3) };
+            : thenBackMeters < 1e-3
+                ? new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator", turnRad = Math.Round(turnRadians, 3) }
+                : (object)new
+                {
+                    distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator",
+                    turnRad = Math.Round(turnRadians, 3), thenBackM = Math.Round(thenBackMeters, 3)
+                };
         return await SendAsync(robot, RobotCommandType.STEP_BACK, RobotCommandTypes.StepBack, payload, cancellationToken);
     }
 

@@ -358,4 +358,35 @@ public class ZonesOnlyTrafficTests
         s.MarkOnline(_r1, 0.75, 0.0, localizationOk: true, poseYaw: 0);
         Assert.DoesNotContain(s.Snapshot().Resources, r => r.ResourceId == "zone:SPINE" && r.Holders.Contains(_r1));
     }
+
+    [Fact]
+    public void A_robot_whose_plan_runs_into_another_robot_stops_well_short_of_it()
+    {
+        // Lab 2026-11-30: the gate let it drive up to the edge of what it held, nose to nose with the robot beyond it
+        // (2-8 cm), where only a back-off-turn-back-off parted them. Now its permit ends ~0.3 m short of that body.
+        var s = NewState();
+        s.MarkOnline(_r2, 0.0, 1.2, localizationOk: true);                 // parked in SLOT-B
+        s.MarkOnline(_r1, -0.8, 1.2, localizationOk: true, poseYaw: 0);   // in the yard, heading for it
+        var g = s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((-0.8, 1.2), (0.8, 1.2))));
+
+        var cells = g.Authority!.ResourceIds;
+        Assert.Contains("zone:YARD", cells);
+        // Yard cells 0.24 m from R2's body are not in the permit; 0.44 m away they are, and so is where R1 stands.
+        Assert.DoesNotContain(SemanticReservation.CellId(-5, 12), cells);
+        Assert.Contains(SemanticReservation.CellId(-7, 12), cells);
+        Assert.Contains(SemanticReservation.CellId(-8, 12), cells);
+    }
+
+    [Fact]
+    public void A_robot_passing_a_parked_robot_keeps_its_permit_beside_it()
+    {
+        // Its body passes 0.10 m from the parked robot: not in the way, nothing is taken out.
+        var s = NewState();
+        s.MarkOnline(_r2, 0.0, 1.2, localizationOk: true);
+        s.MarkOnline(_r1, -0.8, 0.75, localizationOk: true, poseYaw: 0);
+        var g = s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((-0.8, 0.75), (0.8, 0.75))));
+
+        Assert.True(g.Granted);
+        Assert.Contains(SemanticReservation.CellId(0, 7), g.Authority!.ResourceIds);
+    }
 }

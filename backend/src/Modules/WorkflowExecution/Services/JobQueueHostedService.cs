@@ -9,13 +9,20 @@ public sealed class JobQueueHostedService(
     IServiceScopeFactory scopeFactory,
     ILogger<JobQueueHostedService> logger) : BackgroundService
 {
+    /// <summary>
+    /// The queue tick and the deadlock breaker never run at the same time: both move robots and Jobs (a retreat or a step
+    /// back while the same Job is dispatched / advanced), and before 2026-11-30 they were one loop.
+    /// </summary>
+    public static readonly SemaphoreSlim EngineTickGate = new(1, 1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2)); // lab 2026-11-29: dispatch and deadlock check every 2 s (was 5)
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2)); // lab 2026-11-29: dispatch every 2 s (was 5)
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
             {
+                await EngineTickGate.WaitAsync(stoppingToken).ConfigureAwait(false);
                 try
                 {
                     await using var scope = scopeFactory.CreateAsyncScope();
@@ -24,12 +31,15 @@ public sealed class JobQueueHostedService(
                     await care.RunNextMaintenanceAsync(stoppingToken).ConfigureAwait(false);
                     await care.ReturnIdleRobotsAsync(stoppingToken).ConfigureAwait(false);
                     await care.YieldIdleBlockersAsync(stoppingToken).ConfigureAwait(false);
-                    await scope.ServiceProvider.GetRequiredService<Execution.JobExecutionEngine>()
-                        .ResolveDeadlocksAsync(stoppingToken).ConfigureAwait(false);
+                    // The deadlock breaker runs on its own 1 s tick (DeadlockBreakerHostedService).
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     logger.LogError(ex, "Job queue tick failed");
+                }
+                finally
+                {
+                    EngineTickGate.Release();
                 }
             }
         }

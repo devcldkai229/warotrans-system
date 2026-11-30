@@ -223,7 +223,7 @@ public sealed partial class JobExecutionEngine
         try
         {
             db.ChangeTracker.Clear();
-            return await ResumeAsync(jobId, null, cancellationToken, actor);
+            return await ResumeAsync(jobId, null, cancellationToken, actor, deliverAfterCancel: true);
         }
         catch (AppException)
         {
@@ -256,7 +256,7 @@ public sealed partial class JobExecutionEngine
         db.ChangeTracker.Clear();
         await ClearRecoveryLegAsync(jobId, keepHeldAt: false, cancellationToken);
         db.ChangeTracker.Clear();
-        return await ResumeAsync(jobId, null, cancellationToken, actor);
+        return await ResumeAsync(jobId, null, cancellationToken, actor, deliverAfterCancel: true);
     }
 
     private async Task ClearRecoveryLegAsync(Guid jobId, bool keepHeldAt, CancellationToken cancellationToken)

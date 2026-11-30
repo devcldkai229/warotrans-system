@@ -108,10 +108,26 @@ public sealed class JobExecutionEngineTests
             RobotCommandLifecycleChanged.Phases.Result));
 
     /// <summary>The robot drops offline during the latest MOVE (Fleet aborts the command).</summary>
-    private Task RobotOfflineAsync() =>
+    private Task RobotLostAsync() =>
         ResultHandler().HandleAsync(new RobotCommandLifecycleChanged(
             _fleet.Commands[^1].CommandId, _fleet.RobotId, "RBT-SIM-01", "NAVIGATE_TO_POSE", "FAILED",
             null, _fleet.Commands[^1].JobStepId, null, "robot_offline", RobotCommandLifecycleChanged.Phases.OfflineAbort));
+
+    /// <summary>
+    /// The robot drops offline during the latest MOVE and does not come back: a Job with cargo, PAUSED by the lost command,
+    /// gets its payload recovery (here asked for by staff, as after the grace period).
+    /// </summary>
+    private async Task RobotOfflineAsync()
+    {
+        await RobotLostAsync();
+        foreach (var paused in await _db.Jobs.AsNoTracking()
+                     .Where(j => j.Status == JobStatus.PAUSED && j.FailureCode == "robot_offline"
+                                 && j.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD))
+                     .Select(j => j.Id).ToListAsync())
+        {
+            await Engine().RequestRecoveryAsync(paused, "robot failed");
+        }
+    }
 
     /// <summary>The demo workflows use REQUEST_REASSIGN on MOVE: a lost robot leaves the Job REASSIGNING.</summary>
     private async Task MovesRequestReassignAsync()
@@ -2323,6 +2339,13 @@ public sealed class JobExecutionEngineTests
                 _fleet.Commands[^1].CommandId, _fleet.RobotId, "RBT-SIM-01", "NAVIGATE_TO_POSE", "FAILED",
                 null, _fleet.Commands[^1].JobStepId, null, "robot_offline", RobotCommandLifecycleChanged.Phases.OfflineAbort));
 
+        // Lost with cargo: held for the robot first (a short outage is no breakdown), no recovery yet.
+        Assert.Equal(JobStatus.PAUSED, (await JobAsync(jobId)).Status);
+        Assert.False(await _db.JobRecoveryCases.AnyAsync(c => c.JobId == jobId));
+        // Still silent after the grace period: the payload recovery opens.
+        SetRobot(r => r with { IsOnline = false, LastTelemetryAt = DateTimeOffset.UtcNow.AddMinutes(-5) });
+        Assert.Equal(1, await EngineWith(reporter).HandleOfflineRobotsAsync());
+
         var job = await _db.Jobs.Include(j => j.JobContainers).SingleAsync(j => j.Id == jobId);
         Assert.Equal(JobStatus.RECOVERY_REQUIRED, job.Status);
         Assert.Null(job.CompletedAt);
@@ -2337,6 +2360,35 @@ public sealed class JobExecutionEngineTests
         Assert.Equal(_fleet.RobotId, (await _db.JobRobotAssignments.SingleAsync(a => a.JobId == jobId && a.EndedAt == null)).RobotId);
         var ordinary = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, null));
         Assert.Equal("job_not_resumable", ordinary.Code);
+    }
+
+    [Fact]
+    public async Task A_robot_back_online_after_a_short_outage_goes_on_with_its_cargo_without_a_recovery()
+    {
+        // Sim 2026-11-30: a 5 s heartbeat gap aborted the NAVIGATE and opened a payload recovery at once.
+        var jobId = await JobOnTheWayWithCargoAsync();
+        var commands = _fleet.Commands.Count;
+        await RobotLostAsync();
+        Assert.Equal(JobStatus.PAUSED, (await JobAsync(jobId)).Status);
+
+        // Not back yet: nothing happens.
+        SetRobot(r => r with { IsOnline = false, LastTelemetryAt = DateTimeOffset.UtcNow.AddSeconds(-30) });
+        Assert.Equal(0, await Engine().ResumeJobsOfReconnectedRobotsAsync());
+
+        // Back: the trip goes on by itself on the same robot, the cargo still ONBOARD, no recovery case.
+        SetRobot(r => r with { IsOnline = true, LastTelemetryAt = DateTimeOffset.UtcNow });
+        foreach (var lost in await _db.JobSteps.Where(st => st.ErrorCode == "robot_offline").ToListAsync())
+        {
+            lost.CompletedAt = DateTimeOffset.UtcNow.AddSeconds(-10);
+        }
+
+        await _db.SaveChangesAsync();
+        Assert.Equal(1, await Engine().ResumeJobsOfReconnectedRobotsAsync());
+        var job = await _db.Jobs.Include(j => j.JobContainers).SingleAsync(j => j.Id == jobId);
+        Assert.Equal(JobStatus.RUNNING, job.Status);
+        Assert.All(job.JobContainers, c => Assert.Equal(JobContainerStatus.ONBOARD, c.Status));
+        Assert.False(await _db.JobRecoveryCases.AnyAsync(c => c.JobId == jobId));
+        Assert.True(_fleet.Commands.Count > commands, "a new NAVIGATE went out");
     }
 
     [Fact]
@@ -2626,6 +2678,9 @@ public sealed class JobExecutionEngineTests
         Assert.Equal("recovery_cargo_still_on_robot", loaded.Code);
         await Phased().UnloadRecoveryCargoAsync(jobId, await AccessAsync(jobId), scans, "STAFF", null, "on the trolley");
 
+        // The STOP sent a moment ago still runs on the robot: LOCALIZE is refused once, then goes (sim PR2 2026-11-30).
+        _fleet.LocalizeBusyTimes = 1;
+        _fleet.LatestHold = new RobotCommandSummary(Guid.NewGuid(), "STOP", "SENT", DateTimeOffset.UtcNow, null, null);
         await Phased().CarryRecoverySourceAsync(jobId, await AccessAsync(jobId), park, "carried by two people");
         Assert.Equal((first, park), Assert.Single(_fleet.Localizes));
         var carried = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
@@ -3269,6 +3324,63 @@ public sealed class JobExecutionEngineTests
     }
 
     [Fact]
+    public async Task An_ack_handled_before_the_move_saved_its_command_is_still_recorded_as_the_accepted_move()
+    {
+        // Sim U2 2026-11-30: published, ACK handled, then the MOVE saved its command: the ACK was ignored, the stop's
+        // hand-over was never offered and the Job stood still for good.
+        var jobId = await ProvisionAsync();
+        PlaceRobot(_fleet.RobotId, 0, 0);
+        await SemanticEngine().StartAsync(jobId, _fleet.RobotId);
+        var command = _fleet.Commands.Last(c => c.RobotId == _fleet.RobotId);
+        var move = await _db.JobSteps.SingleAsync(s => s.Id == command.JobStepId);
+        var saved = move.OutputValues;
+        move.OutputValues = new Dictionary<string, JsonElement>(saved.Where(kv => kv.Key != "robotCommandId"));
+        move.Status = JobStepStatus.WAITING;
+        await _db.SaveChangesAsync();
+
+        await SemanticResultHandler().HandleAsync(new RobotCommandLifecycleChanged(
+            command.CommandId, _fleet.RobotId, "RBT-SIM-01", "NAVIGATE_TO_POSE", "ACKED", null, command.JobStepId, null, null,
+            RobotCommandLifecycleChanged.Phases.AckAccepted));
+
+        var acked = await _db.JobSteps.AsNoTracking().SingleAsync(s => s.Id == command.JobStepId);
+        Assert.Equal(command.CommandId, acked.AcceptedMoveCommandId);
+        Assert.NotNull(acked.MoveAcceptedAt);
+        Assert.Equal(JobStepStatus.WAITING, acked.Status); // nothing else is decided on it
+    }
+
+    [Fact]
+    public async Task Semantic_move_of_a_robot_silent_for_a_few_seconds_waits_for_the_heartbeat_timeout()
+    {
+        // Sim PR5 2026-11-30: the robot dropped off and the next leg started before it was marked offline.
+        var jobId = await ProvisionAsync();
+        SetRobot(r => r with { LastTelemetryAt = DateTimeOffset.UtcNow.AddSeconds(-8) });
+
+        await SemanticEngine().StartAsync(jobId, null);
+
+        var job = await _db.Jobs.Include(j => j.JobTasks).ThenInclude(t => t.JobSteps).SingleAsync(j => j.Id == jobId);
+        Assert.Equal(JobStatus.RUNNING, job.Status);
+        Assert.Contains(job.JobTasks.SelectMany(t => t.JobSteps), s => s.Status == JobStepStatus.WAITING);
+        Assert.Empty(_fleet.Commands);
+    }
+
+    [Fact]
+    public async Task Semantic_move_of_an_offline_robot_without_cargo_sends_the_trip_back_to_the_queue()
+    {
+        var jobId = await ProvisionAsync();
+        SetRobot(r => r with { LastTelemetryAt = DateTimeOffset.UtcNow.AddSeconds(-8) });
+        await SemanticEngine().StartAsync(jobId, null);
+
+        // The heartbeat timeout marks it offline while the MOVE waits; the next try hands the empty trip back.
+        SetRobot(r => r with { IsOnline = false });
+        await WakeAreaWaitsAsync(SemanticEngine());
+
+        var job = await _db.Jobs.SingleAsync(j => j.Id == jobId);
+        Assert.Equal(JobStatus.REASSIGNING, job.Status);
+        Assert.Equal("robot_offline", job.FailureCode);
+        Assert.Empty(_fleet.Commands);
+    }
+
+    [Fact]
     public async Task Semantic_move_blocked_by_obstacle_pauses_the_job_for_resume()
     {
         var jobId = await ProvisionAsync();
@@ -3545,8 +3657,21 @@ public sealed class JobExecutionEngineTests
         public List<Guid> Resumes { get; } = [];
         public List<(Guid RobotId, Guid EndpointId)> Localizes { get; } = [];
 
+        /// <summary>LOCALIZE refused as busy this many times first (a STOP still running on the robot).</summary>
+        public int LocalizeBusyTimes { get; set; }
+        public RobotCommandSummary? LatestHold { get; set; }
+
+        public Task<RobotCommandSummary?> GetLatestHoldCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(LatestHold);
+
         public Task<Guid?> LocalizeRobotAtEndpointAsync(Guid robotId, Guid endpointId, CancellationToken cancellationToken = default)
         {
+            if (LocalizeBusyTimes > 0)
+            {
+                LocalizeBusyTimes--;
+                return Task.FromResult<Guid?>(null);
+            }
+
             Localizes.Add((robotId, endpointId));
             return Task.FromResult<Guid?>(Guid.NewGuid());
         }

@@ -69,6 +69,18 @@ public sealed class RobotCommandLifecycleJobStepHandler(
         var noCommand = !step.OutputValues.ContainsKey("robotCommandId");
         if (noCommand && step.Status is JobStepStatus.PENDING or JobStepStatus.WAITING or JobStepStatus.READY)
         {
+            // The ACK can be handled before the engine has saved the command it just published on the step (sim U2
+            // 2026-11-30: published, ACK handled, then "MOVE issued" saved). Note which command the robot accepted, nothing
+            // else: the stop's hand-over matches it against the step's command once that is saved; a stale one never matches.
+            // Without it the hand-over at the stop was never offered and the Job stood still for good.
+            if (integrationEvent.Phase == RobotCommandLifecycleChanged.Phases.AckAccepted
+                && step.AcceptedMoveCommandId != integrationEvent.CommandId)
+            {
+                step.AcceptedMoveCommandId = integrationEvent.CommandId;
+                step.MoveAcceptedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
             logger.LogInformation(
                 "Ignoring {Phase} of command {CommandId}: JobStep {JobStepId} has no command out", integrationEvent.Phase,
                 integrationEvent.CommandId, stepId);

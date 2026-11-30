@@ -95,6 +95,7 @@ public static class WorkflowExecutionModule
         services.AddScoped<Features.RobotCare.RobotCareService>();
         services.AddScoped<Features.RobotCare.EmergencyStopService>();
         services.AddHostedService<Services.JobQueueHostedService>();
+        services.AddHostedService<Services.DeadlockBreakerHostedService>();
 
         // Job execution (GĐ 3)
         services.AddScoped<JobExecutionEngine>();
