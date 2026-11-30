@@ -12,6 +12,23 @@ public sealed record RobotBatteryLow(Guid RobotId, string RobotCode, decimal Bat
     public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
 }
 
+/// <summary>
+/// Semantic traffic: after a Host or robot restart the robot's pose could not be confirmed (its scan matched nothing
+/// for sure). It gets no new work until a person localizes it. Raised once per restart.
+/// </summary>
+public sealed record RobotLocalizationUnverified(Guid RobotId, string RobotCode, string Failure) : IIntegrationEvent
+{
+    public Guid EventId { get; } = Guid.NewGuid();
+    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
+}
+
+/// <summary>The robot's pose was confirmed (HOME, AUTO_LOCALIZE or LOCALIZE): it may be given work again.</summary>
+public sealed record RobotLocalizationVerified(Guid RobotId, string RobotCode, string Method) : IIntegrationEvent
+{
+    public Guid EventId { get; } = Guid.NewGuid();
+    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
+}
+
 /// <summary>A robot started reporting an error code it was not reporting before.</summary>
 public sealed record RobotErrorReported(Guid RobotId, string RobotCode, string ErrorCode) : IIntegrationEvent
 {

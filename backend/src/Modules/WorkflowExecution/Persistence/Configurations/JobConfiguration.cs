@@ -19,6 +19,7 @@ public sealed class JobConfiguration : IEntityTypeConfiguration<Job>
         builder.Property(x => x.FailureMessage).HasMaxLength(500);
         builder.Property(x => x.OperatorPausedAt).IsConcurrencyToken();
         builder.Property(x => x.BlockingReason).HasMaxLength(500);
+        builder.HasIndex(x => x.ReservedRobotId);
 
         builder.Property(x => x.ContextValues)
             .HasColumnType("jsonb")

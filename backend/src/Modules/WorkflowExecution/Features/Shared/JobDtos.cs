@@ -70,7 +70,11 @@ public sealed record JobDetailDto(
     int? TripNo = null,
     int? TripCount = null,
     JobOperatorPauseDto? OperatorPause = null,
-    Guid? ActiveHandoverStopId = null);
+    Guid? ActiveHandoverStopId = null,
+    // A person named this robot while it was busy: the queued Job waits for it.
+    Guid? ReservedRobotId = null,
+    Guid? ReservedBy = null,
+    DateTimeOffset? ReservedAt = null);
 
 public sealed record JobOperatorPauseDto(Guid? PausedBy, DateTimeOffset? PausedAt, string? Reason);
 
@@ -246,7 +250,10 @@ public sealed class JobQueries(
             Number(job.ContextValues, "batchSequenceNo"),
             tripCount,
             operatorPause,
-            groupedStop?.StopTask.Id);
+            groupedStop?.StopTask.Id,
+            job.Status == JobStatus.QUEUED ? job.ReservedRobotId : null,
+            job.Status == JobStatus.QUEUED ? job.ReservedBy : null,
+            job.Status == JobStatus.QUEUED ? job.ReservedAt : null);
     }
 
     public async Task<(IReadOnlyList<JobSummaryDto> Items, int Total)> ListAsync(

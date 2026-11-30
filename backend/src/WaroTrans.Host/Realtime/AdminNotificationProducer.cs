@@ -38,7 +38,10 @@ public sealed class AdminNotificationProducer(
         IIntegrationEventHandler<HumanTaskOffered>,
         IIntegrationEventHandler<HumanStepOverdue>,
         IIntegrationEventHandler<TransportRequestProgressed>,
-        IIntegrationEventHandler<TransportRequestClosedByOperator>
+        IIntegrationEventHandler<TransportRequestClosedByOperator>,
+        IIntegrationEventHandler<RobotLocalizationUnverified>,
+        IIntegrationEventHandler<RobotLocalizationVerified>,
+        IIntegrationEventHandler<DispatchReservationDropped>
 {
     private const string Job = "JOB";
     private const string Robot = "ROBOT";
@@ -225,6 +228,48 @@ public sealed class AdminNotificationProducer(
     /// <summary>Someone on the floor: Admins and Staff, or Admins only for a Job hidden from Staff (robot care).</summary>
     private async Task<NotificationAudience> FloorAsync(Guid jobId, CancellationToken cancellationToken) =>
         await StaffSeesAsync(jobId, cancellationToken) ? NotificationAudience.Floor : NotificationAudience.Admins;
+
+    /// <summary>Semantic traffic: after a restart the robot's pose could not be confirmed; it gets no work until localized.</summary>
+    public Task HandleAsync(RobotLocalizationUnverified e, CancellationToken cancellationToken = default) =>
+        SafelyAsync(async () =>
+        {
+            var b = new NotificationContext.Builder();
+            b.Line($"After a restart its pose could not be confirmed (its scan matched nothing for sure: {e.Failure}).");
+            b.Line("It takes no new work until a person localizes it: open the robot, pick one of its suggested poses or set its pose on the map.");
+            b.Robot(e.RobotCode);
+            await notifications.PublishAsync(
+                new NotificationDraft(
+                    NotificationType.WARNING,
+                    "ROBOT_LOCALIZATION_UNVERIFIED",
+                    $"Robot {e.RobotCode} needs to be localized",
+                    b.Content,
+                    Robot,
+                    e.RobotId,
+                    $"robot:{e.RobotId}:localization",
+                    OncePerSituation: true,
+                    Audience: NotificationAudience.RobotCare(e.RobotId),
+                    Links: b.Links),
+                cancellationToken);
+        });
+
+    public Task HandleAsync(RobotLocalizationVerified e, CancellationToken cancellationToken = default) =>
+        SafelyAsync(() => notifications.ResolveAsync($"robot:{e.RobotId}:localization", cancellationToken));
+
+    /// <summary>A robot a person named for waiting work cannot take it: a Job goes back to the system, a recovery waits for a person.</summary>
+    public Task HandleAsync(DispatchReservationDropped e, CancellationToken cancellationToken = default) =>
+        SafelyAsync(() => notifications.PublishAsync(
+            new NotificationDraft(
+                NotificationType.WARNING,
+                e.Recovery ? "RECOVERY_ROBOT_DROPPED" : "JOB_RESERVATION_DROPPED",
+                e.Recovery ? $"Job {e.JobNo}: robot {e.RobotCode} cannot fetch the cargo" : $"Job {e.JobNo} no longer waits for {e.RobotCode}",
+                e.Recovery
+                    ? $"The robot named for the recovery cannot take it ({e.Reason}). Choose again: let the system choose, or name another robot."
+                    : $"The robot named for this Job cannot take it ({e.Reason}). The system chooses its robot now.",
+                e.Recovery ? "RECOVERY" : Job,
+                e.JobId,
+                $"job:{e.JobId}:reservation-dropped:{e.RobotId}",
+                Audience: e.Recovery ? NotificationAudience.Floor : null),
+            cancellationToken));
 
     public Task HandleAsync(RobotErrorReported e, CancellationToken cancellationToken = default) =>
         SafelyAsync(async () =>

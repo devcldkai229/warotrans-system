@@ -33,7 +33,8 @@ public static class DispatchEligibility
         BatteryOptions battery,
         DispatchOptions weights,
         TrafficFootprintOptions? footprint = null,
-        bool returningToPark = false)
+        bool returningToPark = false,
+        string localizationCheck = LocalizationChecks.NotRequired)
     {
         var reasons = new List<string>();
         var notes = new List<string>();
@@ -63,7 +64,10 @@ public static class DispatchEligibility
 
         if (robot.IsOnline && !string.IsNullOrWhiteSpace(robot.ErrorCode)) reasons.Add(DispatchReasons.Faulted);
         if (robot.LocalizationStatus != LocalizationStatus.LOCALIZED) reasons.Add(DispatchReasons.NotLocalized);
+        else if (localizationCheck == LocalizationChecks.Verifying) reasons.Add(DispatchReasons.LocalizationVerifying);
+        else if (localizationCheck == LocalizationChecks.Unverified) reasons.Add(DispatchReasons.LocalizationUnverified);
         if (query.BusyRobotIds.Contains(robot.Id)) reasons.Add(DispatchReasons.Busy);
+        else if (query.HeldFor?.ContainsKey(robot.Id) == true) reasons.Add(DispatchReasons.ReservedForOther);
 
         var batteryState = BatteryStateOf(robot, now, battery);
         var known = batteryState is not (BatteryUnknownState or BatteryStaleState);
@@ -84,16 +88,43 @@ public static class DispatchEligibility
                 break;
         }
 
-        double? distance = query.PickupX is { } px && query.PickupY is { } py && robot.LocalizationStatus == LocalizationStatus.LOCALIZED
-            ? Math.Round(Math.Sqrt(Math.Pow(robot.PoseX - px, 2) + Math.Pow(robot.PoseY - py, 2)), 2)
-            : null;
-        double? idle = lastCommandAt is { } last ? Math.Max(0, (now - last).TotalSeconds) : null;
+        // The way on the map when the caller planned it (null value: no way at all), else the straight line times a
+        // detour factor, so a straight figure is never taken for a short real way.
+        double? distance = null;
+        string? distanceKind = null;
+        if (query.PickupX is { } px && query.PickupY is { } py && robot.LocalizationStatus == LocalizationStatus.LOCALIZED)
+        {
+            if (query.PathMeters is { } paths && paths.TryGetValue(robot.Id, out var path))
+            {
+                if (path is { } meters)
+                {
+                    distance = Math.Round(meters, 2);
+                    distanceKind = DistanceKinds.Path;
+                }
+                else
+                {
+                    reasons.Add(DispatchReasons.NoPathToPickup);
+                }
+            }
+            else
+            {
+                distance = Math.Round(Math.Sqrt(Math.Pow(robot.PoseX - px, 2) + Math.Pow(robot.PoseY - py, 2))
+                                      * Math.Max(1.0, weights.StraightLineDetourFactor), 2);
+                distanceKind = DistanceKinds.Straight;
+                notes.Add(DispatchReasons.DistanceStraightLine);
+            }
+        }
+
+        // Idle counts from the end of its last Job; a robot that never ran one, from its last command.
+        DateTimeOffset? idleSince = query.LastJobEndedAt is { } ended && ended.TryGetValue(robot.Id, out var end) ? end : lastCommandAt;
+        double? idle = idleSince is { } since ? Math.Max(0, (now - since).TotalSeconds) : null;
 
         // Lower is better. An unknown battery scores as if half full: it is neither rewarded nor punished.
         var soc = known ? (double)robot.BatteryPercent : 50.0;
-        var score = (distance ?? 0) * weights.DistanceWeight
-                    + (100 - soc) * weights.BatteryWeight
-                    - Math.Min(idle ?? weights.IdleCapSeconds, weights.IdleCapSeconds) / Math.Max(1, weights.IdleCapSeconds) * weights.IdleBonus;
+        var distanceTerm = (distance ?? 0) * weights.DistanceWeight;
+        var batteryTerm = (100 - soc) * weights.BatteryWeight;
+        var idleTerm = -Math.Min(idle ?? weights.IdleCapSeconds, weights.IdleCapSeconds) / Math.Max(1, weights.IdleCapSeconds) * weights.IdleBonus;
+        var score = distanceTerm + batteryTerm + idleTerm;
 
         return new DispatchCandidate(
             robot.Id,
@@ -108,7 +139,12 @@ public static class DispatchEligibility
             robot.Status.ToString(),
             robot.IsOnline)
         {
-            Notes = notes
+            Notes = notes,
+            DistanceKind = distanceKind,
+            DistanceTerm = Math.Round(distanceTerm, 3),
+            BatteryTerm = Math.Round(batteryTerm, 3),
+            IdleTerm = Math.Round(idleTerm, 3),
+            LocalizationCheck = localizationCheck
         };
     }
 
@@ -151,11 +187,15 @@ public static class DispatchEligibility
         }
     }
 
-    /// <summary>Eligible robots first, best score first; then the rest, by code.</summary>
+    /// <summary>
+    /// Eligible robots first, best score first; equal scores: the one idle longer first (work is shared, not always
+    /// given to the first robot code); then the rest, by code.
+    /// </summary>
     public static IReadOnlyList<DispatchCandidate> Rank(IEnumerable<DispatchCandidate> candidates) =>
         candidates
             .OrderByDescending(c => c.Eligible)
             .ThenBy(c => c.Eligible ? c.Score : double.MaxValue)
+            .ThenByDescending(c => c.Eligible ? c.IdleSeconds ?? 0 : 0)
             .ThenBy(c => c.RobotCode, StringComparer.Ordinal)
             .ToList();
 }

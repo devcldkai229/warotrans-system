@@ -31,6 +31,14 @@ public sealed class Job
     /// <summary>FL-07: why a queued Job has not been dispatched, as last tried. Null when nothing is holding it.</summary>
     public string? BlockingReason { get; set; }
 
+    /// <summary>
+    /// A person named this robot while it was busy: the queued Job waits for it and runs on nothing else. Kept after the
+    /// start as the record of who named it. Null: the system chooses.
+    /// </summary>
+    public Guid? ReservedRobotId { get; set; }
+    public Guid? ReservedBy { get; set; }
+    public DateTimeOffset? ReservedAt { get; set; }
+
     public ICollection<JobTask> JobTasks { get; set; } = [];
     public ICollection<JobContainer> JobContainers { get; set; } = [];
 

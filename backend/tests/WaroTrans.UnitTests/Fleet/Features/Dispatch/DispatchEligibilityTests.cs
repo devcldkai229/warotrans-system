@@ -197,6 +197,9 @@ public sealed class DispatchEligibilityTests
         var ranked = DispatchEligibility.Rank([Evaluate(far, 0, 0), Evaluate(held, 0, 0), Evaluate(near, 0, 0)]);
 
         Assert.Equal(["RBT-NEAR", "RBT-FAR", "RBT-HELD"], ranked.Select(c => c.RobotCode));
-        Assert.Equal(1.0, ranked[0].DistanceMeters);
+        // No map bundle: the straight line times the detour factor, marked as such.
+        Assert.Equal(1.4, ranked[0].DistanceMeters);
+        Assert.Equal(DistanceKinds.Straight, ranked[0].DistanceKind);
+        Assert.Contains(DispatchReasons.DistanceStraightLine, ranked[0].Notes);
     }
 }

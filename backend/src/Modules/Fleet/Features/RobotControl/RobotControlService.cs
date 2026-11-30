@@ -118,7 +118,7 @@ public sealed partial class RobotControlService(
         var open = await db.RobotCommands.AsNoTracking()
             .Where(c => c.RobotId == robotId && c.Id != keep
                 && (c.Status == RobotCommandStatus.SENT || c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING))
-            .Select(c => new { c.Id, c.Type })
+            .Select(c => new { c.Id, c.Type, c.JobAssignmentId })
             .ToListAsync(cancellationToken);
         var ids = open.Select(c => c.Id).ToList();
         if (ids.Count > 0)
@@ -131,6 +131,20 @@ public sealed partial class RobotControlService(
                     .SetProperty(c => c.Outcome, "CLEARED")
                     .SetProperty(c => c.ErrorCode, "EMERGENCY_STOP")
                     .SetProperty(c => c.CompletedAt, now), cancellationToken);
+
+            // The Job assignments of those commands end with them: one left open kept the Job "on this robot" in Fleet,
+            // so no other robot could be sent for it (lab V030 2026-11-30: the second robot of a payload recovery was
+            // refused with a duplicate active assignment of the failed robot's Job).
+            var assignmentIds = open.Where(c => c.JobAssignmentId is not null).Select(c => c.JobAssignmentId!.Value).Distinct().ToList();
+            if (assignmentIds.Count > 0)
+            {
+                await db.JobAssignments
+                    .Where(a => assignmentIds.Contains(a.Id) && a.Status != JobAssignmentStatus.ENDED)
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(a => a.Status, JobAssignmentStatus.ENDED)
+                        .SetProperty(a => a.EndedAt, now)
+                        .SetProperty(a => a.EndReason, AssignmentEndReason.CANCELLED), cancellationToken);
+            }
         }
 
         await db.Robots

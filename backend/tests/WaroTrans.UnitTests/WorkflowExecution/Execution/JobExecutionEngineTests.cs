@@ -1067,8 +1067,12 @@ public sealed class JobExecutionEngineTests
         return result.Jobs.Single().JobId;
     }
 
-    private JobQueueProcessor Queue() => new(
-        _db, Engine(), Microsoft.Extensions.Options.Options.Create(new JobQueueOptions()), NullLogger<JobQueueProcessor>.Instance);
+    private JobQueueProcessor Queue()
+    {
+        var engine = Engine();
+        var options = Microsoft.Extensions.Options.Options.Create(new JobQueueOptions());
+        return new(_db, engine, options, new DispatchPlanner(_db, engine, options, NullLogger<DispatchPlanner>.Instance));
+    }
 
     private async Task QueueSinceAsync(Guid jobId, double minutesAgo)
     {
@@ -1092,8 +1096,10 @@ public sealed class JobExecutionEngineTests
         Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == high)).Status);
         var waiting = await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == normal);
         Assert.Equal(JobStatus.QUEUED, waiting.Status);
-        Assert.Contains("no_robot_available", waiting.BlockingReason);
-        Assert.Contains("robot_busy", waiting.BlockingReason);
+        // The only robot went to the higher-priority Job: the note says which robot went where.
+        var highNo = (await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == high)).JobNo;
+        Assert.Contains("robots_taken", waiting.BlockingReason);
+        Assert.Contains($"RBT-SIM-01 → {highNo}", waiting.BlockingReason);
     }
 
     [Fact]
@@ -1961,7 +1967,7 @@ public sealed class JobExecutionEngineTests
         await Queue().TickAsync();
         var waiting = await JobAsync(trips[1]);
         Assert.Equal(JobStatus.QUEUED, waiting.Status);
-        Assert.Contains("robot_busy", waiting.BlockingReason);
+        Assert.Contains("robots_taken", waiting.BlockingReason);
 
         var second = _fleet.AddRobot(_mapVersionId); // put in service, or done with other work
 
@@ -2477,7 +2483,7 @@ public sealed class JobExecutionEngineTests
     }
 
     [Fact]
-    public async Task A_robot_going_to_fetch_cargo_cannot_be_given_other_work()
+    public async Task A_robot_going_to_fetch_cargo_is_waited_for_when_named_for_other_work()
     {
         var jobId = await JobOnTheWayWithCargoAsync();
         await RobotOfflineAsync();
@@ -2498,8 +2504,13 @@ public sealed class JobExecutionEngineTests
         _db.Jobs.Add(other);
         await _db.SaveChangesAsync();
 
-        var refused = await Assert.ThrowsAsync<ConflictException>(() => Engine().StartAsync(other.Id, second));
-        Assert.Equal("robot_assigned_to_other_job", refused.Code);
+        // Named while it fetches cargo: the Job waits for it in the queue instead of being refused.
+        await Engine().StartAsync(other.Id, second);
+        var waiting = await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == other.Id);
+        Assert.Equal(JobStatus.QUEUED, waiting.Status);
+        Assert.Equal(second, waiting.ReservedRobotId);
+        Assert.DoesNotContain(_fleet.Commands, c => c.RobotId == second && c.JobStepId != Guid.Empty
+            && _db.JobSteps.AsNoTracking().Any(s => s.Id == c.JobStepId && s.JobTask.JobId == other.Id));
     }
 
     [Fact]
@@ -3196,62 +3207,45 @@ public sealed class JobExecutionEngineTests
         Assert.Single(_fleet.Commands);
     }
 
-    private JobExecutionEngine HomeEngine(string homeCode)
-    {
-        var engine = SemanticEngine();
-        var options = Microsoft.Extensions.Options.Options.Create(new WaroTrans.Fleet.Traffic.TrafficOptions
-        {
-            Mode = WaroTrans.Fleet.Traffic.TrafficCoordinatorMode.Semantic,
-            SemanticMapDirectory = _lastBundleDir,
-            EventLogCapacity = 64,
-            RobotHomeEndpoints = new(StringComparer.Ordinal) { ["RBT-SIM-01"] = homeCode }
-        });
-        _ = engine;
-        return new JobExecutionEngine(
-            _db, _fleet, _navigation, _requests, new StepInputResolver(), _events,
-            NullLogger<JobExecutionEngine>.Instance,
-            trafficOptions: options,
-            segmentedTraffic: _semanticTraffic);
-    }
+    // ------------------------------------------------------------------ semantic traffic: a confirmed pose before new work
 
-    private void PlaceHomeEndpoint(double x, double y)
+    [Fact]
+    public async Task A_robot_whose_pose_is_being_checked_is_waited_for_when_named_and_skipped_by_the_system()
     {
-        var id = Guid.NewGuid();
-        _navigation.Poses[id] = new EndpointPoseSnapshot(id, _mapVersionId, "EP-PARKING-A", x, y, 0.0, true);
+        var jobId = await ProvisionAsync();
+        _fleet.LocalizationChecks[_fleet.RobotId] = WaroTrans.Fleet.Contracts.LocalizationChecks.Verifying;
+
+        // The system finds no robot.
+        var none = await Assert.ThrowsAsync<ConflictException>(() => Engine().StartAsync(jobId, null));
+        Assert.Equal("no_robot_available", none.Code);
+
+        // A person names it: the Job waits for it (it confirms its pose in seconds).
+        await Engine().StartAsync(jobId, _fleet.RobotId, default, new JobExecutionEngine.DispatchOverride(Guid.NewGuid(), null));
+        var waiting = await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId);
+        Assert.Equal(JobStatus.QUEUED, waiting.Status);
+        Assert.Equal(_fleet.RobotId, waiting.ReservedRobotId);
+        Assert.Empty(_fleet.Commands);
+
+        // Confirmed: the queue starts it on that robot, as the person's choice.
+        _fleet.LocalizationChecks.Remove(_fleet.RobotId);
+        Assert.Equal(1, await Queue().TickAsync());
+        Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId)).Status);
+        var decision = _fleet.Decisions.Last(d => d.JobId == jobId && d.SelectedRobotId == _fleet.RobotId);
+        Assert.Equal(DispatchSources.Operator, decision.Source);
+        Assert.Equal(DispatchExplanations.OperatorReserved, decision.Explanation!.Code);
     }
 
     [Fact]
-    public async Task First_job_is_refused_unless_the_robot_is_localized_at_its_home_endpoint()
+    public async Task A_robot_whose_pose_could_not_be_confirmed_is_refused_when_named()
     {
         var jobId = await ProvisionAsync();
-        PlaceHomeEndpoint(5.0, 5.0);
-        SetRobot(r => r with { PoseX = 0, PoseY = 0 });
+        _fleet.LocalizationChecks[_fleet.RobotId] = WaroTrans.Fleet.Contracts.LocalizationChecks.Unverified;
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => HomeEngine("EP-PARKING-A").StartAsync(jobId, null));
+        var refused = await Assert.ThrowsAsync<ConflictException>(() => Engine().StartAsync(jobId, _fleet.RobotId));
 
-        Assert.Equal("robot_not_at_home", ex.Code);
+        Assert.Equal(DispatchReasons.LocalizationUnverified, refused.Code);
         Assert.Empty(_fleet.Commands);
-        Assert.NotEqual(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
-
-        // Placed and localized there (within tolerance): it starts.
-        SetRobot(r => r with { PoseX = 5.1, PoseY = 4.9 });
-        await HomeEngine("EP-PARKING-A").StartAsync(jobId, null);
-        Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
-        Assert.Single(_fleet.Commands);
-    }
-
-    [Fact]
-    public async Task First_job_is_refused_when_the_robot_is_not_localized_or_the_home_is_not_on_the_map()
-    {
-        var jobId = await ProvisionAsync();
-        var missing = await Assert.ThrowsAsync<ConflictException>(() => HomeEngine("EP-NOT-THERE").StartAsync(jobId, null));
-        Assert.Equal("robot_home_not_on_map", missing.Code);
-
-        PlaceHomeEndpoint(0, 0);
-        SetRobot(r => r with { PoseX = 0, PoseY = 0, LocalizationStatus = LocalizationStatus.LOST });
-        var lost = await Assert.ThrowsAsync<ConflictException>(() => HomeEngine("EP-PARKING-A").StartAsync(jobId, null));
-        Assert.Equal("robot_not_localized", lost.Code);
-        Assert.Empty(_fleet.Commands);
+        Assert.Null((await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId)).ReservedRobotId);
     }
 
     [Fact]
@@ -3429,6 +3423,145 @@ public sealed class JobExecutionEngineTests
         return waiting.ResolvedInputs["containerId"].GetGuid();
     }
 
+    // ------------------------------------------------------------------ one dispatcher (2026-11-30)
+
+    [Fact]
+    public async Task A_robot_that_delivered_a_trip_takes_the_next_trip_of_the_same_request_before_a_closer_robot()
+    {
+        await ProvisionAsync();
+        var first = _fleet.RobotId;
+        var trips = await ProvisionTripsAsync(7); // 3 + 3 + 1
+        await Engine().StartAsync(trips[0], first);
+        var second = _fleet.AddRobot(_mapVersionId);
+        _fleet.Scores[first] = 5;  // farther
+        _fleet.Scores[second] = 1; // closer
+        await DriveToCompletionAsync(trips[0]);
+
+        Assert.Equal(2, await Queue().TickAsync());
+
+        Assert.Equal(first, RobotOf(await JobAsync(trips[1])));  // its next trip, though the other robot is closer
+        Assert.Equal(second, RobotOf(await JobAsync(trips[2]))); // the rest goes by score
+        var decision = _fleet.Decisions.Last(d => d.JobId == trips[1]);
+        Assert.Equal(DispatchSources.System, decision.Source);
+        Assert.Equal(DispatchExplanations.SameRequest, decision.Explanation!.Code);
+        Assert.Equal(DispatchOutcomes.Selected, decision.Candidates.Single(c => c.RobotId == first).Outcome);
+        Assert.Equal(DispatchOutcomes.AssignedToOther, decision.Candidates.Single(c => c.RobotId == second).Outcome);
+    }
+
+    [Fact]
+    public async Task A_busy_robot_named_by_a_person_is_waited_for_and_the_name_can_be_taken_back()
+    {
+        await ProvisionAsync();
+        var robot = _fleet.RobotId;
+        var running = await ProvisionAnotherAsync();
+        await Engine().StartAsync(running, robot);
+        var named = await ProvisionAnotherAsync();
+
+        await Engine().StartAsync(named, robot, default, new JobExecutionEngine.DispatchOverride(_staff, null));
+
+        var waiting = await JobAsync(named);
+        Assert.Equal(JobStatus.QUEUED, waiting.Status);
+        Assert.Equal(robot, waiting.ReservedRobotId);
+        Assert.Equal(_staff, waiting.ReservedBy);
+        Assert.StartsWith("waits_for_robot", waiting.BlockingReason);
+
+        // Another robot comes free: the named Job does not take it.
+        var other = _fleet.AddRobot(_mapVersionId);
+        Assert.Equal(0, await Queue().TickAsync());
+        Assert.Equal(JobStatus.QUEUED, (await JobAsync(named)).Status);
+
+        // The person takes the name back: the system chooses, and the free robot takes it.
+        await Engine().ReleaseReservationAsync(named);
+        Assert.Equal(1, await Queue().TickAsync());
+        Assert.Equal(other, RobotOf(await JobAsync(named)));
+        Assert.Equal(DispatchSources.System, _fleet.Decisions.Last(d => d.JobId == named).Source);
+    }
+
+    [Fact]
+    public async Task A_named_robot_put_in_maintenance_lets_go_of_the_job_and_someone_is_told()
+    {
+        await ProvisionAsync();
+        var robot = _fleet.RobotId;
+        var running = await ProvisionAnotherAsync();
+        await Engine().StartAsync(running, robot);
+        var named = await ProvisionAnotherAsync();
+        await Engine().StartAsync(named, robot, default, new JobExecutionEngine.DispatchOverride(_staff, null));
+
+        SetRobot(r => r with { Status = RobotStatus.MAINTENANCE });
+        await Queue().TickAsync();
+
+        // Back to the system's choice (no robot free now, which is what it waits for); the drop itself is told as a notification.
+        var job = await JobAsync(named);
+        Assert.Null(job.ReservedRobotId);
+        Assert.StartsWith("no_robot_available", job.BlockingReason);
+        var dropped = Assert.Single(_events.Of<DispatchReservationDropped>());
+        Assert.Equal(named, dropped.JobId);
+        Assert.False(dropped.Recovery);
+    }
+
+    [Fact]
+    public async Task A_recovery_left_to_the_system_is_given_a_free_robot_by_the_dispatcher()
+    {
+        var jobId = await JobOnTheWayWithCargoAsync();
+        await RobotOfflineAsync();
+        RecoveryPlaces();
+        var second = _fleet.AddRobot(_mapVersionId);
+        var engine = Engine();
+        var recovery = await _db.JobRecoveryCases.SingleAsync(item => item.JobId == jobId);
+        await engine.SetRecoveryClaimAsync(jobId, new RecoveryCaseAccess(recovery.Id, recovery.Version, _staff), false, default);
+
+        await engine.AssignRecoveryRobotAsync(jobId, null, null, access: await AccessAsync(jobId));
+
+        var asked = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(item => item.JobId == jobId);
+        Assert.Equal(JobRecoveryStatuses.Open, asked.Status);
+        Assert.Equal(RescueModes.System, asked.RescueMode);
+        Assert.DoesNotContain(_fleet.Commands, c => c.RobotId == second);
+
+        await Queue().TickAsync();
+
+        var sent = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(item => item.JobId == jobId);
+        Assert.Equal(JobRecoveryStatuses.TargetAssigned, sent.Status);
+        Assert.Equal(second, sent.ToRobotId);
+        Assert.NotNull(sent.RecoveryEndpointId); // the system chose the transfer point too
+        Assert.Contains(_fleet.Commands, c => c.RobotId == second);
+        var decision = _fleet.Decisions.Last(d => d.JobId == jobId);
+        Assert.Equal(DispatchTriggers.Recovery, decision.Trigger);
+        Assert.Equal(DispatchSources.System, decision.Source);
+    }
+
+    [Fact]
+    public async Task A_busy_robot_named_for_a_recovery_goes_once_it_finished_its_own_job()
+    {
+        var jobId = await JobOnTheWayWithCargoAsync();
+        await RobotOfflineAsync();
+        RecoveryPlaces();
+        var second = _fleet.AddRobot(_mapVersionId);
+        var own = await ProvisionAnotherAsync();
+        await Engine().StartAsync(own, second);
+        var engine = Engine();
+        var recovery = await _db.JobRecoveryCases.SingleAsync(item => item.JobId == jobId);
+        await engine.SetRecoveryClaimAsync(jobId, new RecoveryCaseAccess(recovery.Id, recovery.Version, _staff), false, default);
+
+        await engine.AssignRecoveryRobotAsync(jobId, second, null, access: await AccessAsync(jobId));
+
+        var waiting = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(item => item.JobId == jobId);
+        Assert.Equal(JobRecoveryStatuses.Open, waiting.Status);
+        Assert.Equal(RescueModes.Robot, waiting.RescueMode);
+        Assert.Equal(second, waiting.RescueRobotId);
+        var candidates = await Engine().ListRecoveryCandidatesAsync(jobId, default);
+        Assert.True(candidates.Single(c => c.RobotId == second).Waitable);
+
+        await DriveToCompletionAsync(own);
+        await Queue().TickAsync();
+
+        var sent = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(item => item.JobId == jobId);
+        Assert.Equal(JobRecoveryStatuses.TargetAssigned, sent.Status);
+        Assert.Equal(second, sent.ToRobotId);
+        var decision = _fleet.Decisions.Last(d => d.JobId == jobId);
+        Assert.Equal(DispatchSources.Operator, decision.Source);
+        Assert.Equal(DispatchExplanations.OperatorReserved, decision.Explanation!.Code);
+    }
+
     // ------------------------------------------------------------------ fakes
 
     private sealed class FakeFleet : IFleetModule
@@ -3492,17 +3625,41 @@ public sealed class JobExecutionEngineTests
             Guid requestId, RobotRecoveryTransfer recoveryTransfer, CancellationToken cancellationToken = default) =>
             Task.FromResult(!RefuseRecoveryArm && Robots[robotId].Capabilities?.Contains(RobotRecoveryTransfer.Capability) == true);
 
-        /// <summary>Like Fleet: a busy or offline robot is not eligible.</summary>
+        /// <summary>Score per robot (lower is better); 0 when not set.</summary>
+        public Dictionary<Guid, double> Scores { get; } = [];
+
+        /// <summary>The pose check of semantic traffic per robot (LocalizationChecks); not checked when not set.</summary>
+        public Dictionary<Guid, string> LocalizationChecks { get; } = [];
+
+        public List<DispatchDecisionRecord> Decisions { get; } = [];
+
+        public Task RecordDispatchDecisionAsync(DispatchDecisionRecord record, CancellationToken cancellationToken = default)
+        {
+            Decisions.Add(record);
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Like Fleet: a busy, named-for-other-work, offline, in-maintenance or pose-unconfirmed robot is not eligible.</summary>
         public Task<IReadOnlyList<DispatchCandidate>> EvaluateDispatchAsync(DispatchQuery query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<DispatchCandidate>>(Robots.Values.Where(r => r.CurrentMapVersionId == query.MapVersionId)
                 .Select(r =>
                 {
                     var reasons = new List<string>();
                     if (query.BusyRobotIds.Contains(r.Id)) reasons.Add(DispatchReasons.Busy);
+                    else if (query.HeldFor?.ContainsKey(r.Id) == true) reasons.Add(DispatchReasons.ReservedForOther);
                     if (!r.IsOnline) reasons.Add(DispatchReasons.Offline);
-                    return new DispatchCandidate(r.Id, r.Code, reasons.Count == 0, reasons, Battery, "OK", null, null, 0, r.Status.ToString(), r.IsOnline);
+                    if (r.Status == RobotStatus.MAINTENANCE) reasons.Add(DispatchReasons.InMaintenance);
+                    if (LocalizationChecks.TryGetValue(r.Id, out var check))
+                    {
+                        if (check == WaroTrans.Fleet.Contracts.LocalizationChecks.Verifying) reasons.Add(DispatchReasons.LocalizationVerifying);
+                        if (check == WaroTrans.Fleet.Contracts.LocalizationChecks.Unverified) reasons.Add(DispatchReasons.LocalizationUnverified);
+                    }
+
+                    return new DispatchCandidate(r.Id, r.Code, reasons.Count == 0, reasons, Battery, "OK", null, null,
+                        Scores.GetValueOrDefault(r.Id), r.Status.ToString(), r.IsOnline);
                 })
                 .OrderByDescending(c => c.Eligible)
+                .ThenBy(c => c.Score)
                 .ToList());
 
         public Task<Guid> NavigateAsync(

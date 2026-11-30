@@ -2222,6 +2222,37 @@ public sealed class TrafficState
         return TrafficOpResult.Success();
     }
 
+    /// <summary>
+    /// A robot that will not drive any more (failed for good, held for a payload recovery) gives up what it asked for: it
+    /// leaves every queue and its route is forgotten, so the robots queued behind it are served. What its body stands on
+    /// stays held (it is physically there); no quarantine (unlike <see cref="CancelRequest"/>), so it may take work again
+    /// once it is put back in service. Lab V030 2026-11-30: RBT-002, failed and carried to PARKING-A, still stood first in
+    /// the queue of the shelf zone it had been heading for, and RBT-001 waited behind it for ever.
+    /// </summary>
+    public TrafficOpResult WithdrawRequests(Guid robotId, string reason)
+    {
+        var robot = GetOrCreate(robotId);
+        RemoveFromAllQueues(robotId);
+        ClearRoute(robot);
+        robot.ActiveCommandId = null;
+        if (robot.Phase is TrafficRobotPhase.Waiting)
+        {
+            robot.Phase = robot.Authority is null ? TrafficRobotPhase.Idle : robot.Phase;
+        }
+
+        if (robot.Phase is not TrafficRobotPhase.Quarantined)
+        {
+            robot.WaitingReason = TrafficWaitingReason.None;
+            robot.BlockingOwner = null;
+        }
+
+        StateVersion++;
+        Log($"withdraw:{robotId}:{reason}");
+        // What it waited for may now go to the robots behind it.
+        if (_queues.Count > 0) PromoteWaiters(_queues.Keys.ToList());
+        return TrafficOpResult.Success();
+    }
+
     public TrafficOpResult CancelRequest(Guid robotId, Guid? requestId)
     {
         if (requestId is Guid rid)

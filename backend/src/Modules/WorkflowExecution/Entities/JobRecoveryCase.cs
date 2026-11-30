@@ -69,6 +69,20 @@ public sealed class JobRecoveryCase
     public Guid? SourceSecuredBy { get; set; }
     public DateTimeOffset? SourceSecuredAt { get; set; }
 
+    /// <summary>
+    /// <see cref="RescueModes"/>: a person asked for the second robot, chosen by the system or named. Null: nobody asked
+    /// yet (or the request was dropped). While the case is OPEN with a mode, the dispatcher sends the robot when one is free.
+    /// </summary>
+    public string? RescueMode { get; set; }
+
+    /// <summary>The robot a person named (mode ROBOT); it may be busy, the case waits for it.</summary>
+    public Guid? RescueRobotId { get; set; }
+
+    /// <summary>The transfer point a person picked; null: the system takes the best free queue / parking point.</summary>
+    public Guid? RescueEndpointId { get; set; }
+    public Guid? RescueRequestedBy { get; set; }
+    public DateTimeOffset? RescueRequestedAt { get; set; }
+
     /// <summary>Null while the case is open. A Job has at most one open case.</summary>
     public DateTimeOffset? ResolvedAt { get; set; }
 
@@ -97,6 +111,16 @@ public static class RecoveryPhases
     public const string TargetEnRoute = "TARGET_EN_ROUTE";
     public const string AwaitingTransfer = "AWAITING_TRANSFER";
     public const string InterventionRequired = "INTERVENTION_REQUIRED";
+}
+
+/// <summary>How the second robot of a recovery is chosen.</summary>
+public static class RescueModes
+{
+    /// <summary>The system chooses (the same matching as every Job).</summary>
+    public const string System = "SYSTEM";
+
+    /// <summary>A person named the robot.</summary>
+    public const string Robot = "ROBOT";
 }
 
 public static class RecoveryModes

@@ -21,6 +21,7 @@ public sealed class JobRecoveryCaseConfiguration : IEntityTypeConfiguration<JobR
         builder.Property(x => x.AssessmentResult).HasMaxLength(40);
         builder.Property(x => x.AssessmentChecklistJson).HasColumnType("jsonb");
         builder.Property(x => x.AssessmentNote).HasMaxLength(1000);
+        builder.Property(x => x.RescueMode).HasMaxLength(20);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.Property(x => x.ContainerIds)
             .HasColumnType("jsonb")

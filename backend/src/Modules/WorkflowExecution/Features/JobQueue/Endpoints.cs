@@ -31,5 +31,16 @@ public static class JobQueueEndpoints
             .WithName("EnqueueJob")
             .WithSummary("Start this Job as soon as a robot is free")
             .WithTags("Jobs");
+
+        group.MapDelete("/jobs/{id:guid}/reservation", async (Guid id, JobExecutionEngine engine, JobQueries queries, CancellationToken cancellationToken) =>
+            {
+                await engine.ReleaseReservationAsync(id, cancellationToken);
+                return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
+            })
+            .RequirePermission(Permissions.JobOperate)
+            .Audited("job.reservation_released", "JOB", "id")
+            .WithName("ReleaseJobReservation")
+            .WithSummary("The queued Job stops waiting for the robot a person named; the system chooses its robot again")
+            .WithTags("Jobs");
     }
 }

@@ -13,7 +13,22 @@ namespace WaroTrans.WorkflowExecution.Execution;
 
 public sealed record RecoveryCaseAccess(Guid CaseId, int Version, Guid Actor);
 
-public sealed record RecoveryRobotCandidate(Guid RobotId, string RobotCode, int MaxContainers, bool Eligible, IReadOnlyList<string> Reasons);
+/// <param name="Waitable">Not free now, only busy: it can be named and the case waits for it.</param>
+/// <param name="Suggested">The robot the system would choose now (lowest score among the eligible).</param>
+public sealed record RecoveryRobotCandidate(
+    Guid RobotId,
+    string RobotCode,
+    int MaxContainers,
+    bool Eligible,
+    IReadOnlyList<string> Reasons,
+    double? Score = null,
+    double? DistanceMeters = null,
+    string? DistanceKind = null,
+    decimal? BatteryPercent = null,
+    string? Status = null,
+    bool Waitable = false,
+    bool Suggested = false,
+    Guid? TransferEndpointId = null);
 
 public sealed partial class JobExecutionEngine
 {
@@ -85,10 +100,10 @@ public sealed partial class JobExecutionEngine
     public async Task<IReadOnlyList<RecoveryRobotCandidate>> ListRecoveryCandidatesAsync(Guid jobId, CancellationToken cancellationToken)
     {
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
-        var candidates = await EvaluateRecoveryDispatchAsync(job, await RobotsBusyWithOtherJobsAsync(jobId, cancellationToken), cancellationToken);
+        var (candidates, point) = await EvaluateRescueAsync(job, recovery, null, cancellationToken);
         var count = job.JobContainers.Count(item => item.Status == JobContainerStatus.ONBOARD);
         var result = new List<RecoveryRobotCandidate>();
-        foreach (var candidate in candidates.Where(candidate => candidate.RobotId != recovery.FromRobotId))
+        foreach (var candidate in candidates)
         {
             var robot = await fleet.GetRobotAsync(candidate.RobotId, cancellationToken);
             if (robot is null) continue;
@@ -96,11 +111,26 @@ public sealed partial class JobExecutionEngine
             var reasons = candidate.Reasons.ToList();
             if (capacity < count && !reasons.Contains(DispatchReasons.ContainerLimitExceeded))
                 reasons.Add(DispatchReasons.ContainerLimitExceeded);
-            if (robot.LastTelemetryAt is not { } telemetry || (clock ?? TimeProvider.System).GetUtcNow() - telemetry > ResumeTelemetryMaxAge)
+            if (robot.IsOnline && (robot.LastTelemetryAt is not { } telemetry || (clock ?? TimeProvider.System).GetUtcNow() - telemetry > ResumeTelemetryMaxAge))
                 reasons.Add("robot_telemetry_stale");
-            result.Add(new RecoveryRobotCandidate(robot.Id, robot.Code, capacity, reasons.Count == 0, reasons));
+            var eligible = reasons.Count == 0;
+            result.Add(new RecoveryRobotCandidate(robot.Id, robot.Code, capacity, eligible, reasons,
+                eligible ? candidate.Score : null, candidate.DistanceMeters, candidate.DistanceKind, candidate.BatteryPercent,
+                candidate.Status, !eligible && reasons.All(DispatchReasons.IsWaitable), false, point));
         }
-        return result;
+
+        // The system's choice now: the eligible robot with the lowest score (equal scores: idle longer).
+        if (result.Where(c => c.Eligible).OrderBy(c => c.Score ?? double.MaxValue).FirstOrDefault() is { } best)
+        {
+            result[result.IndexOf(best)] = best with { Suggested = true };
+        }
+
+        return result
+            .OrderByDescending(c => c.Eligible)
+            .ThenByDescending(c => c.Waitable)
+            .ThenBy(c => c.Score ?? double.MaxValue)
+            .ThenBy(c => c.RobotCode, StringComparer.Ordinal)
+            .ToList();
     }
 
     private async Task EnsureRecoveryRobotReadyAsync(
@@ -148,18 +178,23 @@ public sealed partial class JobExecutionEngine
             throw new ConflictException("The recovery robot is no longer at the transfer point.", "recovery_robot_not_arrived");
     }
 
+    /// <param name="pickupX">The transfer point, for the distance (the way on the map); null: no distance.</param>
     private async Task<IReadOnlyList<DispatchCandidate>> EvaluateRecoveryDispatchAsync(
-        Job job, IReadOnlySet<Guid> busy, CancellationToken cancellationToken)
+        Job job, IReadOnlySet<Guid> busy, CancellationToken cancellationToken, double? pickupX = null, double? pickupY = null)
     {
         var ids = job.JobContainers.Where(item => item.Status == JobContainerStatus.ONBOARD).Select(item => item.ContainerId).ToArray();
         var cargo = warehouse is null ? [] : await warehouse.GetContainersAsync(ids, cancellationToken);
         var weight = cargo.Count == ids.Length && cargo.All(item => item.WeightKg is not null) ? cargo.Sum(item => item.WeightKg) : null;
         var map = await navigation.GetMapVersionAsync(job.MapVersionId, cancellationToken);
-        return await fleet.EvaluateDispatchAsync(new DispatchQuery(job.MapVersionId, null, null, busy)
+        var context = await DispatchContextAsync(job.Id, cancellationToken);
+        return await fleet.EvaluateDispatchAsync(new DispatchQuery(job.MapVersionId, pickupX, pickupY, busy)
         {
             ContainerCount = ids.Length,
             TotalWeightKg = weight,
-            MapVersionCode = map?.Code
+            MapVersionCode = map?.Code,
+            PathMeters = pickupX is { } x && pickupY is { } y ? await MeasurePathsAsync(job.MapVersionId, x, y, cancellationToken) : null,
+            LastJobEndedAt = context.LastJobEndedAt,
+            HeldFor = context.HeldFor
         }, cancellationToken);
     }
 

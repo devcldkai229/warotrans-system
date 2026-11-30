@@ -176,6 +176,22 @@ public sealed class IssueNavigateCommandHandler(
         }
         else if (request.JobId is { } jobId)
         {
+            // Another robot that held this Job with nothing in flight any more lets go of it: the Job moved on to this
+            // robot (the second robot of a payload recovery). Lab V030 2026-11-30: the failed robot's assignment stayed
+            // ACTIVE after its NAVIGATE was cleared, and every NAVIGATE of the rescue robot hit the one-active-per-Job index.
+            var previous = await db.JobAssignments
+                .Where(a => a.JobId == jobId && a.RobotId != robot.Id && a.Status != JobAssignmentStatus.ENDED)
+                .ToListAsync(cancellationToken);
+            foreach (var stale in previous)
+            {
+                var inFlight = await db.RobotCommands.AnyAsync(c => c.JobAssignmentId == stale.Id
+                    && (c.Status == RobotCommandStatus.SENT || c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING),
+                    cancellationToken);
+                if (!inFlight) stale.TryEnd(AssignmentEndReason.REASSIGNED, utcNow);
+            }
+
+            // Ended first, on its own: the unique index must never see both active in one statement batch.
+            if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(cancellationToken);
             assignment = JobAssignment.CreatePending(jobId, robot.Id, utcNow);
             db.JobAssignments.Add(assignment);
         }

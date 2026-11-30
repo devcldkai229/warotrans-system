@@ -13,6 +13,18 @@ public sealed record JobWaitingToStart(Guid JobId, string JobNo, DateTimeOffset 
 }
 
 /// <summary>
+/// A robot a person named for waiting work (a queued Job, or the second robot of a payload recovery) cannot take it any
+/// more (offline, disabled, in maintenance, faulted, its pose not confirmed). A Job goes back to the system's choice;
+/// a recovery waits for a person to choose again.
+/// </summary>
+public sealed record DispatchReservationDropped(
+    Guid JobId, string JobNo, Guid RobotId, string RobotCode, string Reason, bool Recovery) : IIntegrationEvent
+{
+    public Guid EventId { get; } = Guid.NewGuid();
+    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
+}
+
+/// <summary>
 /// A HUMAN_INTERACTION step has been waiting for a person to confirm it for longer than the configured time.
 /// Raised again on every check while it waits.
 /// </summary>

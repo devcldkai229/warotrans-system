@@ -14,7 +14,8 @@ public sealed class DispatchService(
     IOptions<BatteryOptions> battery,
     IOptions<DispatchOptions> weights,
     TimeProvider clock,
-    IOptions<WaroTrans.Fleet.Traffic.TrafficOptions>? traffic = null)
+    IOptions<WaroTrans.Fleet.Traffic.TrafficOptions>? traffic = null,
+    LocalizationVerificationStore? localization = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -44,10 +45,21 @@ public sealed class DispatchService(
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
+        // Semantic traffic: a robot whose pose was not confirmed since the Host or the robot restarted takes no new work.
+        var checking = localization is { Required: true }
+            ? (await db.RobotCommands.AsNoTracking()
+                .Where(c => ids.Contains(c.RobotId) && c.Type == RobotCommandType.AUTO_LOCALIZE
+                            && (c.Status == RobotCommandStatus.SENT || c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING))
+                .Select(c => c.RobotId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet()
+            : [];
+
         var now = clock.GetUtcNow();
         return DispatchEligibility.Rank(robots.Select(r =>
             DispatchEligibility.Evaluate(r, query, now, lastCommands.TryGetValue(r.Id, out var last) ? last : null, battery.Value, weights.Value,
-                traffic?.Value.Footprint, positioning.Contains(r.Id))));
+                traffic?.Value.Footprint, positioning.Contains(r.Id),
+                localization?.CheckOf(r, checking.Contains(r.Id)) ?? LocalizationChecks.NotRequired)));
     }
 
     public async Task RecordAsync(DispatchDecisionRecord record, CancellationToken cancellationToken)
@@ -85,6 +97,9 @@ public sealed class DispatchService(
             ActorId = record.ActorId,
             OverrideReason = record.OverrideReason,
             CandidateEvaluations = JsonSerializer.SerializeToDocument(record.Candidates, Json),
+            SelectionSource = record.Source,
+            Explanation = record.Explanation is null ? null : JsonSerializer.SerializeToDocument(record.Explanation, Json),
+            Alternatives = record.Alternatives is null ? null : JsonSerializer.SerializeToDocument(record.Alternatives, Json),
             CreatedAt = clock.GetUtcNow()
         });
         await db.SaveChangesAsync(cancellationToken);
@@ -100,7 +115,12 @@ public sealed class DispatchService(
         return rows.Select(d => new DispatchDecisionView(
                 d.Id, d.JobId, d.RobotId, d.Type.ToString(), d.Trigger ?? DispatchTriggers.Start, d.ActorId, d.OverrideReason, d.CreatedAt,
                 d.CandidateEvaluations.Deserialize<List<DispatchCandidate>>(Json) ?? [],
-                d.RefusalCode))
+                d.RefusalCode)
+            {
+                Source = d.SelectionSource,
+                Explanation = d.Explanation?.Deserialize<DispatchExplanation>(Json),
+                Alternatives = d.Alternatives?.Deserialize<List<DispatchAlternative>>(Json)
+            })
             .ToList();
     }
 

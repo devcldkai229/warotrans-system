@@ -97,8 +97,9 @@ public static class RouteCostEvaluator
                 var yaml = File.ReadAllText(Path.Combine(dir, "map.yaml"));
                 var res = double.Parse(System.Text.RegularExpressions.Regex.Match(yaml, @"resolution:\s*([\d.]+)").Groups[1].Value,
                     System.Globalization.CultureInfo.InvariantCulture);
-                var origin = System.Text.RegularExpressions.Regex.Match(yaml, @"origin:\s*\[([^\]]+)\]").Groups[1].Value.Split(',')
-                    .Select(v => double.Parse(v.Trim(), System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                // "origin: [x, y, yaw]", or the block form the map bundle exports (one "- value" per line).
+                var (ox, oy) = DispatchPathService.ReadOrigin(yaml);
+                double[] origin = [ox, oy];
                 if (StaticCostmap.ReadPgm(File.ReadAllBytes(Path.Combine(dir, "map.pgm"))) is not { } pgm)
                 {
                     return null;
@@ -116,7 +117,15 @@ public static class RouteCostEvaluator
         });
 
     /// <summary>Cheapest way for the robot centre from start to goal (8-connected A*).</summary>
-    public static Route Plan(CostGrid grid, double sx, double sy, double gx, double gy)
+    /// <param name="stepAllowed">
+    /// Optional rule per step (from column, from row, to column, to row): false forbids it, e.g. against a one-way lane.
+    /// </param>
+    /// <param name="escapeMeters">
+    /// Around the start and the goal, cells in the inflated band (not lethal) are allowed within this distance: a robot
+    /// parked against a wall or docked at a shelf can still leave or arrive.
+    /// </param>
+    public static Route Plan(CostGrid grid, double sx, double sy, double gx, double gy,
+        Func<int, int, int, int, bool>? stepAllowed = null, double escapeMeters = 0)
     {
         var (sc, sr) = grid.Cell(sx, sy);
         var (gc, gr) = grid.Cell(gx, gy);
@@ -126,7 +135,10 @@ public static class RouteCostEvaluator
         }
 
         // The start and goal cells may sit in the inflated band (a robot docked at a shelf): they are allowed.
-        bool Free(int c, int r) => (c == sc && r == sr) || (c == gc && r == gr) || grid.At(c, r) < Inscribed;
+        var escape = escapeMeters / grid.Resolution;
+        bool Near(int c, int r, int c0, int r0) => escape > 0 && (c - c0) * (c - c0) + (r - r0) * (r - r0) <= escape * escape;
+        bool Free(int c, int r) => (c == sc && r == sr) || (c == gc && r == gr) || grid.At(c, r) < Inscribed
+                                   || (grid.At(c, r) < 100 && (Near(c, r, sc, sr) || Near(c, r, gc, gr)));
         var n = grid.Width * grid.Height;
         var g = new double[n];
         Array.Fill(g, double.PositiveInfinity);
@@ -150,7 +162,7 @@ public static class RouteCostEvaluator
             foreach (var (dc, dr, len) in steps)
             {
                 var (nc, nr) = (c + dc, r + dr);
-                if (!grid.Inside(nc, nr) || !Free(nc, nr))
+                if (!grid.Inside(nc, nr) || !Free(nc, nr) || (stepAllowed is not null && !stepAllowed(c, r, nc, nr)))
                 {
                     continue;
                 }

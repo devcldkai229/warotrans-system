@@ -342,6 +342,30 @@ public class SemanticTrafficScenarioTests
     // ------------------------------------------------------------------ I
 
     [Fact]
+    public void I_a_failed_robot_withdraws_its_requests_and_the_robot_behind_it_is_served()
+    {
+        // Lab V030 2026-11-30: RBT-002 failed while queued for a shelf zone; carried away, it still stood first in that
+        // queue and the other robot waited behind it for ever.
+        var r3 = new Guid("00000000-0000-0000-0000-0000000000c3");
+        var s = NewState();
+        Assert.True(s.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Line(0, 0, 2, 0))).Granted);
+        Assert.True(s.AcquireSemanticPlan(Plan(_r2, _cmd2, 1, Line(0, 1.2, 0, -1.5))).Queued);
+        Assert.True(s.AcquireSemanticPlan(Plan(r3, Guid.NewGuid(), 1, Line(1.0, 1.4, 1.0, -1.5))).Queued);
+
+        Assert.True(s.WithdrawRequests(_r2, "recovery_carried").Ok);
+
+        var withdrawn = View(s, _r2);
+        Assert.NotEqual(TrafficRobotPhase.Quarantined, withdrawn.Phase); // it may work again once put in service
+        Assert.Null(withdrawn.Authority);
+
+        // The robot in front moves on: the one that waited behind the failed robot is served, never the failed one.
+        Assert.True(s.ReconcileRobot(_r1, 1.8, 0, true, []).Ok);
+        Assert.Null(View(s, _r2).Authority);
+        Assert.NotNull(View(s, r3).Authority);
+        AssertNoSharedResource(s);
+    }
+
+    [Fact]
     public void I_cancel_keeps_occupancy_and_quarantines_until_verified()
     {
         var s = NewState();

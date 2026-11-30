@@ -116,6 +116,9 @@ builder.Services.AddScoped<IIntegrationEventHandler<HandoverStopNotice>, Handove
 builder.Services.AddScoped<IIntegrationEventHandler<HandoverStopQueueChanged>, HandoverStopRealtime>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestProgressed>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestClosedByOperator>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<RobotLocalizationUnverified>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<RobotLocalizationVerified>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<DispatchReservationDropped>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestProgressed>, SignalRJobRealtimeForwarder>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestClosedByOperator>, SignalRJobRealtimeForwarder>();
 builder.Services.AddScoped<IIntegrationEventHandler<JobContainerStatusChanged>, AuditEventRecorder>();

@@ -142,7 +142,26 @@ public sealed partial class JobExecutionEngine
         var robot = recovery.FromRobotId is { } id ? await fleet.GetRobotAsync(id, cancellationToken) : null;
         if (robot is { IsOnline: true, MotionHeld: false })
             await fleet.StopRobotAsync(robot.Id, "STOP", $"Payload recovery of {job.JobNo}: the robot cannot move", CancellationToken.None);
+        if (robot is not null)
+            await WithdrawTrafficAsync(robot.Id, $"recovery_assessed:{job.JobNo}");
         return recovery;
+    }
+
+    /// <summary>
+    /// The failed robot will not drive: it leaves every traffic queue (what it stands on stays held), so the robots that
+    /// queued behind it are served (lab V030 2026-11-30: RBT-001 waited for ever behind the failed RBT-002).
+    /// </summary>
+    private async Task WithdrawTrafficAsync(Guid robotId, string reason)
+    {
+        if (segmentedTraffic is null) return;
+        try
+        {
+            await segmentedTraffic.WithdrawRequestsAsync(robotId, reason, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Traffic requests of robot {RobotId} not withdrawn ({Reason})", robotId, reason);
+        }
     }
 
     /// <summary>A technician found the failed robot: at this endpoint, or at this point. The last pose was only a hint.</summary>
@@ -242,6 +261,7 @@ public sealed partial class JobExecutionEngine
         await SaveAndPublishAsync(cancellationToken, transaction);
         logger.LogInformation("Job {JobNo}: failed robot {Robot} carried by hand to {Endpoint}; LOCALIZE {Command}",
             job.JobNo, robot.Code, chosen.Code, command);
+        await WithdrawTrafficAsync(robotId, $"recovery_carried:{job.JobNo}");
         return recovery;
     }
 
@@ -592,6 +612,30 @@ public sealed partial class JobExecutionEngine
                     recovery.Phase = RecoveryPhases.AwaitingTransfer;
                     recovery.Version++;
                     changed = true;
+                    break;
+                case JobStepStatus.FAILED or JobStepStatus.CANCELLED
+                    when recovery.Phase is RecoveryPhases.TargetEnRoute && recovery.RescueMode is not null:
+                    // The second robot did not get there. Chosen by the system: the system sends another one. Named by
+                    // a person: the case waits for that person to choose again, and is told so.
+                    var failedRobot = recovery.ToRobotId;
+                    entry.Step.Status = JobStepStatus.SKIPPED;
+                    entry.Task.Status = JobTaskStatus.SKIPPED;
+                    recovery.Status = JobRecoveryStatuses.Open;
+                    recovery.ToRobotId = null;
+                    recovery.RecoveryEndpointId = null;
+                    recovery.MoveStepId = null;
+                    recovery.Phase = recovery.SourceSecuredAt is not null ? RecoveryPhases.SourceSecured : RecoveryPhases.Assessed;
+                    if (recovery.RescueMode == RescueModes.Robot)
+                    {
+                        ClearRescueRequest(recovery);
+                        if (failedRobot is { } named && await fleet.GetRobotAsync(named, cancellationToken) is { } namedRobot)
+                            _pendingEvents.Add(new DispatchReservationDropped(job.Id, job.JobNo, named, namedRobot.Code,
+                                $"recovery_move_{step.Status.ToString().ToLowerInvariant()}", Recovery: true));
+                    }
+
+                    recovery.Version++;
+                    changed = true;
+                    logger.LogWarning("Job {JobNo}: recovery MOVE {Step} {Status}; the robot is chosen again", job.JobNo, step.Id, step.Status);
                     break;
                 case JobStepStatus.FAILED or JobStepStatus.CANCELLED
                     when recovery.Phase is RecoveryPhases.TargetEnRoute:
