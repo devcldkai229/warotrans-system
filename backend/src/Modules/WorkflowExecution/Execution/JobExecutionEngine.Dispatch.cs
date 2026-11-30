@@ -201,7 +201,8 @@ public sealed partial class JobExecutionEngine
     /// confirmations kept, the old robot lets go and is not chosen for it again); then the system chooses (no
     /// <paramref name="robotId"/>), or the named robot takes it (a busy one is waited for).
     /// </summary>
-    public async Task<Job> ReassignAsync(Guid jobId, Guid? robotId, Guid? actor, CancellationToken cancellationToken = default)
+    public async Task<Job> ReassignAsync(
+        Guid jobId, Guid? robotId, Guid? actor, CancellationToken cancellationToken = default, bool isAdministrator = false)
     {
         await DispatchGate.WaitAsync(cancellationToken);
         Job job;
@@ -210,6 +211,9 @@ public sealed partial class JobExecutionEngine
             job = await LoadJobAsync(jobId, cancellationToken);
             if (JobActionPolicy.StateReason(JobActionPolicy.Reassign, job.Status) is { } notReassignable)
                 throw new ConflictException($"Job {job.JobNo} is {job.Status}: only a paused Job goes to another robot.", notReassignable);
+            if (JobActionPolicy.RobotFaultReason(job, isAdministrator) is { } faultDenial)
+                throw new AppException(
+                    $"Job {job.JobNo} stopped because its robot failed: only an Administrator can give it to another robot.", 403, faultDenial);
             if (await ReassignDenialAsync(job, cancellationToken) is { } denial)
                 throw new ConflictException(denial == "payload_recovery_required"
                     ? $"Job {job.JobNo} has cargo on its robot: take it over with a payload recovery."

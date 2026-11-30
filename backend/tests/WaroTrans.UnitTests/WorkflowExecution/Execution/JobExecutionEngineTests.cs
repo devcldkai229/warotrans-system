@@ -2097,7 +2097,7 @@ public sealed class JobExecutionEngineTests
         await RobotOfflineAsync();
         Assert.Equal(JobStatus.REASSIGNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
 
-        await Engine().ResumeAsync(jobId, null);
+        await Engine().ResumeAsync(jobId, null, isAdministrator: true);
 
         var job = await _db.Jobs.SingleAsync(j => j.Id == jobId);
         Assert.Equal(JobStatus.RUNNING, job.Status);
@@ -2119,7 +2119,7 @@ public sealed class JobExecutionEngineTests
         await Engine().StartAsync(jobId, null);
         var (_, _, _, moveStepId, oldCommand) = _fleet.Commands[0];
         await RobotOfflineAsync();
-        await Engine().ResumeAsync(jobId, null);
+        await Engine().ResumeAsync(jobId, null, isAdministrator: true);
 
         await RobotResultAsync(moveStepId, commandId: oldCommand);    // the robot only lost Wi-Fi, old goal finished
         Assert.Equal(JobStepStatus.EXECUTING, (await StepsAsync(jobId)).First(s => s.Key == "MOVE_PICKUP").Status);
@@ -2216,7 +2216,7 @@ public sealed class JobExecutionEngineTests
         await PauseAsync(jobId);                                     // e.g. offline while Staff loads C2
         SetRobot(r => r with { PoseX = 5.0, PoseY = 2.0 });          // rebooted / pushed 4 m away
 
-        await Engine().ResumeAsync(jobId, null);
+        await Engine().ResumeAsync(jobId, null, isAdministrator: true);
 
         var steps = await StepsAsync(jobId);
         Assert.Equal(JobStepStatus.EXECUTING, steps.First(s => s.Key == "MOVE_PICKUP").Status);
@@ -2238,7 +2238,7 @@ public sealed class JobExecutionEngineTests
         await PauseAsync(jobId);
         SetRobot(r => r with { PoseX = 1.05, PoseY = 2.0 });         // still within tolerance of A
 
-        await Engine().ResumeAsync(jobId, null);
+        await Engine().ResumeAsync(jobId, null, isAdministrator: true);
 
         Assert.Single(_fleet.Commands);
         Assert.Equal(C1, await WaitingContainerAsync(jobId));
@@ -2250,7 +2250,7 @@ public sealed class JobExecutionEngineTests
         var jobId = await ProvisionAsync();
         await Engine().StartAsync(jobId, null);
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, null));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, null, isAdministrator: true));
 
         Assert.Equal("job_not_resumable", ex.Code);
     }
@@ -2268,7 +2268,7 @@ public sealed class JobExecutionEngineTests
             ? r with { LastTelemetryAt = DateTimeOffset.UtcNow.AddMinutes(-2) }
             : r with { LocalizationStatus = LocalizationStatus.LOST });
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, null));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, null, isAdministrator: true));
 
         Assert.Equal(code, ex.Code);
         Assert.Equal(JobStatus.REASSIGNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
@@ -2281,7 +2281,7 @@ public sealed class JobExecutionEngineTests
         await PauseOperationalAsync(jobId);
         var other = _fleet.AddRobot(_mapVersionId);
 
-        var ex = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, other));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, other, isAdministrator: true));
 
         Assert.Equal("payload_recovery_required", ex.Code);
     }
@@ -2341,7 +2341,7 @@ public sealed class JobExecutionEngineTests
 
         // Still the Job's robot, and busy: nothing else may take it while it may hold cargo.
         Assert.Equal(_fleet.RobotId, (await _db.JobRobotAssignments.SingleAsync(a => a.JobId == jobId && a.EndedAt == null)).RobotId);
-        var ordinary = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, null));
+        var ordinary = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeAsync(jobId, null, isAdministrator: true));
         Assert.Equal("job_not_resumable", ordinary.Code);
     }
 
@@ -2389,7 +2389,7 @@ public sealed class JobExecutionEngineTests
         Assert.Equal(_staff, closed.ConfirmedBy);
 
         // Resume: the second robot drives to the original destination, on the same Job.
-        await Engine().ResumeAsync(jobId, null);
+        await Engine().ResumeAsync(jobId, null, isAdministrator: true);
         Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
         Assert.Equal(second, _fleet.Commands[^1].RobotId);
         Assert.Equal(9.0, _fleet.Commands[^1].X);
@@ -2478,7 +2478,7 @@ public sealed class JobExecutionEngineTests
         Assert.Equal(second, (await _db.JobRobotAssignments.SingleAsync(item => item.JobId == jobId && item.EndedAt == null)).RobotId);
 
         _requests.Status = "CANCELLING";
-        var resume = await Assert.ThrowsAsync<ConflictException>(() => engine.ResumeAsync(jobId, null));
+        var resume = await Assert.ThrowsAsync<ConflictException>(() => engine.ResumeAsync(jobId, null, isAdministrator: true));
         Assert.Equal("recovery_request_inactive", resume.Code);
     }
 
@@ -2547,7 +2547,7 @@ public sealed class JobExecutionEngineTests
         Assert.False(await _db.JobRecoveryCases.AnyAsync(c => c.JobId == jobId));
 
         var other = _fleet.AddRobot(_mapVersionId);
-        await Engine().ResumeAsync(jobId, other);
+        await Engine().ResumeAsync(jobId, other, isAdministrator: true);
         Assert.Equal(other, _fleet.Commands[^1].RobotId);
     }
 
@@ -3202,7 +3202,7 @@ public sealed class JobExecutionEngineTests
 
         // Operator reconciles the localized robot, then resumes: the MOVE goes out.
         Assert.True((await _semanticTraffic.ReconcileRobotAsync(_fleet.RobotId, 0, 0, true, [])).Ok);
-        await SemanticEngine().ResumeAsync(jobId, null);
+        await SemanticEngine().ResumeAsync(jobId, null, isAdministrator: true);
         Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
         Assert.Single(_fleet.Commands);
     }
@@ -3279,7 +3279,7 @@ public sealed class JobExecutionEngineTests
         Assert.Equal("NAVIGATION_BLOCKED", job.FailureCode);
         Assert.All(job.JobContainers, c => Assert.Equal(JobContainerStatus.ASSIGNED, c.Status));
 
-        await SemanticEngine().ResumeAsync(jobId, null);
+        await SemanticEngine().ResumeAsync(jobId, null, isAdministrator: true);
         Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
     }
 
@@ -3360,7 +3360,7 @@ public sealed class JobExecutionEngineTests
         await SemanticResultHandler().HandleAsync(new RobotCommandLifecycleChanged(
             oldCommand, _fleet.RobotId, "RBT-SIM-01", "NAVIGATE_TO_POSE", "FAILED",
             null, moveStepId, null, "robot_offline", RobotCommandLifecycleChanged.Phases.OfflineAbort));
-        await SemanticEngine().ResumeAsync(jobId, null);
+        await SemanticEngine().ResumeAsync(jobId, null, isAdministrator: true);
 
         await SemanticRobotResultAsync(moveStepId, commandId: oldCommand);
         Assert.Equal(JobStepStatus.EXECUTING, (await StepsAsync(jobId)).First(s => s.Key == "MOVE_PICKUP").Status);
@@ -3560,6 +3560,38 @@ public sealed class JobExecutionEngineTests
         var decision = _fleet.Decisions.Last(d => d.JobId == jobId);
         Assert.Equal(DispatchSources.Operator, decision.Source);
         Assert.Equal(DispatchExplanations.OperatorReserved, decision.Explanation!.Code);
+    }
+
+    // ------------------------------------------------------------------ robot fault: only an Administrator lets it go on (2026-11-30)
+
+    [Fact]
+    public async Task A_job_its_robot_fault_stopped_is_resumed_by_an_administrator_not_by_staff()
+    {
+        var jobId = await ProvisionAsync();
+        await MovesRequestReassignAsync();
+        await Engine().StartAsync(jobId, null);
+        await RobotOfflineAsync();
+        Assert.True(JobActionPolicy.StoppedByRobotFault(await JobAsync(jobId)));
+
+        var staff = await Assert.ThrowsAsync<AppException>(() => Engine().ResumeAsync(jobId, null, actor: _staff));
+        Assert.Equal("resume_robot_fault_admin_only", staff.Code);
+        var reassign = await Assert.ThrowsAsync<AppException>(() => Engine().ReassignAsync(jobId, null, _staff));
+        Assert.Equal("resume_robot_fault_admin_only", reassign.Code);
+
+        await Engine().ResumeAsync(jobId, null, actor: Guid.NewGuid(), isAdministrator: true);
+        Assert.Equal(JobStatus.RUNNING, (await JobAsync(jobId)).Status);
+    }
+
+    [Fact]
+    public async Task A_job_paused_by_a_person_is_not_a_robot_fault()
+    {
+        var jobId = await ProvisionAsync();
+        await Engine().StartAsync(jobId, _fleet.RobotId);
+        await PauseOperationalAsync(jobId);
+
+        var job = await JobAsync(jobId);
+        Assert.False(JobActionPolicy.StoppedByRobotFault(job));
+        Assert.Null(JobActionPolicy.RobotFaultReason(job, isAdministrator: false));
     }
 
     // ------------------------------------------------------------------ reassign a paused Job (2026-11-30)

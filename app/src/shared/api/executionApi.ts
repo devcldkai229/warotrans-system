@@ -386,6 +386,7 @@ const ISSUE_MAPPING: Record<string, { issueType: string; severity: string; probl
   QUANTITY_MISMATCH: { issueType: 'CONTAINER', severity: 'MEDIUM', problemCode: 'QUANTITY_MISMATCH' },
   SHELF_BLOCKED: { issueType: 'STORAGE', severity: 'MEDIUM' },
   AMR_PATH_BLOCKED: { issueType: 'JOB', severity: 'HIGH' },
+  ROBOT_FAULT: { issueType: 'ROBOT', severity: 'HIGH' },
 };
 
 /**
@@ -399,7 +400,9 @@ export function reportTaskProblem(
   context: { jobId?: string; containerId?: string; robotId?: string } = {},
 ) {
   requireMobileCapability('reportIssue');
-  const mapped = ISSUE_MAPPING[body.reason] ?? { issueType: 'OTHER', severity: 'MEDIUM' };
+  const known = ISSUE_MAPPING[body.reason] ?? { issueType: 'OTHER', severity: 'MEDIUM' };
+  // A ROBOT issue needs its robot; a Job that lost its robot reports the fault on the Job.
+  const mapped = known.issueType === 'ROBOT' && !context.robotId ? { ...known, issueType: 'JOB' } : known;
   const problemCode =
     mapped.problemCode && context.jobId && context.containerId ? mapped.problemCode : null;
   return apiFetch<{

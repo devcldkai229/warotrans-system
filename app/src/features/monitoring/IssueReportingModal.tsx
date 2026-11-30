@@ -38,7 +38,8 @@ export type IncidentCategory =
   | 'BARCODE_UNREADABLE'
   | 'UNSAFE_LOAD'
   | 'SHELF_BLOCKED'
-  | 'AMR_PATH_BLOCKED';
+  | 'AMR_PATH_BLOCKED'
+  | 'ROBOT_FAULT';
 
 export interface IssueSubmitInput {
   category: IncidentCategory;
@@ -114,6 +115,12 @@ const CATEGORIES: {
     title: 'Unsafe to carry',
     desc: 'Too heavy, too large or stacked unsafely for the robot',
     icon: 'octagon',
+  },
+  {
+    id: 'ROBOT_FAULT',
+    title: 'Robot fault',
+    desc: 'The robot stopped with an error; an Administrator decides how the Job goes on',
+    icon: 'triangle',
   },
   {
     id: 'AMR_PATH_BLOCKED',

@@ -146,6 +146,7 @@ const PROBLEM_CODE_LABELS: Record<string, string> = {
   UNSAFE_LOAD: 'Unsafe Load',
   SHELF_BLOCKED: 'Shelf Blocked',
   AMR_PATH_BLOCKED: 'AMR Path Blocked',
+  ROBOT_FAULT: 'Robot Fault',
 };
 
 export function humanizeProblemCode(code: string | null | undefined): string {

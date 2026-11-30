@@ -46,6 +46,31 @@ public static class JobActionPolicy
             ? "job_pause_owner_required"
             : null;
 
+    /// <summary>
+    /// Pauses a person caused (or that follow a cargo transfer / a container reported): not a fault of the robot.
+    /// Any other PAUSED or REASSIGNING Job stopped because its robot failed (navigation failed or blocked, a command
+    /// timed out, the robot faulted, went offline or restarted).
+    /// </summary>
+    private static readonly HashSet<string> NotRobotFaultCodes = new(StringComparer.Ordinal)
+    {
+        JobExecutionEngine.OperatorPausedCode,
+        JobExecutionEngine.CargoOnboardCancelCode,
+        JobExecutionEngine.PayloadTransferredCode,
+        JobExecutionEngine.PayloadResolvedManuallyCode,
+        JobExecutionEngine.ContainerReportedFailedCode,
+    };
+
+    public static bool StoppedByRobotFault(Job job) =>
+        job.Status == JobStatus.REASSIGNING
+        || (job.Status == JobStatus.PAUSED && job.FailureCode is { } code && !NotRobotFaultCodes.Contains(code));
+
+    /// <summary>
+    /// A Job its robot's fault stopped goes on (resume, reassign) only by an Administrator, or by the system's own
+    /// retry. Staff report the fault to the Administrators instead (2026-11-30).
+    /// </summary>
+    public static string? RobotFaultReason(Job job, bool isAdministrator) =>
+        !isAdministrator && StoppedByRobotFault(job) ? "resume_robot_fault_admin_only" : null;
+
     internal static string? PauseRobotScopeReason(RobotScope? scope, Guid? robotId) =>
         scope is { AllRobots: false } && (robotId is not { } assigned || !scope.Allows(assigned))
             ? "robot_out_of_scope"

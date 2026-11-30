@@ -182,11 +182,14 @@ public sealed class JobQueries(
         var pauseDenial = job.Status == JobStatus.RUNNING && currentUser.Role == AppRoles.Technician
             ? JobActionPolicy.PauseRobotScopeReason(await robotAccessScope.GetCurrentAsync(cancellationToken), robotId)
             : warehouseDenial;
+        var isAdministrator = currentUser.Role == AppRoles.Admin;
         var resumeDenial = warehouseDenial
-            ?? JobActionPolicy.ResumeOwnershipReason(job, currentUser.AccountId, currentUser.Role == AppRoles.Admin);
+            ?? JobActionPolicy.ResumeOwnershipReason(job, currentUser.AccountId, isAdministrator)
+            ?? JobActionPolicy.RobotFaultReason(job, isAdministrator);
         if (resumeDenial is null && job.Status == JobStatus.PAUSED)
             resumeDenial = await engine.TransferredRecoveryResumeDenialAsync(job, cancellationToken);
         var reassignDenial = warehouseDenial
+            ?? JobActionPolicy.RobotFaultReason(job, isAdministrator)
             ?? (job.Status is JobStatus.PAUSED or JobStatus.REASSIGNING ? await engine.ReassignDenialAsync(job, cancellationToken) : null);
         var operatorPause = job.Status == JobStatus.PAUSED && job.FailureCode == JobExecutionEngine.OperatorPausedCode
             ? new JobOperatorPauseDto(job.OperatorPausedBy, job.OperatorPausedAt, job.FailureMessage)

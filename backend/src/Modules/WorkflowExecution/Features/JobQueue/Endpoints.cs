@@ -37,7 +37,8 @@ public static class JobQueueEndpoints
                 StaffWarehouseScope warehouseScope, CancellationToken cancellationToken) =>
             {
                 await warehouseScope.EnsureJobAccessAsync(id, currentUser, cancellationToken);
-                await engine.ReassignAsync(id, request?.RobotId, currentUser.AccountId, cancellationToken);
+                await engine.ReassignAsync(id, request?.RobotId, currentUser.AccountId, cancellationToken,
+                    isAdministrator: currentUser.Role == WaroTrans.BuildingBlocks.Authorization.AppRoles.Admin);
                 return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
             })
             .RequirePermission(Permissions.JobOperate)

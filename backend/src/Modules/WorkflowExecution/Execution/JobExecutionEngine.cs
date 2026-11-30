@@ -357,6 +357,13 @@ public sealed partial class JobExecutionEngine(
             throw new AppException("Only the operator who paused this Job or an Administrator can resume it.", 403, ownershipDenial);
         }
 
+        if (JobActionPolicy.RobotFaultReason(job, isAdministrator) is { } faultDenial)
+        {
+            throw new AppException(
+                $"Job {job.JobNo} stopped because its robot failed ({job.FailureCode ?? job.Status.ToString()}): only an Administrator can let it go on. Report the fault instead.",
+                403, faultDenial);
+        }
+
         if (await TransferredRecoveryResumeDenialAsync(job, cancellationToken) is { } recoveryDenial)
             throw new ConflictException("The transport request has stopped. Review the cargo before resuming.", recoveryDenial);
 
@@ -861,7 +868,7 @@ public sealed partial class JobExecutionEngine(
 
     // ------------------------------------------------------------------ recovery (WFX-04, FL-06)
 
-    private const string PayloadTransferredCode = "payload_transferred";
+    public const string PayloadTransferredCode = "payload_transferred";
 
     /// <summary>
     /// Holds the Job for a person. Cargo stays ONBOARD and the robot keeps what it occupies in traffic: nothing here
