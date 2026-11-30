@@ -49,6 +49,9 @@ public static class DispatchReasons
     /// <summary>A person named this robot for other work (a Job or a payload recovery) that waits for it.</summary>
     public const string ReservedForOther = "robot_reserved_for_other";
 
+    /// <summary>The Job was just taken from this robot (reassigned): the system does not give it back to it.</summary>
+    public const string ReassignedFrom = "robot_reassigned_from";
+
     public static bool IsCapacity(string reason) => reason is PayloadExceeded or ContainerLimitExceeded or LargerThanTrafficFootprint;
 
     /// <summary>

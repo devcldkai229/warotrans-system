@@ -86,4 +86,21 @@ export const vi_dispatch: Record<string, string> = {
     'Sau khi khởi động lại, robot kiểm tra định vị trước khi nhận việc mới (vài giây).',
   'Its scan matched nothing for sure ({failure}). It takes no new work until you confirm where it stands: pick a suggestion below or set its pose on the map.':
     'Quét laser không khớp chắc chắn chỗ nào ({failure}). Robot sẽ không nhận việc mới cho tới khi bạn xác nhận vị trí: chọn một gợi ý bên dưới hoặc đặt vị trí trên bản đồ.',
+
+  // Request composer: places are storage locations of the chosen map (as in the staff app)
+  'Choose a storage location on this map as the destination.': 'Hãy chọn một vị trí lưu trữ trên bản đồ này làm điểm đến.',
+  'The container is not at a storage location on this map.': 'Thùng không nằm ở vị trí lưu trữ nào trên bản đồ này.',
+  'Click a shelf on the map to set {mapPickTarget}': 'Bấm vào một kệ trên bản đồ để chọn {mapPickTarget}',
+
+  // Reassign a paused Job
+  'The Job is paused with nothing on board: it can go to another robot.': 'Công việc đang tạm dừng và không có hàng trên xe: có thể giao cho robot khác.',
+  'Reassign to another robot': 'Giao lại cho robot khác',
+  Close: 'Đóng',
+  'Let the system choose another robot': 'Để hệ thống chọn robot khác',
+  'Its robot now': 'Robot hiện tại',
+  'Give it to {robot}': 'Giao cho {robot}',
+  'Not reassignable now: {reason}': 'Chưa giao lại được: {reason}',
+  'cargo is on its robot (use a payload recovery)': 'robot còn chở hàng (dùng cứu hộ hàng)',
+  'a payload recovery is open': 'đang có ca cứu hộ hàng',
+  'The Job was just taken from it': 'Công việc vừa được giao lại từ robot này',
 }

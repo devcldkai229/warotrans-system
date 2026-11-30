@@ -17,7 +17,10 @@ public static class JobActionPolicy
     public const string Resume = "RESUME";
     public const string Cancel = "CANCEL";
 
-    public static readonly IReadOnlyList<string> All = [Start, Pause, Resume, Cancel];
+    /// <summary>A paused Job with nothing on board goes to another robot (the system's choice, or a named one).</summary>
+    public const string Reassign = "REASSIGN";
+
+    public static readonly IReadOnlyList<string> All = [Start, Pause, Resume, Cancel, Reassign];
 
     /// <summary>Null when the state allows the action, otherwise the error code the endpoint answers with.</summary>
     public static string? StateReason(string action, JobStatus status) => action switch
@@ -26,6 +29,7 @@ public static class JobActionPolicy
         Pause => status == JobStatus.RUNNING ? null : "job_not_running",
         Resume => status is JobStatus.PAUSED or JobStatus.REASSIGNING ? null : "job_not_resumable",
         Cancel => status is JobStatus.COMPLETED or JobStatus.CANCELLED or JobStatus.FAILED ? "job_already_terminal" : null,
+        Reassign => status is JobStatus.PAUSED or JobStatus.REASSIGNING ? null : "job_not_reassignable",
         _ => "unknown_action"
     };
 
@@ -51,9 +55,16 @@ public static class JobActionPolicy
         JobStatus status,
         Func<string, bool> can,
         string? pauseDenial = null,
-        string? resumeDenial = null) =>
+        string? resumeDenial = null,
+        string? reassignDenial = null) =>
         All.Select(action => ActionAvailability.Of(
             action,
-            StateReason(action, status) ?? (action == Pause ? pauseDenial : action == Resume ? resumeDenial : null),
+            StateReason(action, status) ?? action switch
+            {
+                Pause => pauseDenial,
+                Resume => resumeDenial,
+                Reassign => reassignDenial,
+                _ => null
+            },
             can(PermissionOf(action)))).ToList();
 }

@@ -26,6 +26,7 @@ export const DISPATCH_REASON_TEXT: Record<string, string> = {
   robot_localization_unverified: t('Pose not confirmed: localize it'),
   robot_reserved_for_other: t('Named for other work'),
   robot_telemetry_stale: t('No recent telemetry'),
+  robot_reassigned_from: t('The Job was just taken from it'),
 }
 
 export function reasonText(code: string): string {

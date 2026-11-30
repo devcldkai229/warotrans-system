@@ -186,6 +186,8 @@ public sealed class JobQueries(
             ?? JobActionPolicy.ResumeOwnershipReason(job, currentUser.AccountId, currentUser.Role == AppRoles.Admin);
         if (resumeDenial is null && job.Status == JobStatus.PAUSED)
             resumeDenial = await engine.TransferredRecoveryResumeDenialAsync(job, cancellationToken);
+        var reassignDenial = warehouseDenial
+            ?? (job.Status is JobStatus.PAUSED or JobStatus.REASSIGNING ? await engine.ReassignDenialAsync(job, cancellationToken) : null);
         var operatorPause = job.Status == JobStatus.PAUSED && job.FailureCode == JobExecutionEngine.OperatorPausedCode
             ? new JobOperatorPauseDto(job.OperatorPausedBy, job.OperatorPausedAt, job.FailureMessage)
             : null;
@@ -242,7 +244,7 @@ public sealed class JobQueries(
                         })
                         .ToList()))
                 .ToList(),
-            JobActionPolicy.Evaluate(job.Status, currentUser.Can, pauseDenial, resumeDenial),
+            JobActionPolicy.Evaluate(job.Status, currentUser.Can, pauseDenial, resumeDenial, reassignDenial),
             job.Priority,
             job.DeadlineAt,
             job.QueuedAt,

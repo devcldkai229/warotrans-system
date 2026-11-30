@@ -183,6 +183,77 @@ public sealed partial class JobExecutionEngine
         recovery.RescueRequestedAt = null;
     }
 
+    // ------------------------------------------------------------------ reassign a paused Job
+
+    /// <summary>The robot a Job was taken from by a reassign: the system does not choose it for that Job again.</summary>
+    public const string ReassignedFromKey = "reassignedFromRobotId";
+
+    /// <summary>Why a paused Job cannot go to another robot now (its state aside); null when it can.</summary>
+    public async Task<string?> ReassignDenialAsync(Job job, CancellationToken cancellationToken)
+    {
+        if (job.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD)) return "payload_recovery_required";
+        if (await db.JobRecoveryCases.AnyAsync(c => c.JobId == job.Id && c.ResolvedAt == null, cancellationToken)) return "recovery_open";
+        return null;
+    }
+
+    /// <summary>
+    /// A paused Job with nothing on board goes to another robot. It goes back to the queue (open steps start again,
+    /// confirmations kept, the old robot lets go and is not chosen for it again); then the system chooses (no
+    /// <paramref name="robotId"/>), or the named robot takes it (a busy one is waited for).
+    /// </summary>
+    public async Task<Job> ReassignAsync(Guid jobId, Guid? robotId, Guid? actor, CancellationToken cancellationToken = default)
+    {
+        await DispatchGate.WaitAsync(cancellationToken);
+        Job job;
+        try
+        {
+            job = await LoadJobAsync(jobId, cancellationToken);
+            if (JobActionPolicy.StateReason(JobActionPolicy.Reassign, job.Status) is { } notReassignable)
+                throw new ConflictException($"Job {job.JobNo} is {job.Status}: only a paused Job goes to another robot.", notReassignable);
+            if (await ReassignDenialAsync(job, cancellationToken) is { } denial)
+                throw new ConflictException(denial == "payload_recovery_required"
+                    ? $"Job {job.JobNo} has cargo on its robot: take it over with a payload recovery."
+                    : $"Job {job.JobNo} has an open payload recovery: finish it first.", denial);
+
+            var previous = AssignedRobot(job);
+            if (robotId is { } named)
+            {
+                if (named == previous)
+                    throw new DomainValidationException("That is the robot the Job has now: resume it instead.", "reassign_same_robot");
+
+                // Refuse a robot that cannot take it (only busy for now is fine: the Job will wait for it).
+                var candidate = (await EvaluateDispatchAsync(job, await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken), cancellationToken))
+                    .FirstOrDefault(c => c.RobotId == named)
+                    ?? throw new NotFoundException($"Robot '{named}' is not on the Job's map.", "robot_not_found");
+                if (!candidate.Eligible && !candidate.Reasons.All(DispatchReasons.IsWaitable))
+                    throw new ConflictException($"Robot {candidate.RobotCode} cannot take this Job ({string.Join(", ", candidate.Reasons)}).",
+                        candidate.Reasons.First());
+            }
+
+            // The Job's own STOP pause held the old robot: it lets go of it with the Job.
+            if (previous is { } old && job.FailureCode == OperatorPausedCode
+                && await fleet.GetRobotAsync(old, cancellationToken) is { IsOnline: true, MotionHeld: true })
+            {
+                await fleet.ResumeRobotAsync(old, CancellationToken.None);
+            }
+
+            var oldCode = previous is { } p ? (await fleet.GetRobotAsync(p, cancellationToken))?.Code : null;
+            await RequeueJobAsync(job, $"reassigned: taken from {oldCode ?? "its robot"} by a person; waiting for "
+                + (robotId is null ? "the system to choose a robot." : "the named robot."), previous, cancellationToken);
+            logger.LogInformation("Job {JobNo}: reassigned from {Robot} by {Actor} to {Target}", job.JobNo, oldCode, actor,
+                robotId?.ToString() ?? "the system's choice");
+        }
+        finally
+        {
+            DispatchGate.Release();
+        }
+
+        // Named: started now, or waited for while busy; otherwise the dispatcher chooses within seconds.
+        if (robotId is { } target)
+            await StartAsync(jobId, target, cancellationToken, new DispatchOverride(actor, null));
+        return await LoadJobAsync(jobId, cancellationToken);
+    }
+
     // ------------------------------------------------------------------ semantic traffic: confirmed pose
 
     /// <summary>

@@ -3562,6 +3562,105 @@ public sealed class JobExecutionEngineTests
         Assert.Equal(DispatchExplanations.OperatorReserved, decision.Explanation!.Code);
     }
 
+    // ------------------------------------------------------------------ reassign a paused Job (2026-11-30)
+
+    [Fact]
+    public async Task A_paused_job_reassigned_to_the_system_goes_to_another_robot_never_back_to_its_own()
+    {
+        var jobId = await ProvisionAsync();
+        var first = _fleet.RobotId;
+        await Engine().StartAsync(jobId, first);
+        await PauseOperationalAsync(jobId);
+        var second = _fleet.AddRobot(_mapVersionId);
+        _fleet.Scores[first] = 0;  // the old robot would score best
+        _fleet.Scores[second] = 5;
+
+        await Engine().ReassignAsync(jobId, null, _staff);
+
+        var queued = await JobAsync(jobId);
+        Assert.Equal(JobStatus.QUEUED, queued.Status);
+        Assert.Null(RobotOf(queued));
+        Assert.Null(await _db.JobRobotAssignments.AsNoTracking().FirstOrDefaultAsync(a => a.JobId == jobId && a.EndedAt == null));
+
+        Assert.Equal(1, await Queue().TickAsync());
+        var running = await JobAsync(jobId);
+        Assert.Equal(JobStatus.RUNNING, running.Status);
+        Assert.Equal(second, RobotOf(running));
+        Assert.False(running.ContextValues.ContainsKey(JobExecutionEngine.ReassignedFromKey));
+        var decision = _fleet.Decisions.Last(d => d.JobId == jobId);
+        Assert.Contains(DispatchReasons.ReassignedFrom, decision.Candidates.Single(c => c.RobotId == first).Reasons);
+    }
+
+    [Fact]
+    public async Task A_paused_job_reassigned_to_the_system_goes_back_to_its_robot_when_no_other_robot_can_take_it()
+    {
+        var jobId = await ProvisionAsync();
+        var only = _fleet.RobotId;
+        await Engine().StartAsync(jobId, only);
+        await PauseOperationalAsync(jobId);
+
+        await Engine().ReassignAsync(jobId, null, _staff);
+
+        Assert.Equal(1, await Queue().TickAsync());
+        var running = await JobAsync(jobId);
+        Assert.Equal(JobStatus.RUNNING, running.Status);
+        Assert.Equal(only, RobotOf(running));
+    }
+
+    [Fact]
+    public async Task A_paused_job_resumes_on_its_own_robot_that_it_still_holds_executing()
+    {
+        var jobId = await ProvisionAsync();
+        await SemanticEngine().StartAsync(jobId, null);
+        var move = await _db.JobSteps.FirstAsync(s => s.Id == _fleet.Commands[0].JobStepId);
+        await SemanticResultHandler().HandleAsync(new RobotCommandLifecycleChanged(
+            _fleet.Commands[0].CommandId, _fleet.RobotId, "RBT-SIM-01",
+            "NAVIGATE_TO_POSE", "COMPLETED", null, move.Id, "FAILED", "NAVIGATION_BLOCKED",
+            RobotCommandLifecycleChanged.Phases.Result));
+        Assert.Equal(JobStatus.PAUSED, (await JobAsync(jobId)).Status);
+        // Fleet keeps a robot that holds a paused Job EXECUTING.
+        _fleet.Robots[_fleet.RobotId] = _fleet.Robots[_fleet.RobotId] with { Status = RobotStatus.EXECUTING };
+
+        await SemanticEngine().ResumeAsync(jobId, null, isAdministrator: true);
+
+        var running = await JobAsync(jobId);
+        Assert.Equal(JobStatus.RUNNING, running.Status);
+        Assert.Equal(_fleet.RobotId, RobotOf(running));
+    }
+
+    [Fact]
+    public async Task A_paused_job_reassigned_to_a_busy_robot_waits_for_it()
+    {
+        var jobId = await ProvisionAsync();
+        await Engine().StartAsync(jobId, _fleet.RobotId);
+        await PauseOperationalAsync(jobId);
+        var second = _fleet.AddRobot(_mapVersionId);
+        var other = await ProvisionAnotherAsync();
+        await Engine().StartAsync(other, second);
+
+        await Engine().ReassignAsync(jobId, second, _staff);
+
+        var waiting = await JobAsync(jobId);
+        Assert.Equal(JobStatus.QUEUED, waiting.Status);
+        Assert.Equal(second, waiting.ReservedRobotId);
+    }
+
+    [Fact]
+    public async Task A_job_with_cargo_on_board_or_named_to_its_own_robot_is_not_reassigned()
+    {
+        var jobId = await JobOnTheWayWithCargoAsync(reassignPolicy: false);
+        await PauseOperationalAsync(jobId);
+        var cargo = await Assert.ThrowsAsync<ConflictException>(() => Engine().ReassignAsync(jobId, null, _staff));
+        Assert.Equal("payload_recovery_required", cargo.Code);
+
+        var empty = await ProvisionAnotherAsync();
+        var robot = _fleet.AddRobot(_mapVersionId);
+        await Engine().StartAsync(empty, robot);
+        await PauseOperationalAsync(empty);
+        var same = await Assert.ThrowsAsync<DomainValidationException>(() => Engine().ReassignAsync(empty, robot, _staff));
+        Assert.Equal("reassign_same_robot", same.Code);
+    }
+
     // ------------------------------------------------------------------ fakes
 
     private sealed class FakeFleet : IFleetModule

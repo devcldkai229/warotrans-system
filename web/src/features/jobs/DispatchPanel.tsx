@@ -8,6 +8,7 @@ import {
   enqueueJob,
   getDispatchCandidates,
   getDispatchDecisions,
+  reassignJob,
   releaseJobReservation,
   type JobDetailDto,
 } from '@/shared/api/jobs'
@@ -42,12 +43,15 @@ export function DispatchPanel({ job }: { job: JobDetailDto }) {
   const mayOperate = can(PERMISSIONS.jobOperate)
   const mayOverride = can(PERMISSIONS.dispatchOverride)
   const waitsForRobot = job.status === 'QUEUED' && !!job.reservedRobotId
+  const reassign = (job.availableActions ?? []).find((a) => a.action === 'REASSIGN')
+  const mayReassign = !!reassign?.allowed
+  const [reassigning, setReassigning] = useState(false)
 
   const candidates = useQuery({
     queryKey: ['job', job.id, 'dispatch-candidates'],
     queryFn: () => getDispatchCandidates(job.id),
-    enabled: canStart || waitsForRobot,
-    refetchInterval: canStart || waitsForRobot ? 5000 : false,
+    enabled: canStart || waitsForRobot || reassigning,
+    refetchInterval: canStart || waitsForRobot || reassigning ? 5000 : false,
   })
   const decisions = useQuery({
     queryKey: ['job', job.id, 'dispatch-decisions', job.status],
@@ -64,6 +68,16 @@ export function DispatchPanel({ job }: { job: JobDetailDto }) {
     mutationFn: (body: { robotId?: string; overrideReason?: string }) => dispatchJob(job.id, body),
     onSuccess: () => {
       setError(null)
+      refresh()
+    },
+    onError: (failure) => setError(failure instanceof ApiError ? failure.message : t('Dispatch failed.')),
+  })
+
+  const giveTo = useMutation({
+    mutationFn: (robotId: string | null) => reassignJob(job.id, robotId),
+    onSuccess: () => {
+      setError(null)
+      setReassigning(false)
       refresh()
     },
     onError: (failure) => setError(failure instanceof ApiError ? failure.message : t('Dispatch failed.')),
@@ -113,6 +127,64 @@ export function DispatchPanel({ job }: { job: JobDetailDto }) {
             </Button>
           ) : null}
         </div>
+      ) : null}
+      {mayReassign && mayOperate ? (
+        <div className="mt-3 rounded-md bg-container px-3 py-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm">{t('The Job is paused with nothing on board: it can go to another robot.')}</span>
+            <Button size="sm" variant={reassigning ? 'ghost' : 'surface'} onClick={() => setReassigning(!reassigning)}>
+              {reassigning ? t('Close') : t('Reassign to another robot')}
+            </Button>
+          </div>
+          {reassigning ? (
+            <div className="mt-3 flex flex-col gap-2">
+              <div>
+                <Button size="sm" variant="primary" disabled={giveTo.isPending} onClick={() => giveTo.mutate(null)}>
+                  {t('Let the system choose another robot')}
+                </Button>
+              </div>
+              <p className="text-xs text-muted">{t('Or name a robot (a busy one is waited for):')}</p>
+              <table className="w-full text-left text-sm">
+                <thead className="text-xs text-muted">
+                  <tr>
+                    <th className="py-1 font-normal">{t('Robot')}</th>
+                    <th className="py-1 font-normal">{t('Way to the pickup')}</th>
+                    <th className="py-1 font-normal">{t('Battery')}</th>
+                    <th className="py-1 font-normal">{t('Score')}</th>
+                    <th className="py-1 font-normal">{t('State')}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {(candidates.data ?? []).map((c) => {
+                    const current = c.robotId === job.assignedRobotId
+                    const usable = !current && (c.eligible || isWaitable(c))
+                    return (
+                      <tr key={c.robotId} className="border-t border-outline-soft">
+                        <td className="py-2 font-mono">{c.robotCode}</td>
+                        <td className="py-2 tabular-nums">{distanceText(c)}</td>
+                        <td className="py-2 tabular-nums">{formatBattery(c.batteryPercent)}</td>
+                        <td className="py-2 tabular-nums" title={scoreBreakdown(c)}>{c.eligible && c.score !== null ? c.score.toFixed(2) : '—'}</td>
+                        <td className={cx('py-2 text-xs', current ? 'text-muted' : c.eligible ? 'text-green-ink' : isWaitable(c) ? 'text-amber-ink' : 'text-red-ink')}>
+                          {current ? t('Its robot now') : c.eligible ? t('ready') : c.reasons.map(reasonText).join(', ')}
+                        </td>
+                        <td className="py-2 text-right">
+                          {usable ? (
+                            <Button size="sm" variant="surface" disabled={giveTo.isPending} onClick={() => giveTo.mutate(c.robotId)}>
+                              {c.eligible ? t('Give it to {robot}', { robot: c.robotCode }) : t('Name it (wait for it)')}
+                            </Button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </div>
+      ) : reassign && !reassign.allowed && (job.status === 'PAUSED' || job.status === 'REASSIGNING') && reassign.reason !== 'forbidden' ? (
+        <p className="mt-2 text-xs text-muted">{t('Not reassignable now: {reason}', { reason: reassignReasonText(reassign.reason) })}</p>
       ) : null}
       {error ? <p className="mt-2 text-xs text-red-ink">{error}</p> : null}
       {job.status === 'QUEUED' && job.blockingReason ? (
@@ -233,4 +305,15 @@ function DecisionView({ decision }: { decision: DispatchDecision }) {
       ) : null}
     </div>
   )
+}
+
+function reassignReasonText(reason: string | null | undefined): string {
+  switch (reason) {
+    case 'payload_recovery_required':
+      return t('cargo is on its robot (use a payload recovery)')
+    case 'recovery_open':
+      return t('a payload recovery is open')
+    default:
+      return reason ? reasonText(reason) : ''
+  }
 }

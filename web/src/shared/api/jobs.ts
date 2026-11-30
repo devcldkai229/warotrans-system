@@ -120,7 +120,7 @@ export interface JobDetailDto extends Omit<JobSummaryDto, 'containerCount'> {
   containers: JobContainerDto[]
   tasks: JobTaskDto[]
   /** BOTH-04: START / PAUSE / RESUME / CANCEL as the server decides them for this user. */
-  availableActions: ActionAvailability<'START' | 'PAUSE' | 'RESUME' | 'CANCEL'>[]
+  availableActions: ActionAvailability<'START' | 'PAUSE' | 'RESUME' | 'CANCEL' | 'REASSIGN'>[]
 }
 
 export interface ListJobsParams {
@@ -430,6 +430,17 @@ export function resolveRecoveryManually(
 
 export function confirmRecoveryTransfer(jobId: string, ref: CaseRef, robotId: string, scans: RecoveryScan[], note?: string) {
   return post<JobDetailDto>(`${recoveryRoot(jobId)}/transfer-confirm`, { ...ref, robotId, scans, note: note ?? null })
+}
+
+/**
+ * A paused Job with nothing on board goes to another robot: the system chooses (never the robot it is taken from), or the
+ * named robot takes it (a busy one is waited for).
+ */
+export function reassignJob(jobId: string, robotId: string | null) {
+  return apiRequest<JobDetailDto>(`/api/workflow-execution/jobs/${jobId}/reassign`, {
+    method: 'POST',
+    body: JSON.stringify({ robotId }),
+  })
 }
 
 /** The queued Job stops waiting for the robot a person named: the system chooses again. */
