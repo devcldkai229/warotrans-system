@@ -62,6 +62,29 @@ Chỉ chế độ `Traffic:Mode = Semantic` kiểm tra định vị; các chế 
 
 Kiểm tra cũ `robot_not_at_home` và cảnh báo `robot_home_missing` khi publish map đã bị bỏ.
 
+### Yêu cầu mới tự vào hàng chờ robot
+
+Tạo xong Transport Request là hệ thống tự lập chuyến rồi đưa chuyến đầu vào hàng chờ robot (`POST /jobs/{id}/enqueue`), không cần bấm Start. Các chuyến còn lại tự vào hàng chờ theo sau. Trạng thái yêu cầu đi như sau:
+
+| Bước | Trạng thái Transport Request |
+|---|---|
+| Tạo yêu cầu: lập chuyến, chuyến đầu vào hàng chờ | `QUEUED` |
+| Bộ ghép giao chuyến cho robot rảnh | `IN_PROGRESS` |
+
+Khi mọi robot đều bận, chuyến chờ trong hàng thay vì báo lỗi "không có robot".
+
+Yêu cầu chỉ ở lại `SUBMITTED` trong các trường hợp đặc biệt:
+- lập chuyến bị từ chối (thông báo hiện ngay sau khi tạo);
+- người tạo không có quyền chạy Job (`job.operate`).
+
+Khi đó nút "Chạy trên robot" (web) hoặc "Bắt đầu" (app) đưa yêu cầu vào hàng chờ bằng tay.
+
+Chỗ áp dụng:
+- Web: [TransportRequestComposer.tsx](../../web/src/features/transport-requests/composer/TransportRequestComposer.tsx) gọi [runOnRobot.ts](../../web/src/features/transport-requests/runOnRobot.ts) sau khi tạo.
+- App: [TransportComposerScreen.tsx](../../app/src/features/transport/TransportComposerScreen.tsx) (bỏ ô "Chạy trên robot ngay") và [startQueuedJobs.ts](../../app/src/features/transport/startQueuedJobs.ts).
+
+Muốn chỉ định robot thì dùng bảng điều phối của Job (mục 5).
+
 ## 5. Chỉ định robot
 
 - `POST /jobs/{id}/start` hoặc `/dispatch` kèm `robotId`:
@@ -70,6 +93,22 @@ Kiểm tra cũ `robot_not_at_home` và cảnh báo `robot_home_missing` khi publ
   - Lý do an toàn (offline lâu, tắt, bảo trì, báo lỗi, chưa xác nhận được định vị, pin thấp, bị giữ STOP, lái tay): trả lỗi ngay.
 - `DELETE /jobs/{id}/reservation` bỏ chỉ định, và hệ thống chọn lại.
 - Robot đã được chỉ định trở nên không dùng được (tắt, bảo trì, sai map, offline quá 120 s, báo lỗi, không xác nhận được định vị): chỉ định bị bỏ, Job quay về cho hệ thống chọn, và có thông báo `JOB_RESERVATION_DROPPED`.
+
+### Giao lại Job đang tạm dừng cho robot khác
+
+Áp dụng cho Job **PAUSED** hoặc **REASSIGNING**, không còn thùng nào trên xe và không có ca cứu hộ đang mở. Khung Điều phối có nút **"Giao lại cho robot khác"**, gọi `POST /jobs/{id}/reassign { robotId? }`, hành động `REASSIGN`.
+
+- **Job quay lại hàng đợi:**
+  - Các bước đang dở được mở lại, kể cả MOVE của điểm dừng hiện tại.
+  - Các xác nhận đã có được giữ nguyên.
+  - Robot cũ được gỡ khỏi Job. Nếu Job bị tạm dừng bằng lệnh STOP của chính nó, robot cũ được thả lệnh giữ.
+- **"Để hệ thống chọn robot khác":** bộ ghép chọn như mọi Job khác. Robot cũ bị loại với lý do `robot_reassigned_from` cho tới khi Job có robot mới, nhưng chỉ khi có robot khác nhận được. Nếu không còn robot nào khác (ví dụ chỉ một robot online), robot cũ được nhận lại Job để Job không chờ mãi.
+- **Chạy tiếp (Resume) trên chính robot của Job:** robot vẫn ở `EXECUTING` khi Job của nó tạm dừng (Fleet giữ robot cho Job). Trạng thái đó không làm Resume bị từ chối, kể cả lần tự chạy lại sau `NAVIGATION_BLOCKED`, miễn là robot không bận Job khác.
+- **Chỉ định robot:** robot rảnh thì chạy ngay; robot đang bận thì Job chờ robot đó.
+- **Bị từ chối khi:**
+  - còn hàng trên xe (`payload_recovery_required`): phải dùng Payload Recovery;
+  - có ca cứu hộ đang mở (`recovery_open`);
+  - chỉ định đúng robot hiện tại (`reassign_same_robot`): khi đó dùng Resume.
 
 ## 6. Robot thứ hai của Payload Recovery
 
