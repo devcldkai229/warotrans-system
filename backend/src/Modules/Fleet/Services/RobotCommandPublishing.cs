@@ -27,7 +27,8 @@ public static class RobotCommandPublishing
         RobotCommandMessage message,
         Guid robotId,
         bool releasesRobot,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool keepExecutingOnFailure = false)
     {
         try
         {
@@ -45,10 +46,11 @@ public static class RobotCommandPublishing
 
             if (releasesRobot)
             {
+                var fallbackStatus = keepExecutingOnFailure ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE;
                 await db.Robots
                     .Where(r => r.Id == robotId && r.CurrentCommandId == message.CommandId)
                     .ExecuteUpdateAsync(s => s
-                        .SetProperty(r => r.Status, RobotStatus.AVAILABLE)
+                        .SetProperty(r => r.Status, r => r.Status == RobotStatus.MAINTENANCE || r.Status == RobotStatus.CHARGING ? r.Status : fallbackStatus)
                         .SetProperty(r => r.CurrentCommandId, (Guid?)null)
                         .SetProperty(r => r.UpdatedAt, utcNow), CancellationToken.None);
 

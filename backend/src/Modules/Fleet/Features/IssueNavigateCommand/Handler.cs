@@ -4,6 +4,7 @@ using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.Exceptions;
 using WaroTrans.BuildingBlocks.Mqtt;
 using WaroTrans.BuildingBlocks.Mqtt.Messages;
+using WaroTrans.Fleet.Contracts;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
 using WaroTrans.BuildingBlocks.IntegrationEvents;
@@ -19,7 +20,8 @@ public sealed class IssueNavigateCommandHandler(
     FleetDbContext db,
     IMqttRobotCommandPublisher publisher,
     IIntegrationEventPublisher events,
-    INavigationModule? navigation = null)
+    INavigationModule? navigation = null,
+    IRobotWorkQuery? work = null)
 {
     /// <summary>A goal this close to an endpoint is that endpoint (its type decides whether the heading counts).</summary>
     private const double EndpointMatchMeters = 0.05;
@@ -176,11 +178,13 @@ public sealed class IssueNavigateCommandHandler(
         }
         else if (request.JobId is { } jobId)
         {
-            // Another robot that held this Job with nothing in flight any more lets go of it: the Job moved on to this
-            // robot (the second robot of a payload recovery). Lab V030 2026-11-30: the failed robot's assignment stayed
-            // ACTIVE after its NAVIGATE was cleared, and every NAVIGATE of the rescue robot hit the one-active-per-Job index.
+            // An assignment with nothing in flight any more is over: another robot's for this Job (the Job moved on to this
+            // robot: the second robot of a payload recovery), or this robot's for another Job (that Job ended without its
+            // NAVIGATE closing it). Lab V030 2026-11-30: the failed robot's assignment stayed ACTIVE after its NAVIGATE was
+            // cleared by an E-stop; the rescue robot hit the one-active-per-Job index, and after the Job was cancelled every
+            // new Job of the failed robot hit the one-active-per-robot index (navigate_rejected).
             var previous = await db.JobAssignments
-                .Where(a => a.JobId == jobId && a.RobotId != robot.Id && a.Status != JobAssignmentStatus.ENDED)
+                .Where(a => (a.JobId == jobId || a.RobotId == robot.Id) && a.Status != JobAssignmentStatus.ENDED)
                 .ToListAsync(cancellationToken);
             foreach (var stale in previous)
             {
@@ -224,7 +228,9 @@ public sealed class IssueNavigateCommandHandler(
         };
 
         // PublishedAt starts the ACK timeout; a broker that cannot be reached fails the command and frees the robot.
-        await db.PublishAndStampAsync(publisher, mqttMessage, robot.Id, releasesRobot: true, cancellationToken);
+        var hasAssignedJob = request.JobId is not null
+            || (work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken));
+        await db.PublishAndStampAsync(publisher, mqttMessage, robot.Id, releasesRobot: true, cancellationToken, keepExecutingOnFailure: hasAssignedJob);
 
         await events.PublishAsync(
             new RobotCommandLifecycleChanged(

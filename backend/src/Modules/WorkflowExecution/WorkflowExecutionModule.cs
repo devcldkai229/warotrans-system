@@ -122,6 +122,7 @@ public static class WorkflowExecutionModule
         services.AddScoped<IIntegrationEventHandler<RobotInteractionConfirmed>, RobotInteractionConfirmedHandler>();
         services.AddScoped<IIntegrationEventHandler<RobotConnectivityChanged>, RobotConnectivityRearmHandler>();
         services.AddScoped<IIntegrationEventHandler<RobotGatewayRestarted>, RobotConnectivityRearmHandler>();
+        services.AddScoped<IIntegrationEventHandler<JobRobotAssignmentChanged>, JobRobotAssignmentStatusSyncHandler>();
 
         return services;
     }

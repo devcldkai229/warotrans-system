@@ -51,5 +51,17 @@ public sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) : D
         modelBuilder.HasDefaultSchema("fleet");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(FleetDbContext).Assembly);
         modelBuilder.ApplySnakeCaseNamingConvention();
+
+        if (!Database.IsNpgsql())
+        {
+            foreach (var entity in modelBuilder.Model.GetEntityTypes())
+            {
+                foreach (var prop in entity.ClrType.GetProperties()
+                    .Where(p => p.PropertyType == typeof(System.Text.Json.JsonDocument)))
+                {
+                    modelBuilder.Entity(entity.ClrType).Ignore(prop.Name);
+                }
+            }
+        }
     }
 }

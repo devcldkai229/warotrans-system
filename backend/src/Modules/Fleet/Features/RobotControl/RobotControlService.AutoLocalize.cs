@@ -66,7 +66,7 @@ public sealed partial class RobotControlService
         var robot = await LoadAsync(robotId, cancellationToken);
         var now = clock.GetUtcNow();
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
-        if (robot.CurrentCommandId is not null || robot.Status is RobotStatus.EXECUTING)
+        if (robot.CurrentCommandId is not null)
         {
             throw new ConflictException($"Robot {robot.Code} is running a command; cancel or stop it first.", "robot_busy");
         }
@@ -118,7 +118,7 @@ public sealed partial class RobotControlService
 
         var robot = await LoadAsync(robotId, cancellationToken);
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
-        if (robot.CurrentCommandId is not null || robot.Status is RobotStatus.EXECUTING)
+        if (robot.CurrentCommandId is not null)
         {
             throw new ConflictException($"Robot {robot.Code} is running a command; cancel or stop it first.", "robot_busy");
         }

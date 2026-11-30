@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using WaroTrans.BuildingBlocks.Mqtt;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.Options;
+using WaroTrans.Fleet.Contracts;
 using WaroTrans.Fleet.Enums;
 using WaroTrans.Fleet.Features.IssueCancelCommand;
 using WaroTrans.BuildingBlocks.IntegrationEvents;
@@ -123,6 +124,7 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
         var events = scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>();
+        var work = scope.ServiceProvider.GetService<IRobotWorkQuery>();
 
         // The robot has `timeout` to ACK from when the broker took the command, not from when the row was saved.
         var stale = await db.RobotCommands
@@ -142,7 +144,8 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
             var robot = await db.Robots.FirstOrDefaultAsync(r => r.Id == command.RobotId, cancellationToken);
             if (command.Type == RobotCommandType.NAVIGATE_TO_POSE)
             {
-                robot?.MarkAvailable(utcNow);
+                var hasAssignedJob = robot is not null && work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
+                robot?.MarkAvailable(utcNow, hasAssignedJob);
                 if (command.JobAssignmentId is { } assignmentId)
                 {
                     var assignment = await db.JobAssignments.FirstOrDefaultAsync(
@@ -222,7 +225,8 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
                     continue;
                 }
 
-                robot?.MarkAvailable(utcNow);
+                var hasAssignedJob = robot is not null && work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
+                robot?.MarkAvailable(utcNow, hasAssignedJob);
                 if (command.JobAssignmentId is { } assignmentId)
                 {
                     var assignment = await db.JobAssignments.FirstOrDefaultAsync(

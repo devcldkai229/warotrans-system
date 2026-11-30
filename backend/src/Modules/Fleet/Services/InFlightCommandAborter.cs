@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.IntegrationEvents;
+using WaroTrans.Fleet.Contracts;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
 using WaroTrans.Fleet.IntegrationEvents;
@@ -79,10 +80,13 @@ public sealed class InFlightCommandAborter(FleetDbContext db, IIntegrationEventP
                 cancellationToken);
         }
 
-        // EXECUTING with nothing left in flight is stale as well (a restart lost the result that would have cleared it).
+        // EXECUTING with nothing left in flight is stale as well (a restart lost the result that would have cleared it),
+        // unless the robot still holds an open Job assignment.
         if (abortedNavigate || (resetStaleExecuting && robot.Status == RobotStatus.EXECUTING && aborted == inFlight.Count))
         {
-            robot.MarkAvailable(utcNow);
+            var work = services.GetService<IRobotWorkQuery>();
+            var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
+            robot.MarkAvailable(utcNow, hasAssignedJob);
         }
         else
         {

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.Mqtt.Messages;
+using WaroTrans.Fleet.Contracts;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
 using WaroTrans.BuildingBlocks.IntegrationEvents;
@@ -16,7 +17,8 @@ public sealed class ProcessRobotCommandAckHandler(
     IIntegrationEventPublisher events,
     ILogger<ProcessRobotCommandAckHandler> logger,
     Services.InFlightCommandAborter? inFlightAborter = null,
-    Traffic.ISegmentedTrafficCoordinator? traffic = null)
+    Traffic.ISegmentedTrafficCoordinator? traffic = null,
+    IRobotWorkQuery? work = null)
 {
     /// <summary>
     /// Grant refusals that waiting cannot cure: the robot's clock is off by more than the grant's lifetime, or it runs
@@ -87,7 +89,8 @@ public sealed class ProcessRobotCommandAckHandler(
             phase = RobotCommandLifecycleChanged.Phases.AckRejected;
             if (command.Type == RobotCommandType.NAVIGATE_TO_POSE)
             {
-                robot?.MarkAvailable(utcNow);
+                var hasAssignedJob = robot is not null && work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
+                robot?.MarkAvailable(utcNow, hasAssignedJob);
                 assignment?.TryEnd(AssignmentEndReason.ROBOT_REJECTED, utcNow);
             }
             else if (command.Type == RobotCommandType.EXTEND_AUTHORITY && robot is not null && traffic is not null
