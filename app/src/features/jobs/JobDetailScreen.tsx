@@ -1,6 +1,6 @@
 import { useAuth } from '../auth/authContext';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -239,6 +239,12 @@ export function JobDetailScreen() {
     : [];
   const [inspecting, setInspecting] = useState<{ id: string; barcode: string } | null>(null);
   const activeContainer = job.containers.find(container => container.containerId === activeContainerId);
+  const issueModalContainers = useMemo(
+    () => job.containers
+      .filter((c): c is typeof c & { containerId: string } => Boolean(c.containerId))
+      .map(c => ({ containerId: c.containerId, code: c.code })),
+    [job.containers],
+  );
 
   useEffect(() => {
     setTargetContainer(primaryTarget?.code || '');
@@ -1009,9 +1015,7 @@ export function JobDetailScreen() {
         robotCode={job.robot}
         jobId={job.id}
         containerCode={activeContainer?.code}
-        containers={job.containers
-          .filter((c): c is typeof c & { containerId: string } => Boolean(c.containerId))
-          .map(c => ({ containerId: c.containerId, code: c.code }))}
+        containers={issueModalContainers}
         initialCategory={issueModalCategory}
         initialContainerId={issueModalContainerId ?? activeContainerId}
         canPause={canPause}

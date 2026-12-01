@@ -358,6 +358,7 @@ public static class JobRecoveryEndpoints
         var target = recovery.Status == JobRecoveryStatuses.TargetAssigned;
         var canOperate = RolePermissionMatrix.RoleHas(user.Role, Permissions.JobOperate);
         var requestDenial = active ? await engine.RecoveryRequestDenialAsync(jobId, cancellationToken) : null;
+        var sourceStopDenial = active ? await engine.RecoverySourceStopDenialAsync(recovery.FromRobotId, cancellationToken) : null;
         var confirmDenial = ownership ?? requestDenial ?? (!target ? "recovery_no_target" : !arrived ? "recovery_robot_not_arrived" : null);
         var canArm = confirmDenial is null && recovery.ToRobotId is { } targetId && await engine.CanArmRecoveryButtonAsync(targetId, cancellationToken);
         var phased = recovery.Phase is not null && engine.RecoveryRequiresSourceSecured;
@@ -383,9 +384,9 @@ public static class JobRecoveryEndpoints
                     : recovery.ButtonArmId is not null ? "recovery_button_armed" : null), canOperate),
                 ActionAvailability.Of("CONFIRM", confirmDenial, canOperate),
                 ActionAvailability.Of("ARM_BUTTON", confirmDenial ?? (canArm ? null : "recovery_button_unavailable"), canOperate),
-                ActionAvailability.Of("RESOLVE_MANUALLY", ownership ?? (target ? "recovery_target_assigned" : null), canOperate),
+                ActionAvailability.Of("RESOLVE_MANUALLY", ownership ?? (target ? "recovery_target_assigned" : sourceStopDenial), canOperate),
                 ActionAvailability.Of("UNLOAD", ownership ?? (phased && !assessed ? "recovery_assessment_required"
-                    : cargoOnFailedRobot ? null : "recovery_nothing_on_robot"), canOperate),
+                    : sourceStopDenial ?? (cargoOnFailedRobot ? null : "recovery_nothing_on_robot")), canOperate),
                 // The robot side: a technician's, no claim needed.
                 ActionAvailability.Of("ASSESS", !open ? "recovery_not_open" : assessed ? "recovery_assessed" : null,
                     user.Can(Permissions.RecoveryAssess)),
@@ -393,8 +394,8 @@ public static class JobRecoveryEndpoints
                 ActionAvailability.Of("SOURCE_CARRY", !active ? "job_not_in_recovery"
                     : !assessed ? "recovery_assessment_required"
                     : target ? "recovery_target_assigned"
-                    : cargoOnFailedRobot ? "recovery_cargo_still_on_robot"
-                    : null, user.Can(Permissions.RecoveryConfirmLocation))
+                    : sourceStopDenial ?? (cargoOnFailedRobot ? "recovery_cargo_still_on_robot" : null),
+                    user.Can(Permissions.RecoveryConfirmLocation))
             ], active && recovery.ButtonArmId is not null, recovery.ConfirmedByRobotId,
             recovery.Phase, recovery.RecoveryMode,
             new RecoveryFaultDto(recovery.LastPoseX, recovery.LastPoseY, recovery.LastPoseYaw, recovery.LastPoseAt,

@@ -66,6 +66,7 @@ import {
   eligibleRecoveryEndpoints,
   rankedRecoveryEndpoints,
   recoveryPhaseLabel,
+  recoveryReasonLabel,
   waitsForTechnician,
   recoveryActionReasonLabel,
   recoveryPhaseFromCase,
@@ -250,25 +251,49 @@ export function PayloadRecoveryScreen() {
     void loadRecoveryData({ quiet: true });
   }, [lastJobUpdate, resolvedJobId, loadRecoveryData]);
 
+  const technicianFirst = waitsForTechnician(recovery);
+  const sourceRobot = recovery?.fromRobotId
+    ? robots.find(r => r.id === recovery.fromRobotId) ?? null
+    : null;
+  const sourceRobotNotStopped =
+    getRecoveryAction(recovery, 'RESOLVE_MANUALLY')?.reason === 'robot_not_stopped'
+    || getRecoveryAction(recovery, 'UNLOAD')?.reason === 'robot_not_stopped'
+    || Boolean(sourceRobot && sourceRobot.isOnline && sourceRobot.motionHeld === false);
+
   useEffect(() => {
-    if (
-      !appActive
-      || !resolvedJobId
-      || !recovery
-      || (recovery.status !== 'TARGET_ASSIGNED' && !recovery.buttonArmed)
-      || (recovery.robotArrived && !recovery.buttonArmed)
-    ) {
+    const shouldPollWait =
+      !recovery?.resolvedAt
+      && (
+        technicianFirst
+        || sourceRobotNotStopped
+        || recovery?.status === 'TARGET_ASSIGNED'
+        || Boolean(recovery?.buttonArmed)
+      );
+    if (!appActive || !resolvedJobId || !recovery || !shouldPollWait) {
+      return;
+    }
+    if (recovery.robotArrived && !recovery.buttonArmed && recovery.status === 'TARGET_ASSIGNED') {
       return;
     }
     const timer = setInterval(() => {
       void loadRecoveryData({ quiet: true });
     }, recovery.buttonArmed ? 3_000 : 5_000);
     return () => clearInterval(timer);
-  }, [appActive, resolvedJobId, recovery?.status, recovery?.robotArrived, recovery?.buttonArmed, loadRecoveryData]);
+  }, [
+    appActive,
+    resolvedJobId,
+    Boolean(recovery),
+    recovery?.resolvedAt,
+    recovery?.status,
+    recovery?.robotArrived,
+    recovery?.buttonArmed,
+    technicianFirst,
+    sourceRobotNotStopped,
+    loadRecoveryData,
+  ]);
 
   // Transfer points as the server ranked them (free, nearest the cargo, never the failed robot's place).
   const endpoints = useMemo(() => rankedRecoveryEndpoints(rankedPoints, map) ?? eligibleRecoveryEndpoints(map), [rankedPoints, map]);
-  const technicianFirst = waitsForTechnician(recovery);
   const phaseText = recoveryPhaseLabel(recovery?.phase);
   const robotCodeFor = useCallback(
     (id: string | null | undefined, fallback = '—') => {
@@ -299,8 +324,8 @@ export function PayloadRecoveryScreen() {
   const canUnassign = canOperate && isRecoveryActionAllowed(recovery, 'UNASSIGN');
   const canConfirm = canOperate && isRecoveryActionAllowed(recovery, 'CONFIRM');
   const canArmButton = canOperate && isRecoveryActionAllowed(recovery, 'ARM_BUTTON');
-  const canUnloadCargo = canOperate && isRecoveryActionAllowed(recovery, 'UNLOAD');
-  const canResolveManually = canOperate && isRecoveryActionAllowed(recovery, 'RESOLVE_MANUALLY');
+  const canUnloadCargo = canOperate && isRecoveryActionAllowed(recovery, 'UNLOAD') && !sourceRobotNotStopped;
+  const canResolveManually = canOperate && isRecoveryActionAllowed(recovery, 'RESOLVE_MANUALLY') && !sourceRobotNotStopped;
 
   const requestInactiveReason = [
     getRecoveryAction(recovery, 'ASSIGN')?.reason,
@@ -599,7 +624,7 @@ export function PayloadRecoveryScreen() {
                   <Text
                     variant="bodyMedium"
                     color={recovery.toRobotId ? 'successText' : 'textSecondary'}
-                    style={styles.monoText}
+                    style={recovery.toRobotId ? styles.monoText : undefined}
                   >
                     {rescueRobotCode}
                   </Text>
@@ -618,7 +643,7 @@ export function PayloadRecoveryScreen() {
               </View>
 
               <Text variant="caption" color="textSecondary">
-                {recovery.reason || job.failureMessage || job.failureCode || 'Recovery requested'}
+                {recoveryReasonLabel(recovery.reason) || job.failureMessage || recoveryReasonLabel(job.failureCode) || 'Recovery requested'}
               </Text>
 
               {recovery.recoveryEndpointId ? (
@@ -773,10 +798,18 @@ export function PayloadRecoveryScreen() {
                     <Text variant="headline">{phaseText}</Text>
                     {technicianFirst ? (
                       <Text variant="body" color="textSecondary">
-                        A technician first assesses the failed robot and confirms it stands safely. The rescue robot can be sent after that.
+                        A technician first assesses the failed robot and confirms it stands safely. Cargo unload and rescue robot dispatch unlock after that.
                       </Text>
                     ) : null}
                   </Card>
+                ) : null}
+
+                {phase === 'assign' && sourceRobotNotStopped && recovery.phase !== 'ASSESSMENT_REQUIRED' ? (
+                  <View style={styles.noticeWarn}>
+                    <Text variant="caption" color="warningText">
+                      Robot is not holding still yet. Wait for the robot to stop before taking cargo off.
+                    </Text>
+                  </View>
                 ) : null}
 
                 {showTransferOption && showRemoveOption ? (
@@ -796,7 +829,9 @@ export function PayloadRecoveryScreen() {
                   <Card padding="md" gap={10}>
                     <Text variant="headline">Take Cargo Off the Failed Robot</Text>
                     <Text variant="body" color="textSecondary">
-                      Scan each container you take off. Keep it for the rescue robot, or take it off the Job: back to storage or quarantined.
+                      {canUnloadCargo
+                        ? 'Scan each container you take off. Keep it for the rescue robot, or take it off the Job: back to storage or quarantined.'
+                        : 'Scan each container to remove it from this job: return to storage or quarantine.'}
                     </Text>
                     <BarcodeScanField
                       value={manualCode}
@@ -832,7 +867,7 @@ export function PayloadRecoveryScreen() {
                     {canResolveManually ? (
                       <View style={styles.secondaryDispositionGroup}>
                         <Text variant="caption" color="textSecondary">
-                          Or remove cargo from this job
+                          {canUnloadCargo ? 'Or remove cargo from this job' : 'Remove cargo from this job'}
                         </Text>
                         <Button
                           title="Return to Storage"

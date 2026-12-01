@@ -1,5 +1,5 @@
 import { mobileCapabilities } from '../../shared/api/capabilities';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -104,18 +104,20 @@ export function IssueReportingModal({
   const [createdIssue, setCreatedIssue] = useState<IssueReceipt | null>(null);
   const [pauseUncertain, setPauseUncertain] = useState(false);
 
+  const wasVisibleRef = useRef(false);
   useEffect(() => {
-    if (visible) {
-      setSelectedCat(initialCategory ?? 'CONTAINER_DAMAGED');
-      setSelectedContainerId(initialContainerId ?? containers[0]?.containerId);
-      setNotes('');
-      setPauseJob(false);
-      setIsSubmitting(null);
-      setSubmitError(null);
-      setCreatedIssue(null);
-      setPauseUncertain(false);
-    }
-  }, [visible, jobId, containerCode, initialCategory, initialContainerId, containers]);
+    const justOpened = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (!justOpened) return;
+    setSelectedCat(initialCategory ?? 'CONTAINER_DAMAGED');
+    setSelectedContainerId(initialContainerId ?? containers[0]?.containerId);
+    setNotes('');
+    setPauseJob(false);
+    setIsSubmitting(null);
+    setSubmitError(null);
+    setCreatedIssue(null);
+    setPauseUncertain(false);
+  }, [visible, initialCategory, initialContainerId, containers]);
 
   const handleAction = async (shouldPause: boolean) => {
     if (isSubmitting) return;
