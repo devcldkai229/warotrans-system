@@ -13,7 +13,7 @@ import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { IssuePhotoSection } from '../safety/IssuePhotoSection';
 import { isBlockingHandoverIssue } from './handoverData';
-import { humanizeProblemCode } from './jobData';
+import { formatIssueDescription, humanizeProblemCode } from './jobData';
 
 interface JobIssuesCardProps {
   issues: IssueReportResponse[];
@@ -123,6 +123,7 @@ export function JobIssuesCard({
         const busy = busyId === issue.id;
         const issueError = errorsById[issue.id];
         const issueTitle = issue.problemCode ? t(humanizeProblemCode(issue.problemCode)) : issue.code;
+        const formattedDescription = formatIssueDescription(issue.description, issue.problemCode, t);
         const metaParts = [
           issue.problemCode ? issue.code : '',
           issue.containerId ? containerLabel(issue.containerId) : '',
@@ -147,9 +148,9 @@ export function JobIssuesCard({
               </Text>
             ) : null}
 
-            {issue.description && issue.description.trim() !== issueTitle ? (
+            {formattedDescription && formattedDescription !== issueTitle ? (
               <Text variant="body" color="textSecondary">
-                {issue.description}
+                {formattedDescription}
               </Text>
             ) : null}
 

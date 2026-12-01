@@ -2629,4 +2629,13 @@ export const vi: Record<string, string> = {
   'Enter code or barcode': 'Nhập mã hoặc mã vạch',
   'Container · Voucher · Shelf · Product': 'Container · Phiếu · Kệ · Sản phẩm',
   'Scan a {expected}': 'Quét {expected}',
+  'Cargo was removed from this job to return to storage.': 'Hàng đã được gỡ khỏi công việc để trả về kho.',
+  'Cargo was removed from this job and quarantined.': 'Hàng đã được gỡ khỏi công việc và cách ly.',
+  'Cargo was removed from this job manually.': 'Hàng đã được gỡ khỏi công việc thủ công.',
+  'Cargo was transferred to a rescue robot.': 'Hàng đã được chuyển sang robot cứu hộ.',
+  'Payload recovery requested.': 'Đã yêu cầu cứu hộ hàng.',
+  'Robot went offline.': 'Robot bị mất kết nối.',
+  'Paused by operator.': 'Đã tạm dừng bởi nhân viên vận hành.',
+  'Cargo removed from job to return to storage.': 'Đã gỡ hàng khỏi công việc để trả về kho.',
+  'Cargo removed from job and quarantined.': 'Đã gỡ hàng khỏi công việc để cách ly.',
 };

@@ -34,6 +34,7 @@ import {
   formatHistoryDateHeader,
   formatJobClockTime,
   formatJobDuration,
+  formatJobFailureReason,
   formatPlaceDisplayName,
   humanizeProblemCode,
   isTerminalJobStatus,
@@ -202,14 +203,17 @@ export function JobOverviewCard({
             </View>
           ) : null}
 
-          {job.status === 'FAILED' && (job.failureMessage || job.failureCode) ? (
-            <View style={styles.cancelNotice}>
-              <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
-              <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
-                {job.failureMessage || humanizeProblemCode(job.failureCode)}
-              </Text>
-            </View>
-          ) : null}
+          {job.status === 'FAILED' ? (() => {
+            const failureText = formatJobFailureReason(job.failureCode, job.failureMessage);
+            return failureText ? (
+              <View style={styles.cancelNotice}>
+                <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
+                <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
+                  {failureText}
+                </Text>
+              </View>
+            ) : null;
+          })() : null}
         </View>
       ) : (
         <>

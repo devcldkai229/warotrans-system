@@ -37,6 +37,7 @@ import {
   extractJobCancelReason,
   formatHistoryDateHeader,
   formatJobClockTime,
+  formatJobFailureReason,
   formatPlaceDisplayName,
   humanizeProblemCode,
   isStopStateInFlight,
@@ -363,7 +364,7 @@ export function JobDetailScreen() {
   };
 
   const handleIssueSubmit = async (input: IssueSubmitInput) => {
-    const description = input.notes.trim() || `Staff reported ${input.category} on job ${job.jobNo}`;
+    const description = input.notes.trim() || humanizeProblemCode(input.category);
     const targetContainerId = input.containerId ?? activeContainerId;
     const stepIdForIssue = targetContainerId === activeContainerId ? job.activeStepId : undefined;
     const outcome = await submitIssueAndOptionalPause({
@@ -570,7 +571,7 @@ export function JobDetailScreen() {
                 </View>
               ) : job.status === 'PAUSED' ? (
                 <Text variant="body" color={colors.textSecondary}>
-                  {job.failureMessage || humanizeProblemCode(job.failureCode) || t('Execution paused by system or workflow policy.')}
+                  {formatJobFailureReason(job.failureCode, job.failureMessage) || t('Execution paused by system or workflow policy.')}
                 </Text>
               ) : null}
               {pauseNotice ? (
