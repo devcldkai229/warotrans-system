@@ -662,6 +662,8 @@ export const vi: Record<string, string> = {
   'Scan Container ({done}/{total})': 'Quét container ({done}/{total})',
   'Container code…': 'Mã container…',
   'Started {time} · Locked to you': 'Bắt đầu {time} · Đang giữ bởi bạn',
+  'Select issues': 'Chọn vấn đề',
+  'Describe the issue…': 'Mô tả vấn đề…',
   'Extend': 'Gia hạn',
   'Extending…': 'Đang gia hạn…',
   '1 other container remaining onboard': 'Còn 1 container khác trên xe',

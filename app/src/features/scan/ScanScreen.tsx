@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, XCircle } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { Scanner } from '../../shared/scan/Scanner';
@@ -105,68 +106,153 @@ function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOp
 /** Quality inspection: the result goes to the job's INSPECTION_CONFIRM step; a failure needs a reason. */
 export function InspectionSheet({ task, container, onClose, onDone }: { task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDone: () => void }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const [result, setResult] = useState<'PASSED' | 'FAILED' | null>(null);
   const [note, setNote] = useState('');
   const [defects, setDefects] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const needsCustomNote = defects.includes('OTHER');
+  const inspectionProblems = problemsFor('INSPECTION');
+
   const submit = async () => {
     if (!result || pending) return;
-    if (result === 'FAILED' && !defects.length) { setError(t('Choose what is wrong with the container.')); return; }
-    if (result === 'FAILED' && !note.trim()) { setError(t('Say what is wrong with the container.')); return; }
-    setPending(true); setError(null);
+    if (result === 'FAILED' && !defects.length) {
+      setError(t('Choose what is wrong with the container.'));
+      return;
+    }
+    if (result === 'FAILED' && needsCustomNote && !note.trim()) {
+      setError(t('Say what is wrong with the container.'));
+      return;
+    }
+    setPending(true);
+    setError(null);
     try {
       const scanned = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(container.barcode) ? null : container.barcode;
-      await confirmInspection(task.stepId, result, note, scanned, container.id, defects);
+      const effectiveNote = result === 'FAILED'
+        ? (needsCustomNote
+          ? note.trim()
+          : defects
+            .map((code) => inspectionProblems.find((problem) => problem.code === code)?.label ?? code)
+            .join(', '))
+        : null;
+      await confirmInspection(
+        task.stepId,
+        result,
+        effectiveNote,
+        scanned,
+        container.id,
+        result === 'FAILED' ? defects : [],
+      );
       triggerHaptic('success');
       toast.success(result === 'PASSED' ? t('{code} passed inspection.', { code: container.barcode }) : t('{code} failed inspection.', { code: container.barcode }));
       onDone();
-    } catch (failure) { setError(getUserErrorMessage(failure, 'The inspection could not be saved.')); }
-    finally { setPending(false); }
+    } catch (failure) {
+      setError(getUserErrorMessage(failure, 'The inspection could not be saved.'));
+    } finally {
+      setPending(false);
+    }
   };
-  return <BottomSheet onClose={onClose} accessibilityLabel="Inspection" autoHeight>
-    <ScrollView style={styles.inspectScroll} contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-      <Text variant="title">Inspection</Text>
-      <Text variant="caption" color="textSecondary">{container.barcode} · {task.jobNo}</Text>
-      <View style={styles.choiceRow}>
-        <Pressable style={[styles.choice, result === 'PASSED' && styles.choicePass]} onPress={() => setResult('PASSED')} accessibilityRole="radio" accessibilityState={{ checked: result === 'PASSED' }}>
-          <CheckCircle2 size={26} color={result === 'PASSED' ? '#ffffff' : colors.success} />
-          <Text variant="bodyMedium" fontWeight="700" color={result === 'PASSED' ? '#ffffff' : colors.textPrimary}>Passed</Text>
-        </Pressable>
-        <Pressable style={[styles.choice, result === 'FAILED' && styles.choiceFail]} onPress={() => setResult('FAILED')} accessibilityRole="radio" accessibilityState={{ checked: result === 'FAILED' }}>
-          <XCircle size={26} color={result === 'FAILED' ? '#ffffff' : colors.danger} />
-          <Text variant="bodyMedium" fontWeight="700" color={result === 'FAILED' ? '#ffffff' : colors.textPrimary}>Failed</Text>
-        </Pressable>
+
+  const canSubmit = Boolean(result)
+    && !pending
+    && (result === 'PASSED' || (defects.length > 0 && (!needsCustomNote || Boolean(note.trim()))));
+
+  return (
+    <BottomSheet onClose={onClose} accessibilityLabel="Inspection" autoHeight>
+      <ScrollView style={styles.inspectScroll} contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+        <View style={{ gap: 2 }}>
+          <Text variant="title">Inspection</Text>
+          <Text variant="caption" color="textSecondary" style={styles.inspectCode}>
+            {container.barcode} · {task.jobNo}
+          </Text>
+        </View>
+
+        <View style={styles.choiceRow}>
+          <Pressable
+            style={[styles.choice, result === 'PASSED' && styles.choicePass]}
+            onPress={() => {
+              setResult('PASSED');
+              setError(null);
+            }}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: result === 'PASSED' }}
+          >
+            <CheckCircle2 size={24} color={result === 'PASSED' ? colors.successText : colors.success} />
+            <Text variant="bodyMedium" fontWeight="700" color={result === 'PASSED' ? 'successText' : 'textPrimary'}>
+              Passed
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.choice, result === 'FAILED' && styles.choiceFail]}
+            onPress={() => {
+              setResult('FAILED');
+              setError(null);
+            }}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: result === 'FAILED' }}
+          >
+            <XCircle size={24} color={result === 'FAILED' ? colors.dangerText : colors.danger} />
+            <Text variant="bodyMedium" fontWeight="700" color={result === 'FAILED' ? 'dangerText' : 'textPrimary'}>
+              Failed
+            </Text>
+          </Pressable>
+        </View>
+
+        {result === 'FAILED' ? (
+          <View style={styles.defectSection}>
+            <Text variant="label" color="textSecondary">Select issues</Text>
+            <ProblemCodeChips
+              problems={inspectionProblems}
+              selected={defects}
+              onChange={(next) => {
+                setDefects(next);
+                if (error) setError(null);
+              }}
+              multiple
+              tone="danger"
+              disabled={pending}
+            />
+            {needsCustomNote ? (
+              <TextInput
+                style={styles.note}
+                value={note}
+                onChangeText={(text) => {
+                  setNote(text);
+                  if (error) setError(null);
+                }}
+                multiline
+                placeholder={t('Describe the issue…')}
+                placeholderTextColor={colors.textMuted}
+                accessibilityLabel="Inspection note"
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </ScrollView>
+      <View style={[styles.inspectFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        {error ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{error}</Text> : null}
+        <Button title="Save Inspection" size="lg" fullWidth loading={pending} disabled={!canSubmit} onPress={() => { void submit(); }} />
       </View>
-      <Text variant="caption" color="textSecondary">This result is for this container only. The job goes on once every container on the robot has one.</Text>
-      {result === 'FAILED' ? <>
-        <Text variant="bodyMedium" fontWeight="700">What is wrong? (one or more)</Text>
-        <ProblemCodeChips problems={problemsFor('INSPECTION')} selected={defects} onChange={setDefects} multiple disabled={pending} />
-        <Text variant="caption" color="textSecondary">The container leaves the job and is held at the inspection point.</Text>
-      </> : null}
-      <TextInput style={styles.note} value={note} onChangeText={setNote} multiline placeholder={t(result === 'FAILED' ? 'What is wrong (required)' : 'Note (optional)')}
-        placeholderTextColor={colors.textMuted} accessibilityLabel="Inspection note" />
-    </ScrollView>
-    <View style={styles.inspectFooter}>
-      {error ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{error}</Text> : null}
-      <Button title="Save Inspection" fullWidth loading={pending} disabled={!result || pending} onPress={() => { void submit(); }} />
-    </View>
-  </BottomSheet>;
+    </BottomSheet>
+  );
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#0b0d12' },
   resolving: { position: 'absolute', alignSelf: 'center', top: '45%', flexDirection: 'row', gap: 10, padding: 14, borderRadius: 14, backgroundColor: 'rgba(15,23,42,0.85)', zIndex: 20 },
-  sheet: { paddingHorizontal: 20, paddingBottom: 28, gap: 12 },
+  sheet: { paddingHorizontal: 20, paddingBottom: 16, gap: 14 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headIcon: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
   detailActionRow: { flexDirection: 'row', alignItems: 'center' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  inspectCode: { fontVariant: ['tabular-nums'] },
   choiceRow: { flexDirection: 'row', gap: 10 },
-  choice: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 18, borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
-  choicePass: { backgroundColor: colors.success, borderColor: colors.success },
-  choiceFail: { backgroundColor: colors.danger, borderColor: colors.danger },
+  choice: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
+  choicePass: { backgroundColor: colors.successBg, borderColor: colors.success },
+  choiceFail: { backgroundColor: colors.dangerBg, borderColor: colors.danger },
+  defectSection: { gap: 10 },
   inspectScroll: { flexGrow: 0, flexShrink: 1 },
-  inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 10 },
-  note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surface },
+  inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surfaceSubtle },
 });

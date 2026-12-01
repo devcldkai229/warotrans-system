@@ -107,6 +107,8 @@ test('i18n translates exact strings, parameterized templates, and mixed JSX prim
   assert.equal(t('Started {time} · Locked to you', { time: '13:14' }), 'Bắt đầu 13:14 · Đang giữ bởi bạn');
   assert.equal(t('Workflow Tasks'), 'Tác vụ quy trình');
   assert.equal(t('{done} of {total} tasks done', { done: 3, total: 3 }), 'Đã xong 3/3 tác vụ');
+  assert.equal(t('Select issues'), 'Chọn vấn đề');
+  assert.equal(t('Describe the issue…'), 'Mô tả vấn đề…');
 
   // Mixed JSX primitive array children via translateNode()
   assert.equal(
