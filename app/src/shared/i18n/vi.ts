@@ -2638,4 +2638,5 @@ export const vi: Record<string, string> = {
   'Paused by operator.': 'Đã tạm dừng bởi nhân viên vận hành.',
   'Cargo removed from job to return to storage.': 'Đã gỡ hàng khỏi công việc để trả về kho.',
   'Cargo removed from job and quarantined.': 'Đã gỡ hàng khỏi công việc để cách ly.',
+  'Choose from Library': 'Chọn từ thư viện',
 };

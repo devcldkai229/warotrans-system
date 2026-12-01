@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { StyleSheet, View } from 'react-native';
-import { Camera, Image as ImageIcon, Plus } from 'lucide-react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Camera, Image as ImageIcon, Plus, X } from 'lucide-react-native';
 import { getUserErrorMessage, uploadIssuePhoto } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -9,6 +10,7 @@ import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { IssueReportResponse } from '../../shared/types/contracts';
 import { Button, Text } from '../../shared/ui';
+import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { AuthorizedEvidencePhoto } from './AuthorizedEvidencePhoto';
 import {
@@ -41,16 +43,17 @@ export function IssuePhotoSection({
   onUploaded,
   onRefreshIssue,
 }: IssuePhotoSectionProps) {
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const [pendingPhoto, setPendingPhoto] = useState<PendingIssuePhoto | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [pickerExpanded, setPickerExpanded] = useState(false);
+  const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
 
   useEffect(() => {
     setPendingPhoto(null);
     setPhotoError(null);
-    setPickerExpanded(false);
+    setSourceSheetOpen(false);
   }, [issue.id]);
 
   const photoItems = (issue.evidence ?? []).filter(
@@ -152,16 +155,94 @@ export function IssuePhotoSection({
 
   const hasExistingContent = photoItems.length > 0 || Boolean(pendingPhoto) || Boolean(photoError) || photoBusy;
 
-  if (compact && !hasExistingContent && canAttachPhoto && !pickerExpanded) {
+  const renderCompactTrigger = () => (
+    <Pressable
+      onPress={() => {
+        triggerHaptic('tap');
+        setSourceSheetOpen(true);
+      }}
+      disabled={photoBusy}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={t('Add Photo')}
+      style={({ pressed }) => [styles.compactTriggerPill, pressed && { opacity: 0.72 }]}
+    >
+      <Plus size={14} color={colors.textSecondary} strokeWidth={2.2} />
+      <Text variant="caption" fontWeight="600" color="textSecondary">
+        Add Photo
+      </Text>
+    </Pressable>
+  );
+
+  const renderSourceSheet = () =>
+    sourceSheetOpen ? (
+      <BottomSheet
+        autoHeight
+        onClose={() => {
+          if (!photoBusy) setSourceSheetOpen(false);
+        }}
+        accessibilityLabel="Add photo"
+      >
+        <View style={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+          <View style={styles.sheetHeader}>
+            <Text variant="headline" style={{ flex: 1 }}>
+              Add Photo
+            </Text>
+            <Pressable
+              onPress={() => setSourceSheetOpen(false)}
+              disabled={photoBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={({ pressed }) => [styles.sheetCloseBtn, pressed && { opacity: 0.7 }]}
+            >
+              <X size={18} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+
+          <View style={styles.sourceGroup}>
+            <Pressable
+              onPress={() => {
+                setSourceSheetOpen(false);
+                void handlePickPhoto('camera');
+              }}
+              disabled={photoBusy}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.sourceRow, pressed && styles.sourceRowPressed]}
+            >
+              <Camera size={18} color={colors.textPrimary} />
+              <Text variant="bodyMedium" fontWeight="500" color="textPrimary">
+                Take Photo
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setSourceSheetOpen(false);
+                void handlePickPhoto('library');
+              }}
+              disabled={photoBusy}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.sourceRow,
+                styles.sourceRowBorder,
+                pressed && styles.sourceRowPressed,
+              ]}
+            >
+              <ImageIcon size={18} color={colors.textPrimary} />
+              <Text variant="bodyMedium" fontWeight="500" color="textPrimary">
+                Choose from Library
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </BottomSheet>
+    ) : null;
+
+  if (compact && !hasExistingContent && canAttachPhoto) {
     return (
-      <Button
-        title="Add Photo"
-        icon={Plus}
-        variant="ghost"
-        size="sm"
-        onPress={() => setPickerExpanded(true)}
-        style={styles.compactTrigger}
-      />
+      <>
+        {renderCompactTrigger()}
+        {renderSourceSheet()}
+      </>
     );
   }
 
@@ -205,7 +286,7 @@ export function IssuePhotoSection({
           />
           <Button
             title="Discard Photo"
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={photoBusy}
             onPress={() => {
@@ -215,12 +296,12 @@ export function IssuePhotoSection({
             style={styles.flexBtn}
           />
         </View>
-      ) : canAttachPhoto && (!compact || pickerExpanded || photoItems.length === 0) ? (
+      ) : canAttachPhoto && !compact ? (
         <View style={styles.actionRow}>
           <Button
             title="Take Photo"
             icon={Camera}
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={photoBusy}
             onPress={() => {
@@ -231,7 +312,7 @@ export function IssuePhotoSection({
           <Button
             title="Choose Photo"
             icon={ImageIcon}
-            variant="outline"
+            variant="secondary"
             size="sm"
             disabled={photoBusy}
             onPress={() => {
@@ -241,15 +322,10 @@ export function IssuePhotoSection({
           />
         </View>
       ) : canAttachPhoto ? (
-        <Button
-          title="Add Photo"
-          icon={Plus}
-          variant="ghost"
-          size="sm"
-          onPress={() => setPickerExpanded(true)}
-          style={styles.compactTrigger}
-        />
+        renderCompactTrigger()
       ) : null}
+
+      {renderSourceSheet()}
     </View>
   );
 }
@@ -266,8 +342,54 @@ const createStyles = (colors: ThemeColors) =>
       paddingTop: 6,
       borderTopWidth: 0,
     },
-    compactTrigger: {
+    compactTriggerPill: {
       alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      minHeight: 36,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceSubtle,
+    },
+    sheetBody: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      gap: 14,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    sheetCloseBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: radii.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceSubtle,
+    },
+    sourceGroup: {
+      borderRadius: radii.lg,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    sourceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 52,
+      paddingHorizontal: 16,
+    },
+    sourceRowBorder: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+    },
+    sourceRowPressed: {
+      backgroundColor: colors.surfaceSubtle,
     },
     dangerBanner: {
       padding: 12,
