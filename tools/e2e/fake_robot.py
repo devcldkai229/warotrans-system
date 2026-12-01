@@ -56,6 +56,7 @@ class FakeRobot:
         self._lock = threading.Lock()
         self.pose = {"x": start_x, "y": start_y, "yaw": start_yaw}
         self.navigation_status = "IDLE"
+        self.motion_hold = False
         self.current_command_id: str | None = None
         self._active_cancel: threading.Event | None = None
         self._seen_commands: set[str] = set()
@@ -107,6 +108,12 @@ class FakeRobot:
                 threading.Thread(target=self._handle_navigate, args=(body,), daemon=True).start()
             elif cmd_type == "CANCEL":
                 self._handle_cancel(body)
+            elif cmd_type == "STOP":
+                self._handle_stop(body)
+            elif cmd_type == "RESUME":
+                self._handle_resume(body)
+            elif cmd_type == "LOCALIZE":
+                self._handle_localize(body)
         elif topic.endswith("/interaction_request"):
             threading.Thread(target=self._handle_interaction_request, args=(body,), daemon=True).start()
         elif topic.endswith("/interaction_result"):
@@ -189,6 +196,9 @@ class FakeRobot:
             if command_id in self._completed or command_id in self._seen_commands:
                 self._ack(command_id, True, "ALREADY_ACCEPTED")
                 return
+            if self.motion_hold:
+                self._ack(command_id, False, "MOTION_HELD")
+                return
             if self.current_command_id is not None:
                 self._ack(command_id, False, "BUSY")
                 return
@@ -243,6 +253,41 @@ class FakeRobot:
             self._active_cancel.set()
         self._ack(command_id, True, None)
 
+    def _handle_stop(self, body: dict) -> None:
+        command_id = body["commandId"]
+        mode = (body.get("payload") or {}).get("mode", "STOP")
+        with self._lock:
+            self.motion_hold = True
+            if self._active_cancel is not None:
+                self._active_cancel.set()
+        self._ack(command_id, True, None)
+        print(f"[fake_robot] STOP accepted {command_id[:8]}… mode={mode}", flush=True)
+        self._result(command_id, "SUCCEEDED")
+
+    def _handle_resume(self, body: dict) -> None:
+        command_id = body["commandId"]
+        with self._lock:
+            self.motion_hold = False
+        self._ack(command_id, True, None)
+        print(f"[fake_robot] RESUME accepted {command_id[:8]}…", flush=True)
+        self._result(command_id, "SUCCEEDED")
+
+    def _handle_localize(self, body: dict) -> None:
+        command_id = body["commandId"]
+        payload = body.get("payload") or {}
+        try:
+            x = float(payload["x"])
+            y = float(payload["y"])
+            yaw = float(payload.get("yaw", 0.0))
+        except (KeyError, TypeError, ValueError):
+            self._ack(command_id, False, "INVALID_PAYLOAD")
+            return
+        with self._lock:
+            self.pose = {"x": x, "y": y, "yaw": yaw}
+        self._ack(command_id, True, None)
+        print(f"[fake_robot] LOCALIZE accepted {command_id[:8]}… → ({x:.2f},{y:.2f})", flush=True)
+        self._result(command_id, "SUCCEEDED")
+
     def _heartbeat_loop(self) -> None:
         while True:
             self._hb_seq += 1
@@ -264,6 +309,7 @@ class FakeRobot:
             with self._lock:
                 pose = dict(self.pose)
                 nav = self.navigation_status
+                motion_hold = self.motion_hold
                 cmd = self.current_command_id
             self._tel_seq += 1
             self._publish(
@@ -282,6 +328,7 @@ class FakeRobot:
                     "localizationStatus": "LOCALIZED",
                     "linearVelocity": 0.2 if nav == "NAVIGATING" else 0.0,
                     "angularVelocity": 0.0,
+                    "motionHold": motion_hold,
                     "currentCommandId": cmd,
                     "errorCode": None,
                 },
