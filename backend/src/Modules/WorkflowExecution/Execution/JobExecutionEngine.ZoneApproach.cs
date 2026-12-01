@@ -381,9 +381,13 @@ public sealed partial class JobExecutionEngine
                 // sides decide the same way and exactly one of them gives way.
                 // The Jobs' start times: set once, the same whichever of the two decides first (the MOVE steps' own
                 // times were still being written while the other one looked, and both gave way).
+                // Only while neither is sent: once its NAVIGATE is out it is on its way in, whichever Job started first (sim
+                // 2026-12-01 S2: Jobs queued by the dispatcher start before their MOVEs go out, so the older Job's MOVE went
+                // second and drove into the bay the other robot was already entering).
                 var mine = job.StartedAt ?? DateTimeOffset.MaxValue;
                 var theirs = other.JobStartedAt ?? DateTimeOffset.MaxValue;
-                if (mine < theirs || (mine == theirs && robot.Id.CompareTo(theirRobot ?? Guid.Empty) < 0))
+                var theirsSent = other.OutputValues.ContainsKey(RobotCommandIdKey);
+                if (!theirsSent && (mine < theirs || (mine == theirs && robot.Id.CompareTo(theirRobot ?? Guid.Empty) < 0)))
                 {
                     continue;
                 }

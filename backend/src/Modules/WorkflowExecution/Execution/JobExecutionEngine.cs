@@ -2177,7 +2177,7 @@ public sealed partial class JobExecutionEngine(
     /// A robot with work and the idle robot it waits for, both this still: the breaker parts them (RobotCare's make-way,
     /// every 2 s, has had a few tries).
     /// </summary>
-    public const double IdleBlockerStillSeconds = 6.0;
+    public const double IdleBlockerStillSeconds = 4.0;
 
     /// <summary>How long a robot that backed off waits at the retreat point before it drives to its goal again.</summary>
     public const double DeadlockHoldSeconds = 4; // was 8
@@ -2356,11 +2356,14 @@ public sealed partial class JobExecutionEngine(
         var trappedBy = new Dictionary<Guid, Guid>();
         foreach (var r in snapshot.Robots)
         {
+            // The owner has no Job MOVE out (idle, or on its own way to park / out of the way and stuck there too: sim S2
+            // took 33 s to be seen while only an idle robot with no grant counted).
             if (trafficOptions?.Value.ZonesOnlyRequested == true
                 && r.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None
-                && r.BlockingOwner is Guid owner && byId.TryGetValue(owner, out var o)
-                && o.Phase == WaroTrans.Fleet.Traffic.TrafficRobotPhase.Idle && o.Authority is null
+                && r.BlockingOwner is Guid owner && byId.ContainsKey(owner)
                 && StillForSeconds(r.RobotId, now) >= IdleBlockerStillSeconds && StillForSeconds(owner, now) >= IdleBlockerStillSeconds
+                && await OpenMoveAsync(owner, cancellationToken) is null
+                && await OpenMoveAsync(r.RobotId, cancellationToken) is not null
                 && stuck.Add(r.RobotId))
             {
                 trappedBy[r.RobotId] = owner;
@@ -2427,6 +2430,22 @@ public sealed partial class JobExecutionEngine(
                         }
                     }
 
+                    // The idle robot stands on the goal itself (left in the bay after its own Job): the robot with work starts
+                    // its MOVE over, which sends it to that goal's queue point; the idle robot then leaves (RobotCare).
+                    if (trappedBy.ContainsKey(working.RobotId) && working.Target is { } goalId
+                        && await IdleOnGoalAsync(idleId, goalId, cancellationToken)
+                        && await RestartMoveAsync(working.JobId, working.StepId, working.RobotId, "an idle robot stands on its goal", cancellationToken))
+                    {
+                        lock (DeadlockSince)
+                        {
+                            LastRetreat[working.RobotId] = now;
+                            DeadlockSince.Remove(robotId);
+                        }
+
+                        retreats++;
+                        continue;
+                    }
+
                     // Zones: the idle robot gives way first (another free parking / queue point, a way clear of the
                     // other robot's zones); the robot with work backs off only when there is none (sim V030 K6).
                     if (await RerouteIdleRobotAsync(idleId, working, cancellationToken))
@@ -2465,6 +2484,14 @@ public sealed partial class JobExecutionEngine(
                     {
                         parted = await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, held.StepId,
                             held.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true);
+                    }
+
+                    if (!parted)
+                    {
+                        // No free place for either: holding there only waits out RetreatMaxHoldSeconds (sim 2026-12-01 H3,
+                        // 82 s, then it drove on and they parted). It drives on now; a new lock is broken as a pair.
+                        await EndRetreatHoldAsync(held.JobId, held.StepId, working.RobotId, cancellationToken);
+                        continue;
                     }
 
                     if (parted)
@@ -2910,6 +2937,100 @@ public sealed partial class JobExecutionEngine(
     private static bool IsRetreatHold(IReadOnlyDictionary<string, JsonElement> outputs) =>
         outputs.ContainsKey(RetreatFromStepKey) && !outputs.ContainsKey(RobotCommandIdKey)
         && !outputs.ContainsKey(RetreatToKey) && !outputs.ContainsKey(RetreatToPoseKey) && !outputs.ContainsKey(StepBackKey);
+
+    /// <summary>The idle robot stands on (within <see cref="IdleOnGoalMeters"/> of) the endpoint.</summary>
+    private async Task<bool> IdleOnGoalAsync(Guid idleId, Guid goalId, CancellationToken cancellationToken)
+    {
+        var idle = await fleet.GetRobotAsync(idleId, cancellationToken);
+        var goal = await navigation.GetEndpointPoseAsync(goalId, cancellationToken);
+        return idle is not null && goal is not null
+               && Math.Sqrt(Math.Pow(idle.PoseX - goal.X, 2) + Math.Pow(idle.PoseY - goal.Y, 2)) <= IdleOnGoalMeters;
+    }
+
+    private const double IdleOnGoalMeters = 0.6;
+
+    /// <summary>
+    /// Cancels the robot's NAVIGATE and lets its MOVE start over at the next wake: the area / goal checks run again, so a
+    /// goal another robot stands on sends it to that goal's queue point. For a robot waiting at the mouth of a bay an idle
+    /// robot was left in (sim 2026-12-01 S2: that only happened once its NAVIGATE timed out as blocked, 50 s later).
+    /// </summary>
+    private async Task<bool> RestartMoveAsync(Guid jobId, Guid stepId, Guid robotId, string why, CancellationToken cancellationToken)
+    {
+        await AreaGate.WaitAsync(cancellationToken);
+        try
+        {
+            var job = await LoadJobAsync(jobId, cancellationToken);
+            var (task, step) = OrderedSteps(job).First(x => x.Step.Id == stepId);
+            if (job.Status != JobStatus.RUNNING || step.Status != JobStepStatus.EXECUTING
+                || !step.OutputValues.TryGetValue(RobotCommandIdKey, out var oldEl) || oldEl.ValueKind != JsonValueKind.String)
+            {
+                return false;
+            }
+
+            var old = oldEl.GetGuid();
+            var superseded = SupersededCommandIds(step.OutputValues);
+            superseded.Add(old);
+            var now = DateTimeOffset.UtcNow;
+            step.OutputValues = new Dictionary<string, JsonElement>
+            {
+                [SupersededCommandIdsKey] = JsonSerializer.SerializeToElement(superseded),
+                [AreaWaitSinceKey] = JsonSerializer.SerializeToElement(now),
+                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1)),
+                ["waitingFor"] = JsonSerializer.SerializeToElement($"starting over ({why})")
+            };
+            SetStepStatus(job, task, step, Key(step), JobStepStatus.WAITING, now);
+            await SaveAndPublishAsync(cancellationToken);
+            await fleet.CancelNavigationAsync(robotId, old, cancellationToken);
+            logger.LogWarning("Deadlock: job {JobNo} starts its MOVE over ({Why})", job.JobNo, why);
+            return true;
+        }
+        finally
+        {
+            AreaGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Ends the hold of a MOVE that backed off: it drives on to its own goal at the next wake (traffic still decides what it
+    /// may enter). For a hold that only blocks the robot it waits for, with no free place for either to back off to.
+    /// </summary>
+    private async Task<bool> EndRetreatHoldAsync(Guid jobId, Guid stepId, Guid waitingRobotId, CancellationToken cancellationToken)
+    {
+        await AreaGate.WaitAsync(cancellationToken);
+        try
+        {
+            var job = await LoadJobAsync(jobId, cancellationToken);
+            var (_, step) = OrderedSteps(job).First(x => x.Step.Id == stepId);
+            if (job.Status != JobStatus.RUNNING || step.Status != JobStepStatus.WAITING || !IsRetreatHold(step.OutputValues))
+            {
+                return false;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var outputs = new Dictionary<string, JsonElement>(step.OutputValues);
+            outputs.Remove(RetreatFromStepKey);
+            outputs.Remove(RetreatFromRobotKey);
+            // Kept (as now): the wake loop wakes a waiting MOVE only while it carries it.
+            outputs[AreaWaitSinceKey] = JsonSerializer.SerializeToElement(now);
+            if (outputs.TryGetValue(AreaQueueZoneKey, out var zone) && zone.ValueKind == JsonValueKind.String
+                && zone.GetString() == DeadlockRetreatZone)
+            {
+                outputs.Remove(AreaQueueZoneKey);
+            }
+
+            outputs[WaitUntilKey] = JsonSerializer.SerializeToElement(now);
+            outputs["waitingFor"] = JsonSerializer.SerializeToElement("driving on (nowhere to back off to)");
+            step.OutputValues = outputs;
+            await SaveAndPublishAsync(cancellationToken);
+            logger.LogWarning("Deadlock: job {JobNo} stops holding for robot {Robot} (it stood in its way, no free place to back off to); it drives on",
+                job.JobNo, waitingRobotId);
+            return true;
+        }
+        finally
+        {
+            AreaGate.Release();
+        }
+    }
 
     /// <summary>The robot's MOVE that holds after backing off (RUNNING Job), as an <see cref="OpenMove"/>; null when none.</summary>
     private async Task<OpenMove?> HeldMoveAsync(Guid robotId, CancellationToken cancellationToken)

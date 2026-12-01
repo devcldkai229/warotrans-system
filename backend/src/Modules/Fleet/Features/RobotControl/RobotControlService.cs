@@ -558,7 +558,7 @@ public sealed partial class RobotControlService(
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
         if (robot.CurrentCommandId is not null)
         {
-            throw new ConflictException($"Robot {robot.Code} is running a command; cancel or stop it first.", "robot_busy");
+            throw new ConflictException($"Robot {robot.Code} is running a command ({robot.CurrentCommandId}); cancel or stop it first.", "robot_busy");
         }
 
         var pose = await navigation.GetEndpointPoseAsync(endpointId, cancellationToken)
@@ -675,9 +675,20 @@ public sealed partial class RobotControlService(
 
     internal Task<Robot> LoadRobotAsync(Guid robotId, CancellationToken cancellationToken) => LoadAsync(robotId, cancellationToken);
 
-    private async Task<Robot> LoadAsync(Guid robotId, CancellationToken cancellationToken) =>
-        await db.Robots.FirstOrDefaultAsync(r => r.Id == robotId, cancellationToken)
-        ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
+    private async Task<Robot> LoadAsync(Guid robotId, CancellationToken cancellationToken)
+    {
+        var robot = await db.Robots.FirstOrDefaultAsync(r => r.Id == robotId, cancellationToken)
+                    ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
+        // Already tracked by this scope (a retry loop: payload recovery LOCALIZE after STOP), EF hands back the values of
+        // the first read: the robot kept "running" the command it had let go of seconds before, every LOCALIZE answered
+        // robot_busy for the whole retry window (sim PR2 2026-12-01). Unchanged entities are read again.
+        if (db.Entry(robot).State == EntityState.Unchanged)
+        {
+            await db.Entry(robot).ReloadAsync(cancellationToken);
+        }
+
+        return robot;
+    }
 
     private bool UserHas(string permission) =>
         RolePermissionMatrix.UserHas(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal(), permission);
