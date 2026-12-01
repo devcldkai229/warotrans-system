@@ -172,6 +172,44 @@ public sealed partial class JobExecutionEngine
     }
 
     /// <summary>
+    /// "Zones" traffic: whether the robot standing at (x, y), at any heading, would still touch a zone the other robot
+    /// waits for. Such a place frees nothing (lab 2026-12-01 H2: RBT-001 "backed off to EP-QUEUE-A" three times while it
+    /// stood there 7 cm off the point, its body over the edge of LANE-DOWN, the only way out of ROOM-B for the other robot).
+    /// Other traffic models, or no bundle: never.
+    /// </summary>
+    private async Task<Func<double, double, bool>> InTheWaitedZoneAsync(
+        WaroTrans.Fleet.Contracts.RobotSnapshot robot, Guid winnerId, CancellationToken cancellationToken)
+    {
+        var dir = trafficOptions?.Value.SemanticMapDirectory?.Trim();
+        if (trafficOptions?.Value.ZonesOnlyRequested != true || segmentedTraffic is null
+            || string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+        {
+            return (_, _) => false;
+        }
+
+        var policy = WaroTrans.Fleet.Traffic.SemanticReservation.TryLoadFromDirectory(dir, robot.CurrentMapVersionId, "");
+        if (policy is null || policy.TrafficZones.IsDefaultOrEmpty)
+        {
+            return (_, _) => false;
+        }
+
+        var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
+        var waited = snapshot.Waits
+            .Where(w => w.RobotId == winnerId && w.ResourceId.StartsWith("zone:", StringComparison.Ordinal))
+            .Select(w => w.ResourceId["zone:".Length..])
+            .ToHashSet(StringComparer.Ordinal);
+        if (waited.Count == 0)
+        {
+            return (_, _) => false;
+        }
+
+        var (halfLength, halfWidth, offset) = trafficOptions.Value.FootprintOf(robot.Code);
+        var radius = Math.Sqrt(Math.Pow(halfLength + Math.Abs(offset), 2) + halfWidth * halfWidth)
+                     + WaroTrans.Fleet.Traffic.SemanticReservation.StandingZoneMarginMeters;
+        return (x, y) => WaroTrans.Fleet.Traffic.SemanticReservation.BodyZoneCodes(policy, x, y, radius).Overlaps(waited);
+    }
+
+    /// <summary>
     /// "Zones" traffic: whether a robot backing off can get to (x, y) without driving through a zone the other robot
     /// holds, on the bundle's static costmap (A*). Other traffic models, or no bundle: always true.
     /// </summary>

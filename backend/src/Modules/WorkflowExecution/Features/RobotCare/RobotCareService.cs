@@ -1044,6 +1044,33 @@ public sealed class RobotCareService(
             }
         }
 
+        // "Zones" model: the waiting robot waits for a whole zone (a bay). A spot still inside it frees nothing (lab
+        // 2026-12-01 H2: idle RBT-002 "made way" to free floor 0.3 m away inside ROOM-B, three times, while RBT-001 waited
+        // for ROOM-B at QUEUE-A). The cells of every zone the waiter is queued on are avoided too.
+        var waitedZones = snapshot.Waits
+            .Where(w => w.RobotId == waiterId && w.ResourceId.StartsWith("zone:", StringComparison.Ordinal))
+            .Select(w => w.ResourceId["zone:".Length..])
+            .ToHashSet(StringComparer.Ordinal);
+        if (waitedZones.Count > 0 && !policy.TrafficZones.IsDefaultOrEmpty)
+        {
+            var cell = policy.EffectiveCellSize;
+            foreach (var zone in policy.TrafficZones.Where(z => waitedZones.Contains(z.Code)))
+            {
+                var (x0, x1) = (zone.Ring.Min(p => p.X), zone.Ring.Max(p => p.X));
+                var (y0, y1) = (zone.Ring.Min(p => p.Y), zone.Ring.Max(p => p.Y));
+                for (var ix = (int)Math.Floor(x0 / cell); ix <= (int)Math.Ceiling(x1 / cell); ix++)
+                {
+                    for (var iy = (int)Math.Floor(y0 / cell); iy <= (int)Math.Ceiling(y1 / cell); iy++)
+                    {
+                        if (WaroTrans.Fleet.Traffic.TrafficZones.ZoneAt(policy.TrafficZones, (ix + 0.5) * cell, (iy + 0.5) * cell)?.Code == zone.Code)
+                        {
+                            avoid.Add(WaroTrans.Fleet.Traffic.SemanticReservation.CellId(ix, iy));
+                        }
+                    }
+                }
+            }
+        }
+
         return Task.FromResult(WaroTrans.Fleet.Traffic.YieldSpots.Find(
             policy, grid, blocker.PoseX, blocker.PoseY, avoid, positions, margin,
             maxRadius: Execution.JobExecutionEngine.GoalYieldSpotMaxMeters));

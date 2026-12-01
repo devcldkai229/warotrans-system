@@ -411,7 +411,23 @@ public sealed partial class RobotControlService(
         db.MaintenanceRecords.Add(record);
         // The session has its MAINTENANCE ticket: repair actions are logged on it until the robot returns to service.
         if (tickets is not null) await tickets.OpenForMaintenanceAsync(robot, record, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 5)
+            {
+                // Telemetry wrote the robot row meanwhile (as in CompleteMaintenanceAsync): read it again, apply again.
+                await db.Entry(robot).ReloadAsync(cancellationToken);
+                robot.Status = RobotStatus.MAINTENANCE;
+                robot.MaintenanceReason = record.Reason;
+                robot.MaintenanceSince = now;
+                robot.UpdatedAt = now;
+            }
+        }
 
         await audit.RecordAsync(
             new AuditEntry("robot.maintenance_started", "ROBOT", robotId,
@@ -475,13 +491,26 @@ public sealed partial class RobotControlService(
         }
 
         var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robotId, cancellationToken);
-        robot.Status = !robot.IsOnline
-            ? RobotStatus.OFFLINE
-            : (hasAssignedJob ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE);
-        robot.MaintenanceReason = null;
-        robot.MaintenanceSince = null;
-        robot.UpdatedAt = now;
-        await db.SaveChangesAsync(cancellationToken);
+        for (var attempt = 1; ; attempt++)
+        {
+            robot.Status = !robot.IsOnline
+                ? RobotStatus.OFFLINE
+                : (hasAssignedJob ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE);
+            robot.MaintenanceReason = null;
+            robot.MaintenanceSince = null;
+            robot.UpdatedAt = now;
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 5)
+            {
+                // Telemetry (1-2 Hz) wrote the robot row while the tickets were closed (lab 2026-12-01: 500 on every
+                // try). Read the robot again and apply the return to service on top; the maintenance record is kept.
+                await db.Entry(robot).ReloadAsync(cancellationToken);
+            }
+        }
 
         await audit.RecordAsync(
             new AuditEntry("robot.maintenance_completed", "ROBOT", robotId,
