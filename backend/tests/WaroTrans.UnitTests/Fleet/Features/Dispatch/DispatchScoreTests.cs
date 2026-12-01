@@ -152,6 +152,25 @@ public sealed class DispatchScoreTests
         Assert.True(store.IsVerified(Ready()));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void The_pose_check_runs_only_when_turned_on(bool enabled, bool required)
+    {
+        var store = new LocalizationVerificationStore(new FakeTimeProvider(),
+            Options.Create(new TrafficOptions { Mode = TrafficCoordinatorMode.Semantic }),
+            Options.Create(new LocalizationCheckOptions { Enabled = enabled }));
+        Assert.Equal(required, store.Required);
+        Assert.Equal(!required, store.IsVerified(Ready()));
+        Assert.Equal(required ? LocalizationChecks.Verifying : LocalizationChecks.NotRequired, store.CheckOf(Ready(), checking: false));
+    }
+
+    [Fact]
+    public void The_pose_check_is_off_unless_configured()
+    {
+        Assert.False(new LocalizationCheckOptions().Enabled);
+    }
+
     [Fact]
     public void A_pose_is_checked_once_per_boot_and_again_after_the_robot_restarts()
     {

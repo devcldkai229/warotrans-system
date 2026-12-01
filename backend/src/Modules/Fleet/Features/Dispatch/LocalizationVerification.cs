@@ -24,6 +24,13 @@ public sealed class LocalizationCheckOptions
 {
     public const string SectionName = "Fleet:LocalizationCheck";
 
+    /// <summary>
+    /// Off by default (2026-12-01): the check also asked robots that never restarted (only the Host did) to confirm their
+    /// pose, and a scan match that failed (a mirrored place, a lane) kept a robot from work until a person localized it.
+    /// A robot that restarts reports NOT_LOCALIZED until it is localized, so dispatch already waits for that.
+    /// </summary>
+    public bool Enabled { get; set; }
+
     public int PollSeconds { get; set; } = 3;
 
     /// <summary>After a check that found nothing sure, wait this long before the robot checks again by itself.</summary>
@@ -54,7 +61,8 @@ public sealed record LocalizationCheckView(
 /// the map (AUTO_LOCALIZE, sent here without turning on the spot), or a person localized it. Kept in memory on purpose:
 /// a Host restart asks again.
 /// </summary>
-public sealed class LocalizationVerificationStore(TimeProvider clock, IOptions<TrafficOptions>? traffic = null)
+public sealed class LocalizationVerificationStore(
+    TimeProvider clock, IOptions<TrafficOptions>? traffic = null, IOptions<LocalizationCheckOptions>? check = null)
 {
     private sealed record Entry(
         Guid? BootId,
@@ -69,8 +77,11 @@ public sealed class LocalizationVerificationStore(TimeProvider clock, IOptions<T
 
     public DateTimeOffset HostStartedAt { get; } = clock.GetUtcNow();
 
-    /// <summary>Only semantic traffic trusts reported poses for its grants; other modes do not check.</summary>
-    public bool Required => traffic?.Value.Mode == TrafficCoordinatorMode.Semantic;
+    /// <summary>
+    /// Only semantic traffic trusts reported poses for its grants, and only with Fleet:LocalizationCheck:Enabled (a store
+    /// built without options, as in tests, checks).
+    /// </summary>
+    public bool Required => (check?.Value.Enabled ?? true) && traffic?.Value.Mode == TrafficCoordinatorMode.Semantic;
 
     /// <summary>The entry of the robot's current boot (a new boot id starts over).</summary>
     private Entry Current(Robot robot)

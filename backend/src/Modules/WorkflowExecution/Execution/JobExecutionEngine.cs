@@ -2173,6 +2173,12 @@ public sealed partial class JobExecutionEngine(
     /// <summary>A robot in a wait-for cycle that has stood still this long is parted at once (no further wait).</summary>
     public const double CycleStillSeconds = 1.0;
 
+    /// <summary>
+    /// A robot with work and the idle robot it waits for, both this still: the breaker parts them (RobotCare's make-way,
+    /// every 2 s, has had a few tries).
+    /// </summary>
+    public const double IdleBlockerStillSeconds = 6.0;
+
     /// <summary>How long a robot that backed off waits at the retreat point before it drives to its goal again.</summary>
     public const double DeadlockHoldSeconds = 4; // was 8
 
@@ -2342,6 +2348,26 @@ public sealed partial class JobExecutionEngine(
                     blockedRobot, inFront);
             }
         }
+
+        // A robot with work waits for an idle robot (no grant, no NAVIGATE) and both stand still: the idle one was left
+        // in a dead-end bay and the waiting one stands across its only way out, so RobotCare finds no place to send it
+        // (sim 2026-12-01 S2: idle R2 in OUTBOUND, R1 waiting at its mouth in NORTH for 120 s). RobotCare tries first
+        // (every 2 s); after IdleBlockerStillSeconds the breaker takes it: the idle robot elsewhere, else the other backs off.
+        var trappedBy = new Dictionary<Guid, Guid>();
+        foreach (var r in snapshot.Robots)
+        {
+            if (trafficOptions?.Value.ZonesOnlyRequested == true
+                && r.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None
+                && r.BlockingOwner is Guid owner && byId.TryGetValue(owner, out var o)
+                && o.Phase == WaroTrans.Fleet.Traffic.TrafficRobotPhase.Idle && o.Authority is null
+                && StillForSeconds(r.RobotId, now) >= IdleBlockerStillSeconds && StillForSeconds(owner, now) >= IdleBlockerStillSeconds
+                && stuck.Add(r.RobotId))
+            {
+                trappedBy[r.RobotId] = owner;
+                logger.LogInformation("Deadlock: robot {Robot} waits for idle robot {Other}, both still {Seconds:F0} s",
+                    r.RobotId, owner, StillForSeconds(r.RobotId, now));
+            }
+        }
         List<Guid> due;
         lock (DeadlockSince)
         {
@@ -2358,7 +2384,7 @@ public sealed partial class JobExecutionEngine(
             // Decide at once when it is certain (lab 2026-11-30): a robot physically blocked has already stood still long
             // enough; one in a wait-for cycle (or refused with DEADLOCK_RISK) that stands still is not going to get free
             // by itself. Otherwise (still rolling up to the edge of its grant) the short wait.
-            due = stuck.Where(r => physical.ContainsKey(r)
+            due = stuck.Where(r => physical.ContainsKey(r) || trappedBy.ContainsKey(r)
                                    || (now - DeadlockSince[r]).TotalSeconds >= DeadlockAfterSeconds
                                    || (StillSince.TryGetValue(r, out var st) && (now - st.Since).TotalSeconds >= CycleStillSeconds))
                 .ToList();
@@ -2369,6 +2395,7 @@ public sealed partial class JobExecutionEngine(
         foreach (var robotId in due)
         {
             var partner = (physical.TryGetValue(robotId, out var ahead) ? ahead : (Guid?)null)
+                          ?? (trappedBy.TryGetValue(robotId, out var idleOwner) ? idleOwner : (Guid?)null)
                           ?? snapshot.Robots.FirstOrDefault(o => o.RobotId != robotId && o.BlockingOwner == robotId)?.RobotId
                           ?? snapshot.Robots.FirstOrDefault(o => o.RobotId != robotId
                                                                  && o.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None)?.RobotId;
@@ -2387,7 +2414,8 @@ public sealed partial class JobExecutionEngine(
                 var working = (mine ?? theirs)!.Value;
                 // An idle robot parked right in front of a robot with work (physically blocked) is moved too.
                 var movable = (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(idleId)
-                              || (physical.ContainsKey(working.RobotId) && await IsFreeIdleRobotAsync(idleId, cancellationToken));
+                              || ((physical.ContainsKey(working.RobotId) || trappedBy.ContainsKey(working.RobotId))
+                                  && await IsFreeIdleRobotAsync(idleId, cancellationToken));
                 if (movable && !(working.Retreating && RetreatStillFresh(working.RobotId, now)))
                 {
                     lock (DeadlockSince)
