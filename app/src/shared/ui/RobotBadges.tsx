@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { Battery, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning } from 'lucide-react-native';
 import { formatBattery } from '../formatBattery';
 import { useTheme, useThemeColors } from '../theme/ThemeContext';
@@ -50,7 +50,7 @@ export function BatteryIndicator({ percent, charging = false, size = 'sm', bar =
   </View>;
 }
 
-/** Quiet recessed online/offline pill without neon glow. */
+/** Clean bare live LED indicator for robot connectivity. */
 export function OnlineBadge({ online, label }: { online: boolean; label?: string }) {
   const { colors, isDark } = useTheme();
   return (
@@ -59,12 +59,6 @@ export function OnlineBadge({ online, label }: { online: boolean; label?: string
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 999,
-        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.05)',
-        borderWidth: StyleSheet.hairlineWidth,
-        borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(18, 19, 23, 0.08)',
       }}
     >
       <View

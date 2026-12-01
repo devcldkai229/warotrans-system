@@ -343,7 +343,7 @@ export function HandoverStopCard({
         {stop.beganAt ? (
           <>
             <Text variant="caption" color="successText" style={styles.tabularNums}>
-              {t('Handover Started: {time} · Ownership locked until completion', {
+              {t('Started {time} · Locked to you', {
                 time: startedClock ?? '—',
               })}
             </Text>

@@ -660,6 +660,8 @@ export const vi: Record<string, string> = {
   'Returning': 'Đang về bãi',
   'Confirm Handover ({done}/{total})': 'Xác nhận bàn giao ({done}/{total})',
   'Scan Container ({done}/{total})': 'Quét container ({done}/{total})',
+  'Container code…': 'Mã container…',
+  'Started {time} · Locked to you': 'Bắt đầu {time} · Đang giữ bởi bạn',
   'Extend': 'Gia hạn',
   'Extending…': 'Đang gia hạn…',
   '1 other container remaining onboard': 'Còn 1 container khác trên xe',
