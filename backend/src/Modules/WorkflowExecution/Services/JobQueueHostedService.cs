@@ -26,12 +26,20 @@ public sealed class JobQueueHostedService(
                 try
                 {
                     await using var scope = scopeFactory.CreateAsyncScope();
+                    var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     await scope.ServiceProvider.GetRequiredService<JobQueueProcessor>().TickAsync(stoppingToken).ConfigureAwait(false);
+                    var dispatch = System.Diagnostics.Stopwatch.GetElapsedTime(t0);
                     var care = scope.ServiceProvider.GetRequiredService<Features.RobotCare.RobotCareService>();
                     await care.RunNextMaintenanceAsync(stoppingToken).ConfigureAwait(false);
                     await care.ReturnIdleRobotsAsync(stoppingToken).ConfigureAwait(false);
                     await care.YieldIdleBlockersAsync(stoppingToken).ConfigureAwait(false);
-                    // The deadlock breaker runs on its own 1 s tick (DeadlockBreakerHostedService).
+                    var total = System.Diagnostics.Stopwatch.GetElapsedTime(t0);
+                    // The deadlock breaker (0.5 s tick) waits for this gate: a long tick delays it.
+                    if (total.TotalMilliseconds > 500)
+                    {
+                        logger.LogWarning("Job queue tick took {Ms:F0} ms (dispatch {Dispatch:F0} ms, robot care {Care:F0} ms)",
+                            total.TotalMilliseconds, dispatch.TotalMilliseconds, (total - dispatch).TotalMilliseconds);
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

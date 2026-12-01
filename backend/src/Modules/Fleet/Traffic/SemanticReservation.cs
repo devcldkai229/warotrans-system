@@ -325,7 +325,8 @@ public static class SemanticReservation
         Func<string, bool>? canTake = null,
         ICollection<string>? blocked = null,
         IReadOnlySet<string>? alreadyGranted = null,
-        Func<string, bool>? passable = null)
+        Func<string, bool>? passable = null,
+        Func<string, double, double, double, bool>? passClear = null)
     {
         // Pass-by (sim V029 2026-11-29): a stop slot a parked robot holds may be brushed by the margin of a robot driving
         // past it, never entered by its body. It is not taken (no zone id, none of its cells), only the passing body's
@@ -333,8 +334,15 @@ public static class SemanticReservation
         // between the two. Without it a robot turning out of QUEUE-B waited for good beside a robot parked at PARKING-A.
         var passBy = new HashSet<string>(StringComparer.Ordinal);
         WindowPath? pathRef = null;
+        // Its bare body may also enter the slot where it stays clear of the robots standing in it (passClear: a disc of
+        // the turning radius at the sample, SlotPassClearance from their padded bodies). Sim PR2 2026-12-01: turning from
+        // EAST-N up to QI the body clipped PARKING-A's corner by 0.1 m, 0.24 m from the failed robot parked there, and
+        // waited for good (a failed robot never leaves).
+        bool BareIntrudes(string code, int sample) =>
+            pathRef is not null && pathRef.BareBodyZones(sample).Contains(code)
+            && !(passClear is not null && pathRef.Point(sample) is var (px, py) && passClear(code, px, py, policy.FootprintRadiusMeters));
         bool Passes(string code, int sample) =>
-            passable is not null && passable(code) && pathRef is not null && !pathRef.BareBodyZones(sample).Contains(code);
+            passable is not null && passable(code) && pathRef is not null && !BareIntrudes(code, sample);
         // Zones its current grant already gives it are not "asked for": no request distance, no cap. Dropping one ahead
         // because the plan moved (pose from a 1 Hz heartbeat, up to 0.4 m stale) handed it to the other robot while this
         // one was already driving in (sim V029 2026-11-29: a nose 15 cm into LANE-DOWN that the other robot then held).
@@ -391,7 +399,7 @@ public static class SemanticReservation
         {
             var need = path.BodyZones(i);
             // A slot passed by: only while the body stays out of it.
-            if (need.Any(c => passBy.Contains(c) && path.BareBodyZones(i).Contains(c)))
+            if (need.Any(c => passBy.Contains(c) && BareIntrudes(c, i)))
             {
                 break;
             }
@@ -444,7 +452,7 @@ public static class SemanticReservation
                     j++;
                     var nj = path.BodyZones(j);
                     if (!Takeable(nj.Where(c => !tentative.Contains(c)).ToList(), j)
-                        || nj.Any(c => passBy.Contains(c) && path.BareBodyZones(j).Contains(c)))
+                        || nj.Any(c => passBy.Contains(c) && BareIntrudes(c, j)))
                     {
                         stop = false;
                         tentative.Clear();
@@ -827,6 +835,9 @@ public static class SemanticReservation
         }
 
         /// <summary>The zones the bare body (no margin) touches at sample i, swept where it turns.</summary>
+        /// <summary>The turning centre at sample i.</summary>
+        public (double X, double Y) Point(int i) => _pts[i];
+
         public HashSet<string> BareBodyZones(int i)
         {
             var (x, y) = _pts[i];

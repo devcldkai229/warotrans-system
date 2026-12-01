@@ -2174,10 +2174,16 @@ public sealed partial class JobExecutionEngine(
     public const double CycleStillSeconds = 1.0;
 
     /// <summary>
+    /// A MOVE waiting for an area, a queue point, a retreat hold or a step back looks again after this long (the wake loop
+    /// runs at the same pace). Was 1 s with a 2 s wake loop: a robot noticed a freed bay 1-3 s late (2026-12-01).
+    /// </summary>
+    public const double WaitRecheckSeconds = 0.5;
+
+    /// <summary>
     /// A robot with work and the idle robot it waits for, both this still: the breaker parts them (RobotCare's make-way,
     /// every 2 s, has had a few tries).
     /// </summary>
-    public const double IdleBlockerStillSeconds = 4.0;
+    public const double IdleBlockerStillSeconds = 3.0;
 
     /// <summary>How long a robot that backed off waits at the retreat point before it drives to its goal again.</summary>
     public const double DeadlockHoldSeconds = 4; // was 8
@@ -2975,7 +2981,7 @@ public sealed partial class JobExecutionEngine(
             {
                 [SupersededCommandIdsKey] = JsonSerializer.SerializeToElement(superseded),
                 [AreaWaitSinceKey] = JsonSerializer.SerializeToElement(now),
-                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1)),
+                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds)),
                 ["waitingFor"] = JsonSerializer.SerializeToElement($"starting over ({why})")
             };
             SetStepStatus(job, task, step, Key(step), JobStepStatus.WAITING, now);
@@ -3189,7 +3195,7 @@ public sealed partial class JobExecutionEngine(
                 [AreaQueueZoneKey] = JsonSerializer.SerializeToElement(DeadlockRetreatZone),
                 [RetreatFromStepKey] = JsonSerializer.SerializeToElement(winnerStepId), // Guid.Empty: an idle robot
                 [RetreatFromRobotKey] = JsonSerializer.SerializeToElement(winnerId),
-                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1)),
+                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds)),
                 ["waitingFor"] = JsonSerializer.SerializeToElement($"area_queue:{DeadlockRetreatZone} (backing off to {pose.Code})")
             };
             if (spot is { } at)
@@ -3231,7 +3237,7 @@ public sealed partial class JobExecutionEngine(
         outputs.Remove(RetryWaitSinceKey); // waiting for the area is not a transient refusal: its clock starts over
         outputs[AreaWaitSinceKey] = JsonSerializer.SerializeToElement(since);
         outputs[AreaQueueZoneKey] = JsonSerializer.SerializeToElement(zone);
-        outputs[WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(zone == DeadlockRetreatZone ? DeadlockHoldSeconds : 1));
+        outputs[WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(zone == DeadlockRetreatZone ? DeadlockHoldSeconds : WaitRecheckSeconds));
         outputs["waitingFor"] = JsonSerializer.SerializeToElement($"area_queue:{zone} ({busy})");
         return outputs;
     }
@@ -3319,7 +3325,7 @@ public sealed partial class JobExecutionEngine(
         step.OutputValues = new Dictionary<string, JsonElement>(step.OutputValues)
         {
             [RetryWaitSinceKey] = JsonSerializer.SerializeToElement(since),
-            [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1))
+            [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds))
         };
         SetStepStatus(job, task, step, stepKey, JobStepStatus.WAITING, now);
         await SaveAndPublishAsync(cancellationToken);
@@ -3414,7 +3420,7 @@ public sealed partial class JobExecutionEngine(
             step.OutputValues = new Dictionary<string, JsonElement>(step.OutputValues)
             {
                 [PositioningWaitSinceKey] = JsonSerializer.SerializeToElement(since),
-                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1)),
+                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds)),
                 ["waitingFor"] = JsonSerializer.SerializeToElement(positioning.WaitingFor)
             };
             SetStepStatus(job, task, step, stepKey, JobStepStatus.WAITING, now);

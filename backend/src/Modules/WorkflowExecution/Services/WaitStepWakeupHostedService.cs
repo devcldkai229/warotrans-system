@@ -10,6 +10,12 @@ public sealed class WaitStepWakeupHostedService(
     IServiceScopeFactory scopeFactory,
     ILogger<WaitStepWakeupHostedService> logger) : BackgroundService
 {
+    /// <summary>
+    /// Also wakes MOVEs waiting for an area / queue point / retreat hold (<see cref="JobExecutionEngine.WaitRecheckSeconds"/>):
+    /// at 2 s a robot noticed a freed bay 1-3 s late (2026-12-01).
+    /// </summary>
+    public static readonly TimeSpan Interval = TimeSpan.FromSeconds(JobExecutionEngine.WaitRecheckSeconds);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -18,10 +24,17 @@ public sealed class WaitStepWakeupHostedService(
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var engine = scope.ServiceProvider.GetRequiredService<JobExecutionEngine>();
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var n = await engine.WakeDueWaitStepsAsync(stoppingToken).ConfigureAwait(false);
+                var took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
                 if (n > 0)
                 {
-                    logger.LogInformation("Woke {Count} WAIT step(s)", n);
+                    logger.LogDebug("Woke {Count} WAIT step(s) in {Ms:F0} ms", n, took.TotalMilliseconds);
+                }
+
+                if (took.TotalMilliseconds > 300)
+                {
+                    logger.LogWarning("Wait wake-up scan took {Ms:F0} ms ({Count} woken)", took.TotalMilliseconds, n);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -35,7 +48,7 @@ public sealed class WaitStepWakeupHostedService(
 
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken).ConfigureAwait(false);
+                await Task.Delay(Interval, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

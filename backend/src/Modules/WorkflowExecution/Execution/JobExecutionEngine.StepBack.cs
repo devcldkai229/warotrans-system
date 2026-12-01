@@ -268,7 +268,7 @@ public sealed partial class JobExecutionEngine
                 [StepBackTurnKey] = JsonSerializer.SerializeToElement(
                     maneuver?.TurnRadians ?? StepBackTurn(robot.PoseX, robot.PoseY, robot.PoseYaw, winner.PoseX, winner.PoseY)),
                 [StepBackThenKey] = JsonSerializer.SerializeToElement(maneuver?.ThenBackMeters ?? 0.0),
-                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1)),
+                [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds)),
                 ["waitingFor"] = JsonSerializer.SerializeToElement($"area_queue:{DeadlockRetreatZone} (stepping back from {winner.Code})")
             };
             SetStepStatus(job, task, step, Key(step), JobStepStatus.WAITING, now);
@@ -300,7 +300,7 @@ public sealed partial class JobExecutionEngine
         var outputs = new Dictionary<string, JsonElement>(step.OutputValues);
         bool Wait(string why)
         {
-            outputs[WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1));
+            outputs[WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds));
             outputs["waitingFor"] = JsonSerializer.SerializeToElement($"area_queue:{DeadlockRetreatZone} ({why})");
             step.OutputValues = outputs;
             SetStepStatus(job, task, step, stepKey, JobStepStatus.WAITING, now);

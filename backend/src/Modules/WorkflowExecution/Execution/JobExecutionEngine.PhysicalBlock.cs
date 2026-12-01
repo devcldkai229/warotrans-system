@@ -20,7 +20,7 @@ public sealed partial class JobExecutionEngine
     /// Sooner when the case is plain (lab 2026-11-30, "decide faster"): both robots stand still and the other one is this
     /// close (centre to centre; the stand-off stops a robot about 0.3 m short of the other, 0.6-0.7 m centre to centre).
     /// </summary>
-    public const double PhysicalBlockCloseSeconds = 2.5;
+    public const double PhysicalBlockCloseSeconds = 2.0;
 
     /// <summary>Centre distance of the plain case, see <see cref="PhysicalBlockCloseSeconds"/>.</summary>
     public const double PhysicalBlockCloseMeters = 0.80;

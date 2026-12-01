@@ -277,7 +277,8 @@ public sealed class TrafficState
             // The same test as when the window moves: the window ends before a zone another robot holds, and the robot
             // is queued on that zone (or flagged DEADLOCK_RISK) below, once the grant is decided.
             resources = WithStandOff(robot, WithoutCreep(robot, SemanticReservation.ZoneWindow(policy, request.Poses, request.Poses[0].Yaw,
-                    code => CanTakeZone(robot, code, request.Priority), initialBlocked, passable: code => PassableSlot(robot, code)),
+                    code => CanTakeZone(robot, code, request.Priority), initialBlocked, passable: code => PassableSlot(robot, code),
+                    passClear: (code, x, y, r) => ClearOfSlotHolders(robot, code, x, y, r)),
                 previous, request.Poses[0]), request.Poses);
             var route = SemanticReservation.ZoneRoute(policy, request.Poses);
             if (!robot.ZoneRoute.SequenceEqual(route))
@@ -688,7 +689,7 @@ public sealed class TrafficState
             .ToHashSet(StringComparer.Ordinal);
         var window = WithoutCreep(robot, SemanticReservation.ZoneWindow(
             PolicyFor(robot), poses, heading, code => CanTakeZone(robot, code, request.Priority), blocked, granted,
-            code => PassableSlot(robot, code)), current, null);
+            code => PassableSlot(robot, code), (code, x, y, r) => ClearOfSlotHolders(robot, code, x, y, r)), current, null);
         window = WithStandOff(robot, window, poses);
         // A zone is held while the robot is in it: one its body has left (and not ahead in the window) goes now.
         ReleaseSemanticOccupancyOutside(robot, window);
@@ -995,6 +996,63 @@ public sealed class TrafficState
 
         var others = holders.Where(h => h != robot.RobotId).ToList();
         return others.Count > 0 && others.All(StandsStill);
+    }
+
+    /// <summary>How far a body passing through a slot stays from the padded body of a robot standing in it.</summary>
+    public const double SlotPassClearanceMeters = 0.10;
+
+    /// <summary>
+    /// A disc of radius <paramref name="radius"/> at (x, y) (the passing body at any heading) stays
+    /// <see cref="SlotPassClearanceMeters"/> clear of every other robot standing in the slot, each by its real rectangle
+    /// (+ localization margin) at its last heading, or its turning disc when the heading is unknown.
+    /// </summary>
+    private bool ClearOfSlotHolders(RobotRuntime robot, string code, double x, double y, double radius)
+    {
+        if (TrafficZones.Find(_semantic!.TrafficZones, code) is not { Kind: TrafficZoneKind.Slot } slot
+            || !_holders.TryGetValue(slot.ResourceId, out var holders))
+        {
+            return false;
+        }
+
+        var margin = Math.Max(0, _options.LocalizationMarginMeters);
+        foreach (var id in holders)
+        {
+            if (id == robot.RobotId)
+            {
+                continue;
+            }
+
+            if (!_robots.TryGetValue(id, out var other) || other.X is not double ox || other.Y is not double oy || !other.LocalizationOk)
+            {
+                return false;
+            }
+
+            var op = PolicyFor(other);
+            var yaw = other.YawAt is { } ya && Math.Abs(ya.X - ox) <= 0.10 && Math.Abs(ya.Y - oy) <= 0.10 ? ya.Yaw
+                : other.HeadingAt is { } h && Math.Abs(h.X - ox) <= 0.10 && Math.Abs(h.Y - oy) <= 0.10 ? h.Yaw
+                : (double?)null;
+            double gap;
+            if (yaw is not double yw)
+            {
+                gap = Math.Sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy)) - op.FootprintRadiusMeters - margin;
+            }
+            else
+            {
+                var (cos, sin) = (Math.Cos(yw), Math.Sin(yw));
+                var (cx, cy) = (ox + op.FootprintCenterOffset * cos, oy + op.FootprintCenterOffset * sin);
+                var (dx, dy) = (x - cx, y - cy);
+                var ex = Math.Max(Math.Abs(dx * cos + dy * sin) - (op.FootprintHalfLength + margin), 0);
+                var ey = Math.Max(Math.Abs(-dx * sin + dy * cos) - (op.FootprintHalfWidth + margin), 0);
+                gap = Math.Sqrt(ex * ex + ey * ey);
+            }
+
+            if (gap - radius < SlotPassClearanceMeters)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>"Zones" model: this robot may add the zone to its window now (it holds it, or it is free and nobody waits first).</summary>

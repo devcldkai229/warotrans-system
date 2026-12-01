@@ -492,7 +492,7 @@ public sealed partial class JobExecutionEngine
     {
         var outputs = new Dictionary<string, JsonElement>(current)
         {
-            [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(1)),
+            [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds)),
             ["waitingFor"] = JsonSerializer.SerializeToElement($"area_queue:{DeadlockRetreatZone} (waiting for {reason})")
         };
         outputs.Remove(AreaQueueLegKey);
