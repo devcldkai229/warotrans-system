@@ -574,6 +574,16 @@ public sealed partial class JobExecutionEngine
 
         CostGridHolder grid = new(trafficOptions?.Value.SemanticMapDirectory);
         var list = new List<RecoveryEndpointCandidate>();
+        // A failed robot set down right in front of another robot blocks it for good: it will not drive away (sim PR1
+        // 2026-12-01: carried to PARKING-A, 0.6 m in front of the robot that had backed off to PARKING-B, which then
+        // stood there until the end). Such places go last, still offered when nothing else is free.
+        var inFrontOfRobot = new HashSet<Guid>();
+        foreach (var e in endpoints)
+        {
+            if (forSource && others.Any(r => Math.Sqrt(Math.Pow(r.X - e.X, 2) + Math.Pow(r.Y - e.Y, 2)) <= FailedRobotClearanceMeters))
+                inFrontOfRobot.Add(e.Id);
+        }
+
         foreach (var e in endpoints)
         {
             var straight = Math.Sqrt(Math.Pow(e.X - origin.Item1, 2) + Math.Pow(e.Y - origin.Item2, 2));
@@ -593,6 +603,7 @@ public sealed partial class JobExecutionEngine
 
         return list
             .OrderBy(c => c.Unsuitable is null ? 0 : 1)
+            .ThenBy(c => inFrontOfRobot.Contains(c.EndpointId) ? 1 : 0)
             // The failed robot prefers a parking place, the second robot the recovery (queue) point.
             .ThenBy(c => forSource
                 ? (c.EndpointType == nameof(EndpointType.PARK) ? 0 : 1)
@@ -601,6 +612,9 @@ public sealed partial class JobExecutionEngine
             .ThenBy(c => c.Code, StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>A place for the failed robot this close to another robot comes last (it would stand in that robot's way).</summary>
+    private const double FailedRobotClearanceMeters = 1.0;
 
     /// <summary>The map's costmap, loaded once per call, for path lengths; nothing when no bundle is configured.</summary>
     private sealed class CostGridHolder(string? directory)
