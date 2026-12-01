@@ -601,9 +601,13 @@ public sealed partial class JobExecutionEngine
                 path is { } p ? Math.Round(p, 2) : null, unsuitable));
         }
 
+        // The failed robot is carried there by hand: a place it could not drive to (no_path) serves as well. Sim PR1
+        // 2026-12-01: the only place clear of the other robot (QUEUE-A) was "no_path" and came after PARKING-A, right in
+        // front of that robot, which then stood behind the failed one for good.
         return list
-            .OrderBy(c => c.Unsuitable is null ? 0 : 1)
+            .OrderBy(c => c.Unsuitable is null || (forSource && c.Unsuitable == "no_path") ? 0 : 1)
             .ThenBy(c => inFrontOfRobot.Contains(c.EndpointId) ? 1 : 0)
+            .ThenBy(c => c.Unsuitable is null ? 0 : 1)
             // The failed robot prefers a parking place, the second robot the recovery (queue) point.
             .ThenBy(c => forSource
                 ? (c.EndpointType == nameof(EndpointType.PARK) ? 0 : 1)

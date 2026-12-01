@@ -2185,6 +2185,12 @@ public sealed partial class JobExecutionEngine(
     /// </summary>
     public const double IdleBlockerStillSeconds = 3.0;
 
+    /// <summary>
+    /// Stood still this long behind a robot that cannot move (no Job MOVE, not free to be sent away): the robot with work
+    /// goes around it (longer than <see cref="IdleBlockerStillSeconds"/>: one waiting at a stop may still leave).
+    /// </summary>
+    public const double ImmovableBlockerSeconds = 6.0;
+
     /// <summary>How long a robot that backed off waits at the retreat point before it drives to its goal again.</summary>
     public const double DeadlockHoldSeconds = 4; // was 8
 
@@ -2507,6 +2513,37 @@ public sealed partial class JobExecutionEngine(
                         lock (DeadlockSince)
                         {
                             LastRetreat[heldBacker] = now;
+                            DeadlockSince.Remove(robotId);
+                        }
+
+                        retreats++;
+                    }
+                }
+                else if ((physical.ContainsKey(working.RobotId) || trappedBy.ContainsKey(working.RobotId)) && !working.Recovery
+                         && StillForSeconds(working.RobotId, now) >= ImmovableBlockerSeconds
+                         && await HeldMoveAsync(idleId, cancellationToken) is null)
+                {
+                    // The robot in the way will not move at all (a failed robot of a payload recovery, one held by a STOP,
+                    // one waiting for people at a stop): nothing parts them but going around it. Nav2's global costmap does
+                    // not see robots, so the same plan comes back: the robot with work backs off to a free queue / parking
+                    // point clear of it and drives on from there by another way (sim PR1 2026-12-01: the failed robot was
+                    // carried to PARKING-A, the other robot's way north from PARKING-B ran past it, it stood there for good).
+                    lock (DeadlockSince)
+                    {
+                        if (LastRetreat.TryGetValue(working.RobotId, out var lastBackOff)
+                            && (now - lastBackOff).TotalSeconds < DeadlockCooldownSeconds)
+                        {
+                            continue;
+                        }
+                    }
+
+                    if (await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, Guid.Empty, null,
+                            cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true))
+                    {
+                        logger.LogWarning("Deadlock: robot {Robot} goes around robot {Other}, which cannot move", working.RobotId, idleId);
+                        lock (DeadlockSince)
+                        {
+                            LastRetreat[working.RobotId] = now;
                             DeadlockSince.Remove(robotId);
                         }
 
