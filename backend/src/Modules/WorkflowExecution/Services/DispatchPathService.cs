@@ -40,8 +40,29 @@ public sealed class DispatchPathService(IOptions<TrafficOptions>? traffic = null
             return false;
         }
 
+        /// <summary>
+        /// Path lengths already measured, by start and goal on a <see cref="CacheStepMeters"/> grid: the map is fixed, so
+        /// the same robot place and pickup give the same way. Dispatch measured every robot to every queued pickup each
+        /// 2 s tick, up to 1.7 s per tick (sim 2026-12-01), while the deadlock breaker waited for the same engine gate.
+        /// </summary>
+        private readonly ConcurrentDictionary<(int, int, int, int), double?> _paths = new();
+
+        private const double CacheStepMeters = 0.05;
+        private const int CacheMaxEntries = 50_000;
+
         /// <summary>Length (m) of the way from (sx, sy) to (gx, gy); null when there is none.</summary>
         public double? PathMeters(double sx, double sy, double gx, double gy)
+        {
+            var key = ((int)Math.Round(sx / CacheStepMeters), (int)Math.Round(sy / CacheStepMeters),
+                (int)Math.Round(gx / CacheStepMeters), (int)Math.Round(gy / CacheStepMeters));
+            if (_paths.TryGetValue(key, out var known)) return known;
+            if (_paths.Count > CacheMaxEntries) _paths.Clear();
+            var meters = Measure(sx, sy, gx, gy);
+            _paths[key] = meters;
+            return meters;
+        }
+
+        private double? Measure(double sx, double sy, double gx, double gy)
         {
             var route = RouteCostEvaluator.Plan(Cost, sx, sy, gx, gy, StepAllowed, EscapeMeters);
             if (route.Found) return route.LengthMeters;
@@ -58,8 +79,21 @@ public sealed class DispatchPathService(IOptions<TrafficOptions>? traffic = null
     {
         var dir = traffic?.Value.SemanticMapDirectory?.Trim();
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return null;
-        return SemanticReservation.TryReadManifestMapVersionId(dir) == mapVersionId ? dir : null;
+        return ManifestMapVersionId(dir) == mapVersionId ? dir : null;
     }
+
+    /// <summary>The manifest's map version, read again only when the file changed (it was parsed on every dispatch call).</summary>
+    private static Guid? ManifestMapVersionId(string dir)
+    {
+        var path = Path.Combine(dir, "semantic_manifest.json");
+        var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        if (Manifests.TryGetValue(dir, out var known) && known.Stamp == stamp) return known.Id;
+        var id = SemanticReservation.TryReadManifestMapVersionId(dir);
+        Manifests[dir] = (stamp, id);
+        return id;
+    }
+
+    private static readonly ConcurrentDictionary<string, (DateTime Stamp, Guid? Id)> Manifests = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The way on the map from each robot to the pickup (null value: no way). Null: no bundle for this map, nothing measured.

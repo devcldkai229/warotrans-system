@@ -998,8 +998,12 @@ public sealed class TrafficState
         return others.Count > 0 && others.All(StandsStill);
     }
 
-    /// <summary>How far a body passing through a slot stays from the padded body of a robot standing in it.</summary>
-    public const double SlotPassClearanceMeters = 0.10;
+    /// <summary>
+    /// How far a body passing through a slot stays from the padded (+ localization margin) body of a robot standing in it:
+    /// 0.10 m from its real body, as the slot rule (parked body + 0.10 m inside its slot) kept it. 0.10 m beyond the
+    /// padding refused a turn 0.097 m clear (sim PR2 2026-12-01).
+    /// </summary>
+    public const double SlotPassClearanceMeters = 0.05;
 
     /// <summary>
     /// A disc of radius <paramref name="radius"/> at (x, y) (the passing body at any heading) stays
