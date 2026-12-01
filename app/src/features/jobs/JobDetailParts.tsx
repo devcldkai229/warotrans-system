@@ -370,8 +370,8 @@ export function JobStepsAccordion({
       <View style={styles.sectionHeader}>
         <Route size={18} color={colors.textSecondary} />
         <View style={{ flex: 1 }}>
-          <Text variant="headline">Workflow Steps</Text>
-          <Text variant="caption" color="textSecondary">{t('{done} of {total} stops done', { done, total: stops.length })}</Text>
+          <Text variant="headline">Workflow Tasks</Text>
+          <Text variant="caption" color="textSecondary">{t('{done} of {total} tasks done', { done, total: stops.length })}</Text>
         </View>
       </View>
       {stops.map((stop, index) => {

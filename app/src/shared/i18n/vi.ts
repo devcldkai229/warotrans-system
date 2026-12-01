@@ -1916,6 +1916,8 @@ export const vi: Record<string, string> = {
   "To unload here": "Dỡ hàng tại đây",
   "Workflow Steps": "Các bước quy trình",
   "{done} of {total} stops done": "Đã xong {done}/{total} điểm dừng",
+  'Workflow Tasks': 'Tác vụ quy trình',
+  '{done} of {total} tasks done': 'Đã xong {done}/{total} tác vụ',
   "{done}/{total} steps": "{done}/{total} bước",
   "Not started": "Chưa bắt đầu",
   "Waiting for staff": "Chờ nhân viên",
