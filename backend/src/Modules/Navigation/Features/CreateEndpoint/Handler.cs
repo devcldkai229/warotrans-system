@@ -69,9 +69,10 @@ public sealed class CreateEndpointHandler(
             EndpointType = Enum.Parse<EndpointType>(request.EndpointType, ignoreCase: true),
             X = request.X,
             Y = request.Y,
-            Yaw = request.Yaw,
+            // 2026-11-29 (operator): only parking, charger and queue points have a heading; the rest is position only.
+            Yaw = Endpoint.TypeHasHeading(Enum.Parse<EndpointType>(request.EndpointType, ignoreCase: true)) ? request.Yaw : 0,
             PositionTolerance = request.PositionTolerance,
-            YawTolerance = request.YawTolerance,
+            YawTolerance = Endpoint.TypeHasHeading(Enum.Parse<EndpointType>(request.EndpointType, ignoreCase: true)) ? request.YawTolerance : Math.PI,
             IsEnabled = request.IsEnabled ?? true,
             StorageLocationCode = EndpointStorage.Normalize(request.StorageLocationCode)
         };

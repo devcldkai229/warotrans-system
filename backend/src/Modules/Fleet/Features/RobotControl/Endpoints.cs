@@ -20,6 +20,9 @@ public sealed record LocalizeRobotRequest(Guid? EndpointId = null, double? X = n
 
 public sealed record AutoLocalizeRobotRequest(bool AllowSpin = false);
 
+/// <summary>Back straight off this far (m, 0.05-0.50), for two robots stopped too close together.</summary>
+public sealed record StepBackRobotRequest(double DistanceMeters = 0.30, string? Reason = null);
+
 /// <summary>Robot control endpoints: stop / resume (RB-03), manual lease (RB-04), maintenance (RB-08), power (RB-09).</summary>
 public static class RobotControlEndpoints
 {
@@ -41,6 +44,14 @@ public static class RobotControlEndpoints
             .RequireRobotScope()
             .Audited("robot.resume_requested", "ROBOT", "id")
             .WithName("ResumeRobot");
+
+        group.MapPost("/robots/{id:guid}/commands/step-back", async (Guid id, StepBackRobotRequest? request, RobotControlService control, CancellationToken ct) =>
+                Results.Accepted($"/api/fleet/robots/{id}", new { commandId = await control.StepBackAsync(id, request?.DistanceMeters ?? 0.30, request?.Reason, ct) }))
+            .RequirePermission(Permissions.RobotConfigure)
+            .RequireRobotScope()
+            .Audited("robot.step_back_requested", "ROBOT", "id")
+            .WithName("StepBackRobot")
+            .WithDescription("The robot backs straight off (default 0.30 m) inside a traffic grant, checking the floor behind it. For two robots stopped too close together.");
 
         group.MapGet("/robots/{id:guid}/stop-state", async (Guid id, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.GetStopStateAsync(id, ct)))

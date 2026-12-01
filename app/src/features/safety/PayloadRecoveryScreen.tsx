@@ -29,7 +29,6 @@ import {
   releaseJobRecovery,
   resolveRecoveryManually,
   unloadRecoveryCargo,
-  resumeRecoveryOnSameRobot,
   unassignRecoveryRobot,
   type MapVersionDetailDto,
 } from '../../shared/api';
@@ -298,7 +297,6 @@ export function PayloadRecoveryScreen() {
   const canUnassign = canOperate && isRecoveryActionAllowed(recovery, 'UNASSIGN');
   const canConfirm = canOperate && isRecoveryActionAllowed(recovery, 'CONFIRM');
   const canArmButton = canOperate && isRecoveryActionAllowed(recovery, 'ARM_BUTTON');
-  const canResumeSameRobot = canOperate && isRecoveryActionAllowed(recovery, 'RESUME_SAME_ROBOT');
   const canUnloadCargo = canOperate && isRecoveryActionAllowed(recovery, 'UNLOAD');
   const canResolveManually = canOperate && isRecoveryActionAllowed(recovery, 'RESOLVE_MANUALLY');
 
@@ -390,34 +388,6 @@ export function PayloadRecoveryScreen() {
       });
     } catch (failure) {
       setActionError(getUserErrorMessage(failure, 'Payload transfer confirmation failed. Refresh and try again.'));
-      void loadRecoveryData({ quiet: true });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleResumeSameRobot = async () => {
-    if (!recovery || !job || busy || !canResumeSameRobot) return;
-    triggerHaptic('tap');
-    setBusy('same_robot');
-    setActionError(null);
-    try {
-      const updatedJob = await resumeRecoveryOnSameRobot(
-        job.id,
-        recovery.id,
-        recovery.version,
-        note,
-      );
-      triggerHaptic('success');
-      setCompleted({
-        mode: 'same_robot',
-        job: updatedJob,
-        carrierCode: robotCodeFor(recovery.fromRobotId, 'Faulted Robot'),
-        endpointCode: '—',
-        count: recovery.containers.length,
-      });
-    } catch (failure) {
-      setActionError(getUserErrorMessage(failure, 'Could not resume the Job on the same robot. Refresh and try again.'));
       void loadRecoveryData({ quiet: true });
     } finally {
       setBusy(null);
@@ -1023,34 +993,6 @@ export function PayloadRecoveryScreen() {
                       />
                     </Card>
 
-                    {/* Alternate: Resume on same robot */}
-                    <Card padding="md" gap={10}>
-                      <Text variant="headline">Or Continue with Original Robot</Text>
-                      <Text variant="body" color="textSecondary">
-                        {t('If {robot} recovered and still holds all cargo, you can resume the Job on it instead of transferring.', {
-                          robot: faultedRobotCode,
-                        })}
-                      </Text>
-                      <TextField
-                        label="Recovery Note (Optional)"
-                        value={note}
-                        onChangeText={setNote}
-                        placeholder="Explain fault clearance or condition"
-                        maxLength={500}
-                        editable={!busy}
-                      />
-                      <Button
-                        title={t('Resume on {robot}', { robot: faultedRobotCode })}
-                        variant="outline"
-                        size="md"
-                        loading={busy === 'same_robot'}
-                        disabled={!!busy || !canResumeSameRobot}
-                        fullWidth
-                        onPress={() => {
-                          void handleResumeSameRobot();
-                        }}
-                      />
-                    </Card>
                   </>
                 ) : null}
 

@@ -168,9 +168,9 @@ public class EndpointTests
         Assert.Equal("WAYPOINT", response.EndpointType);
         Assert.Equal(12.5, response.X);
         Assert.Equal(3.25, response.Y);
-        Assert.Equal(1.57, response.Yaw);
+        Assert.Equal(0, response.Yaw); // endpoints have no heading (2026-11-29): a sent yaw is ignored
         Assert.Equal(0.1, response.PositionTolerance);
-        Assert.Equal(0.2, response.YawTolerance);
+        Assert.Equal(Math.PI, response.YawTolerance);
         Assert.True(response.IsEnabled);
 
         var saved = await dbContext.Endpoints.SingleAsync();
@@ -451,7 +451,7 @@ public class EndpointTests
         Assert.Equal("CHARGER", response.EndpointType);
         Assert.Equal(20, response.X);
         Assert.Equal(30, response.Y);
-        Assert.Equal(-1.0, response.Yaw);
+        Assert.Equal(-1.0, response.Yaw); // a type with a heading (parking / charger / queue) keeps it
         Assert.Equal(0.15, response.PositionTolerance);
         Assert.Equal(0.3, response.YawTolerance);
         Assert.False(response.IsEnabled);

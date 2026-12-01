@@ -115,6 +115,13 @@ public sealed class FleetModuleApi(
         return robots.Select(r => new IdleRobot(ToSnapshot(r), last.TryGetValue(r.Id, out var at) ? at : null)).ToList();
     }
 
+    public async Task<IReadOnlyList<RobotSnapshot>> GetRobotsOnMapAsync(Guid mapVersionId, CancellationToken cancellationToken = default) =>
+        (await db.Robots.AsNoTracking()
+            .Where(r => r.IsOnline && r.CurrentMapVersionId == mapVersionId)
+            .ToListAsync(cancellationToken))
+        .Select(ToSnapshot)
+        .ToList();
+
     public async Task<IReadOnlyList<RobotSnapshot>> GetDispatchCandidatesAsync(
         Guid mapVersionId,
         CancellationToken cancellationToken = default)
@@ -284,8 +291,57 @@ public sealed class FleetModuleApi(
         }
     }
 
+    public async Task<Guid?> LocalizeRobotAtEndpointAsync(Guid robotId, Guid endpointId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await robotControl.LocalizeAsync(robotId, endpointId, cancellationToken);
+        }
+        catch (AppException ex)
+        {
+            logger.LogWarning("LOCALIZE for robot {RobotId} not sent: {Code} {Message}", robotId, ex.Code, ex.Message);
+            return null;
+        }
+    }
+
     public Task<int> ClearOpenCommandsAsync(Guid robotId, Guid? keep, string reason, CancellationToken cancellationToken = default) =>
         robotControl.ClearOpenCommandsAsync(robotId, keep, reason, cancellationToken);
+
+    public async Task<Guid?> StepBackAndTurnAsync(
+        Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await robotControl.StepBackAsync(robotId, distanceMeters, reason, cancellationToken, allowWhileCommand: true, turnRadians);
+        }
+        catch (AppException ex)
+        {
+            logger.LogWarning("STEP_BACK for robot {RobotId} not sent: {Code} {Message}", robotId, ex.Code, ex.Message);
+            return null;
+        }
+    }
+
+    public async Task<Guid?> StepBackAsync(Guid robotId, double distanceMeters, string reason, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await robotControl.StepBackAsync(robotId, distanceMeters, reason, cancellationToken, allowWhileCommand: true);
+        }
+        catch (AppException ex)
+        {
+            logger.LogWarning("STEP_BACK for robot {RobotId} not sent: {Code} {Message}", robotId, ex.Code, ex.Message);
+            return null;
+        }
+    }
+
+    public async Task<(string Status, string? Outcome)?> GetCommandStatusAsync(Guid commandId, CancellationToken cancellationToken = default)
+    {
+        var c = await db.RobotCommands.AsNoTracking()
+            .Where(x => x.Id == commandId)
+            .Select(x => new { x.Status, x.Outcome })
+            .FirstOrDefaultAsync(cancellationToken);
+        return c is null ? null : (c.Status.ToString(), c.Outcome);
+    }
 
     public async Task<Guid?> ResumeRobotAsync(Guid robotId, CancellationToken cancellationToken = default)
     {

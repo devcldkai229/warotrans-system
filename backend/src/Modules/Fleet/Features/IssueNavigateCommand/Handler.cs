@@ -10,14 +10,20 @@ using WaroTrans.BuildingBlocks.IntegrationEvents;
 using WaroTrans.Fleet.IntegrationEvents;
 using WaroTrans.Fleet.Persistence;
 using WaroTrans.Fleet.Services;
+using WaroTrans.Navigation.Contracts;
+using WaroTrans.Navigation.Enums;
 
 namespace WaroTrans.Fleet.Features.IssueNavigateCommand;
 
 public sealed class IssueNavigateCommandHandler(
     FleetDbContext db,
     IMqttRobotCommandPublisher publisher,
-    IIntegrationEventPublisher events)
+    IIntegrationEventPublisher events,
+    INavigationModule? navigation = null)
 {
+    /// <summary>A goal this close to an endpoint is that endpoint (its type decides whether the heading counts).</summary>
+    private const double EndpointMatchMeters = 0.05;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -44,6 +50,39 @@ public sealed class IssueNavigateCommandHandler(
             }
         }
     }
+
+    /// <summary>
+    /// 2026-11-29 (operator): parking, charger and queue points have a heading the robot must stand on; shelves,
+    /// INBOUND, OUTBOUND and inspection only need the position. A goal that is no endpoint (a spot on free floor) has
+    /// no heading either. Null when the map cannot be read: the robot's own setting decides.
+    /// </summary>
+    private async Task<bool?> HeadingRequiredAsync(Guid mapVersionId, double x, double y, CancellationToken cancellationToken)
+    {
+        if (navigation is null || mapVersionId == Guid.Empty)
+        {
+            return null;
+        }
+
+        try
+        {
+            var endpoints = await navigation.GetEndpointsOnMapAsync(mapVersionId, cancellationToken);
+            var match = endpoints
+                .Select(e => (e, d: Math.Sqrt(Math.Pow(e.X - x, 2) + Math.Pow(e.Y - y, 2))))
+                .Where(p => p.d <= EndpointMatchMeters)
+                .OrderBy(p => p.d)
+                .Select(p => p.e)
+                .FirstOrDefault();
+            return match is not null && EndpointHasHeading(match.EndpointType);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Endpoint types the robot must arrive on with the endpoint's heading.</summary>
+    public static bool EndpointHasHeading(EndpointType type) =>
+        type is EndpointType.PARK or EndpointType.CHARGER or EndpointType.QUEUE;
 
     private async Task<IssueNavigateCommandResponse> IssueAsync(
         Guid robotId,
@@ -116,7 +155,8 @@ public sealed class IssueNavigateCommandHandler(
                 : null,
             Authority = request.Authority,
             TimeoutSeconds = request.TimeoutSeconds is > 0 ? request.TimeoutSeconds : null,
-            PositionTolerance = request.PositionTolerance is > 0 ? request.PositionTolerance : null
+            PositionTolerance = request.PositionTolerance is > 0 ? request.PositionTolerance : null,
+            HeadingRequired = request.HeadingRequired ?? await HeadingRequiredAsync(robot.CurrentMapVersionId, request.X, request.Y, cancellationToken)
         };
         var payloadJson = JsonSerializer.Serialize(posePayload, JsonOptions);
 

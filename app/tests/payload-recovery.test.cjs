@@ -127,9 +127,6 @@ test('recovery mutations send caseId/version, bind caller token, and validate sc
     if (url.endsWith('/transfer-confirm')) {
       return rawJob({ status: 'PAUSED' });
     }
-    if (url.endsWith('/resume-same-robot')) {
-      return rawJob({ status: 'RUNNING' });
-    }
     throw new Error(`unexpected ${url}`);
   });
 
@@ -147,8 +144,8 @@ test('recovery mutations send caseId/version, bind caller token, and validate sc
   );
   assert.equal(pausedAfterTransfer.status, 'PAUSED');
 
-  const resumed = await api.resumeRecoveryOnSameRobot('job-1', 'case-1', 2, '  Reset OK ');
-  assert.equal(resumed.status, 'RUNNING');
+  // One flow only (lab 2026-11-29): the failed robot never goes on by itself.
+  assert.equal(api.resumeRecoveryOnSameRobot, undefined);
 
   assert.deepEqual(calls, [
     { url: '/api/workflow-execution/jobs/job-1/recovery/claim', method: 'POST', body: { caseId: 'case-1', version: 1 }, token: 'staff-token' },
@@ -165,12 +162,6 @@ test('recovery mutations send caseId/version, bind caller token, and validate sc
         scans: [{ containerId: 'ctn-1', barcode: 'CTN-0001' }, { containerId: 'ctn-2', barcode: 'CTN-0002' }],
         note: 'Moved safely',
       },
-      token: 'staff-token',
-    },
-    {
-      url: '/api/workflow-execution/jobs/job-1/recovery/resume-same-robot',
-      method: 'POST',
-      body: { caseId: 'case-1', version: 2, note: 'Reset OK' },
       token: 'staff-token',
     },
   ]);

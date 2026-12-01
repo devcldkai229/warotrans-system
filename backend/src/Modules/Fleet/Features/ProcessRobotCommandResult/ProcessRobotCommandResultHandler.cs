@@ -135,7 +135,7 @@ public sealed class ProcessRobotCommandResultHandler(
 
         await db.SaveChangesAsync(cancellationToken);
 
-        if (command.Type == RobotCommandType.NAVIGATE_TO_POSE)
+        if (command.Type is RobotCommandType.NAVIGATE_TO_POSE or RobotCommandType.STEP_BACK)
         {
             if (command.JobStepId is { } stepId)
             {

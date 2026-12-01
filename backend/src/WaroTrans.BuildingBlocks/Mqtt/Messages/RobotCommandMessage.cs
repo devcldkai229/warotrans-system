@@ -42,6 +42,7 @@ public static class RobotCommandTypes
     public const string AutoLocalize = "AUTO_LOCALIZE";
     public const string StartMapping = "START_MAPPING";
     public const string StopMapping = "STOP_MAPPING";
+    public const string StepBack = "STEP_BACK";
 }
 
 /// <summary>STOP payload. PAUSE is the same hold, named so the robot can report why it stopped.</summary>
@@ -96,6 +97,12 @@ public sealed class NavigateToPosePayload
     /// Null = the robot's own default.
     /// </summary>
     public double? PositionTolerance { get; set; }
+
+    /// <summary>
+    /// 2026-11-29 (operator): true = the robot must stand on the goal heading (parking, charger, queue point); false =
+    /// only the position counts (shelf, INBOUND, OUTBOUND, inspection). Null = an old sender: the robot's own setting.
+    /// </summary>
+    public bool? HeadingRequired { get; set; }
 }
 
 /// <summary>Authorized edge set for a NAVIGATE_TO_POSE under traffic coordination.</summary>
@@ -196,6 +203,8 @@ public sealed class SemanticGeometryPayload
     public double LaneHalfWidthMeters { get; set; }
     public double FootprintHalfLengthMeters { get; set; }
     public double FootprintHalfWidthMeters { get; set; }
+    /// <summary>How far the body centre is ahead of the pose (turning centre); the gate checks the body there.</summary>
+    public double FootprintCenterOffsetMeters { get; set; }
 }
 
 public sealed class RenewAuthorityPayload

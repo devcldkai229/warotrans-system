@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JobRecovery } from '@/shared/api/jobs'
-import { actionState, defaultRecoveryChecklist, matchScan, reasonText, recoverySteps, scansOf } from './recoveryModel'
+import { actionState, BROKEN_PARTS, matchScan, reasonText, recoverySteps, scansOf } from './recoveryModel'
 
 const base: JobRecovery = {
   id: 'case', jobId: 'job', status: 'OPEN', reason: 'robot_offline', fromRobotId: 'a', toRobotId: null, recoveryEndpointId: null,
@@ -23,21 +23,38 @@ describe('recoveryModel', () => {
     expect(actionState(base, 'ASSESS')).toEqual({ allowed: true, reason: null })
     expect(actionState(base, 'ASSIGN')).toEqual({ allowed: false, reason: 'recovery_source_not_secured' })
     expect(actionState(base, 'UNLOAD')).toEqual({ allowed: false, reason: null })
-    expect(reasonText('recovery_source_not_secured')).toBe('A technician has to secure the failed robot first')
+    expect(reasonText('recovery_source_not_secured')).toBe('Carry the failed robot to a parking place first (step 4)')
     expect(reasonText('some_new_code')).toBe('some new code')
   })
 
-  it('shows how far the case is', () => {
-    expect(recoverySteps(base).map((s) => s.state)).toEqual(['current', 'todo', 'todo', 'todo', 'todo'])
-    expect(recoverySteps({ ...base, phase: 'SOURCE_SECURED', sourceSecuredAt: 'x' }).map((s) => s.state))
-      .toEqual(['done', 'done', 'current', 'todo', 'todo'])
-    expect(recoverySteps({ ...base, resolvedAt: 'x', status: 'TRANSFERRED' }).every((s) => s.state === 'done')).toBe(true)
+  it('walks the one flow: confirm, claim, unload, carry, send, load, resume', () => {
+    const states = (r: JobRecovery, status = 'RECOVERY_REQUIRED') => recoverySteps(r, { status } as never).map((s) => `${s.key}:${s.state}`)
+    expect(states(base)).toEqual(['ASSESS:current', 'CLAIM:todo', 'UNLOAD:todo', 'CARRY:todo', 'SEND:todo', 'LOAD:todo', 'RESUME:todo'])
+
+    const assessed: JobRecovery = {
+      ...base, phase: 'ASSESSED',
+      assessment: { result: 'MANUAL_RECOVERY_REQUIRED', assessedBy: 't', assessedAt: 'x', checklist: [], note: null },
+      availableActions: [{ action: 'RELEASE', allowed: true }],
+    }
+    expect(recoverySteps(assessed).find((s) => s.state === 'current')?.key).toBe('UNLOAD')
+
+    const unloaded: JobRecovery = { ...assessed, containers: base.containers.map((c) => ({ ...c, holderType: 'STAFF', holderId: 'u' })) }
+    expect(recoverySteps(unloaded).find((s) => s.state === 'current')?.key).toBe('CARRY')
+
+    const carried: JobRecovery = { ...unloaded, phase: 'SOURCE_SECURED', sourceSecuredAt: 'x', sourceEndpointId: 'park' }
+    expect(recoverySteps(carried).find((s) => s.state === 'current')?.key).toBe('SEND')
+    // On its way: still the send step (no second send, only "call back"); arrived: load.
+    const onItsWay: JobRecovery = { ...carried, status: 'TARGET_ASSIGNED', toRobotId: 'b', robotArrived: false }
+    expect(recoverySteps(onItsWay).find((s) => s.state === 'current')?.key).toBe('SEND')
+    expect(recoverySteps({ ...onItsWay, robotArrived: true }).find((s) => s.state === 'current')?.key).toBe('LOAD')
+
+    const transferred: JobRecovery = { ...onItsWay, robotArrived: true, status: 'TRANSFERRED', resolvedAt: 'x' }
+    expect(states(transferred, 'PAUSED').at(-1)).toBe('RESUME:current')
+    expect(states(transferred, 'RUNNING').every((s) => s.endsWith(':done'))).toBe(true)
   })
 
-  it('starts the technician from an all-unchecked safety checklist', () => {
-    const list = defaultRecoveryChecklist()
-    expect(list.length).toBeGreaterThanOrEqual(6)
-    expect(list.every((i) => !i.ok)).toBe(true)
+  it('offers the technician a list of parts that can break', () => {
+    expect(BROKEN_PARTS.length).toBeGreaterThanOrEqual(4)
   })
 
   it('matches a scanned label to its container and builds the scans', () => {

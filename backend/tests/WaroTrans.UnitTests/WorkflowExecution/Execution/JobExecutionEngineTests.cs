@@ -2503,25 +2503,6 @@ public sealed class JobExecutionEngineTests
     }
 
     [Fact]
-    public async Task The_failed_robot_can_go_on_once_it_is_back_but_not_while_it_is_offline()
-    {
-        var jobId = await JobOnTheWayWithCargoAsync();
-        await RobotOfflineAsync();
-        SetRobot(r => r with { IsOnline = false });
-
-        var offline = await Assert.ThrowsAsync<ConflictException>(() => Engine().ResumeRecoveryOnSameRobotAsync(jobId, _staff, null));
-        Assert.Equal("robot_not_available", offline.Code);
-        Assert.Equal(JobStatus.RECOVERY_REQUIRED, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
-
-        SetRobot(r => r with { IsOnline = true, LastTelemetryAt = DateTimeOffset.UtcNow });
-        await Engine().ResumeRecoveryOnSameRobotAsync(jobId, _staff, "it rebooted");
-
-        Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
-        Assert.Equal(JobRecoveryStatuses.ResumedSameRobot, (await _db.JobRecoveryCases.SingleAsync(c => c.JobId == jobId)).Status);
-        Assert.Equal(_fleet.RobotId, _fleet.Commands[^1].RobotId);
-    }
-
-    [Fact]
     public async Task A_robot_silent_with_no_command_in_flight_is_noticed_after_the_grace_period()
     {
         var jobId = await JobOnTheWayWithCargoAsync(reassignPolicy: false);
@@ -2605,7 +2586,7 @@ public sealed class JobExecutionEngineTests
     }
 
     [Fact]
-    public async Task A_second_robot_comes_only_after_a_technician_assessed_evacuated_and_secured_the_failed_one()
+    public async Task The_only_flow_unload_carry_the_robot_away_localized_then_a_second_robot_takes_the_cargo()
     {
         var jobId = await JobOnTheWayWithCargoAsync();
         var first = _fleet.RobotId;
@@ -2613,90 +2594,127 @@ public sealed class JobExecutionEngineTests
         await RobotOfflineAsync();
         var (queue, park) = RecoveryPlaces();
         var second = _fleet.AddRobot(_mapVersionId);
+        _warehouse.Set(C1, ContainerStatus.IN_TRANSIT);
+        _warehouse.Set(C2, ContainerStatus.IN_TRANSIT);
+        var scans = new[] { new HandoverStopScan(C1, _warehouse.Containers[C1].Barcode), new HandoverStopScan(C2, _warehouse.Containers[C2].Barcode) };
+        var open = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
+        Assert.Equal(RecoveryPhases.AssessmentRequired, open.Phase);
+        Assert.Equal(6.0, open.LastPoseX);
+        await Phased().SetRecoveryClaimAsync(jobId, new RecoveryCaseAccess(open.Id, open.Version, _staff), false, CancellationToken.None);
 
-        var opened = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
-        Assert.Equal(RecoveryPhases.AssessmentRequired, opened.Phase);
-        Assert.Equal(6.0, opened.LastPoseX);
-        Assert.NotNull(opened.LastPoseAt);
-
-        var tooEarly = await Assert.ThrowsAsync<ConflictException>(() => Phased().AssignRecoveryRobotAsync(jobId, second, park));
+        // Nothing before the technician confirmed the robot cannot move.
+        var early = await Assert.ThrowsAsync<ConflictException>(async () =>
+            await Phased().UnloadRecoveryCargoAsync(jobId, await AccessAsync(jobId), scans, "STAFF", null, null));
+        Assert.Equal("recovery_assessment_required", early.Code);
+        var tooEarly = await Assert.ThrowsAsync<ConflictException>(async () => await Phased().AssignRecoveryRobotAsync(jobId, second, queue, access: await AccessAsync(jobId)));
         Assert.Equal("recovery_source_not_secured", tooEarly.Code);
 
-        var failing = await Assert.ThrowsAsync<DomainValidationException>(async () => await Phased().AssessRecoveryAsync(jobId,
-            await AccessAsync(jobId), RecoveryAssessmentResults.SelfEvacuationApproved,
-            [new RecoveryChecklistItem("Motor and driver stop safely", false)], null));
-        Assert.Equal("recovery_checklist_failed", failing.Code);
-
-        await Phased().AssessRecoveryAsync(jobId, await AccessAsync(jobId), RecoveryAssessmentResults.SelfEvacuationApproved, AllGood, "camera only");
+        // The only verdict: it cannot move. Another one is refused; the robot is held (STOP).
+        var other = await Assert.ThrowsAsync<DomainValidationException>(async () =>
+            await Phased().AssessRecoveryAsync(jobId, await AccessAsync(jobId), "SELF_EVACUATION_APPROVED", [], null));
+        Assert.Equal("recovery_assessment_invalid", other.Code);
+        await Phased().AssessRecoveryAsync(jobId, await AccessAsync(jobId), null, [], "drive fault");
         var assessed = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
-        Assert.Equal(RecoveryPhases.Assessed, assessed.Phase);
-        Assert.Equal(RecoveryModes.SelfEvacuation, assessed.RecoveryMode);
-
-        // The failed robot drives itself, with its cargo, out of the way to a free parking place: the recovery point (the
-        // queue point) stays free for the second robot.
-        await Phased().EvacuateRecoverySourceAsync(jobId, await AccessAsync(jobId), null);
-        var evacuation = _fleet.Commands[^1];
-        Assert.Equal(first, evacuation.RobotId);
-        Assert.Equal((3.0, 5.0), (evacuation.X, evacuation.Y));
-        Assert.Equal(RecoveryPhases.SourceRepositioning, (await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId)).Phase);
-
-        var notThere = await Assert.ThrowsAsync<ConflictException>(async () =>
-            await Phased().SecureRecoverySourceAsync(jobId, await AccessAsync(jobId), null));
-        Assert.Equal("recovery_source_not_arrived", notThere.Code);
-
-        await RobotResultAsync(evacuation.JobStepId);
-        Assert.Equal(JobStatus.RECOVERY_REQUIRED, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
-        await Phased().SecureRecoverySourceAsync(jobId, await AccessAsync(jobId), "standing at the queue");
-        Assert.Equal(RecoveryPhases.SourceSecured, (await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId)).Phase);
+        Assert.Equal(RecoveryAssessmentResults.ManualRecoveryRequired, assessed.AssessmentResult);
+        Assert.Equal(RecoveryModes.Manual, assessed.RecoveryMode);
         Assert.Contains(_fleet.Stops, stop => stop.RobotId == first);
+        _fleet.Robots[first] = _fleet.Robots[first] with { MotionHeld = true };
 
-        // Never where the failed robot stands; the recovery (queue) point comes first.
-        var onTop = await Assert.ThrowsAsync<DomainValidationException>(() => Phased().AssignRecoveryRobotAsync(jobId, second, park));
+        // Carried away only once its cargo is off it.
+        var loaded = await Assert.ThrowsAsync<ConflictException>(async () =>
+            await Phased().CarryRecoverySourceAsync(jobId, await AccessAsync(jobId), park, null));
+        Assert.Equal("recovery_cargo_still_on_robot", loaded.Code);
+        await Phased().UnloadRecoveryCargoAsync(jobId, await AccessAsync(jobId), scans, "STAFF", null, "on the trolley");
+
+        await Phased().CarryRecoverySourceAsync(jobId, await AccessAsync(jobId), park, "carried by two people");
+        Assert.Equal((first, park), Assert.Single(_fleet.Localizes));
+        var carried = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
+        Assert.Equal(RecoveryPhases.SourceSecured, carried.Phase);
+        Assert.Equal(park, carried.SourceEndpointId);
+        Assert.Equal(3.0, carried.VerifiedX);
+
+        // Pressed twice: no second LOCALIZE (lab 2026-11-29), even with the old version.
+        await Phased().CarryRecoverySourceAsync(jobId, new RecoveryCaseAccess(open.Id, 0, _staff), park, null);
+        Assert.Single(_fleet.Localizes);
+
+        // The second robot never goes where the failed robot stands; the recovery (queue) point comes first.
+        var onTop = await Assert.ThrowsAsync<DomainValidationException>(async () => await Phased().AssignRecoveryRobotAsync(jobId, second, park, access: await AccessAsync(jobId)));
         Assert.Equal("recovery_point_unsuitable", onTop.Code);
         var candidates = await Phased().ListRecoveryEndpointCandidatesAsync(jobId, forSource: false);
-        Assert.Equal("failed_robot_there", candidates.Single(c => c.EndpointId == park).Unsuitable);
         Assert.Equal(queue, candidates[0].EndpointId);
+        await Phased().AssignRecoveryRobotAsync(jobId, second, queue, access: await AccessAsync(jobId));
 
-        await Phased().AssignRecoveryRobotAsync(jobId, second, queue);
-        Assert.Equal(RecoveryPhases.TargetEnRoute, (await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId)).Phase);
+        // On its way: the failed robot is not moved again.
+        var moving = await Assert.ThrowsAsync<ConflictException>(async () =>
+            await Phased().CarryRecoverySourceAsync(jobId, await AccessAsync(jobId), queue, null));
+        Assert.Equal("recovery_target_assigned", moving.Code);
+
         await RobotResultAsync(_fleet.Commands[^1].JobStepId);
         Assert.Equal(RecoveryPhases.AwaitingTransfer, (await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId)).Phase);
-
-        await Phased().ConfirmRecoveryTransferAsync(jobId, [C1, C2], _staff, "moved by hand");
+        // Stopped 0.11 m off the point (lab 2026-11-29: 0.077 m off was refused with a 0.05 m tolerance): accepted.
+        PlaceRobot(second, 1.11, 5.0);
+        await Phased().ConfirmRecoveryTransferAsync(jobId, [], _staff, null, access: await AccessAsync(jobId), expectedRobotId: second, scans: scans);
         Assert.Equal(second, (await _db.JobRobotAssignments.SingleAsync(a => a.JobId == jobId && a.EndedAt == null)).RobotId);
         Assert.Equal(JobStatus.PAUSED, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
     }
 
     [Fact]
-    public async Task An_offline_robot_never_drives_itself_and_its_place_is_confirmed_before_it_counts_as_secured()
+    public async Task An_offline_failed_robot_carried_away_only_gets_its_place_recorded()
     {
         var jobId = await JobOnTheWayWithCargoAsync();
         var first = _fleet.RobotId;
         await RobotOfflineAsync();
         _fleet.Robots[first] = _fleet.Robots[first] with { IsOnline = false };
-        var (queue, _) = RecoveryPlaces();
-
-        var offline = await Assert.ThrowsAsync<ConflictException>(async () => await Phased().AssessRecoveryAsync(jobId,
-            await AccessAsync(jobId), RecoveryAssessmentResults.SelfEvacuationApproved, AllGood, null));
-        Assert.Equal("recovery_robot_offline", offline.Code);
+        var (_, park) = RecoveryPlaces();
+        var open = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
+        await Phased().SetRecoveryClaimAsync(jobId, new RecoveryCaseAccess(open.Id, open.Version, _staff), false, CancellationToken.None);
+        _warehouse.Set(C1, ContainerStatus.IN_TRANSIT);
+        _warehouse.Set(C2, ContainerStatus.IN_TRANSIT);
 
         await Phased().AssessRecoveryAsync(jobId, await AccessAsync(jobId), RecoveryAssessmentResults.ManualRecoveryRequired, [], "no power");
-        var evacuate = await Assert.ThrowsAsync<ConflictException>(async () =>
-            await Phased().EvacuateRecoverySourceAsync(jobId, await AccessAsync(jobId), null));
-        Assert.Equal("recovery_motion_not_approved", evacuate.Code);
+        Assert.DoesNotContain(_fleet.Stops, stop => stop.RobotId == first); // offline: nothing reaches it
+        await Phased().UnloadRecoveryCargoAsync(jobId, await AccessAsync(jobId),
+            [new HandoverStopScan(C1, _warehouse.Containers[C1].Barcode), new HandoverStopScan(C2, _warehouse.Containers[C2].Barcode)], "STAFF", null, null);
+        await Phased().CarryRecoverySourceAsync(jobId, await AccessAsync(jobId), park, null);
 
-        var unverified = await Assert.ThrowsAsync<ConflictException>(async () =>
-            await Phased().SecureRecoverySourceAsync(jobId, await AccessAsync(jobId), null));
-        Assert.Equal("recovery_location_unverified", unverified.Code);
-
-        await Phased().VerifyRecoveryLocationAsync(jobId, await AccessAsync(jobId), queue, null, null);
-        await Phased().SecureRecoverySourceAsync(jobId, await AccessAsync(jobId), "pushed to the queue by hand");
+        Assert.Empty(_fleet.Localizes);
         var secured = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
         Assert.Equal(RecoveryPhases.SourceSecured, secured.Phase);
         Assert.True(secured.LocationVerified);
-        Assert.Equal(1.0, secured.VerifiedX);
-        // Offline: nothing can reach it, no STOP is sent.
-        Assert.DoesNotContain(_fleet.Stops, stop => stop.RobotId == first);
+        Assert.Contains("offline", secured.AssessmentNote);
+    }
+
+    [Fact]
+    public async Task A_robot_on_its_way_to_parking_can_be_sent_for_the_cargo_and_one_called_back_waits_before_going_home()
+    {
+        var jobId = await JobOnTheWayWithCargoAsync();
+        await RobotOfflineAsync();
+        var second = _fleet.AddRobot(_mapVersionId);
+        var safe = RecoveryEndpoint();
+        // Lab 2026-11-29: RBT-001, heading home, was refused "not available EXECUTING".
+        _fleet.Robots[second] = _fleet.Robots[second] with { Status = RobotStatus.EXECUTING };
+        _fleet.Positioning[second] = Guid.NewGuid();
+
+        await Engine().AssignRecoveryRobotAsync(jobId, second, safe);
+        Assert.Equal(JobRecoveryStatuses.TargetAssigned, (await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId)).Status);
+
+        await Engine().UnassignRecoveryRobotAsync(jobId);
+        Assert.True(JobExecutionEngine.IsRescuerCalledBack(second, DateTimeOffset.UtcNow));
+        Assert.False(JobExecutionEngine.IsRescuerCalledBack(second, DateTimeOffset.UtcNow.AddSeconds(JobExecutionEngine.RescuerCalledBackHoldSeconds + 1)));
+
+        _fleet.Positioning.Clear();
+        _fleet.Robots[second] = _fleet.Robots[second] with { Status = RobotStatus.AVAILABLE };
+        await Engine().AssignRecoveryRobotAsync(jobId, second, safe);
+        Assert.False(JobExecutionEngine.IsRescuerCalledBack(second, DateTimeOffset.UtcNow));
+    }
+
+    [Theory]
+    [InlineData(0.0, 1.0, -0.6)]   // the other robot ahead on the left: turn right
+    [InlineData(1.0, -1.0, 0.6)]   // ahead on the right: turn left
+    [InlineData(1.0, 0.0, 0.6)]    // head-on: left (lab 2026-11-29)
+    public void A_robot_stepping_back_turns_away_from_the_other_one(double otherX, double otherY, double expected)
+    {
+        Assert.Equal(expected, JobExecutionEngine.StepBackTurn(0, 0, 0, otherX, otherY), 3);
     }
 
     [Fact]
@@ -2713,23 +2731,6 @@ public sealed class JobExecutionEngineTests
         Assert.Equal(JobStatus.RECOVERY_REQUIRED, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
         Assert.Equal(RecoveryPhases.AssessmentRequired, first.Phase);
         Assert.Single(await _db.JobRecoveryCases.Where(c => c.JobId == jobId).ToListAsync());
-    }
-
-    [Fact]
-    public async Task The_failed_robot_goes_on_itself_only_after_a_technician_judged_it_repaired()
-    {
-        var jobId = await JobOnTheWayWithCargoAsync();
-        await RobotOfflineAsync();
-
-        var notJudged = await Assert.ThrowsAsync<ConflictException>(async () =>
-            await Phased().ResumeRecoveryOnSameRobotAsync(jobId, _staff, null));
-        Assert.Equal("recovery_assessment_required", notJudged.Code);
-
-        await Phased().AssessRecoveryAsync(jobId, await AccessAsync(jobId), RecoveryAssessmentResults.SameRobotRecoverable, AllGood, "loose cable");
-        await Phased().ResumeRecoveryOnSameRobotAsync(jobId, _staff, "fixed");
-
-        Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
-        Assert.Equal(JobRecoveryStatuses.ResumedSameRobot, (await _db.JobRecoveryCases.SingleAsync(c => c.JobId == jobId)).Status);
     }
 
     [Fact]
@@ -3542,6 +3543,13 @@ public sealed class JobExecutionEngineTests
 
         public List<(Guid RobotId, string Mode)> Stops { get; } = [];
         public List<Guid> Resumes { get; } = [];
+        public List<(Guid RobotId, Guid EndpointId)> Localizes { get; } = [];
+
+        public Task<Guid?> LocalizeRobotAtEndpointAsync(Guid robotId, Guid endpointId, CancellationToken cancellationToken = default)
+        {
+            Localizes.Add((robotId, endpointId));
+            return Task.FromResult<Guid?>(Guid.NewGuid());
+        }
 
         public Task<Guid?> StopRobotAsync(Guid robotId, string mode, string? reason, CancellationToken cancellationToken = default)
         {
