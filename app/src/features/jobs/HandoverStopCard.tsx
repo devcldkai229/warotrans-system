@@ -1,4 +1,4 @@
-import { AlertTriangle, Bot, Check, ChevronRight, Lock, Package, Route, ScanLine } from 'lucide-react-native';
+import { AlertTriangle, Bot, Check, ChevronRight, Clock, Lock, Package, Route, ScanLine } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -16,13 +16,13 @@ import type { HandoverStopResponse, JobDetailResponse } from '../../shared/types
 import { BarcodeScanField, Button, Card, StatusPill, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
-  handoverStopOwnerState, handoverStopPhase, recordStopScan, stopScanProgress,
+  handoverStopOwnerState, recordStopScan, stopScanProgress,
 } from './handoverData';
 import { formatDeadlineCountdown, formatJobClockTime, type JobContainerItem } from './jobData';
 
 function formatRelativeRoute(routeLabel: string | undefined, placeName: string): string | null {
   if (!routeLabel) return null;
-  const parts = routeLabel.split(/\s*(?:→|->)\s*/);
+  const parts = routeLabel.split(/\s*(?:→|➔|->)\s*/);
   if (parts.length === 2) {
     const [from, to] = [parts[0].trim(), parts[1].trim()];
     const current = placeName.trim();
@@ -106,7 +106,6 @@ export function HandoverStopCard({
   }, [stop.id, stop.moveId]);
 
   const owner = handoverStopOwnerState(stop, accountId);
-  const phase = handoverStopPhase(stop, accountId);
   const claimAction = getHandoverStopAction(stop, 'CLAIM');
   const canClaim = canOperate && isHandoverStopActionAllowed(stop, 'CLAIM');
   const canBegin = canOperate && isHandoverStopActionAllowed(stop, 'BEGIN');
@@ -289,7 +288,6 @@ export function HandoverStopCard({
     <Card
       padding="md"
       gap={10}
-      style={phase === 'claimed_ready' || phase === 'in_progress' ? styles.mineCard : undefined}
     >
       {showJobLink && onOpenJob ? (
         <Pressable
@@ -330,75 +328,78 @@ export function HandoverStopCard({
 
       {showStatusGroup ? (
       <View style={styles.statusGroup}>
-        {ownerLabel ? (
-          <Text
-            variant="body"
-            color={owner === 'mine' ? 'primaryText' : 'warningText'}
-            fontWeight={owner === 'mine' ? '700' : '500'}
-          >
+        {owner === 'mine' ? (
+          <Text variant="caption" color="textPrimary" fontWeight="600" style={styles.tabularNums}>
+            {stop.beganAt && startedClock ? `${t('Claimed by You')} · ${startedClock}` : t('Claimed by You')}
+          </Text>
+        ) : ownerLabel ? (
+          <Text variant="caption" color="warningText" fontWeight="500">
             {ownerLabel}
           </Text>
         ) : null}
 
         {stop.beganAt ? (
-          <>
-            <Text variant="caption" color="successText" style={styles.tabularNums}>
-              {t('Started {time} · Locked to you', {
-                time: startedClock ?? '—',
-              })}
-            </Text>
-            {stop.workDeadline ? (
-              <View style={styles.deadlineRow}>
+          stop.workDeadline ? (
+            <View style={styles.deadlineRow}>
+              <View style={[styles.deadlineMeta, styles.deadlineText]}>
+                <Clock
+                  size={13}
+                  color={workCountdown?.urgent ? colors.dangerText : colors.warningText}
+                  style={{ flexShrink: 0 }}
+                />
                 <Text
                   variant="caption"
                   color={workCountdown?.urgent ? 'dangerText' : 'warningText'}
                   fontWeight={workCountdown?.urgent ? '600' : '500'}
                   style={[styles.deadlineText, styles.tabularNums]}
                 >
-                  {t('Work Deadline: {time}', {
-                    time: workCountdown
-                      ? `${workCountdown.text}${workClock ? ` · ${workClock}` : ''}`
-                      : (workClock ?? '—'),
-                  })}
+                  {workCountdown
+                    ? `${workCountdown.text}${workClock ? ` · ${workClock}` : ''}`
+                    : (workClock ?? '—')}
                 </Text>
-                {canExtend ? (
-                  <Pressable
-                    onPress={() => {
-                      void runAction('extend', () =>
-                        extendHandoverStop(stop.jobId, stop.id, stop.moveId, stop.version),
-                      );
-                    }}
-                    disabled={!!busy}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('Extend Time')}
-                    style={({ pressed }) => [
-                      styles.extendChip,
-                      pressed && styles.extendChipPressed,
-                      !!busy && styles.extendChipDisabled,
-                    ]}
-                  >
-                    <Text variant="caption" color="primaryText" fontWeight="600">
-                      {busy === 'extend' ? t('Extending…') : t('Extend')}
-                    </Text>
-                  </Pressable>
-                ) : null}
               </View>
-            ) : null}
-          </>
+              {canExtend ? (
+                <Pressable
+                  onPress={() => {
+                    void runAction('extend', () =>
+                      extendHandoverStop(stop.jobId, stop.id, stop.moveId, stop.version),
+                    );
+                  }}
+                  disabled={!!busy}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Extend Time')}
+                  style={({ pressed }) => [
+                    styles.extendChip,
+                    pressed && styles.extendChipPressed,
+                    !!busy && styles.extendChipDisabled,
+                  ]}
+                >
+                  <Text variant="caption" color="primaryText" fontWeight="600">
+                    {busy === 'extend' ? t('Extending…') : t('Extend')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null
         ) : stop.beginDeadline ? (
-          <Text
-            variant="caption"
-            color={beginCountdown?.urgent ? 'dangerText' : 'warningText'}
-            fontWeight={beginCountdown?.urgent ? '600' : '500'}
-            style={styles.tabularNums}
-          >
-            {t('Begin Deadline: {time}', {
-              time: beginCountdown
+          <View style={styles.deadlineMeta}>
+            <Clock
+              size={13}
+              color={beginCountdown?.urgent ? colors.dangerText : colors.warningText}
+              style={{ flexShrink: 0 }}
+            />
+            <Text
+              variant="caption"
+              color={beginCountdown?.urgent ? 'dangerText' : 'warningText'}
+              fontWeight={beginCountdown?.urgent ? '600' : '500'}
+              style={[styles.deadlineText, styles.tabularNums]}
+            >
+              {beginCountdown
                 ? `${beginCountdown.text}${beginClock ? ` · ${beginClock}` : ''}`
-                : (beginClock ?? '—'),
-            })}
-          </Text>
+                : (beginClock ?? '—')}
+            </Text>
+          </View>
         ) : owner === 'mine' && !stop.robotReadyAt ? (
           <Text variant="caption" color="textSecondary">
             Pre-arrival claim: begin window starts once robot arrives.
@@ -457,23 +458,21 @@ export function HandoverStopCard({
             );
           })}
 
-          <BarcodeScanField
-            value={manualCode}
-            onChangeText={(text) => {
-              setManualCode(text);
-              if (scanError) setScanError(null);
-            }}
-            onSubmit={() => {
-              triggerHaptic('tap');
-              applyScan(manualCode);
-            }}
-            onOpenScanner={() => {
-              triggerHaptic('tap');
-              setScannerOpen(true);
-            }}
-            error={scanError}
-            disabled={!!busy}
-          />
+          {!progress.complete ? (
+            <BarcodeScanField
+              value={manualCode}
+              onChangeText={(text) => {
+                setManualCode(text);
+                if (scanError) setScanError(null);
+              }}
+              onSubmit={() => {
+                triggerHaptic('tap');
+                applyScan(manualCode);
+              }}
+              error={scanError}
+              disabled={!!busy}
+            />
+          ) : null}
 
           {scanError && onReportContainerProblem ? (
             <Button
@@ -643,9 +642,6 @@ export function HandoverStopCard({
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    mineCard: {
-      borderColor: colors.primaryBorder,
-    },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -716,6 +712,11 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'space-between',
       gap: 8,
       marginTop: 2,
+    },
+    deadlineMeta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
     },
     deadlineText: {
       flex: 1,

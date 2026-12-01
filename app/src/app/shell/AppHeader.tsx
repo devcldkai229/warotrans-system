@@ -102,7 +102,9 @@ export function AppHeader({
             <Bell size={21} color={colors.textPrimary} strokeWidth={2} />
             {unreadCount > 0 && (
               <View style={styles.notifBadge}>
-                <Text style={styles.notifBadgeText}>{unreadCount}</Text>
+                <Text style={styles.notifBadgeText}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </Text>
               </View>
             )}
           </Pressable>
@@ -198,7 +200,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     notifBadge: {
       position: 'absolute',
       top: 4,
-      right: 3,
+      right: 1,
       minWidth: 16,
       height: 16,
       borderRadius: 8,
@@ -207,7 +209,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderColor: colors.surface,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 3,
+      paddingHorizontal: 4,
     },
     notifBadgeText: {
       color: '#ffffff',
