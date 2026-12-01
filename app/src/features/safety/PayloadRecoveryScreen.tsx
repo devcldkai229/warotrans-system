@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
   AlertTriangle,
   Bot,
@@ -54,6 +54,7 @@ import {
   BarcodeScanField,
   Card,
   EmptyState,
+  SegmentedControl,
   StatusPill,
   Text,
   TextField,
@@ -119,6 +120,7 @@ export function PayloadRecoveryScreen() {
 
   const [selectedRobotId, setSelectedRobotId] = useState<string>('');
   const [selectedEndpointId, setSelectedEndpointId] = useState<string>('');
+  const [assignMode, setAssignMode] = useState<'transfer' | 'remove'>('transfer');
   const [note, setNote] = useState('');
 
   const [scannedByContainerId, setScannedByContainerId] = useState<Record<string, string>>({});
@@ -407,11 +409,20 @@ export function PayloadRecoveryScreen() {
     ? (job.contextValues.containerMeta as { containerId: string; code?: string; product?: string; location?: string }[])
     : [];
 
+  const showTransferOption = phase === 'assign' && !technicianFirst;
+  const showRemoveOption = Boolean(recovery) && (phase === 'assign' || technicianFirst) && (canUnloadCargo || canResolveManually);
+  const activeAssignMode =
+    showTransferOption && showRemoveOption
+      ? assignMode
+      : showTransferOption
+        ? 'transfer'
+        : 'remove';
+
   return (
     <View style={styles.container}>
       <SubScreenHeader
-        label={job ? `${job.jobNo} · Payload Recovery` : 'Payload Recovery'}
-        title="Emergency Cargo Rescue"
+        label={job ? `${job.jobNo} · ${faultedRobotCode}` : 'Recovery'}
+        title="Payload Recovery"
         onBack={goBack}
         rightAction={
           <Pressable
@@ -436,12 +447,12 @@ export function PayloadRecoveryScreen() {
         keyboardShouldPersistTaps="handled"
       >
         {loading ? (
-          <Card padding="md" gap={8}>
-            <Text variant="headline">Loading Recovery Context…</Text>
-            <Text variant="body" color="textSecondary">
-              Fetching recovery case, onboard container manifest, and eligible rescue robots.
+          <View style={styles.loadingState}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text variant="caption" color="textSecondary">
+              Loading recovery…
             </Text>
-          </Card>
+          </View>
         ) : loadError ? (
           <EmptyState
             icon={AlertTriangle}
@@ -559,18 +570,18 @@ export function PayloadRecoveryScreen() {
                   done: phase === 'resolved',
                 },
               ].map((stepItem) => (
-                <View
-                  key={stepItem.label}
-                  style={[
-                    styles.stepperPill,
-                    stepItem.done && styles.stepperPillDone,
-                    stepItem.active && styles.stepperPillActive,
-                  ]}
-                >
+                <View key={stepItem.label} style={styles.stepperStep}>
+                  <View
+                    style={[
+                      styles.stepperBar,
+                      stepItem.done && styles.stepperBarDone,
+                      stepItem.active && styles.stepperBarActive,
+                    ]}
+                  />
                   <Text
                     variant="caption"
                     fontWeight={stepItem.active || stepItem.done ? '600' : '500'}
-                    color={stepItem.done ? 'successText' : stepItem.active ? 'primaryText' : 'textSecondary'}
+                    color={stepItem.done ? 'successText' : stepItem.active ? 'primaryText' : 'textMuted'}
                     numberOfLines={1}
                   >
                     {stepItem.label}
@@ -579,12 +590,19 @@ export function PayloadRecoveryScreen() {
               ))}
             </View>
 
-            {/* Incident Banner */}
-            <Card padding="md" gap={10}>
+            {/* Summary Card: Robots, Transfer Point & Cargo Manifest */}
+            <Card padding="md" gap={12}>
               <View style={styles.rowBetween}>
-                <View style={styles.iconRow}>
-                  <LifeBuoy size={20} color={colors.dangerText} />
-                  <Text variant="headline">{t('{robot} · Needs Recovery', { robot: faultedRobotCode })}</Text>
+                <View style={styles.diagPair}>
+                  <Text variant="bodyMedium" style={styles.monoText}>{faultedRobotCode}</Text>
+                  <Text variant="caption" color="textMuted">→</Text>
+                  <Text
+                    variant="bodyMedium"
+                    color={recovery.toRobotId ? 'successText' : 'textSecondary'}
+                    style={styles.monoText}
+                  >
+                    {rescueRobotCode}
+                  </Text>
                 </View>
                 <StatusPill
                   status={recovery.status}
@@ -596,39 +614,59 @@ export function PayloadRecoveryScreen() {
                         : 'warning'
                   }
                   size="sm"
-                  dot
                 />
               </View>
 
-              <Text variant="body" color="textSecondary">
-                {job.jobNo} · {recovery.reason || job.failureMessage || job.failureCode || 'Recovery requested'}
+              <Text variant="caption" color="textSecondary">
+                {recovery.reason || job.failureMessage || job.failureCode || 'Recovery requested'}
               </Text>
-
-              <View style={styles.diagRow}>
-                <View style={styles.diagCard}>
-                  <Text variant="caption" color="textSecondary">Faulted Robot</Text>
-                  <Text variant="bodyMedium" style={styles.monoText}>{faultedRobotCode}</Text>
-                </View>
-                <View style={styles.diagCard}>
-                  <Text variant="caption" color="textSecondary">Rescue Robot</Text>
-                  <Text
-                    variant="bodyMedium"
-                    color={recovery.toRobotId ? 'successText' : 'textSecondary'}
-                    style={styles.monoText}
-                  >
-                    {rescueRobotCode}
-                  </Text>
-                </View>
-              </View>
 
               {recovery.recoveryEndpointId ? (
                 <View style={styles.endpointSummary}>
-                  <MapPin size={15} color={colors.primaryText} />
+                  <MapPin size={14} color={colors.primaryText} />
                   <Text variant="caption" color="textPrimary">
                     {t('Transfer Point: {point}', { point: endpointLabelFor(recovery.recoveryEndpointId) })}
                   </Text>
                 </View>
               ) : null}
+
+              <View style={styles.manifestSection}>
+                <View style={styles.rowBetween}>
+                  <Text variant="caption" fontWeight="600" color="textSecondary">
+                    {t('Onboard Cargo ({count})', { count: recovery.containers.length })}
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    {t('Target: {dest}', { dest: destinationLabel })}
+                  </Text>
+                </View>
+
+                {recovery.containers.map((item, idx) => {
+                  const meta = containerMeta.find(m => m.containerId === item.containerId);
+                  const barcode = item.barcode || meta?.code || item.containerId;
+                  const scanned = Boolean(scannedByContainerId[item.containerId]);
+                  return (
+                    <View key={item.containerId} style={[styles.manifestRow, idx > 0 && styles.manifestRowDivider]}>
+                      <View style={styles.manifestLeft}>
+                        <Box size={15} color={colors.textMuted} />
+                        <View style={styles.flexText}>
+                          <Text variant="bodyMedium" style={styles.monoText}>{barcode}</Text>
+                          {meta?.product ? (
+                            <Text variant="caption" color="textSecondary">{meta.product}</Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {recovery.status === 'TARGET_ASSIGNED' ? (
+                        <StatusPill
+                          status={scanned ? 'CONFIRMED' : 'WAITING'}
+                          label={scanned ? t('Scanned') : t('To Scan')}
+                          tone={scanned ? 'success' : 'neutral'}
+                          size="sm"
+                        />
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
             </Card>
 
             {actionError ? (
@@ -648,46 +686,6 @@ export function PayloadRecoveryScreen() {
                 </Text>
               </View>
             ) : null}
-
-            {/* Onboard Manifest */}
-            <Card padding="md" gap={10}>
-              <View style={styles.rowBetween}>
-                <Text variant="headline">
-                  {t('Onboard Cargo Manifest ({count})', { count: recovery.containers.length })}
-                </Text>
-                <Text variant="caption" color="textSecondary">
-                  {t('Target: {dest}', { dest: destinationLabel })}
-                </Text>
-              </View>
-
-              {recovery.containers.map((item) => {
-                const meta = containerMeta.find(m => m.containerId === item.containerId);
-                const barcode = item.barcode || meta?.code || item.containerId;
-                const scanned = Boolean(scannedByContainerId[item.containerId]);
-                return (
-                  <View key={item.containerId} style={styles.manifestRow}>
-                    <View style={styles.manifestLeft}>
-                      <Box size={16} color={colors.textSecondary} />
-                      <View style={styles.flexText}>
-                        <Text variant="bodyMedium" style={styles.monoText}>{barcode}</Text>
-                        {meta?.product ? (
-                          <Text variant="caption" color="textSecondary">{meta.product}</Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    {recovery.status === 'TARGET_ASSIGNED' ? (
-                      <StatusPill
-                        status={scanned ? 'CONFIRMED' : 'WAITING'}
-                        label={scanned ? t('Scanned') : t('To Scan')}
-                        tone={scanned ? 'success' : 'neutral'}
-                        size="sm"
-                        dot
-                      />
-                    ) : null}
-                  </View>
-                );
-              })}
-            </Card>
 
             {/* Step 1: Claim / Ownership */}
             {phase === 'resolved' || job.status !== 'RECOVERY_REQUIRED' ? (
@@ -720,63 +718,54 @@ export function PayloadRecoveryScreen() {
               </Card>
             ) : (
               <>
-                <Card padding="md" gap={10}>
-                  <View style={styles.rowBetween}>
-                    <Text variant="headline">Step 1 · Case Ownership</Text>
-                    <StatusPill
-                      status={recovery.claimedBy === session?.id ? 'ACTIVE' : 'PENDING'}
-                      label={recovery.claimedBy === session?.id ? t('Yours') : t('Unclaimed')}
-                      tone={recovery.claimedBy === session?.id ? 'success' : 'neutral'}
-                      size="sm"
-                      dot
-                    />
+                {phase === 'claim' ? (
+                  <Card padding="md" gap={10}>
+                    <View style={styles.rowBetween}>
+                      <Text variant="headline">Step 1 · Claim Case</Text>
+                      <StatusPill status="PENDING" label={t('Unclaimed')} tone="neutral" size="sm" />
+                    </View>
+                    <Text variant="body" color="textSecondary">
+                      Claim this recovery case to lock operator ownership before selecting a rescue robot or resuming.
+                    </Text>
+                    {canClaim ? (
+                      <Button
+                        title="Claim Recovery Case"
+                        variant="primary"
+                        size="lg"
+                        loading={busy === 'claim'}
+                        disabled={!!busy || !canClaim}
+                        fullWidth
+                        onPress={() => {
+                          void runRecoveryMutation('claim', () =>
+                            claimJobRecovery(job.id, recovery.id, recovery.version),
+                          );
+                        }}
+                      />
+                    ) : blockingReasonText ? (
+                      <Text variant="caption" color="warningText">{blockingReasonText}</Text>
+                    ) : null}
+                  </Card>
+                ) : (
+                  <View style={styles.claimBar}>
+                    <Text variant="caption" fontWeight="600" color="textSecondary">
+                      Claimed by you
+                    </Text>
+                    {canRelease ? (
+                      <Button
+                        title="Release"
+                        variant="ghost"
+                        size="sm"
+                        loading={busy === 'release'}
+                        disabled={!!busy}
+                        onPress={() => {
+                          void runRecoveryMutation('release', () =>
+                            releaseJobRecovery(job.id, recovery.id, recovery.version),
+                          );
+                        }}
+                      />
+                    ) : null}
                   </View>
-
-                  {phase === 'claim' ? (
-                    <>
-                      <Text variant="body" color="textSecondary">
-                        Claim this recovery case to lock operator ownership before selecting a rescue robot or resuming.
-                      </Text>
-                      {canClaim ? (
-                        <Button
-                          title="Claim Recovery Case"
-                          variant="primary"
-                          size="lg"
-                          loading={busy === 'claim'}
-                          disabled={!!busy || !canClaim}
-                          fullWidth
-                          onPress={() => {
-                            void runRecoveryMutation('claim', () =>
-                              claimJobRecovery(job.id, recovery.id, recovery.version),
-                            );
-                          }}
-                        />
-                      ) : blockingReasonText ? (
-                        <Text variant="caption" color="warningText">{blockingReasonText}</Text>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      <Text variant="caption" color="textSecondary">
-                        Claimed by you
-                      </Text>
-                      {canRelease ? (
-                        <Button
-                          title="Release Case"
-                          variant="outline"
-                          size="sm"
-                          loading={busy === 'release'}
-                          disabled={!!busy}
-                          onPress={() => {
-                            void runRecoveryMutation('release', () =>
-                              releaseJobRecovery(job.id, recovery.id, recovery.version),
-                            );
-                          }}
-                        />
-                      ) : null}
-                    </>
-                  )}
-                </Card>
+                )}
 
                 {phaseText && !recovery?.resolvedAt ? (
                   <Card padding="md" gap={6}>
@@ -790,8 +779,20 @@ export function PayloadRecoveryScreen() {
                   </Card>
                 ) : null}
 
+                {showTransferOption && showRemoveOption ? (
+                  <SegmentedControl
+                    options={[
+                      { label: 'Transfer to Robot', value: 'transfer' },
+                      { label: 'Remove from Job', value: 'remove' },
+                    ]}
+                    value={activeAssignMode}
+                    onChange={(next) => setAssignMode(next as 'transfer' | 'remove')}
+                    accessibilityLabel="Recovery action mode"
+                  />
+                ) : null}
+
                 {/* Take the cargo off the failed robot (unload, or a manual disposition) */}
-                {(phase === 'assign' || technicianFirst) && recovery && (canUnloadCargo || canResolveManually) ? (
+                {showRemoveOption && activeAssignMode === 'remove' ? (
                   <Card padding="md" gap={10}>
                     <Text variant="headline">Take Cargo Off the Failed Robot</Text>
                     <Text variant="body" color="textSecondary">
@@ -857,16 +858,13 @@ export function PayloadRecoveryScreen() {
                             )
                           }
                         />
-                        <Text variant="caption" color="textSecondary">
-                          Containers taken off the Job are held under a container issue; resolving it says which shelf they go back to.
-                        </Text>
                       </View>
                     ) : null}
                   </Card>
                 ) : null}
 
                 {/* Step 2A: Assign Rescue Robot or Resume on Same Robot */}
-                {phase === 'assign' && !technicianFirst ? (
+                {showTransferOption && activeAssignMode === 'transfer' ? (
                   <>
                     <Card padding="md" gap={12}>
                       <Text variant="headline">Step 2 · Dispatch Rescue Robot</Text>
@@ -1028,23 +1026,25 @@ export function PayloadRecoveryScreen() {
 
                     {recovery.robotArrived ? (
                       <>
-                        <BarcodeScanField
-                          value={manualCode}
-                          onChangeText={(text) => {
-                            setManualCode(text);
-                            if (scanError) setScanError(null);
-                          }}
-                          onSubmit={() => {
-                            triggerHaptic('tap');
-                            applyRecoveryScan(manualCode);
-                          }}
-                          onOpenScanner={() => {
-                            triggerHaptic('tap');
-                            setScannerOpen(true);
-                          }}
-                          error={scanError}
-                          disabled={!!busy}
-                        />
+                        {!scanProgress.complete ? (
+                          <BarcodeScanField
+                            value={manualCode}
+                            onChangeText={(text) => {
+                              setManualCode(text);
+                              if (scanError) setScanError(null);
+                            }}
+                            onSubmit={() => {
+                              triggerHaptic('tap');
+                              applyRecoveryScan(manualCode);
+                            }}
+                            onOpenScanner={() => {
+                              triggerHaptic('tap');
+                              setScannerOpen(true);
+                            }}
+                            error={scanError}
+                            disabled={!!busy}
+                          />
+                        ) : null}
 
                         <TextField
                           label="Transfer Note (Optional)"
@@ -1166,6 +1166,12 @@ const createStyles = (colors: ThemeColors) =>
     pressed: {
       opacity: 0.72,
     },
+    loadingState: {
+      paddingVertical: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+    },
     scrollContent: {
       padding: 16,
       gap: 14,
@@ -1175,27 +1181,49 @@ const createStyles = (colors: ThemeColors) =>
     },
     stepperRow: {
       flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+    },
+    stepperStep: {
+      flex: 1,
+      gap: 5,
+    },
+    stepperBar: {
+      height: 3,
+      borderRadius: 2,
+      backgroundColor: colors.borderStrong,
+      opacity: 0.45,
+    },
+    stepperBarActive: {
+      backgroundColor: colors.primary,
+      opacity: 1,
+    },
+    stepperBarDone: {
+      backgroundColor: colors.success,
+      opacity: 1,
+    },
+    diagPair: {
+      flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
+      flexShrink: 1,
     },
-    stepperPill: {
-      flex: 1,
-      minHeight: 32,
-      paddingHorizontal: 8,
-      borderRadius: radii.pill,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surface,
+    manifestSection: {
+      paddingTop: 10,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      gap: 4,
+    },
+    claimBar: {
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-    },
-    stepperPillActive: {
-      borderColor: colors.primaryBorder,
-      backgroundColor: colors.primaryLight,
-    },
-    stepperPillDone: {
-      borderColor: colors.successBorder,
-      backgroundColor: colors.successBg,
+      justifyContent: 'space-between',
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+      borderRadius: radii.md,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
     },
     secondaryDispositionGroup: {
       gap: 8,
@@ -1224,24 +1252,10 @@ const createStyles = (colors: ThemeColors) =>
       fontFamily: typography.fontMono,
       fontWeight: '700',
     },
-    diagRow: {
-      flexDirection: 'row',
-      gap: 10,
-    },
-    diagCard: {
-      flex: 1,
-      padding: 10,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
-      gap: 4,
-    },
     endpointSummary: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      paddingTop: 4,
     },
     noticeDanger: {
       padding: 12,
@@ -1269,8 +1283,10 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 10,
-      paddingVertical: 8,
-      borderTopWidth: 1,
+      paddingVertical: 7,
+    },
+    manifestRowDivider: {
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
     },
     manifestLeft: {
