@@ -2454,6 +2454,32 @@ public sealed partial class JobExecutionEngine(
                         retreats++;
                     }
                 }
+                else if (trappedBy.ContainsKey(working.RobotId) && await HeldMoveAsync(idleId, cancellationToken) is { } held)
+                {
+                    // The robot waited for stepped back and now holds for this one to pass, still in its way (sim 2026-12-01
+                    // H3: 86 s). It backs off for real to a free queue / parking place; when there is none, this one does.
+                    var parted = await RetreatAsync(held.JobId, held.StepId, idleId, held.Target, working.RobotId, working.StepId,
+                        working.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true);
+                    var heldBacker = parted ? idleId : working.RobotId;
+                    if (!parted && !working.Recovery)
+                    {
+                        parted = await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, held.StepId,
+                            held.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true);
+                    }
+
+                    if (parted)
+                    {
+                        await segmentedTraffic.ReleaseUnenteredReservationAsync(heldBacker == idleId ? working.RobotId : idleId,
+                            DeadlockHoldSeconds, "DEADLOCK_HELD_RETREAT", cancellationToken);
+                        lock (DeadlockSince)
+                        {
+                            LastRetreat[heldBacker] = now;
+                            DeadlockSince.Remove(robotId);
+                        }
+
+                        retreats++;
+                    }
+                }
 
                 continue;
             }
@@ -2878,6 +2904,34 @@ public sealed partial class JobExecutionEngine(
     }
 
     /// <summary>
+    /// A MOVE that backed off (or stepped back) and now holds where it stands for the other robot to pass: no NAVIGATE out,
+    /// no retreat leg left to drive (<see cref="RetreatHoldReasonAsync"/>).
+    /// </summary>
+    private static bool IsRetreatHold(IReadOnlyDictionary<string, JsonElement> outputs) =>
+        outputs.ContainsKey(RetreatFromStepKey) && !outputs.ContainsKey(RobotCommandIdKey)
+        && !outputs.ContainsKey(RetreatToKey) && !outputs.ContainsKey(RetreatToPoseKey) && !outputs.ContainsKey(StepBackKey);
+
+    /// <summary>The robot's MOVE that holds after backing off (RUNNING Job), as an <see cref="OpenMove"/>; null when none.</summary>
+    private async Task<OpenMove?> HeldMoveAsync(Guid robotId, CancellationToken cancellationToken)
+    {
+        var steps = await db.JobSteps.AsNoTracking()
+            .Where(s => s.StepType == StepType.MOVE && s.Status == JobStepStatus.WAITING && s.JobTask.Job.Status == JobStatus.RUNNING)
+            .Select(s => new { s.Id, s.JobTask.JobId, s.StartedAt, s.ResolvedInputs, s.OutputValues, s.TargetEndpointId })
+            .ToListAsync(cancellationToken);
+        var step = steps.FirstOrDefault(s =>
+            s.ResolvedInputs.TryGetValue("robotId", out var r) && r.ValueKind == JsonValueKind.String && r.GetGuid() == robotId
+            && IsRetreatHold(s.OutputValues));
+        if (step is null)
+        {
+            return null;
+        }
+
+        var cargo = await db.JobContainers.AsNoTracking()
+            .AnyAsync(c => c.JobId == step.JobId && c.Status == JobContainerStatus.ONBOARD, cancellationToken);
+        return new OpenMove(robotId, step.JobId, step.Id, step.StartedAt ?? DateTimeOffset.MinValue, cargo, step.TargetEndpointId, Retreating: true);
+    }
+
+    /// <summary>
     /// Cancels the robot's NAVIGATE and sends it to a free parking place or wait point (<see cref="WaitPoints"/>) clear of
     /// the other robot: of its body, of the way it planned (its proposed traffic path; the straight line to its goal when
     /// none is known) and of its goal. Of those, the one that costs this robot the least detour to its own goal. It
@@ -2985,15 +3039,25 @@ public sealed partial class JobExecutionEngine(
         {
             var job = await LoadJobAsync(jobId, cancellationToken);
             var (task, step) = OrderedSteps(job).First(x => x.Step.Id == stepId);
-            if (job.Status != JobStatus.RUNNING || step.Status != JobStepStatus.EXECUTING
-                || !step.OutputValues.TryGetValue(RobotCommandIdKey, out var oldEl) || oldEl.ValueKind != JsonValueKind.String)
+            // Also a MOVE that stepped back and now holds where it stands (no NAVIGATE out): the step back did not free
+            // the other robot, so it backs off for real (sim 2026-12-01 H3: held 86 s across the other one's way).
+            var holding = step.Status == JobStepStatus.WAITING && IsRetreatHold(step.OutputValues);
+            Guid? old = null;
+            if (step.OutputValues.TryGetValue(RobotCommandIdKey, out var oldEl) && oldEl.ValueKind == JsonValueKind.String)
+            {
+                old = oldEl.GetGuid();
+            }
+
+            if (job.Status != JobStatus.RUNNING || !(holding || (step.Status == JobStepStatus.EXECUTING && old is not null)))
             {
                 return false;
             }
 
-            var old = oldEl.GetGuid();
             var superseded = SupersededCommandIds(step.OutputValues);
-            superseded.Add(old);
+            if (old is { } cancelled)
+            {
+                superseded.Add(cancelled);
+            }
             var now = DateTimeOffset.UtcNow;
             // First the old NAVIGATE stops counting (its CANCELED must not fail the MOVE), then it is cancelled. The
             // retreat NAVIGATE leaves from StartMoveAsync once the robot has no command in flight any more.
@@ -3018,7 +3082,10 @@ public sealed partial class JobExecutionEngine(
 
             SetStepStatus(job, task, step, Key(step), JobStepStatus.WAITING, now);
             await SaveAndPublishAsync(cancellationToken);
-            await fleet.CancelNavigationAsync(robotId, old, cancellationToken);
+            if (old is { } navigateToCancel)
+            {
+                await fleet.CancelNavigationAsync(robotId, navigateToCancel, cancellationToken);
+            }
             logger.LogWarning(
                 "Deadlock: robot {Robot} (job {JobNo}) and robot {Winner} waited for each other; {Robot} backs off to {Endpoint}",
                 robot.Code, job.JobNo, winner.Code, robot.Code, pose.Code);
