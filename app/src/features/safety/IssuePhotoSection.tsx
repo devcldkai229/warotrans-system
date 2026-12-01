@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { StyleSheet, View } from 'react-native';
-import { Camera, Image as ImageIcon } from 'lucide-react-native';
+import { Camera, Image as ImageIcon, Plus } from 'lucide-react-native';
 import { getUserErrorMessage, uploadIssuePhoto } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -23,6 +23,7 @@ import {
 export interface IssuePhotoSectionProps {
   issue: Pick<IssueReportResponse, 'id' | 'version' | 'status' | 'evidence'>;
   canUpload: boolean;
+  compact?: boolean;
   onUploaded?: (updated: IssueReportResponse) => Promise<unknown> | void;
   onRefreshIssue?: () => Promise<unknown> | void;
 }
@@ -36,6 +37,7 @@ interface PendingIssuePhoto {
 export function IssuePhotoSection({
   issue,
   canUpload,
+  compact = false,
   onUploaded,
   onRefreshIssue,
 }: IssuePhotoSectionProps) {
@@ -43,10 +45,12 @@ export function IssuePhotoSection({
   const [pendingPhoto, setPendingPhoto] = useState<PendingIssuePhoto | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [pickerExpanded, setPickerExpanded] = useState(false);
 
   useEffect(() => {
     setPendingPhoto(null);
     setPhotoError(null);
+    setPickerExpanded(false);
   }, [issue.id]);
 
   const photoItems = (issue.evidence ?? []).filter(
@@ -146,14 +150,31 @@ export function IssuePhotoSection({
     }
   };
 
+  const hasExistingContent = photoItems.length > 0 || Boolean(pendingPhoto) || Boolean(photoError) || photoBusy;
+
+  if (compact && !hasExistingContent && canAttachPhoto && !pickerExpanded) {
+    return (
+      <Button
+        title="Add Photo"
+        icon={Plus}
+        variant="ghost"
+        size="sm"
+        onPress={() => setPickerExpanded(true)}
+        style={styles.compactTrigger}
+      />
+    );
+  }
+
   return (
-    <View style={styles.section}>
-      <Text variant="label" color="textSecondary">
-        {t('Photo Evidence ({count}/{max})', {
-          count: photoItems.length,
-          max: MAX_ISSUE_PHOTOS,
-        })}
-      </Text>
+    <View style={[styles.section, compact && styles.sectionCompact]}>
+      {!compact || hasExistingContent ? (
+        <Text variant="caption" fontWeight="600" color="textSecondary">
+          {t('Photo Evidence ({count}/{max})', {
+            count: photoItems.length,
+            max: MAX_ISSUE_PHOTOS,
+          })}
+        </Text>
+      ) : null}
 
       {photoItems.map((ev, index) => (
         <AuthorizedEvidencePhoto key={ev.uri || `photo-${index}`} uri={ev.uri!} />
@@ -194,7 +215,7 @@ export function IssuePhotoSection({
             style={styles.flexBtn}
           />
         </View>
-      ) : canAttachPhoto ? (
+      ) : canAttachPhoto && (!compact || pickerExpanded || photoItems.length === 0) ? (
         <View style={styles.actionRow}>
           <Button
             title="Take Photo"
@@ -219,6 +240,15 @@ export function IssuePhotoSection({
             style={styles.flexBtn}
           />
         </View>
+      ) : canAttachPhoto ? (
+        <Button
+          title="Add Photo"
+          icon={Plus}
+          variant="ghost"
+          size="sm"
+          onPress={() => setPickerExpanded(true)}
+          style={styles.compactTrigger}
+        />
       ) : null}
     </View>
   );
@@ -229,8 +259,15 @@ const createStyles = (colors: ThemeColors) =>
     section: {
       gap: 10,
       paddingTop: 8,
-      borderTopWidth: 1,
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
+    },
+    sectionCompact: {
+      paddingTop: 6,
+      borderTopWidth: 0,
+    },
+    compactTrigger: {
+      alignSelf: 'flex-start',
     },
     dangerBanner: {
       padding: 12,

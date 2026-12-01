@@ -544,25 +544,22 @@ export function JobDetailScreen() {
           const pauseClock = formatJobClockTime(job.operatorPause?.pausedAt ?? undefined);
           const pauseTime = pauseDate && pauseClock ? `${pauseDate} · ${pauseClock}` : pauseClock;
           return (
-            <Card padding="md" gap={10}>
-              <View style={styles.cardHeaderRow}>
-                <Text variant="headline">
-                  {job.operatorPause
-                    ? t('Paused By Operator')
-                    : job.status === 'PAUSED'
-                      ? t('Job Paused')
-                      : t('Pause Status Unverified')}
-                </Text>
-                <StatusPill status={job.status} size="sm" dot />
-              </View>
+            <Card padding="md" gap={12}>
+              <Text variant="headline">
+                {job.operatorPause
+                  ? t('Paused By Operator')
+                  : job.status === 'PAUSED'
+                    ? t('Job Paused')
+                    : t('Pause Status Unverified')}
+              </Text>
               {job.operatorPause ? (
                 <View style={{ gap: 4 }}>
+                  <Text variant="body" color={colors.textPrimary}>
+                    {job.operatorPause.reason || '—'}
+                  </Text>
                   <Text variant="caption" color={colors.textSecondary} style={styles.tabularNums}>
                     {job.operatorPause.pausedBy === session?.id ? t('Paused by you') : t('Paused by another operator')}
                     {pauseTime ? ` · ${pauseTime}` : ''}
-                  </Text>
-                  <Text variant="body" color={colors.textPrimary}>
-                    {t('Reason: {reason}', { reason: job.operatorPause.reason || '—' })}
                   </Text>
                 </View>
               ) : job.status === 'PAUSED' ? (
@@ -586,18 +583,36 @@ export function JobDetailScreen() {
                 </View>
               ) : null}
               {job.assignedRobotId ? (
-                <View style={styles.stopStateBox}>
+                <View style={styles.stopSection}>
                   <View style={styles.cardHeaderRow}>
-                    <Text variant="label" color={colors.textSecondary}>Robot Stop State</Text>
-                    {stopStateQuery.data ? (
-                      <StatusPill
-                        status={stopState!.state}
-                        label={t(stopMeta.label)}
-                        tone={stopMeta.tone}
-                        size="sm"
-                        dot
-                      />
-                    ) : null}
+                    <Text variant="caption" fontWeight="600" color={colors.textSecondary}>
+                      Robot Motion
+                    </Text>
+                    <View style={styles.stopHeaderActions}>
+                      {stopStateQuery.data ? (
+                        <StatusPill
+                          status={stopState!.state}
+                          label={t(stopMeta.label)}
+                          tone={stopMeta.tone}
+                          size="sm"
+                        />
+                      ) : null}
+                      {stopState && (isStopStateInFlight(stopState.state) || stopState.state === 'UNKNOWN' || stopState.state === 'REJECTED') ? (
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('tap');
+                            void stopStateQuery.refetch();
+                          }}
+                          disabled={stopStateQuery.isFetching}
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel="Refresh Stop State"
+                          style={({ pressed }) => [styles.inlineRefreshBtn, pressed && { opacity: 0.65 }]}
+                        >
+                          <RefreshCw size={15} color={colors.textSecondary} />
+                        </Pressable>
+                      ) : null}
+                    </View>
                   </View>
                   {stopStateQuery.isError ? (
                     <View style={{ gap: 8 }}>
@@ -616,15 +631,6 @@ export function JobDetailScreen() {
                           {humanizeProblemCode(stopState.errorCode)}
                         </Text>
                       ) : null}
-                      {(isStopStateInFlight(stopState.state) || stopState.state === 'UNKNOWN' || stopState.state === 'REJECTED') ? (
-                        <Button
-                          title="Refresh Stop State"
-                          variant="outline"
-                          size="sm"
-                          loading={stopStateQuery.isFetching}
-                          onPress={() => { void stopStateQuery.refetch(); }}
-                        />
-                      ) : null}
                     </>
                   ) : (
                     <Text variant="caption" color={colors.textSecondary}>Loading…</Text>
@@ -633,18 +639,20 @@ export function JobDetailScreen() {
               ) : null}
 
               {job.status === 'PAUSED' && canOperateRecovery && hasOnboardCargo ? (
-                <Button
-                  title="Request Payload Recovery"
-                  variant="danger"
-                  size="md"
-                  fullWidth
-                  icon={AlertTriangle}
-                  iconPosition="right"
-                  loading={isRequestingRecovery}
-                  disabled={isRequestingRecovery}
-                  onPress={handleRequestRecovery}
-                  accessibilityLabel="Request payload recovery: the robot cannot go on with its cargo"
-                />
+                <View style={styles.recoveryDivider}>
+                  <Button
+                    title="Request Payload Recovery"
+                    variant="outline"
+                    size="md"
+                    fullWidth
+                    icon={AlertTriangle}
+                    iconPosition="right"
+                    loading={isRequestingRecovery}
+                    disabled={isRequestingRecovery}
+                    onPress={handleRequestRecovery}
+                    accessibilityLabel="Request payload recovery: the robot cannot go on with its cargo"
+                  />
+                </View>
               ) : null}
             </Card>
           );
@@ -1024,8 +1032,9 @@ export function JobDetailScreen() {
       {pauseSheetOpen ? (
         <ReasonSheet
           title="Pause Job"
-          message="Pause this running job and send a STOP (PAUSE) command to the robot. Your reason is recorded."
+          message="The robot will be asked to stop and hold position."
           confirmTitle="Pause Job"
+          quickReasons={['Path blocked', 'Container issue', 'Operator check', 'Safety hold']}
           required
           danger
           onClose={() => setPauseSheetOpen(false)}
@@ -1038,7 +1047,29 @@ export function JobDetailScreen() {
 
 const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
   refreshWarning: { padding: 12, gap: 8, backgroundColor: colors.warningBg, borderRadius: radii.md },
-  stopStateBox: { padding: 12, gap: 8, backgroundColor: colors.surfaceSubtle, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border },
+  stopSection: {
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    gap: 6,
+  },
+  stopHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  inlineRefreshBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recoveryDivider: {
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   root: {
     flex: 1,
     backgroundColor: colors.background,
