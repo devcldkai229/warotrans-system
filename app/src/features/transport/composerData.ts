@@ -116,6 +116,29 @@ export function groupContainers(containers: ContainerListItem[], kind: WorkflowK
   return containers.length ? [{ key: 'all', title: 'Containers', subtitle: null, voucher: false, items: containers }] : [];
 }
 
+/** Group eligible containers by product, sorted alphabetically by product name. */
+export function groupContainersByProduct(containers: ContainerListItem[]): ContainerGroup[] {
+  const byProduct = new Map<string, ContainerGroup>();
+  for (const item of containers) {
+    const key = item.productId || item.productSku || item.productName || 'unknown';
+    const title = item.productName?.trim() || item.productSku?.trim() || 'Product';
+    const rawSku = item.productSku?.trim() || null;
+    const subtitle = rawSku && rawSku !== title ? rawSku : null;
+    const group = byProduct.get(key) ?? {
+      key,
+      title,
+      subtitle,
+      voucher: false,
+      items: [],
+    };
+    group.items.push(item);
+    byProduct.set(key, group);
+  }
+  return [...byProduct.values()].sort((a, b) =>
+    a.title.localeCompare(b.title, undefined, { numeric: true }),
+  );
+}
+
 const SERVICE_POINT = /(^|[-_ ])(CHARGE|CHARGER|PARK|PARKING|QUEUE|WAIT)($|[-_ ])/i;
 const INBOUND_GATE = /(^|[-_ ])INBOUND($|[-_ ])/i;
 const OUTBOUND_GATE = /(^|[-_ ])OUTBOUND($|[-_ ])/i;
@@ -207,6 +230,16 @@ export function allowedPlaces(kind: WorkflowKind, end: 'source' | 'destination',
   if (kind === 'OUTBOUND') return end === 'source' ? places.filter(place => place.kind === 'location') : stationNamed(places, 'OUTBOUND');
   if (kind === 'INTERNAL') return places.filter(place => place.kind === 'location');
   return places;
+}
+
+/** Exclude conflicting pick-up/delivery endpoints while keeping a non-empty fallback when all places are excluded. */
+export function availablePlacesForPick(
+  places: ComposerPlace[],
+  excludedEndpointIds: ReadonlySet<string>,
+): ComposerPlace[] {
+  if (!excludedEndpointIds.size) return places;
+  const filtered = places.filter((place) => !excludedEndpointIds.has(place.endpointId));
+  return filtered.length > 0 ? filtered : places;
 }
 
 export function searchPlaces(places: ComposerPlace[], query: string): ComposerPlace[] {

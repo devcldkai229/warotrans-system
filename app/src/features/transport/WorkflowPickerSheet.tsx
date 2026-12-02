@@ -13,6 +13,7 @@ import type { WorkflowListItem } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
+import { type ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { EmptyState, Text } from '../../shared/ui';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
@@ -131,13 +132,13 @@ export function WorkflowPickerSheet({
                     <Icon
                       size={20}
                       strokeWidth={1.9}
-                      color={isSelected ? colors.primaryText : colors.textSecondary}
+                      color={isSelected ? colors.textPrimary : colors.textSecondary}
                     />
                     <View style={styles.rowTextCol}>
                       <Text
                         variant="bodyMedium"
                         fontWeight="600"
-                        color={isSelected ? colors.primaryText : colors.textPrimary}
+                        color={colors.textPrimary}
                         numberOfLines={1}
                       >
                         {WORKFLOW_KIND_TITLE[itemKind]}
@@ -152,7 +153,7 @@ export function WorkflowPickerSheet({
                       </Text>
                     </View>
                     {isSelected ? (
-                      <Check size={18} color={colors.primaryText} strokeWidth={2.3} />
+                      <Check size={18} color={colors.textPrimary} strokeWidth={2.3} />
                     ) : (
                       <ChevronRight size={17} color={colors.textMuted} />
                     )}
@@ -167,7 +168,7 @@ export function WorkflowPickerSheet({
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boolean) =>
   StyleSheet.create({
     sheet: {
       paddingHorizontal: 20,
@@ -190,7 +191,7 @@ const createStyles = (colors: ThemeColors) =>
       paddingVertical: 12,
     },
     rowSelected: {
-      backgroundColor: colors.primaryLight,
+      backgroundColor: isDark ? colors.surfaceMuted : colors.surface,
     },
     rowPressed: {
       backgroundColor: colors.surfaceMuted,

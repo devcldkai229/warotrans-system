@@ -209,3 +209,31 @@ test('countEligibleByWorkflow counts ready containers per workflow and excludes 
     { 'wf-in': 2, 'wf-out': 1, 'wf-int': 2 },
   );
 });
+
+test('groupContainersByProduct groups containers by product, sorts alphabetically, and carries SKU subtitle', () => {
+  const grouped = data.groupContainersByProduct([
+    container('1', { productId: 'p-2', productSku: 'SKU-2', productName: 'Widget B' }),
+    container('2', { productId: 'p-1', productSku: 'SKU-1', productName: 'Adapter A' }),
+    container('3', { productId: 'p-2', productSku: 'SKU-2', productName: 'Widget B' }),
+  ]);
+
+  assert.deepEqual(
+    plain(grouped.map((g) => ({ key: g.key, title: g.title, subtitle: g.subtitle, count: g.items.length }))),
+    [
+      { key: 'p-1', title: 'Adapter A', subtitle: 'SKU-1', count: 1 },
+      { key: 'p-2', title: 'Widget B', subtitle: 'SKU-2', count: 2 },
+    ],
+  );
+});
+
+test('availablePlacesForPick excludes pick-up shelves and falls back when all places would be excluded', () => {
+  const shelfPlaces = data.allowedPlaces('INTERNAL', 'destination', places);
+  const filtered = data.availablePlacesForPick(shelfPlaces, new Set(['e-EP-SHELF-A-1']));
+  assert.deepEqual(plain(filtered.map((p) => p.code)), ['SHELF-C-1']);
+
+  const allExcluded = data.availablePlacesForPick(shelfPlaces, new Set(['e-EP-SHELF-A-1', 'e-EP-SHELF-C-1']));
+  assert.deepEqual(plain(allExcluded.map((p) => p.code)), ['SHELF-A-1', 'SHELF-C-1']);
+
+  const unchanged = data.availablePlacesForPick(shelfPlaces, new Set());
+  assert.deepEqual(plain(unchanged.map((p) => p.code)), ['SHELF-A-1', 'SHELF-C-1']);
+});
