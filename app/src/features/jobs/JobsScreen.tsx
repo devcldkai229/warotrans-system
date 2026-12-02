@@ -810,7 +810,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: 2,
   },
   historyChip: {
-    minHeight: 34,
+    minHeight: 36,
     paddingHorizontal: 12,
     borderRadius: radii.pill,
     backgroundColor: colors.surface,

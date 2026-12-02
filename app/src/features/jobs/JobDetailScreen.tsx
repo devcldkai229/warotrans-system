@@ -1260,7 +1260,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 32,
+    minHeight: 44,
   },
   otherContainersLeft: {
     flexDirection: 'row',

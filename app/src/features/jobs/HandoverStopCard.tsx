@@ -722,7 +722,7 @@ const createStyles = (colors: ThemeColors) =>
       minWidth: 0,
     },
     extendChip: {
-      minHeight: 32,
+      minHeight: 36,
       paddingHorizontal: 10,
       borderRadius: radii.pill,
       borderWidth: 1,
@@ -772,7 +772,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: 6,
     },
     otherHeader: {
-      minHeight: 32,
+      minHeight: 44,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
