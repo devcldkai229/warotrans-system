@@ -231,7 +231,7 @@ function ThemedAppShell() {
               box-shadow: none !important;
             }
           }
-          body > div:not(#root):has([aria-modal="true"]),
+          body > div:not(#root) > div:has([aria-modal="true"]),
           div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
             position: fixed !important;
             top: 50% !important;
@@ -256,7 +256,7 @@ function ThemedAppShell() {
             #web-status-bar, .web-status-bar {
               display: none !important;
             }
-            body > div:not(#root):has([aria-modal="true"]),
+            body > div:not(#root) > div:has([aria-modal="true"]),
             div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
               width: 100vw !important;
               max-width: 100vw !important;
