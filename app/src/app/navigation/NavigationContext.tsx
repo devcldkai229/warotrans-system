@@ -20,13 +20,76 @@ const screens = new Set<AppScreen>(['home','jobs','transport','job_detail','job_
   'create_container','stock_vouchers','stock_voucher_create','stock_voucher_detail','container_detail','inventory_lookup','live_map','manual_drive','payload_recovery','fleet_recall','replenishment','point_to_point',
   'block_path','transport_history','transport_detail','offline_hud','scanner_hud','scanner']);
 export function isMainTabScreen(screen: string): screen is MainTab { return ['home','jobs','transport'].includes(screen); }
-function tabFor(screen: AppScreen): MainTab {
-  return isMainTabScreen(screen) ? screen : ['job_detail','job_monitoring','live_map'].includes(screen) ? 'jobs' : 'transport';
+export function tabFor(screen: AppScreen): MainTab {
+  return isMainTabScreen(screen)
+    ? screen
+    : ['job_detail', 'job_monitoring', 'live_map', 'payload_recovery'].includes(screen)
+      ? 'jobs'
+      : 'transport';
 }
 function normalizeEntry(screen: AppScreen, params: Record<string, any> = {}): Entry {
   if (screen === 'replenishment') return { screen: 'transport_create', params: { ...params, workflow: 'REPLENISHMENT' } };
   if (screen === 'point_to_point') return { screen: 'transport_create', params: { ...params, workflow: 'POINT_TO_POINT_TRANSPORT' } };
   return { screen, params };
+}
+export function isSameRoute(a: Entry, b: Entry): boolean {
+  if (a.screen !== b.screen) return false;
+  switch (a.screen) {
+    case 'job_detail':
+    case 'job_monitoring':
+    case 'payload_recovery':
+    case 'live_map':
+      return (a.params?.jobId ?? '') === (b.params?.jobId ?? '');
+    case 'transport_detail':
+      return (a.params?.requestId ?? '') === (b.params?.requestId ?? '');
+    case 'stock_voucher_detail':
+      return (a.params?.voucherId ?? '') === (b.params?.voucherId ?? '');
+    case 'container_detail':
+      return (a.params?.containerId ?? a.params?.barcode ?? '') === (b.params?.containerId ?? b.params?.barcode ?? '');
+    case 'manual_drive':
+      return (a.params?.robotId ?? '') === (b.params?.robotId ?? '');
+    default:
+      return true;
+  }
+}
+export function pushNavigationEntry(
+  currentStack: Entry[],
+  screen: AppScreen,
+  params: Record<string, any> = {},
+): { stack: Entry[]; historyMode: 'push' | 'replace' } {
+  const next = normalizeEntry(screen, params);
+  if (isMainTabScreen(next.screen)) {
+    return { stack: [next], historyMode: 'replace' };
+  }
+  const idx = currentStack.findLastIndex(entry => isSameRoute(entry, next));
+  if (idx >= 0) {
+    return { stack: [...currentStack.slice(0, idx), next], historyMode: 'replace' };
+  }
+  return { stack: [...currentStack, next], historyMode: 'push' };
+}
+export function replaceNavigationEntry(
+  currentStack: Entry[],
+  screen: AppScreen,
+  params: Record<string, any> = {},
+): Entry[] {
+  const next = normalizeEntry(screen, params);
+  if (isMainTabScreen(next.screen)) {
+    return [next];
+  }
+  const base = currentStack.slice(0, -1);
+  const idx = base.findLastIndex(entry => isSameRoute(entry, next));
+  if (idx >= 0) {
+    return [...base.slice(0, idx), next];
+  }
+  return [...base, next];
+}
+export function popNavigationEntry(currentStack: Entry[]): Entry[] {
+  if (currentStack.length > 1) {
+    return currentStack.slice(0, -1);
+  }
+  const top = currentStack[0]?.screen ?? 'home';
+  const fallbackTab: MainTab = isMainTabScreen(top) ? 'home' : tabFor(top);
+  return [{ screen: fallbackTab, params: {} }];
 }
 export function parseNavigationUrl(url: string): Entry {
   const query = new URL(url).searchParams;
@@ -78,22 +141,17 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const navigate = useCallback((screen: AppScreen, params: Record<string, any> = {}) => {
-    applyStack([...stackRef.current, normalizeEntry(screen, params)], 'push');
+    const { stack: nextStack, historyMode } = pushNavigationEntry(stackRef.current, screen, params);
+    applyStack(nextStack, historyMode);
   }, [applyStack]);
   const replace = useCallback((screen: AppScreen, params: Record<string, any> = {}) => {
-    applyStack([...stackRef.current.slice(0, -1), normalizeEntry(screen, params)], 'replace');
+    applyStack(replaceNavigationEntry(stackRef.current, screen, params), 'replace');
   }, [applyStack]);
   const switchTab = useCallback((tab: MainTab) => {
-    applyStack([{ screen: tab, params: {} }], 'push');
+    applyStack([{ screen: tab, params: {} }], 'replace');
   }, [applyStack]);
   const goBack = useCallback(() => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined' &&
-        window.history.state?.waroTransStack?.length > 1) {
-      window.history.back();
-      return;
-    }
-    const previous = stackRef.current.length > 1 ? stackRef.current.slice(0, -1) : [{ screen: 'home' as const, params: {} }];
-    applyStack(previous, 'replace');
+    applyStack(popNavigationEntry(stackRef.current), 'replace');
   }, [applyStack]);
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {

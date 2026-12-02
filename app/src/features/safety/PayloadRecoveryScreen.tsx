@@ -98,7 +98,7 @@ interface CompletedRecoveryReceipt {
 export function PayloadRecoveryScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
-  const { goBack, navigate, params, dockHeight } = useNavigation();
+  const { goBack, replace, switchTab, params, dockHeight } = useNavigation();
   const { lastJobUpdate } = useRealtime();
 
   const canOperate = sessionCan(session, PERMISSIONS.jobOperate);
@@ -555,14 +555,14 @@ export function PayloadRecoveryScreen() {
                 variant="primary"
                 size="lg"
                 fullWidth
-                onPress={() => navigate('job_detail', { jobId: completed.job.id })}
+                onPress={() => replace('job_detail', { jobId: completed.job.id })}
               />
               <Button
                 title="Back to Jobs"
                 variant="secondary"
                 size="md"
                 fullWidth
-                onPress={() => navigate('jobs')}
+                onPress={() => switchTab('jobs')}
               />
             </View>
           </Card>
@@ -573,7 +573,7 @@ export function PayloadRecoveryScreen() {
             title="No Recovery Job To Display"
             message="No active recovery case was found for this job. Open Jobs to inspect active missions."
             actionTitle="Back to Jobs"
-            onAction={() => navigate('jobs')}
+            onAction={() => switchTab('jobs')}
           />
         ) : (
           <View style={styles.stack}>
@@ -731,7 +731,7 @@ export function PayloadRecoveryScreen() {
                   variant="primary"
                   size="md"
                   fullWidth
-                  onPress={() => navigate('job_detail', { jobId: job.id })}
+                  onPress={() => replace('job_detail', { jobId: job.id })}
                 />
               </Card>
             ) : phase === 'claimed_other' ? (

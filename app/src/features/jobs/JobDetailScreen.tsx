@@ -79,7 +79,7 @@ import { createJobRefresh } from './jobRefresh';
 
 export function JobDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, goBack, params } = useNavigation();
+  const { navigate, goBack, switchTab, params } = useNavigation();
   const topInset = useTopInset();
   const insets = useSafeAreaInsets();
   const { language } = useLanguage();
@@ -407,7 +407,7 @@ export function JobDetailScreen() {
             message={jobError ?? undefined}
             actionTitle={isLoadingJob ? undefined : 'Back to Jobs'}
             actionVariant="secondary"
-            onAction={isLoadingJob ? undefined : () => navigate('jobs')}
+            onAction={isLoadingJob ? undefined : () => switchTab('jobs')}
           />
         </View>
       </View>

@@ -32,7 +32,7 @@ type Scan = 'product' | 'package' | null;
  */
 export function CreateContainerScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { goBack, navigate } = useNavigation();
+  const { goBack, replace } = useNavigation();
   const { session } = useAuth();
   const insets = useSafeAreaInsets();
   const client = useQueryClient();
@@ -137,7 +137,7 @@ export function CreateContainerScreen() {
         </View>)}
         <Button title="Print All Labels" icon={Printer} variant="outline" fullWidth onPress={() => { void printLabels(containerLabels(created.codes, created.product.name, created.product.sku), created.product.name).catch(() => {}); }} />
         <Button title="Create More" icon={Plus} variant="outline" fullWidth onPress={reset} />
-        <Button title="New Inbound Voucher" fullWidth onPress={() => navigate('stock_voucher_create', { voucherType: 'INBOUND', containerIds: created.ids })} />
+        <Button title="New Inbound Voucher" fullWidth onPress={() => replace('stock_voucher_create', { voucherType: 'INBOUND', containerIds: created.ids })} />
       </ScrollView>
     </View>;
   }
@@ -205,7 +205,7 @@ export function CreateContainerScreen() {
           {claimed.length ? <View style={{ gap: 6 }}>
             <Text variant="caption" color="textSecondary">{t('{count} containers created', { count: claimed.length })}</Text>
             {claimed.map(item => <View key={item.code} style={styles.codeRow}><CheckCircle2 size={16} color={colors.success} /><Text variant="code" fontWeight="700" style={{ flex: 1 }}>{item.code}</Text></View>)}
-            <Button title="New Inbound Voucher" fullWidth onPress={() => navigate('stock_voucher_create', { voucherType: 'INBOUND', containerIds: claimed.map(item => item.id).filter(Boolean) })} />
+            <Button title="New Inbound Voucher" fullWidth onPress={() => replace('stock_voucher_create', { voucherType: 'INBOUND', containerIds: claimed.map(item => item.id).filter(Boolean) })} />
           </View> : null}
           <View style={styles.printBlank}>
             <Text variant="bodyMedium" fontWeight="700">Print blank labels</Text>

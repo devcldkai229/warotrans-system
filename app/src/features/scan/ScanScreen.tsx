@@ -29,7 +29,7 @@ const api = createScanApi();
  */
 export function ScanScreen() {
   const { styles } = useThemedStyles(createStyles);
-  const { goBack, navigate, replace } = useNavigation();
+  const { goBack, replace } = useNavigation();
   const [round, setRound] = useState(0);
   const [resolving, setResolving] = useState(false);
   const [target, setTarget] = useState<Extract<ScanTarget, { type: 'container' }> | null>(null);
@@ -53,10 +53,10 @@ export function ScanScreen() {
     {target ? <ContainerCard container={target.container} tasks={target.tasks}
       onClose={goBack} onScanAgain={() => { setTarget(null); setRound(value => value + 1); }}
       onInspect={setInspect}
-      onOpenJob={task => navigate('job_detail', { jobId: task.jobId, modal: 'verify' })}
+      onOpenJob={task => replace('job_detail', { jobId: task.jobId, modal: 'verify' })}
       onViewDetails={() => {
         triggerHaptic('tap');
-        navigate('container_detail', { containerId: target.container.id, barcode: target.container.barcode });
+        replace('container_detail', { containerId: target.container.id, barcode: target.container.barcode });
       }} /> : null}
     {inspect && target ? <InspectionSheet task={inspect} container={target.container} onClose={() => setInspect(null)}
       onDone={() => { setInspect(null); setTarget(null); setRound(value => value + 1); }} /> : null}

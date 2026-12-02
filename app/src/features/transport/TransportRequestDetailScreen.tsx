@@ -32,7 +32,7 @@ import {
 
 export function TransportRequestDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { params, navigate, goBack } = useNavigation();
+  const { params, navigate, replace, goBack } = useNavigation();
   const requestId = typeof params?.requestId === 'string' ? params.requestId : '';
   const insets = useSafeAreaInsets();
   const { lastJobUpdate, lastTransportStatus, isConnected } = useRealtime();
@@ -151,7 +151,7 @@ export function TransportRequestDetailScreen() {
           <Text variant="headline">{!requestId ? 'No Request Selected' : request.isPending ? 'Loading Request…' : 'Request Unavailable'}</Text>
           {request.error ? <Text variant="body" color={colors.dangerText}>{request.error.message}</Text> : null}
           {requestId && request.isError ? <Button title="Retry" onPress={() => { void request.refetch(); }} /> : null}
-          <Button title="Back To Transport History" variant="outline" onPress={() => navigate('transport_history')} />
+          <Button title="Back To Transport History" variant="secondary" onPress={() => replace('transport_history')} />
         </View>
       ) : (
         <ScrollView
