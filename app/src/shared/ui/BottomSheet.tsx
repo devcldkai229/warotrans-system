@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   DimensionValue,
   KeyboardAvoidingView,
   Modal,
@@ -41,14 +42,59 @@ export function BottomSheet({
   const styles = useThemedStyles(createStyles);
   const [expanded, setExpanded] = useState(false);
   const [availableHeight, setAvailableHeight] = useState(0);
-  const pan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-    onPanResponderRelease: (_, gesture) => {
-      if (gesture.dy < -35) setExpanded(true);
-      else if (gesture.dy > 80 && !expanded) onClose();
-      else if (gesture.dy > 35) setExpanded(false);
-    },
-  }), [expanded, onClose]);
+  const dragY = useRef(new Animated.Value(0)).current;
+  const closingRef = useRef(false);
+  const useNativeDriver = Platform.OS !== 'web';
+
+  useEffect(() => {
+    return () => {
+      dragY.stopAnimation();
+    };
+  }, [dragY]);
+
+  const pan = useMemo(() => {
+    const snapBack = () => {
+      Animated.spring(dragY, {
+        toValue: 0,
+        useNativeDriver,
+        tension: 120,
+        friction: 16,
+      }).start();
+    };
+
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderMove: (_, gesture) => {
+        if (closingRef.current) return;
+        dragY.setValue(gesture.dy >= 0 ? gesture.dy : Math.max(gesture.dy * 0.25, -28));
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (closingRef.current) return;
+        if (!expanded && (gesture.dy > 80 || gesture.vy > 0.65)) {
+          closingRef.current = true;
+          Animated.timing(dragY, {
+            toValue: Math.max(availableHeight * 0.85, 360),
+            duration: 180,
+            useNativeDriver,
+          }).start(() => {
+            closingRef.current = false;
+            onClose();
+          });
+          return;
+        }
+        if (gesture.dy < -35 && !expanded) {
+          setExpanded(true);
+        } else if (gesture.dy > 35 && expanded) {
+          setExpanded(false);
+        }
+        snapBack();
+      },
+      onPanResponderTerminate: () => {
+        if (!closingRef.current) snapBack();
+      },
+    });
+  }, [availableHeight, dragY, expanded, onClose, useNativeDriver]);
 
   const floatingBottom = Math.max(insets.bottom, 14);
   const verticalSlack = floating ? insets.top + floatingBottom + 12 : insets.top + 12;
@@ -67,13 +113,16 @@ export function BottomSheet({
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView
+        style={styles.keyboard}
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+      >
         <View
           style={[styles.overlay, floating && styles.overlayFloating]}
           onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={`Dismiss ${accessibilityLabel}`} />
-          <View
+          <Animated.View
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
             style={[
@@ -81,6 +130,7 @@ export function BottomSheet({
               floating && styles.sheetFloating,
               floating && WEB_FLOATING_GLASS_STYLE,
               heightStyle,
+              { transform: [{ translateY: dragY }] },
               floating
                 ? { marginBottom: floatingBottom, paddingBottom: 4 }
                 : { paddingBottom: Math.max(insets.bottom, 16) },
@@ -98,7 +148,7 @@ export function BottomSheet({
               </Pressable>
             </View>
             {children}
-          </View>
+          </Animated.View>
         </View>
       </KeyboardAvoidingView>
     </Modal>

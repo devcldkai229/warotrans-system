@@ -1,7 +1,9 @@
 import { mobileCapabilities } from '../../shared/api/capabilities';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -169,6 +171,10 @@ export function IssueReportingModal({
           onBack={isSubmitting ? () => {} : onClose}
         />
 
+        <KeyboardAvoidingView
+          style={styles.keyboardBody}
+          behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        >
         <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           {createdIssue && (
             <View style={styles.partialBox}>
@@ -387,6 +393,7 @@ export function IssueReportingModal({
             />
           )}
         </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -396,6 +403,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   fullScreenContainer: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  keyboardBody: {
+    flex: 1,
   },
   scrollArea: {
     flex: 1,

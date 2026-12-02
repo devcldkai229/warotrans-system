@@ -2653,4 +2653,6 @@ export const vi: Record<string, string> = {
   'Cargo removed from job and quarantined.': 'Đã gỡ hàng khỏi công việc để cách ly.',
   'Choose from Library': 'Chọn từ thư viện',
   'Localize command accepted.': 'Đã chấp nhận lệnh định vị.',
+  'Live updates paused · Reconnecting…': 'Cập nhật trực tiếp tạm ngưng · Đang kết nối lại…',
+  'Tap to check connection status': 'Chạm để kiểm tra trạng thái kết nối',
 };

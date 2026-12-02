@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import {
   AlertTriangle,
   Bot,
@@ -115,6 +125,7 @@ export function PayloadRecoveryScreen() {
   const [robots, setRobots] = useState<RobotResponse[]>([]);
   const [map, setMap] = useState<MapVersionDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyAction>(null);
@@ -421,6 +432,16 @@ export function PayloadRecoveryScreen() {
     }
   };
 
+  const handlePullRefresh = useCallback(async () => {
+    triggerHaptic('tap');
+    setIsPullRefreshing(true);
+    try {
+      await loadRecoveryData({ quiet: true });
+    } finally {
+      setIsPullRefreshing(false);
+    }
+  }, [loadRecoveryData]);
+
   const faultedRobotCode = robotCodeFor(
     recovery?.fromRobotId || (typeof job?.contextValues?.assignedRobotId === 'string' ? job.contextValues.assignedRobotId : null),
     typeof params?.robot === 'string' ? params.robot : 'Unknown Robot',
@@ -464,13 +485,25 @@ export function PayloadRecoveryScreen() {
         }
       />
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: dockReservedSpace(dockHeight) + 28 },
-        ]}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        style={styles.keyboardBody}
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
       >
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: dockReservedSpace(dockHeight) + 28 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={isPullRefreshing}
+              onRefresh={() => { void handlePullRefresh(); }}
+              tintColor={colors.primary}
+              colors={[colors.primary]}
+            />
+          }
+        >
         {loading ? (
           <View style={styles.loadingState}>
             <ActivityIndicator size="small" color={colors.primary} />
@@ -1166,7 +1199,8 @@ export function PayloadRecoveryScreen() {
             )}
           </View>
         )}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <Scanner
         visible={scannerOpen}
@@ -1186,6 +1220,9 @@ const createStyles = (colors: ThemeColors) =>
     container: {
       flex: 1,
       backgroundColor: colors.background,
+    },
+    keyboardBody: {
+      flex: 1,
     },
     refreshBtn: {
       width: 44,

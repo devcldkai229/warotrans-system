@@ -162,11 +162,11 @@ function inScope(job: AppJobItem, scope: JobScope, myStopJobIds: Set<string>): b
  */
 export function JobsScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, params, dockHeight, setActiveJobCount } = useNavigation();
+  const { currentScreen, navigate, params, dockHeight, setActiveJobCount } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
   const { isConnected, lastJobUpdate, lastHandoverStopsChange } = useRealtime();
-  const deepLinkedScope = scopeFromParams(params?.view);
+  const deepLinkedScope = currentScreen === 'jobs' ? scopeFromParams(params?.view) : null;
   const [scope, setScope] = useState<JobScope>(deepLinkedScope ?? 'fleet');
   const [query, setQuery] = useState('');
   const [historyFilter, setHistoryFilter] = useState<HistoryStatusFilter>('ALL');

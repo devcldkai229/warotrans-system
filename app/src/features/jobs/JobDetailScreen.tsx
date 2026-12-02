@@ -3,6 +3,7 @@ import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
@@ -111,6 +112,7 @@ export function JobDetailScreen() {
   const [pauseSheetOpen, setPauseSheetOpen] = useState(false);
   const [pauseNotice, setPauseNotice] = useState<string | null>(null);
   const [bottomConsoleHeight, setBottomConsoleHeight] = useState(110);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
 
   const jobId = params?.jobId || '';
   const [job, setJob] = useState<AppJobItem>(EMPTY_JOB);
@@ -284,6 +286,34 @@ export function JobDetailScreen() {
     refetchInterval: q => isStopStateInFlight(q.state.data?.state) ? 2_000 : job.status === 'PAUSED' ? 5_000 : false,
     retry: false,
   });
+  const handlePullRefresh = useCallback(async () => {
+    triggerHaptic('tap');
+    setIsPullRefreshing(true);
+    try {
+      const tasks: Promise<unknown>[] = [refreshJob().catch(() => {})];
+      if (job.assignedRobotId) tasks.push(robotQuery.refetch());
+      if (canOperate && job.id && job.status === 'RUNNING') tasks.push(refetchStops());
+      if (canReadIssues && job.id) tasks.push(refetchIssues());
+      if (job.assignedRobotId && (job.status === 'PAUSED' || Boolean(pauseNotice))) {
+        tasks.push(stopStateQuery.refetch());
+      }
+      await Promise.all(tasks);
+    } finally {
+      setIsPullRefreshing(false);
+    }
+  }, [
+    canOperate,
+    canReadIssues,
+    job.assignedRobotId,
+    job.id,
+    job.status,
+    pauseNotice,
+    refetchIssues,
+    refetchStops,
+    refreshJob,
+    robotQuery,
+    stopStateQuery,
+  ]);
   const startAction = getJobAction(job, 'START');
   const resumeAction = getJobAction(job, 'RESUME');
   const canStart = canOperate && isJobActionAllowed(job, 'START', true);
@@ -523,6 +553,14 @@ export function JobDetailScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={() => { void handlePullRefresh(); }}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {jobRefreshError ? <View style={styles.refreshWarning} accessibilityLiveRegion="polite">
           <Text variant="body" color={colors.warningText}>Could not refresh this job. Showing the last loaded status.</Text>
