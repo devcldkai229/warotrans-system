@@ -179,7 +179,7 @@ export function JobIssuesCard({
                 {canResolve ? (
                   <Button
                     title="Verify & Resolve"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={!!busyId}
                     onPress={() => openResolveForm(issue)}

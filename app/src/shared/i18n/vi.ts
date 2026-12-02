@@ -2639,4 +2639,5 @@ export const vi: Record<string, string> = {
   'Cargo removed from job to return to storage.': 'Đã gỡ hàng khỏi công việc để trả về kho.',
   'Cargo removed from job and quarantined.': 'Đã gỡ hàng khỏi công việc để cách ly.',
   'Choose from Library': 'Chọn từ thư viện',
+  'Localize command accepted.': 'Đã chấp nhận lệnh định vị.',
 };

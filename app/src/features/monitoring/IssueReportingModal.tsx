@@ -370,7 +370,7 @@ export function IssueReportingModal({
                   onClose();
                 }}
                 disabled={Boolean(isSubmitting)}
-                variant="outline"
+                variant="secondary"
                 size="md"
                 fullWidth
               />

@@ -78,7 +78,7 @@ function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOp
           <Text variant="title" style={{ fontFamily: 'monospace' }} numberOfLines={1}>{container.barcode}</Text>
           <Text variant="caption" color="textSecondary" numberOfLines={1}>{container.productName} · {container.productSku}</Text>
         </View>
-        <StatusPill status={container.status} size="sm" dot />
+        <StatusPill status={container.status} size="sm" />
       </View>
       <View style={styles.infoRow}><MapPin size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{location.primary}</Text></View>
       {container.contentsQuantity != null ? (
@@ -90,7 +90,7 @@ function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOp
       {container.voucher ? <View style={styles.infoRow}><FileText size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{container.voucher.code}</Text></View> : null}
 
       <View style={styles.detailActionRow}>
-        <Button title="View Details" icon={Maximize2} variant="outline" size="sm" onPress={onViewDetails} />
+        <Button title="View Details" icon={Maximize2} variant="secondary" size="sm" onPress={onViewDetails} />
       </View>
 
       {tasks.map(task => task.operation === 'INSPECTION_CONFIRM'

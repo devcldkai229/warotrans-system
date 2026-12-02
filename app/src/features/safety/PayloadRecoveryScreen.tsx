@@ -521,7 +521,7 @@ export function PayloadRecoveryScreen() {
               </View>
               <View style={styles.receiptRow}>
                 <Text variant="caption" color="textSecondary">Job Status</Text>
-                <StatusPill status={completed.job.status} size="sm" dot />
+                <StatusPill status={completed.job.status} size="sm" />
               </View>
               <View style={styles.receiptRow}>
                 <Text variant="caption" color="textSecondary">Active Carrier</Text>
@@ -559,7 +559,7 @@ export function PayloadRecoveryScreen() {
               />
               <Button
                 title="Back to Jobs"
-                variant="outline"
+                variant="secondary"
                 size="md"
                 fullWidth
                 onPress={() => navigate('jobs')}
@@ -871,7 +871,7 @@ export function PayloadRecoveryScreen() {
                         </Text>
                         <Button
                           title="Return to Storage"
-                          variant="outline"
+                          variant="secondary"
                           size="md"
                           fullWidth
                           disabled={!!busy || scanProgress.scans.length === 0}
@@ -1043,7 +1043,6 @@ export function PayloadRecoveryScreen() {
                         label={recovery.robotArrived ? t('Arrived') : t('En Route')}
                         tone={recovery.robotArrived ? 'success' : 'info'}
                         size="sm"
-                        dot
                       />
                     </View>
 
@@ -1107,7 +1106,7 @@ export function PayloadRecoveryScreen() {
                                 done: scanProgress.done,
                                 total: scanProgress.total,
                               })}
-                              variant="outline"
+                              variant="secondary"
                               size="md"
                               loading={busy === 'arm_button'}
                               disabled={!!busy || !scanProgress.complete || !recovery.toRobotId}
@@ -1149,7 +1148,7 @@ export function PayloadRecoveryScreen() {
                     {canUnassign ? (
                       <Button
                         title="Call Back Rescue Robot"
-                        variant="outline"
+                        variant="secondary"
                         size="md"
                         loading={busy === 'unassign'}
                         disabled={!!busy}

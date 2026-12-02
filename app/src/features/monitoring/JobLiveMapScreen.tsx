@@ -7,8 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { RawText as Text } from '../../shared/ui/Text';
-import { StatusPill } from '../../shared/ui';
+import { StatusPill, Text } from '../../shared/ui';
 import { RefreshCw } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { t } from '../../shared/i18n';
@@ -95,7 +94,7 @@ export function JobLiveMapScreen() {
     <View style={styles.container}>
       {/* Safe-Area Aware Industrial SubScreenHeader with Back & Center Actions */}
       <SubScreenHeader
-        label={`Tracking ${selectedRobot}`}
+        label={selectedRobot ? t('Tracking {robot}', { robot: selectedRobot }) : t('Live Job')}
         title={headerJobNo.length === 36 ? 'Live Job' : headerJobNo}
         onBack={goBack}
         rightAction={
@@ -154,7 +153,7 @@ export function JobLiveMapScreen() {
             <View>
               <Text style={styles.sheetRobotId}>{selectedRobot}</Text>
               <Text style={styles.sheetRoute} numberOfLines={1}>
-                {liveJob ? `${places.name(liveJob.sourceEndpointCode)} ➔ ${places.name(liveJob.destinationEndpointCode)}` : route}
+                {liveJob ? `${places.name(liveJob.sourceEndpointCode)} → ${places.name(liveJob.destinationEndpointCode)}` : route}
               </Text>
             </View>
             {telemetry ? <OnlineBadge online={!!telemetry.isOnline} /> : <OnlineBadge online={false} label="No robot" />}

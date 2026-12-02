@@ -60,7 +60,10 @@ export function IssuePhotoSection({
     ev => ev.kind === 'PHOTO' && isIssuePhotoPath(ev.uri),
   );
   const canAttachPhoto =
-    canUpload && issue.status !== 'CLOSED' && photoItems.length < MAX_ISSUE_PHOTOS;
+    canUpload
+    && issue.status !== 'CLOSED'
+    && issue.status !== 'RESOLVED'
+    && photoItems.length < MAX_ISSUE_PHOTOS;
 
   if (!photoItems.length && !canAttachPhoto && !pendingPhoto && !photoError) {
     return null;

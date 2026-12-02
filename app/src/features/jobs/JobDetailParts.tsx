@@ -146,7 +146,6 @@ export function JobOverviewCard({
           label={presentation.label}
           tone={presentation.tone}
           size="sm"
-          dot
         />
         {showMapLink ? (
           <Pressable

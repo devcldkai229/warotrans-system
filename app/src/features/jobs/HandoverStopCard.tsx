@@ -452,7 +452,6 @@ export function HandoverStopCard({
                   label={isScanned ? t('Scanned') : t('To Scan')}
                   tone={isScanned ? 'success' : 'neutral'}
                   size="sm"
-                  dot
                 />
               </View>
             );
@@ -477,7 +476,7 @@ export function HandoverStopCard({
           {scanError && onReportContainerProblem ? (
             <Button
               title="Report Wrong Container"
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={!!busy}
               onPress={() =>
@@ -612,7 +611,7 @@ export function HandoverStopCard({
           {canRelease ? (
             <Button
               title="Release"
-              variant="outline"
+              variant="secondary"
               size="sm"
               loading={busy === 'release'}
               disabled={!!busy}

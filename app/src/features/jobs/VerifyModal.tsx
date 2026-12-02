@@ -390,7 +390,7 @@ export function VerifyModal({
             />
             <Button
               title="Report Wrong Container"
-              variant="outline"
+              variant="secondary"
               onPress={onReportIssue}
               icon={AlertTriangle}
               size="md"

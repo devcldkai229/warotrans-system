@@ -527,7 +527,7 @@ export function JobDetailScreen() {
         {jobRefreshError ? <View style={styles.refreshWarning} accessibilityLiveRegion="polite">
           <Text variant="body" color={colors.warningText}>Could not refresh this job. Showing the last loaded status.</Text>
           <Text variant="caption" color={colors.warningText}>{jobRefreshError}</Text>
-          <Button title="Retry Refresh" variant="outline" size="sm" onPress={() => { void refreshJob().catch(() => {}); }} />
+          <Button title="Retry Refresh" variant="secondary" size="sm" onPress={() => { void refreshJob().catch(() => {}); }} />
         </View> : null}
         <JobOverviewCard
           job={job}
@@ -579,7 +579,7 @@ export function JobDetailScreen() {
                   <Text variant="caption" color={colors.warningText}>{pauseNotice}</Text>
                   <Button
                     title="Refresh Job & Stop State"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     onPress={() => {
                       setPauseNotice(null);
@@ -624,7 +624,7 @@ export function JobDetailScreen() {
                   {stopStateQuery.isError ? (
                     <View style={{ gap: 8 }}>
                       <Text variant="caption" color={colors.dangerText}>Could not load robot stop state.</Text>
-                      <Button title="Retry" variant="outline" size="sm" onPress={() => { void stopStateQuery.refetch(); }} />
+                      <Button title="Retry" variant="secondary" size="sm" onPress={() => { void stopStateQuery.refetch(); }} />
                     </View>
                   ) : stopState ? (
                     <>
@@ -649,7 +649,7 @@ export function JobDetailScreen() {
                 <View style={styles.recoveryDivider}>
                   <Button
                     title="Request Payload Recovery"
-                    variant="outline"
+                    variant="secondary"
                     size="md"
                     fullWidth
                     icon={AlertTriangle}
@@ -788,7 +788,7 @@ export function JobDetailScreen() {
           <Card padding="md" gap={8}>
             <View style={styles.cardHeaderRow}>
               <Text variant="headline">{t('Waiting for Handover')}</Text>
-              <StatusPill status="WAITING" size="sm" dot />
+              <StatusPill status="WAITING" size="sm" />
             </View>
             <Text variant="body" color={colors.textSecondary}>
               {t('Waiting for this stop to open for handover. Refresh to check again.')}
@@ -796,7 +796,7 @@ export function JobDetailScreen() {
             {canOperate ? (
               <Button
                 title="Refresh Queue"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 icon={RefreshCw}
                 loading={stopsQuery.isFetching}
@@ -942,7 +942,7 @@ export function JobDetailScreen() {
                 {canPause ? (
                   <Button
                     title="Pause"
-                    variant="outline"
+                    variant="secondary"
                     size="md"
                     icon={PauseCircle}
                     onPress={() => setPauseSheetOpen(true)}
@@ -964,7 +964,7 @@ export function JobDetailScreen() {
                 {canPause && (isWaiting || isEnRoute) ? (
                   <Button
                     title="Pause"
-                    variant="outline"
+                    variant="secondary"
                     size="md"
                     icon={PauseCircle}
                     onPress={() => setPauseSheetOpen(true)}
