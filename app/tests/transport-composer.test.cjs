@@ -188,3 +188,24 @@ test('allowedPlaces restricts Putaway source to Inbound gates and destination to
   assert.deepEqual(plain(data.allowedPlaces('INTERNAL', 'source', places).map(place => place.code)), ['SHELF-A-1', 'SHELF-C-1']);
   assert.deepEqual(plain(data.allowedPlaces('OTHER', 'source', places).map(place => place.code)), ['SHELF-A-1', 'SHELF-C-1', 'EP-INBOUND', 'EP-OUTBOUND']);
 });
+
+test('countEligibleByWorkflow counts ready containers per workflow and excludes held items', () => {
+  const workflows = [
+    { id: 'wf-in', code: 'INBOUND' },
+    { id: 'wf-out', code: 'OUTBOUND_RETRIEVAL' },
+    { id: 'wf-int', code: 'INTERNAL_RELOCATION' },
+  ];
+  const held = new Set(['busy']);
+  const items = [
+    container('in-1', { voucher: voucher('INBOUND') }),
+    container('in-2', { voucher: voucher('INBOUND') }),
+    container('busy', { voucher: voucher('INBOUND') }),
+    container('out-1', { status: 'STORED', currentStorageLocationId: 'L-A1', voucher: voucher('OUTBOUND') }),
+    container('int-only', { status: 'STORED', currentStorageLocationId: 'L-C1', voucher: null }),
+  ];
+
+  assert.deepEqual(
+    plain(data.countEligibleByWorkflow(workflows, items, held)),
+    { 'wf-in': 2, 'wf-out': 1, 'wf-int': 2 },
+  );
+});

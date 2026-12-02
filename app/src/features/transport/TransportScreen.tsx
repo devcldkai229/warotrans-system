@@ -21,7 +21,8 @@ import {
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { canReadVouchers } from '../inventory/stockVoucherData';
-import { listTransportRequests } from '../../shared/api';
+import { listPublishedWorkflows, listTransportRequests } from '../../shared/api';
+import { getUserErrorMessage } from '../../shared/api/client';
 import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
@@ -42,6 +43,7 @@ import {
   formatWorkflowDisplayName,
   requestStatusLabel,
 } from './dispatchData';
+import { WorkflowPickerSheet } from './WorkflowPickerSheet';
 
 export interface RecentDispatchItem {
   id: string;
@@ -82,6 +84,18 @@ export function TransportScreen() {
   const places = usePlaceDirectory();
   const { lastJobUpdate, lastTransportStatus } = useRealtime();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [workflowPickerOpen, setWorkflowPickerOpen] = useState(false);
+
+  const canCreateTransport = sessionCan(session, PERMISSIONS.transportCreate);
+  const canCreateContainer = sessionCan(session, PERMISSIONS.containerCreate);
+  const canViewVouchers = canReadVouchers(session);
+
+  const workflowsQuery = useQuery({
+    queryKey: ['published-workflows'],
+    queryFn: () => listPublishedWorkflows(),
+    enabled: canCreateTransport,
+    staleTime: 5 * 60_000,
+  });
 
   const recent = useQuery({
     queryKey: ['recent-dispatches'],
@@ -105,10 +119,6 @@ export function TransportScreen() {
       setIsRefreshing(false);
     }
   };
-
-  const canCreateTransport = sessionCan(session, PERMISSIONS.transportCreate);
-  const canCreateContainer = sessionCan(session, PERMISSIONS.containerCreate);
-  const canViewVouchers = canReadVouchers(session);
 
   const warehouseShortcuts = useMemo<WarehouseShortcut[]>(() => {
     const items: WarehouseShortcut[] = [
@@ -208,7 +218,12 @@ export function TransportScreen() {
           <Pressable
             onPress={() => {
               triggerHaptic('tap');
-              navigate('transport_create');
+              const items = workflowsQuery.data?.items;
+              if (items?.length === 1) {
+                navigate('transport_create', { workflow: items[0].id });
+                return;
+              }
+              setWorkflowPickerOpen(true);
             }}
             style={({ pressed }) => [
               styles.heroCta,
@@ -461,6 +476,26 @@ export function TransportScreen() {
           )}
         </View>
       </ScrollView>
+
+      {workflowPickerOpen ? (
+        <WorkflowPickerSheet
+          workflows={workflowsQuery.data?.items ?? []}
+          loading={workflowsQuery.isPending}
+          error={
+            workflowsQuery.isError
+              ? getUserErrorMessage(workflowsQuery.error, 'Workflows could not be loaded.')
+              : null
+          }
+          onRetry={() => {
+            void workflowsQuery.refetch();
+          }}
+          onSelect={(workflowId) => {
+            setWorkflowPickerOpen(false);
+            navigate('transport_create', { workflow: workflowId });
+          }}
+          onClose={() => setWorkflowPickerOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }

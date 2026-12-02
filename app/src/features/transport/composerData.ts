@@ -56,6 +56,20 @@ export function ineligibleReason(container: ContainerListItem, kind: WorkflowKin
   }
 }
 
+/** Count how many containers each published workflow can currently move. */
+export function countEligibleByWorkflow(
+  workflows: ReadonlyArray<{ id: string; code: string }>,
+  containers: ReadonlyArray<ContainerListItem>,
+  held: Set<string>,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const workflow of workflows) {
+    const kind = workflowKindOf(workflow.code);
+    counts[workflow.id] = containers.filter((item) => !ineligibleReason(item, kind, held)).length;
+  }
+  return counts;
+}
+
 export interface ContainerGroup {
   key: string;
   title: string;

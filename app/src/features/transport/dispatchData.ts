@@ -117,6 +117,18 @@ export function formatDispatchContainerSummary(
   };
 }
 
+export function formatPlaceLabel(name: string | null | undefined, fallback = ''): string {
+  if (!name || !name.trim()) return fallback;
+  const trimmed = name.trim();
+  if (/[A-Z]/.test(trimmed) && !/[a-z]/.test(trimmed)) {
+    return trimmed
+      .replace(/^EP[-_\s]+/i, '')
+      .replace(/_/g, ' ')
+      .replace(/[A-Za-z]{3,}/g, (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+  }
+  return trimmed;
+}
+
 export function staffInputDefaults(fields: RequestInputField[], values: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(fields.flatMap(field => {
     const value = values[field.key];

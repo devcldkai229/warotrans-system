@@ -7,6 +7,7 @@ const {
   formatDispatchContainerSummary,
   formatDispatchRoute,
   formatDispatchTimestamp,
+  formatPlaceLabel,
   formatWorkflowDisplayName,
 } = createLoader()('src/features/transport/dispatchData.ts');
 
@@ -135,4 +136,15 @@ test('formatDispatchContainerSummary formats single, multi-container, and progre
     ),
     { label: 'C261126013 (+1)', total: 2, completed: 2, showProgress: false },
   );
+});
+
+test('formatPlaceLabel normalizes ALL CAPS place names while preserving short codes and mixed case', () => {
+  assert.equal(formatPlaceLabel('INBOUND'), 'Inbound');
+  assert.equal(formatPlaceLabel('OUTBOUND'), 'Outbound');
+  assert.equal(formatPlaceLabel('EP-INBOUND'), 'Inbound');
+  assert.equal(formatPlaceLabel('SHELF-B-2'), 'Shelf-B-2');
+  assert.equal(formatPlaceLabel('WH-01'), 'WH-01');
+  assert.equal(formatPlaceLabel('Shelf B-2'), 'Shelf B-2');
+  assert.equal(formatPlaceLabel('   ', 'Pickup'), 'Pickup');
+  assert.equal(formatPlaceLabel(null, 'Pickup'), 'Pickup');
 });
