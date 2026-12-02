@@ -1931,6 +1931,7 @@ export const vi: Record<string, string> = {
   "No Place Found": "Không tìm thấy địa điểm",
   "Tap a station on the map to choose it.": "Chạm vào một trạm trên bản đồ để chọn.",
   "Chargers and parking spots cannot be chosen.": "Không thể chọn trạm sạc và bãi đỗ.",
+  "1 job created": "Đã tạo 1 công việc",
   "{count} jobs created": "Đã tạo {count} công việc",
   "Submitted. It could not be queued yet.": "Đã gửi nhưng chưa đưa vào hàng chờ được.",
   "Running on {robot}": "Đang chạy trên {robot}",

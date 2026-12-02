@@ -201,6 +201,10 @@ export function TransportComposerScreen() {
     [data],
   );
   const gates = useMemo(() => outboundGates(places), [places]);
+  const allowedSourceCount = useMemo(
+    () => allowedPlaces(kind, 'source', places).length,
+    [kind, places],
+  );
   const effectiveOutboundGate = useMemo(
     () =>
       outboundGate && gates.some((gate) => gate.endpointId === outboundGate.endpointId)
@@ -577,6 +581,29 @@ export function TransportComposerScreen() {
       : null
     : null;
 
+  const uniqueSources = [
+    ...new Set(
+      selectedItems
+        .map((item) => formatPlaceLabel(effectiveMovements[item.id]?.source?.name))
+        .filter(Boolean),
+    ),
+  ];
+  const uniqueDestinations = [
+    ...new Set(
+      selectedItems
+        .map((item) => formatPlaceLabel(effectiveMovements[item.id]?.destination?.name))
+        .filter(Boolean),
+    ),
+  ];
+  const reviewCountLabel =
+    selectedItems.length === 1
+      ? t('1 Container')
+      : t('{count} Containers', { count: selectedItems.length });
+  const reviewSummaryText =
+    uniqueSources.length === 1 && uniqueDestinations.length === 1
+      ? `${reviewCountLabel} · ${uniqueSources[0]} → ${uniqueDestinations[0]}`
+      : reviewCountLabel;
+
   return (
     <View style={styles.screen}>
       <SubScreenHeader label={headerEyebrow} title={title} onBack={back} />
@@ -749,29 +776,41 @@ export function TransportComposerScreen() {
                               : t('{count} containers', { count: group.items.length })}
                           </Text>
                         </View>
-                        <Pressable
-                          onPress={() => toggleGroup(group.items)}
-                          hitSlop={{ top: 4, bottom: 4, left: 8, right: 4 }}
-                          style={({ pressed }) => [
-                            styles.groupActionBtn,
-                            pressed && styles.textActionPressed,
-                          ]}
-                          accessibilityRole="button"
-                          accessibilityLabel={`${all ? t('Clear') : t('Select All')} ${group.title}`}
-                        >
-                          <Text variant="label" color={colors.primaryText} fontWeight="600">
-                            {all ? 'Clear' : 'Select All'}
-                          </Text>
-                        </Pressable>
+                        {group.items.length > 1 ? (
+                          <Pressable
+                            onPress={() => toggleGroup(group.items)}
+                            hitSlop={{ top: 4, bottom: 4, left: 8, right: 4 }}
+                            style={({ pressed }) => [
+                              styles.groupActionBtn,
+                              pressed && styles.textActionPressed,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${all ? t('Clear') : t('Select All')} ${group.title}`}
+                          >
+                            <Text variant="label" color={colors.primaryText} fontWeight="600">
+                              {all ? 'Clear' : 'Select All'}
+                            </Text>
+                          </Pressable>
+                        ) : null}
                       </View>
 
                       <View style={styles.groupedSurface}>
                         {group.items.map((item, idx) => {
                           const on = selected.includes(item.id);
+                          const prevOn = idx > 0 && selected.includes(group.items[idx - 1].id);
                           const sourcePlace = formatPlaceLabel(defaultSource(item, kind, places)?.name);
                           return (
                             <React.Fragment key={item.id}>
-                              {idx > 0 ? <View style={styles.containerDivider} /> : null}
+                              {idx > 0 ? (
+                                <View
+                                  style={[
+                                    styles.containerDividerWrap,
+                                    on && prevOn && styles.containerRowOn,
+                                  ]}
+                                >
+                                  <View style={styles.containerDivider} />
+                                </View>
+                              ) : null}
                               <Pressable
                                 onPress={() => toggle(item)}
                                 accessibilityRole="checkbox"
@@ -965,6 +1004,7 @@ export function TransportComposerScreen() {
                             size="sm"
                             fullWidth
                             icon={MapPin}
+                            style={styles.bulkActionBtn}
                             onPress={() => setPick({ end: 'source', containerId: null })}
                           />
                         </View>
@@ -976,6 +1016,7 @@ export function TransportComposerScreen() {
                           size="sm"
                           fullWidth
                           icon={MapPin}
+                          style={styles.bulkActionBtn}
                           onPress={() => setPick({ end: 'destination', containerId: null })}
                         />
                       </View>
@@ -984,6 +1025,30 @@ export function TransportComposerScreen() {
                     {selectedItems.map((item, index) => {
                       const movement = effectiveMovements[item.id];
                       const problem = problems[index];
+                      const canEditSource = allowedSourceCount > 1 || !movement?.source;
+                      const sourceRowContent = (
+                        <>
+                          <View style={styles.timelineCol}>
+                            <View style={styles.originDot} />
+                            <View style={styles.timelineStemBottom} />
+                          </View>
+                          <Text variant="caption" color="textSecondary" style={styles.routeRoleLabel}>
+                            Pick up
+                          </Text>
+                          <Text
+                            variant="bodyMedium"
+                            fontWeight="600"
+                            color={movement?.source ? colors.textPrimary : colors.primaryText}
+                            numberOfLines={1}
+                            style={styles.routePlaceValue}
+                          >
+                            {movement?.source ? formatPlaceLabel(movement.source.name) : t('Choose a place')}
+                          </Text>
+                          {canEditSource ? (
+                            <ChevronRight size={16} color={colors.textMuted} />
+                          ) : null}
+                        </>
+                      );
                       return (
                         <View
                           key={item.id}
@@ -1017,36 +1082,26 @@ export function TransportComposerScreen() {
 
                           {/* Connected Route Timeline Inset Well */}
                           <View style={styles.routeWell}>
-                            <Pressable
-                              onPress={() => setPick({ end: 'source', containerId: item.id })}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${t('Pick up at')}: ${movement?.source ? formatPlaceLabel(movement.source.name) : t('not chosen')}`}
-                              style={({ pressed }) => [
-                                styles.routeNodeRow,
-                                pressed && styles.routeNodePressed,
-                              ]}
-                            >
-                              <View style={styles.timelineCol}>
-                                <View style={styles.originDot} />
-                                <View style={styles.timelineStemBottom} />
-                              </View>
-                              <Text variant="caption" color="textSecondary" style={styles.routeRoleLabel}>
-                                Pick up
-                              </Text>
-                              <Text
-                                variant="bodyMedium"
-                                fontWeight="600"
-                                color={movement?.source ? colors.textPrimary : colors.primaryText}
-                                numberOfLines={1}
-                                style={styles.routePlaceValue}
+                            {canEditSource ? (
+                              <Pressable
+                                onPress={() => setPick({ end: 'source', containerId: item.id })}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${t('Pick up at')}: ${movement?.source ? formatPlaceLabel(movement.source.name) : t('not chosen')}`}
+                                style={({ pressed }) => [
+                                  styles.routeNodeRow,
+                                  pressed && styles.routeNodePressed,
+                                ]}
                               >
-                                {movement?.source ? formatPlaceLabel(movement.source.name) : t('Choose a place')}
-                              </Text>
-                              <ChevronRight size={16} color={colors.textMuted} />
-                            </Pressable>
+                                {sourceRowContent}
+                              </Pressable>
+                            ) : (
+                              <View style={styles.routeNodeRow}>{sourceRowContent}</View>
+                            )}
 
                             <View style={styles.routeWellDividerRow}>
-                              <View style={styles.timelineStemBridge} />
+                              <View style={styles.timelineStemBridge}>
+                                <View style={styles.timelineStemBridgeLine} />
+                              </View>
                               <View style={styles.routeWellHairline} />
                             </View>
 
@@ -1125,15 +1180,20 @@ export function TransportComposerScreen() {
                 showsVerticalScrollIndicator={false}
               >
                 <View style={styles.reviewHero}>
-                  <Text variant="caption" color="textSecondary">
-                    {formatWorkflowDisplayName(workflow?.name, workflow?.code)}
-                  </Text>
-                  <Text variant="title">{t(WORKFLOW_KIND_TITLE[kind])}</Text>
-                  <Text variant="bodyMedium" color="textSecondary" style={styles.tabularNums}>
-                    {selectedItems.length === 1
-                      ? t('1 Container')
-                      : t('{count} Containers', { count: selectedItems.length })}
-                  </Text>
+                  <WorkflowIcon size={20} color={colors.primaryText} strokeWidth={2} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text variant="headline" fontWeight="700" numberOfLines={1}>
+                      {t(WORKFLOW_KIND_TITLE[kind])}
+                    </Text>
+                    <Text
+                      variant="caption"
+                      color="textSecondary"
+                      numberOfLines={1}
+                      style={styles.tabularNums}
+                    >
+                      {reviewSummaryText}
+                    </Text>
+                  </View>
                 </View>
 
                 <View style={styles.sectionBlock}>
@@ -1188,51 +1248,55 @@ export function TransportComposerScreen() {
                   </View>
                 </View>
 
-                {staffFields.map((field) => {
-                  const setValue = (value: string) =>
-                    setInputs((previous) => ({ ...previous, [field.key]: value }));
-                  // A yes / no question is answered by choosing, never by typing "true".
-                  if (field.dataType === 'BOOLEAN') {
-                    return (
-                      <View key={field.key} style={{ gap: 6 }}>
-                        <Text variant="bodyMedium" fontWeight="600">
-                          {field.label || field.key}
-                          {field.required ? ' *' : ''}
-                        </Text>
-                        {field.description ? (
-                          <Text variant="caption" color="textSecondary">
-                            {field.description}
-                          </Text>
-                        ) : null}
-                        <SegmentedControl
-                          value={inputs[field.key] ?? ''}
-                          onChange={setValue}
-                          accessibilityLabel={field.label || field.key}
-                          options={[
-                            { label: t('Yes'), value: 'true' },
-                            { label: t('No'), value: 'false' },
-                          ]}
-                        />
-                      </View>
-                    );
-                  }
-                  return (
-                    <TextField
-                      key={field.key}
-                      label={`${field.label || field.key}${field.required ? ' *' : ''}`}
-                      value={inputs[field.key] ?? ''}
-                      onChangeText={setValue}
-                      keyboardType={
-                        field.dataType === 'INTEGER'
-                          ? 'number-pad'
-                          : field.dataType === 'DECIMAL'
-                            ? 'decimal-pad'
-                            : 'default'
+                {staffFields.length > 0 ? (
+                  <View style={styles.inputsCard}>
+                    {staffFields.map((field) => {
+                      const setValue = (value: string) =>
+                        setInputs((previous) => ({ ...previous, [field.key]: value }));
+                      // A yes / no question is answered by choosing, never by typing "true".
+                      if (field.dataType === 'BOOLEAN') {
+                        return (
+                          <View key={field.key} style={{ gap: 6 }}>
+                            <Text variant="bodyMedium" fontWeight="600">
+                              {field.label || field.key}
+                              {field.required ? ' *' : ''}
+                            </Text>
+                            {field.description ? (
+                              <Text variant="caption" color="textSecondary">
+                                {field.description}
+                              </Text>
+                            ) : null}
+                            <SegmentedControl
+                              value={inputs[field.key] ?? ''}
+                              onChange={setValue}
+                              accessibilityLabel={field.label || field.key}
+                              options={[
+                                { label: t('Yes'), value: 'true' },
+                                { label: t('No'), value: 'false' },
+                              ]}
+                            />
+                          </View>
+                        );
                       }
-                      placeholder={field.description ?? undefined}
-                    />
-                  );
-                })}
+                      return (
+                        <TextField
+                          key={field.key}
+                          label={`${field.label || field.key}${field.required ? ' *' : ''}`}
+                          value={inputs[field.key] ?? ''}
+                          onChangeText={setValue}
+                          keyboardType={
+                            field.dataType === 'INTEGER'
+                              ? 'number-pad'
+                              : field.dataType === 'DECIMAL'
+                                ? 'decimal-pad'
+                                : 'default'
+                          }
+                          placeholder={field.description ?? undefined}
+                        />
+                      );
+                    })}
+                  </View>
+                ) : null}
 
                 {canStartJobs ? (
                   <View style={styles.startToggle}>
@@ -1588,7 +1652,9 @@ function ReceiptView({
           </Text>
           <Text variant="bodyMedium" color="textSecondary" textAlign="center">
             {receipt.queued
-              ? t('{count} jobs created', { count: jobs.length })
+              ? jobs.length === 1
+                ? t('1 job created')
+                : t('{count} jobs created', { count: jobs.length })
               : t('Submitted. It could not be queued yet.')}
           </Text>
           {receipt.queueError ? (
@@ -1844,6 +1910,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     containerRowOn: {
       backgroundColor: colors.primaryLight,
     },
+    containerDividerWrap: {
+      backgroundColor: colors.surface,
+    },
     containerDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.border,
@@ -1936,6 +2005,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     bulkBtnSlot: {
       flex: 1,
     },
+    bulkActionBtn: {
+      backgroundColor: colors.surface,
+    },
     moveCard: {
       gap: 10,
       padding: 14,
@@ -2017,11 +2089,18 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     routeWellDividerRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      height: 1,
       paddingLeft: 12,
     },
     timelineStemBridge: {
       width: 12,
+      alignSelf: 'stretch',
       alignItems: 'center',
+    },
+    timelineStemBridgeLine: {
+      width: 1.5,
+      height: '100%',
+      backgroundColor: colors.borderStrong,
     },
     routeWellHairline: {
       flex: 1,
@@ -2052,9 +2131,19 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       backgroundColor: colors.primaryLight,
     },
     reviewHero: {
-      alignItems: 'flex-start',
-      gap: 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
       padding: 16,
+      borderRadius: radii.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...shadows.sm,
+    },
+    inputsCard: {
+      padding: 16,
+      gap: 14,
       borderRadius: radii.lg,
       backgroundColor: colors.surface,
       borderWidth: 1,
