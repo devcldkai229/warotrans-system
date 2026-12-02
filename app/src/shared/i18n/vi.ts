@@ -903,6 +903,7 @@ export const vi: Record<string, string> = {
   'Report corridor hazard': 'Báo cáo chướng ngại hành lang',
   'Report Hazard': 'Báo chướng ngại',
   'Recent Dispatches': 'Điều phối gần đây',
+  '{completed}/{total} done': '{completed}/{total} xong',
   'View history': 'Xem lịch sử',
   'View All': 'Xem tất cả',
   'View All ({count})': 'Xem tất cả ({count})',

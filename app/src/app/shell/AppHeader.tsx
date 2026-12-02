@@ -102,7 +102,7 @@ export function AppHeader({
             <Bell size={21} color={colors.textPrimary} strokeWidth={2} />
             {unreadCount > 0 && (
               <View style={styles.notifBadge}>
-                <Text style={styles.notifBadgeText}>
+                <Text style={styles.notifBadgeText} maxFontSizeMultiplier={1.2}>
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </Text>
               </View>
@@ -199,8 +199,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     notifBadge: {
       position: 'absolute',
-      top: 4,
-      right: 1,
+      top: 2,
+      left: 21,
       minWidth: 16,
       height: 16,
       borderRadius: 8,
@@ -209,19 +209,19 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderColor: colors.surface,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 4,
+      paddingHorizontal: 3.5,
     },
     notifBadgeText: {
       color: '#ffffff',
-      fontSize: 10,
+      fontSize: 9.5,
       fontWeight: '800',
-      lineHeight: 12,
+      lineHeight: 11,
     },
     avatar: {
       width: 36,
       height: 36,
       borderRadius: 18,
-      marginLeft: 6,
+      marginLeft: 8,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: isDark ? colors.darkAction : colors.surfaceMuted,
