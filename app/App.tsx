@@ -184,6 +184,7 @@ function ThemedAppShell() {
             background-color: #090d16 !important;
             padding: 0 !important;
             height: 100vh !important;
+            height: 100dvh !important;
             width: 100vw !important;
             display: flex !important;
             align-items: center !important;
@@ -219,16 +220,19 @@ function ThemedAppShell() {
               max-width: 100vw !important;
               min-width: 100vw !important;
               height: 100vh !important;
+              height: 100dvh !important;
               max-height: 100vh !important;
+              max-height: 100dvh !important;
               min-height: 100vh !important;
+              min-height: 100dvh !important;
               transform: none !important;
               border: none !important;
               border-radius: 0 !important;
               box-shadow: none !important;
             }
           }
-          div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"],
-          div[class*="r-position-1xcajam"]:has([aria-modal="true"]) {
+          body > div:not(#root) > div:has([aria-modal="true"]),
+          div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
             position: fixed !important;
             top: 50% !important;
             bottom: auto !important;
@@ -252,14 +256,17 @@ function ThemedAppShell() {
             #web-status-bar, .web-status-bar {
               display: none !important;
             }
-            div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"],
-            div[class*="r-position-1xcajam"]:has([aria-modal="true"]) {
+            body > div:not(#root) > div:has([aria-modal="true"]),
+            div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
               width: 100vw !important;
               max-width: 100vw !important;
               min-width: 100vw !important;
               height: 100vh !important;
+              height: 100dvh !important;
               max-height: 100vh !important;
+              max-height: 100dvh !important;
               min-height: 100vh !important;
+              min-height: 100dvh !important;
               left: 0 !important;
               top: 0 !important;
               transform: none !important;

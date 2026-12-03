@@ -188,3 +188,110 @@ test('allowedPlaces restricts Putaway source to Inbound gates and destination to
   assert.deepEqual(plain(data.allowedPlaces('INTERNAL', 'source', places).map(place => place.code)), ['SHELF-A-1', 'SHELF-C-1']);
   assert.deepEqual(plain(data.allowedPlaces('OTHER', 'source', places).map(place => place.code)), ['SHELF-A-1', 'SHELF-C-1', 'EP-INBOUND', 'EP-OUTBOUND']);
 });
+
+test('countEligibleByWorkflow counts ready containers per workflow and excludes held items', () => {
+  const workflows = [
+    { id: 'wf-in', code: 'INBOUND' },
+    { id: 'wf-out', code: 'OUTBOUND_RETRIEVAL' },
+    { id: 'wf-int', code: 'INTERNAL_RELOCATION' },
+  ];
+  const held = new Set(['busy']);
+  const items = [
+    container('in-1', { voucher: voucher('INBOUND') }),
+    container('in-2', { voucher: voucher('INBOUND') }),
+    container('busy', { voucher: voucher('INBOUND') }),
+    container('out-1', { status: 'STORED', currentStorageLocationId: 'L-A1', voucher: voucher('OUTBOUND') }),
+    container('int-only', { status: 'STORED', currentStorageLocationId: 'L-C1', voucher: null }),
+  ];
+
+  assert.deepEqual(
+    plain(data.countEligibleByWorkflow(workflows, items, held)),
+    { 'wf-in': 2, 'wf-out': 1, 'wf-int': 2 },
+  );
+});
+
+test('groupContainersByProduct groups containers by product, sorts alphabetically, and carries SKU subtitle', () => {
+  const grouped = data.groupContainersByProduct([
+    container('1', { productId: 'p-2', productSku: 'SKU-2', productName: 'Widget B' }),
+    container('2', { productId: 'p-1', productSku: 'SKU-1', productName: 'Adapter A' }),
+    container('3', { productId: 'p-2', productSku: 'SKU-2', productName: 'Widget B' }),
+  ]);
+
+  assert.deepEqual(
+    plain(grouped.map((g) => ({ key: g.key, title: g.title, subtitle: g.subtitle, count: g.items.length }))),
+    [
+      { key: 'p-1', title: 'Adapter A', subtitle: 'SKU-1', count: 1 },
+      { key: 'p-2', title: 'Widget B', subtitle: 'SKU-2', count: 2 },
+    ],
+  );
+});
+
+test('availablePlacesForPick excludes pick-up shelves and falls back when all places would be excluded', () => {
+  const shelfPlaces = data.allowedPlaces('INTERNAL', 'destination', places);
+  const filtered = data.availablePlacesForPick(shelfPlaces, new Set(['e-EP-SHELF-A-1']));
+  assert.deepEqual(plain(filtered.map((p) => p.code)), ['SHELF-C-1']);
+
+  const allExcluded = data.availablePlacesForPick(shelfPlaces, new Set(['e-EP-SHELF-A-1', 'e-EP-SHELF-C-1']));
+  assert.deepEqual(plain(allExcluded.map((p) => p.code)), ['SHELF-A-1', 'SHELF-C-1']);
+
+  const unchanged = data.availablePlacesForPick(shelfPlaces, new Set());
+  assert.deepEqual(plain(unchanged.map((p) => p.code)), ['SHELF-A-1', 'SHELF-C-1']);
+});
+
+test('non-eligible statuses (OUT_OF_SERVICE, HOLD, ISSUED, EMPTY, IN_TRANSIT, RESERVED) are blocked even on a confirmed inbound voucher', () => {
+  const held = new Set();
+  const inboundVoucher = voucher('INBOUND');
+
+  const outOfService = container('oos', { status: 'OUT_OF_SERVICE', voucher: inboundVoucher });
+  for (const kind of ['INBOUND', 'OUTBOUND', 'INTERNAL', 'OTHER']) {
+    assert.equal(data.ineligibleReason(outOfService, kind, held), 'Container is out of service');
+  }
+
+  const onHold = container('hold', { status: 'HOLD', voucher: inboundVoucher });
+  assert.equal(data.ineligibleReason(onHold, 'INBOUND', held), 'Container is on hold');
+
+  for (const status of ['ISSUED', 'EMPTY', 'IN_TRANSIT', 'RESERVED']) {
+    assert.equal(
+      data.ineligibleReason(container(status, { status, voucher: inboundVoucher }), 'INBOUND', held),
+      'Not ready for transport',
+    );
+  }
+
+  const packed = container('packed', { status: 'PACKED', voucher: inboundVoucher });
+  assert.equal(data.ineligibleReason(packed, 'INBOUND', held), null);
+
+  assert.deepEqual(
+    plain(data.countEligibleByWorkflow([{ id: 'wf-in', code: 'INBOUND' }], [outOfService, onHold, packed], held)),
+    { 'wf-in': 1 },
+  );
+});
+
+test('excludedEndpointsForPick scopes pick-up exclusions to the selected group so other shelves remain available', () => {
+  const shelfA = places.find((p) => p.code === 'SHELF-A-1');
+  const shelfC = places.find((p) => p.code === 'SHELF-C-1');
+  const items = [container('a1'), container('a2'), container('b1')];
+  const movements = {
+    a1: { source: shelfA, destination: shelfC },
+    a2: { source: shelfA, destination: null },
+    b1: { source: shelfC, destination: null },
+  };
+  const shelfPlaces = data.allowedPlaces('INTERNAL', 'destination', places);
+
+  // Bulk all: excludes pick-up shelves of every container
+  const allExcluded = data.excludedEndpointsForPick(items, movements, 'destination', null);
+  assert.deepEqual([...allExcluded].sort(), ['e-EP-SHELF-A-1', 'e-EP-SHELF-C-1']);
+
+  // Group pick on b1 (from Shelf C 1): only excludes Shelf C 1, so Shelf A 1 remains selectable as destination
+  const groupBExcluded = data.excludedEndpointsForPick(items, movements, 'destination', ['b1']);
+  assert.deepEqual([...groupBExcluded], ['e-EP-SHELF-C-1']);
+  assert.deepEqual(plain(data.availablePlacesForPick(shelfPlaces, groupBExcluded).map((p) => p.code)), ['SHELF-A-1']);
+
+  // Group pick on a1 + a2 (from Shelf A 1): only excludes Shelf A 1, so Shelf C 1 remains selectable
+  const groupAExcluded = data.excludedEndpointsForPick(items, movements, 'destination', ['a1', 'a2']);
+  assert.deepEqual([...groupAExcluded], ['e-EP-SHELF-A-1']);
+  assert.deepEqual(plain(data.availablePlacesForPick(shelfPlaces, groupAExcluded).map((p) => p.code)), ['SHELF-C-1']);
+
+  // Source pick: bulk all returns empty set, targeted pick excludes destination endpoint
+  assert.equal(data.excludedEndpointsForPick(items, movements, 'source', null).size, 0);
+  assert.deepEqual([...data.excludedEndpointsForPick(items, movements, 'source', ['a1'])], ['e-EP-SHELF-C-1']);
+});

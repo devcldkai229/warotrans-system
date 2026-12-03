@@ -133,7 +133,7 @@ export interface StatusPillProps {
   /** Overrides the tone derived from `status`. */
   tone?: SemanticTone;
   size?: 'sm' | 'md';
-  /** Leading dot. Useful in dense lists where the text alone is ambiguous. */
+  /** @deprecated No-op; tinted status pills convey status without a leading dot. */
   dot?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -151,7 +151,6 @@ export function StatusPill({
   label,
   tone,
   size = 'md',
-  dot = false,
   style,
 }: StatusPillProps) {
   const { colors, isDark } = useTheme();
@@ -169,7 +168,6 @@ export function StatusPill({
         style,
       ]}
     >
-      {dot ? <View style={[styles.dot, { backgroundColor: palette.dot }, isSm && styles.dotSm]} /> : null}
       <Text
         variant={isSm ? 'caption' : 'label'}
         color={palette.text}
@@ -188,35 +186,42 @@ export function StatusPill({
 function getTonePalette(
   colors: ThemeColors,
   isDark: boolean,
-): Record<SemanticTone, { container: ViewStyle; text: string; dot: string }> {
+): Record<SemanticTone, { container: ViewStyle; text: string }> {
   return {
     neutral: {
       container: {
-        backgroundColor: colors.surfaceSubtle,
-        borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(33, 34, 38, 0.14)',
+        backgroundColor: isDark ? colors.surfaceMuted : 'rgba(33, 34, 38, 0.06)',
+        borderColor: isDark ? colors.border : 'transparent',
       },
       text: colors.textSecondary,
-      dot: colors.textMuted,
     },
     info: {
-      container: { backgroundColor: colors.infoBg, borderColor: colors.infoBorder },
+      container: {
+        backgroundColor: isDark ? colors.infoBg : 'rgba(2, 132, 199, 0.10)',
+        borderColor: 'transparent',
+      },
       text: colors.infoText,
-      dot: colors.info,
     },
     success: {
-      container: { backgroundColor: colors.successBg, borderColor: colors.successBorder },
+      container: {
+        backgroundColor: isDark ? colors.successBg : 'rgba(5, 150, 105, 0.10)',
+        borderColor: 'transparent',
+      },
       text: colors.successText,
-      dot: colors.success,
     },
     warning: {
-      container: { backgroundColor: colors.warningBg, borderColor: colors.warningBorder },
+      container: {
+        backgroundColor: isDark ? colors.warningBg : 'rgba(217, 119, 6, 0.12)',
+        borderColor: 'transparent',
+      },
       text: colors.warningText,
-      dot: colors.warning,
     },
     danger: {
-      container: { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder },
+      container: {
+        backgroundColor: isDark ? colors.dangerBg : 'rgba(220, 38, 38, 0.10)',
+        borderColor: 'transparent',
+      },
       text: colors.dangerText,
-      dot: colors.danger,
     },
   };
 }
@@ -226,34 +231,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radii.pill,
     maxWidth: '100%',
   },
   baseSm: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    gap: 5,
   },
   baseMd: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    gap: 6,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: radii.pill,
-    /**
-     * The dot is the first flex child of a row that also holds a wrapping label.
-     * Without `flexShrink: 0` it absorbs the squeeze and turns into a sliver,
-     * which reads as a rendering bug rather than a truncated word.
-     */
-    flexShrink: 0,
-  },
-  dotSm: {
-    width: 6,
-    height: 6,
   },
   labelSm: {
     fontWeight: '600',

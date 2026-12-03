@@ -2,15 +2,16 @@ import React, { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Box, CheckCircle2, ChevronRight, Minus, Package, Plus, Printer, ScanLine, Tag } from 'lucide-react-native';
+import { Box, CheckCircle2, Minus, Package, Plus, Printer, ScanLine, Tag } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
-import { Button, EmptyState, SegmentedControl, Text } from '../../shared/ui';
+import { Button, CurvedChevronRight, EmptyState, SegmentedControl, Text } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
+import type { ThemeShadows } from '../../shared/theme/shadows';
 import { ApiError, createContainerBatch, getOperatingContext, issueContainerLabels, type ProductItem } from '../../shared/api';
 import { Scanner } from '../../shared/scan/Scanner';
 import { containerLabels, printLabels } from '../../shared/scan/printLabels';
@@ -31,8 +32,8 @@ type Scan = 'product' | 'package' | null;
  * containers just made onto the voucher. Camera scanning is the scanner screen's job; it also takes a typed code.
  */
 export function CreateContainerScreen() {
-  const { styles, colors } = useThemedStyles(createStyles);
-  const { goBack, navigate } = useNavigation();
+  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const { goBack, replace } = useNavigation();
   const { session } = useAuth();
   const insets = useSafeAreaInsets();
   const client = useQueryClient();
@@ -56,6 +57,7 @@ export function CreateContainerScreen() {
   const number = Number.parseInt(count, 10) || 0;
   const setNumber = (next: number) => setCount(String(Math.max(1, Math.min(200, next))));
   const quantity = contentsQuantity(perBox);
+  const onAccentInk = colors.darkActionText;
 
   const onScanned = (code: string) => {
     const value = code.trim();
@@ -113,152 +115,620 @@ export function CreateContainerScreen() {
   };
 
   if (!allowed) {
-    return <View style={styles.screen}><SubScreenHeader title="Create Containers" onBack={goBack} />
-      <EmptyState title="Not Allowed" message="Your account cannot create containers." /></View>;
+    return (
+      <View style={styles.screen}>
+        <SubScreenHeader title="Create Containers" onBack={goBack} />
+        <EmptyState title="Not Allowed" message="Your account cannot create containers." />
+      </View>
+    );
   }
 
   if (created) {
-    return <View style={styles.screen}>
-      <SubScreenHeader title="Containers Created" onBack={goBack} />
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.doneHero}>
-          <CheckCircle2 size={36} color={colors.success} />
-          <Text variant="title">{t('{count} containers created', { count: created.codes.length })}</Text>
-          <Text variant="bodyMedium" color="textSecondary">{created.product.name} · {created.product.sku}</Text>
-          <Text variant="caption" color="textSecondary">Stick each code on its container. Add them to an inbound voucher to put them away.</Text>
-        </View>
-        {created.codes.map(code => <View key={code} style={styles.codeRow}>
-          <Tag size={18} color={colors.primaryText} />
-          <Text variant="code" fontWeight="700" selectable style={{ flex: 1, fontSize: 18 }}>{code}</Text>
-          <Pressable style={styles.printButton} accessibilityRole="button" accessibilityLabel={t('Print label for {code}', { code })}
-            onPress={() => { void printLabels(containerLabels([code], created.product.name, created.product.sku), code).catch(() => {}); }}>
-            <Printer size={16} color={colors.primaryText} />
-          </Pressable>
-        </View>)}
-        <Button title="Print All Labels" icon={Printer} variant="outline" fullWidth onPress={() => { void printLabels(containerLabels(created.codes, created.product.name, created.product.sku), created.product.name).catch(() => {}); }} />
-        <Button title="Create More" icon={Plus} variant="outline" fullWidth onPress={reset} />
-        <Button title="New Inbound Voucher" fullWidth onPress={() => navigate('stock_voucher_create', { voucherType: 'INBOUND', containerIds: created.ids })} />
-      </ScrollView>
-    </View>;
+    return (
+      <View style={styles.screen}>
+        <SubScreenHeader title="Containers Created" onBack={goBack} />
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) }]}>
+          <View style={styles.doneHero}>
+            <View style={styles.doneBadge}>
+              <CheckCircle2 size={28} color={colors.success} />
+            </View>
+            <Text variant="title" style={styles.tabularNums}>{t('{count} containers created', { count: created.codes.length })}</Text>
+            <Text variant="bodyMedium" color="textSecondary" numberOfLines={1}>
+              {created.product.name} · {created.product.sku}
+            </Text>
+          </View>
+
+          <View style={styles.groupedSurface}>
+            {created.codes.map((code, index) => (
+              <React.Fragment key={code}>
+                {index > 0 ? <View style={styles.insetDivider} /> : null}
+                <View style={styles.codeRow}>
+                  <Tag size={17} color={colors.textSecondary} />
+                  <Text variant="code" fontWeight="700" selectable style={[styles.codeText, styles.tabularNums]}>
+                    {code}
+                  </Text>
+                  <Pressable
+                    style={({ pressed }) => [styles.printButton, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Print label for {code}', { code })}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      void printLabels(containerLabels([code], created.product.name, created.product.sku), code).catch(() => {});
+                    }}
+                  >
+                    <Printer size={16} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
+              </React.Fragment>
+            ))}
+          </View>
+
+          <View style={styles.doneActions}>
+            <Button
+              title="New Inbound Voucher"
+              fullWidth
+              onPress={() => replace('stock_voucher_create', { voucherType: 'INBOUND', containerIds: created.ids })}
+            />
+            <Button
+              title="Print All Labels"
+              icon={Printer}
+              variant="outline"
+              fullWidth
+              onPress={() => {
+                void printLabels(containerLabels(created.codes, created.product.name, created.product.sku), created.product.name).catch(() => {});
+              }}
+            />
+            <Button title="Create More" icon={Plus} variant="ghost" fullWidth onPress={reset} />
+          </View>
+        </ScrollView>
+      </View>
+    );
   }
 
-  return <View style={styles.screen}>
-    <SubScreenHeader label={operating.data?.warehouse.name} title="Create Containers" onBack={goBack} />
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 120 + insets.bottom }]} keyboardShouldPersistTaps="handled">
-        <SegmentedControl value={mode} onChange={value => { setMode(value); setError(null); }} accessibilityLabel="How to get container codes"
-          options={[{ label: 'New Codes', value: 'new' }, { label: 'Pre-printed Labels', value: 'labels' }]} />
-        <View style={styles.stepHeader}><View style={styles.stepNo}><Text variant="caption" fontWeight="800" color="#fff">1</Text></View><Text variant="headline">Product</Text></View>
-        {product ? <Pressable style={({ pressed }) => [styles.productCard, pressed && styles.pressed]} onPress={() => setPicker({ barcode: null })} accessibilityRole="button" accessibilityLabel="Change product">
-          <View style={styles.productIcon}><Box size={22} color={colors.primaryText} /></View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="bodyMedium" fontWeight="700" numberOfLines={1}>{product.name}</Text>
-            <Text variant="code" color="textSecondary" numberOfLines={1}>{product.sku}{product.supplierBarcode ? ` · ${product.supplierBarcode}` : ''}</Text>
+  const labelScanReady = Boolean(product && quantity !== null);
+
+  return (
+    <View style={styles.screen}>
+      <SubScreenHeader label={operating.data?.warehouse.name} title="Create Containers" onBack={goBack} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: (mode === 'new' ? 110 : 28) + insets.bottom }]} keyboardShouldPersistTaps="handled">
+          <SegmentedControl
+            value={mode}
+            onChange={(value) => {
+              triggerHaptic('tap');
+              setMode(value);
+              setError(null);
+            }}
+            accessibilityLabel="How to get container codes"
+            options={[
+              { label: 'New Codes', value: 'new' },
+              { label: 'Pre-printed Labels', value: 'labels' },
+            ]}
+          />
+
+          <View style={styles.sectionBlock}>
+            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+              Product
+            </Text>
+            {product ? (
+              <Pressable
+                style={({ pressed }) => [styles.productCard, pressed && styles.pressed]}
+                onPress={() => {
+                  triggerHaptic('tap');
+                  setPicker({ barcode: null });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Change product"
+              >
+                <View style={styles.productIcon}>
+                  <Box size={20} color={colors.textPrimary} />
+                </View>
+                <View style={styles.productMeta}>
+                  <Text variant="bodyMedium" fontWeight="700" numberOfLines={1}>
+                    {product.name}
+                  </Text>
+                  <Text variant="code" color="textSecondary" numberOfLines={1}>
+                    {product.sku}
+                    {product.supplierBarcode ? ` · ${product.supplierBarcode}` : ''}
+                  </Text>
+                </View>
+                <CurvedChevronRight size={16} color={colors.textPrimary} />
+              </Pressable>
+            ) : (
+              <View style={styles.productActionsRow}>
+                <Pressable
+                  style={({ pressed }) => [styles.productActionCard, pressed && styles.pressed]}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setScan('product');
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Scan product barcode"
+                >
+                  <ScanLine size={22} color={colors.textPrimary} />
+                  <Text variant="bodyMedium" fontWeight="600">
+                    Scan Product
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.productActionCard, pressed && styles.pressed]}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setPicker({ barcode: null });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Choose from catalog"
+                >
+                  <Package size={22} color={colors.textPrimary} />
+                  <Text variant="bodyMedium" fontWeight="600">
+                    From Catalog
+                  </Text>
+                </Pressable>
+              </View>
+            )}
           </View>
-          <ChevronRight size={18} color={colors.textMuted} />
-        </Pressable> : <View style={styles.row}>
-          <Pressable style={({ pressed }) => [styles.bigAction, pressed && styles.pressed]} onPress={() => setScan('product')} accessibilityRole="button" accessibilityLabel="Scan product barcode">
-            <ScanLine size={26} color={colors.primaryText} />
-            <Text variant="bodyMedium" fontWeight="700" color={colors.primaryText}>Scan Product</Text>
-            <Text variant="caption" color="textSecondary" textAlign="center">Barcode on the product or its box</Text>
-          </Pressable>
-          <Pressable style={({ pressed }) => [styles.bigAction, styles.bigActionQuiet, pressed && styles.pressed]} onPress={() => setPicker({ barcode: null })} accessibilityRole="button" accessibilityLabel="Choose from catalog">
-            <Package size={26} color={colors.textSecondary} />
-            <Text variant="bodyMedium" fontWeight="700">From Catalog</Text>
-            <Text variant="caption" color="textSecondary" textAlign="center">Search by name or SKU</Text>
-          </Pressable>
-        </View>}
 
-        <View style={styles.stepHeader}><View style={[styles.stepNo, !product && styles.stepNoIdle]}><Text variant="caption" fontWeight="800" color="#fff">2</Text></View><Text variant="headline">Supplier package (optional)</Text></View>
-        <View style={styles.inputRow}>
-          <TextInput style={styles.input} value={packageBarcode} onChangeText={setPackageBarcode} placeholder={t('Package barcode')}
-            placeholderTextColor={colors.textMuted} autoCapitalize="characters" autoCorrect={false} editable={!!product} accessibilityLabel="Supplier package barcode" />
-          <Pressable style={({ pressed }) => [styles.scanSmall, !product && styles.disabled, pressed && styles.pressed]} disabled={!product} onPress={() => setScan('package')} accessibilityRole="button" accessibilityLabel="Scan package barcode">
-            <ScanLine size={20} color={colors.primaryText} />
-          </Pressable>
-        </View>
+          <View style={styles.sectionBlock}>
+            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+              Details
+            </Text>
+            <View style={styles.groupedSurface}>
+              <View style={styles.fieldBlock}>
+                <Text variant="bodyMedium" fontWeight="600">
+                  Goods per container
+                </Text>
+                <TextInput
+                  style={[styles.fieldInput, !product && styles.inputDisabled]}
+                  value={perBox}
+                  onChangeText={(text) => setPerBox(text.replace(/[^0-9.,]/g, '').slice(0, 16))}
+                  placeholder={t('e.g. 24')}
+                  placeholderTextColor={colors.textMuted}
+                  keyboardType="decimal-pad"
+                  editable={!!product}
+                  accessibilityLabel="Goods per container"
+                />
+                {!!perBox && quantity === null ? (
+                  <Text variant="caption" color="dangerText">
+                    Enter a quantity greater than zero.
+                  </Text>
+                ) : null}
+              </View>
 
-        <View style={styles.stepHeader}><View style={[styles.stepNo, !product && styles.stepNoIdle]}><Text variant="caption" fontWeight="800" color="#fff">3</Text></View><Text variant="headline">Goods per container</Text></View>
-        <TextInput style={styles.input} value={perBox} onChangeText={text => setPerBox(text.replace(/[^0-9.,]/g, '').slice(0, 16))} placeholder={t('e.g. 24')}
-          placeholderTextColor={colors.textMuted} keyboardType="decimal-pad" editable={!!product} accessibilityLabel="Goods per container" />
-        {!!perBox && quantity === null ? <Text variant="caption" color="dangerText">Enter a quantity greater than zero.</Text> : null}
+              <View style={styles.insetDivider} />
 
-        {mode === 'new' ? <>
-        <View style={styles.stepHeader}><View style={[styles.stepNo, !product && styles.stepNoIdle]}><Text variant="caption" fontWeight="800" color="#fff">4</Text></View><Text variant="headline">How many containers</Text></View>
-        <View style={styles.countCard}>
-          <Pressable style={({ pressed }) => [styles.countButton, pressed && styles.pressed]} disabled={number <= 1} onPress={() => setNumber(number - 1)} accessibilityRole="button" accessibilityLabel="Fewer">
-            <Minus size={22} color={number <= 1 ? colors.textMuted : colors.textPrimary} />
-          </Pressable>
-          <TextInput style={styles.countValue} value={count} onChangeText={text => setCount(text.replace(/[^0-9]/g, '').slice(0, 3))} keyboardType="number-pad" selectTextOnFocus accessibilityLabel="Number of containers" />
-          <Pressable style={({ pressed }) => [styles.countButton, pressed && styles.pressed]} disabled={number >= 200} onPress={() => setNumber(number + 1)} accessibilityRole="button" accessibilityLabel="More">
-            <Plus size={22} color={colors.textPrimary} />
-          </Pressable>
-        </View>
-        <Text variant="caption" color="textSecondary">Each container gets its own code, for example C181126001.</Text>
-        </> : <>
-          <View style={styles.stepHeader}><View style={[styles.stepNo, !product && styles.stepNoIdle]}><Text variant="caption" fontWeight="800" color="#fff">4</Text></View><Text variant="headline">Scan the labels</Text></View>
-          <Pressable style={({ pressed }) => [styles.bigAction, (!product || quantity === null) && styles.disabled, pressed && styles.pressed]} disabled={!product || quantity === null} onPress={() => setLabelScanner(true)} accessibilityRole="button" accessibilityLabel="Scan QR labels">
-            <ScanLine size={26} color={colors.primaryText} />
-            <Text variant="bodyMedium" fontWeight="700" color={colors.primaryText}>Scan QR</Text>
-            <Text variant="caption" color="textSecondary" textAlign="center">Each label scanned becomes a container of this product</Text>
-          </Pressable>
-          {claimed.length ? <View style={{ gap: 6 }}>
-            <Text variant="caption" color="textSecondary">{t('{count} containers created', { count: claimed.length })}</Text>
-            {claimed.map(item => <View key={item.code} style={styles.codeRow}><CheckCircle2 size={16} color={colors.success} /><Text variant="code" fontWeight="700" style={{ flex: 1 }}>{item.code}</Text></View>)}
-            <Button title="New Inbound Voucher" fullWidth onPress={() => navigate('stock_voucher_create', { voucherType: 'INBOUND', containerIds: claimed.map(item => item.id).filter(Boolean) })} />
-          </View> : null}
-          <View style={styles.printBlank}>
-            <Text variant="bodyMedium" fontWeight="700">Print blank labels</Text>
-            <Text variant="caption" color="textSecondary">Codes are reserved now; a label becomes a container when it is scanned with a product.</Text>
-            <View style={styles.inputRow}>
-              <TextInput style={[styles.input, { flex: 0, width: 90, textAlign: 'center' }]} value={blankCount} onChangeText={text => setBlankCount(text.replace(/[^0-9]/g, '').slice(0, 3))}
-                keyboardType="number-pad" accessibilityLabel="Number of labels" />
-              <Button title="Print Labels" icon={Printer} variant="outline" loading={printing} disabled={printing} onPress={() => { void printBlank(); }} />
+              {mode === 'new' ? (
+                <View style={styles.fieldBlock}>
+                  <Text variant="bodyMedium" fontWeight="600">
+                    How many containers
+                  </Text>
+                  <View style={styles.stepperRow}>
+                    <Pressable
+                      style={({ pressed }) => [styles.countButton, number <= 1 && styles.disabled, pressed && styles.pressed]}
+                      disabled={number <= 1}
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        setNumber(number - 1);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Fewer"
+                    >
+                      <Minus size={20} color={number <= 1 ? colors.textMuted : colors.textPrimary} />
+                    </Pressable>
+                    <TextInput
+                      style={[styles.countValue, styles.tabularNums]}
+                      value={count}
+                      onChangeText={(text) => setCount(text.replace(/[^0-9]/g, '').slice(0, 3))}
+                      keyboardType="number-pad"
+                      selectTextOnFocus
+                      accessibilityLabel="Number of containers"
+                    />
+                    <Pressable
+                      style={({ pressed }) => [styles.countButton, number >= 200 && styles.disabled, pressed && styles.pressed]}
+                      disabled={number >= 200}
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        setNumber(number + 1);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="More"
+                    >
+                      <Plus size={20} color={number >= 200 ? colors.textMuted : colors.textPrimary} />
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <Pressable
+                  style={({ pressed }) => [styles.actionRow, !labelScanReady && styles.disabled, pressed && styles.pressed]}
+                  disabled={!labelScanReady}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setLabelScanner(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Scan QR labels"
+                >
+                  <ScanLine size={20} color={colors.textPrimary} />
+                  <Text variant="bodyMedium" fontWeight="600" style={{ flex: 1 }}>
+                    Scan QR
+                  </Text>
+                  <CurvedChevronRight size={16} color={colors.textPrimary} />
+                </Pressable>
+              )}
+
+              <View style={styles.insetDivider} />
+
+              <View style={styles.fieldBlock}>
+                <View style={styles.fieldLabelRow}>
+                  <Text variant="bodyMedium" fontWeight="600">
+                    Supplier package
+                  </Text>
+                  <Text variant="caption" color="textMuted">
+                    Optional
+                  </Text>
+                </View>
+                <View style={styles.inputRow}>
+                  <TextInput
+                    style={[styles.rowInput, !product && styles.inputDisabled]}
+                    value={packageBarcode}
+                    onChangeText={setPackageBarcode}
+                    placeholder={t('Package barcode')}
+                    placeholderTextColor={colors.textMuted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    editable={!!product}
+                    accessibilityLabel="Supplier package barcode"
+                  />
+                  <Pressable
+                    style={({ pressed }) => [styles.scanSmall, !product && styles.disabled, pressed && styles.pressed]}
+                    disabled={!product}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setScan('package');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Scan package barcode"
+                  >
+                    <ScanLine size={19} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
+              </View>
             </View>
           </View>
-        </>}
-        {error ? <View style={styles.error}><Text variant="body" color="dangerText" accessibilityRole="alert">{error}</Text></View> : null}
-      </ScrollView>
-      {mode === 'new' ? <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-        <Button title={number > 1 ? t('Create {count} Containers', { count: number }) : 'Create Container'} fullWidth loading={pending}
-          disabled={!product || number < 1 || quantity === null || !operating.data || pending} onPress={() => { void create(); }} />
-      </View> : null}
-    </KeyboardAvoidingView>
 
-    {picker ? <ReceivingProductPicker selectedProduct={product} initialBarcode={picker.barcode} onClose={() => setPicker(null)}
-      onSelect={chosen => { setProduct(chosen); setPicker(null); }} /> : null}
-    <Scanner visible={labelScanner} continuous expect={['CONTAINER']} title="Scan container labels" manualLabel="Label code"
-      placeholder="Scan or type the label code" onClose={() => setLabelScanner(false)} onScanResult={(_raw, scanned) => claimLabel(scanned.code)} />
-    <BarcodeScannerHUD visible={scan !== null} onClose={() => setScan(null)} onScanResult={onScanned}
-      title={scan === 'product' ? 'Scan product barcode' : 'Scan package barcode'} manualLabel={scan === 'product' ? 'Product barcode' : 'Package barcode'}
-      placeholder={scan === 'product' ? 'Enter or scan the product barcode' : 'Enter or scan the package barcode'} />
-  </View>;
+          {mode === 'labels' && claimed.length > 0 ? (
+            <View style={styles.sectionBlock}>
+              <Text variant="label" color="textSecondary" style={[styles.sectionEyebrow, styles.tabularNums]}>
+                {t('{count} containers created', { count: claimed.length })}
+              </Text>
+              <View style={styles.groupedSurface}>
+                {claimed.map((item, index) => (
+                  <React.Fragment key={item.code}>
+                    {index > 0 ? <View style={styles.insetDivider} /> : null}
+                    <View style={styles.claimedRow}>
+                      <CheckCircle2 size={16} color={colors.success} />
+                      <Text variant="code" fontWeight="700" style={[styles.codeText, styles.tabularNums]}>
+                        {item.code}
+                      </Text>
+                    </View>
+                  </React.Fragment>
+                ))}
+              </View>
+              <Button
+                title="New Inbound Voucher"
+                fullWidth
+                onPress={() => replace('stock_voucher_create', { voucherType: 'INBOUND', containerIds: claimed.map(item => item.id).filter(Boolean) })}
+              />
+            </View>
+          ) : null}
+
+          {mode === 'labels' ? (
+            <View style={styles.sectionBlock}>
+              <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+                Print blank labels
+              </Text>
+              <View style={styles.printBlank}>
+                <View style={styles.inputRow}>
+                  <TextInput
+                    style={styles.blankCountInput}
+                    value={blankCount}
+                    onChangeText={(text) => setBlankCount(text.replace(/[^0-9]/g, '').slice(0, 3))}
+                    keyboardType="number-pad"
+                    accessibilityLabel="Number of labels"
+                  />
+                  <Button
+                    title="Print Labels"
+                    icon={Printer}
+                    variant="outline"
+                    style={{ flex: 1 }}
+                    loading={printing}
+                    disabled={printing}
+                    onPress={() => {
+                      void printBlank();
+                    }}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          {error ? (
+            <View style={styles.error}>
+              <Text variant="body" color="dangerText" accessibilityRole="alert">
+                {error}
+              </Text>
+            </View>
+          ) : null}
+        </ScrollView>
+
+        {mode === 'new' ? (
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+            <Button
+              title={number > 1 ? t('Create {count} Containers', { count: number }) : 'Create Container'}
+              fullWidth
+              loading={pending}
+              disabled={!product || number < 1 || quantity === null || !operating.data || pending}
+              textStyle={{ color: !product || number < 1 || quantity === null || !operating.data || pending ? undefined : onAccentInk }}
+              onPress={() => {
+                void create();
+              }}
+            />
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+
+      {picker ? (
+        <ReceivingProductPicker
+          selectedProduct={product}
+          initialBarcode={picker.barcode}
+          onClose={() => setPicker(null)}
+          onSelect={(chosen) => {
+            setProduct(chosen);
+            setPicker(null);
+          }}
+        />
+      ) : null}
+      <Scanner
+        visible={labelScanner}
+        continuous
+        expect={['CONTAINER']}
+        title="Scan container labels"
+        manualLabel="Label code"
+        placeholder="Scan or type the label code"
+        onClose={() => setLabelScanner(false)}
+        onScanResult={(_raw, scanned) => claimLabel(scanned.code)}
+      />
+      <BarcodeScannerHUD
+        visible={scan !== null}
+        onClose={() => setScan(null)}
+        onScanResult={onScanned}
+        title={scan === 'product' ? 'Scan product barcode' : 'Scan package barcode'}
+        manualLabel={scan === 'product' ? 'Product barcode' : 'Package barcode'}
+        placeholder={scan === 'product' ? 'Enter or scan the product barcode' : 'Enter or scan the package barcode'}
+      />
+    </View>
+  );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, gap: 12 },
-  pressed: { opacity: 0.85 },
-  disabled: { opacity: 0.5 },
-  row: { flexDirection: 'row', gap: 10 },
-  stepHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
-  stepNo: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
-  stepNoIdle: { backgroundColor: colors.textMuted },
-  bigAction: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 20, paddingHorizontal: 10, borderRadius: radii.lg,
-    backgroundColor: colors.primaryLight, borderWidth: 1.5, borderColor: colors.primaryBorder, borderStyle: 'dashed' },
-  bigActionQuiet: { backgroundColor: colors.surface, borderColor: colors.border, borderStyle: 'solid' },
-  productCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.primaryBorder },
-  productIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
+  content: { padding: 16, gap: 18 },
+  pressed: { opacity: 0.8 },
+  disabled: { opacity: 0.45 },
+  inputDisabled: { opacity: 0.5 },
+  tabularNums: { fontVariant: ['tabular-nums'] },
+  sectionBlock: { gap: 8 },
+  sectionEyebrow: { paddingLeft: 4, fontWeight: '600' },
+  productActionsRow: { flexDirection: 'row', gap: 10 },
+  productActionCard: {
+    flex: 1,
+    minHeight: 88,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 14,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  },
+  productCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 68,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  },
+  productIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceSubtle,
+  },
+  productMeta: { flex: 1, minWidth: 0, gap: 2 },
+  groupedSurface: {
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    ...shadows.sm,
+  },
+  insetDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+    marginLeft: 16,
+  },
+  fieldBlock: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 8,
+  },
+  fieldLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  fieldInput: {
+    height: 48,
+    paddingHorizontal: 14,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+    color: colors.textPrimary,
+    fontSize: 16,
+  },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, height: 48, paddingHorizontal: 14, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.textPrimary, fontSize: 16 },
-  scanSmall: { width: 48, height: 48, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primaryBorder },
-  countCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 6, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  countButton: { width: 56, height: 56, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceSubtle },
-  countValue: { width: 100, height: 56, padding: 0, textAlign: 'center', fontSize: 28, fontWeight: '800', color: colors.textPrimary },
-  error: { padding: 12, borderRadius: radii.md, backgroundColor: colors.dangerBg },
-  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
-  doneHero: { alignItems: 'center', gap: 6, padding: 20, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.successBorder },
-  codeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radii.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  printBlank: { gap: 8, marginTop: 8, padding: 14, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  printButton: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
+  rowInput: {
+    flex: 1,
+    height: 48,
+    paddingHorizontal: 14,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+    color: colors.textPrimary,
+    fontSize: 16,
+  },
+  scanSmall: {
+    width: 48,
+    height: 48,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 4,
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  countButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  countValue: {
+    width: 96,
+    height: 44,
+    padding: 0,
+    textAlign: 'center',
+    fontSize: 22,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  error: {
+    padding: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+  },
+  footer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  doneHero: {
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  },
+  doneBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.successBg,
+    marginBottom: 4,
+  },
+  doneActions: { gap: 10 },
+  codeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 54,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  claimedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  codeText: { flex: 1, fontSize: 16 },
+  printBlank: {
+    padding: 14,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  },
+  blankCountInput: {
+    width: 84,
+    height: 48,
+    paddingHorizontal: 12,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  printButton: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceSubtle,
+  },
 });

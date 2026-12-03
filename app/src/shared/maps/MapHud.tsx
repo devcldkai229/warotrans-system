@@ -304,7 +304,7 @@ export function MapToolCluster({
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
   const iconSize = horizontal ? 16 : 17;
-  const selectedIconColor = isDark ? '#18191A' : '#FFFFFF';
+  const selectedIconColor = colors.darkActionText;
 
   return (
     <View style={[styles.clusterPill, WEB_HUD_GLASS_STYLE, horizontal && styles.clusterRow]}>
@@ -409,8 +409,8 @@ export function MapHud({
 }
 
 /**
- * OTTO Motors bottom-left orientation crosshair (`0°` up, `90°` right) paired with a live
- * tabular-monospace `(x, y)` metric coordinate readout.
+ * Compact horizontal orientation crosshair (`↑` north-up) paired with a live
+ * tabular-monospace `(x, y)` coordinate readout.
  */
 export function MapOrientationBox({
   x,
@@ -424,58 +424,46 @@ export function MapOrientationBox({
   const colors = useThemeColors();
   const styles = useThemedStyles(createStyles);
 
-  const axisSize = compact ? 30 : 34;
-  const axisH = compact ? 26 : 30;
+  const axisSize = compact ? 18 : 20;
   const cx = axisSize / 2;
-  const cy = Math.round(axisH * 0.56);
+  const cy = Math.round(axisSize * 0.54);
   const fmt = (value: number | null) =>
-    value !== null && Number.isFinite(value) ? `${value.toFixed(2)} m` : '--';
+    value !== null && Number.isFinite(value) ? `${value.toFixed(2)}m` : '--';
 
   return (
     <View style={[styles.orientBox, WEB_HUD_GLASS_STYLE, compact && styles.orientBoxCompact]}>
-      <View style={styles.reticleWrap}>
-        <Text variant="caption" maxFontSizeMultiplier={1.15} style={styles.orientDeg}>
-          0°
-        </Text>
-        <View style={styles.crossRow}>
-          <View style={styles.orientSide} />
-          <Svg width={axisSize} height={axisH} viewBox={`0 0 ${axisSize} ${axisH}`}>
-            <Line
-              x1={cx}
-              y1={2.5}
-              x2={cx}
-              y2={axisH - 1.5}
-              stroke={colors.textSecondary}
-              strokeOpacity={0.72}
-              strokeWidth={1.2}
-            />
-            <Path
-              d={`M${cx - 3.2} 6.2 L${cx} 2.2 L${cx + 3.2} 6.2`}
-              fill="none"
-              stroke={colors.textSecondary}
-              strokeOpacity={0.85}
-              strokeWidth={1.2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <Line
-              x1={1.5}
-              y1={cy}
-              x2={axisSize - 1.5}
-              y2={cy}
-              stroke={colors.textSecondary}
-              strokeOpacity={0.72}
-              strokeWidth={1.2}
-            />
-            <Circle cx={cx} cy={cy} r={2.6} fill={colors.textPrimary} />
-          </Svg>
-          <View style={styles.orientSide}>
-            <Text variant="caption" maxFontSizeMultiplier={1.15} style={styles.orientDegRight}>
-              90°
-            </Text>
-          </View>
-        </View>
-      </View>
+      <Svg width={axisSize} height={axisSize} viewBox={`0 0 ${axisSize} ${axisSize}`}>
+        <Line
+          x1={cx}
+          y1={2}
+          x2={cx}
+          y2={axisSize - 2}
+          stroke={colors.textSecondary}
+          strokeOpacity={0.75}
+          strokeWidth={1.25}
+        />
+        <Path
+          d={`M${cx - 3} 5.2 L${cx} 2 L${cx + 3} 5.2`}
+          fill="none"
+          stroke={colors.textSecondary}
+          strokeOpacity={0.9}
+          strokeWidth={1.25}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Line
+          x1={2}
+          y1={cy}
+          x2={axisSize - 2}
+          y2={cy}
+          stroke={colors.textSecondary}
+          strokeOpacity={0.65}
+          strokeWidth={1.25}
+        />
+        <Circle cx={cx} cy={cy} r={2} fill={colors.textPrimary} />
+      </Svg>
+
+      <View style={styles.orientDivider} />
 
       <View style={styles.coordGroup}>
         <Text
@@ -484,7 +472,7 @@ export function MapOrientationBox({
           maxFontSizeMultiplier={1.15}
           style={[styles.coordText, compact && styles.coordTextCompact]}
         >
-          {`x: ${fmt(x)}`}
+          {`X ${fmt(x)}`}
         </Text>
         <Text
           variant="caption"
@@ -492,7 +480,7 @@ export function MapOrientationBox({
           maxFontSizeMultiplier={1.15}
           style={[styles.coordText, compact && styles.coordTextCompact]}
         >
-          {`y: ${fmt(y)}`}
+          {`Y ${fmt(y)}`}
         </Text>
       </View>
     </View>
@@ -507,13 +495,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: 12,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
     },
     selected: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(18, 19, 23, 0.08)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(18, 19, 23, 0.18)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(18, 19, 23, 0.18)',
     },
     pressed: { opacity: 0.78 },
     pressedScale: { opacity: 0.85, transform: [{ scale: 0.94 }] },
@@ -533,9 +521,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingLeft: 11,
       paddingRight: 6,
       borderRadius: 999,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.82)' : 'rgba(255, 255, 255, 0.86)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.86)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.sm,
     },
     statusGroup: {
@@ -618,9 +606,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     clusterPill: {
       borderRadius: 23,
       padding: 3,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       alignItems: 'center',
       ...shadows.md,
     },
@@ -641,7 +629,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 18,
     },
     clusterBtnSelected: {
-      backgroundColor: isDark ? '#E4E6EB' : '#1C1C1E',
+      backgroundColor: colors.darkAction,
     },
     dividerH: {
       width: 22,
@@ -657,52 +645,28 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
 
     orientBox: {
-      borderRadius: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: 19,
       borderCurve: 'continuous',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      minWidth: 84,
-      gap: 4,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      gap: 7,
       ...shadows.sm,
     },
     orientBoxCompact: {
-      borderRadius: 12,
+      borderRadius: 17,
       paddingHorizontal: 8,
-      paddingVertical: 6,
-      minWidth: 74,
-      gap: 3,
+      paddingVertical: 4,
+      gap: 6,
     },
-    reticleWrap: {
-      alignItems: 'center',
-      gap: 1,
-    },
-    orientDeg: {
-      fontSize: 9.5,
-      lineHeight: 11,
-      color: colors.textSecondary,
-      fontWeight: '600',
-    },
-    crossRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      width: '100%',
-    },
-    orientSide: {
-      flex: 1,
-      alignItems: 'flex-start',
-      justifyContent: 'center',
-    },
-    orientDegRight: {
-      fontSize: 9.5,
-      lineHeight: 11,
-      color: colors.textSecondary,
-      fontWeight: '600',
-      paddingLeft: 2,
-      marginTop: 2,
+    orientDivider: {
+      width: 1,
+      height: 18,
+      backgroundColor: colors.mapHudBorder,
     },
     coordGroup: {
       alignItems: 'flex-start',
@@ -710,7 +674,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     coordText: {
       fontSize: 10,
-      lineHeight: 13.5,
+      lineHeight: 12,
       fontFamily: typography.fontMono,
       fontVariant: ['tabular-nums'],
       color: colors.textPrimary,
@@ -718,6 +682,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     coordTextCompact: {
       fontSize: 9.5,
-      lineHeight: 12.5,
+      lineHeight: 11.5,
     },
   });

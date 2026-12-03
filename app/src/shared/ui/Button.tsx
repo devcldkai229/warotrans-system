@@ -17,6 +17,9 @@ import { Text, TextColor } from './Text';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonIconComponent =
+  | LucideIcon
+  | React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
 export interface ButtonProps {
   /** The action, as a verb: "Start Handover", "Report Exception". */
@@ -24,8 +27,8 @@ export interface ButtonProps {
   onPress: () => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
-  /** Lucide icon component, e.g. `Play` from `lucide-react-native`. */
-  icon?: LucideIcon;
+  /** Icon component, e.g. `Play` from `lucide-react-native` or `CurvedArrowRight`. */
+  icon?: ButtonIconComponent;
   iconPosition?: 'left' | 'right';
   disabled?: boolean;
   loading?: boolean;
@@ -115,11 +118,11 @@ function getTone(colors: ThemeColors): Record<ButtonVariant, { container: ViewSt
   return {
     primary: {
       container: {
-        backgroundColor: colors.darkAction, // Warm Dark Gray (Graphite)
+        backgroundColor: colors.darkAction,
         borderWidth: 1,
         borderColor: colors.darkActionBorder,
       },
-      text: '#ffffff',
+      text: colors.darkActionText,
     },
     secondary: {
       container: { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },

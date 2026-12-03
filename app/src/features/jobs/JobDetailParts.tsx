@@ -6,7 +6,6 @@ import {
   Bot,
   Check,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Circle,
   Clock,
@@ -24,7 +23,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
-import { ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import { CurvedChevronRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
 import type { MeterTone } from '../../shared/ui';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import type { PlaceDirectory } from '../../shared/places/placeDirectory';
@@ -34,6 +33,7 @@ import {
   formatHistoryDateHeader,
   formatJobClockTime,
   formatJobDuration,
+  formatJobFailureReason,
   formatPlaceDisplayName,
   humanizeProblemCode,
   isTerminalJobStatus,
@@ -145,7 +145,6 @@ export function JobOverviewCard({
           label={presentation.label}
           tone={presentation.tone}
           size="sm"
-          dot
         />
         {showMapLink ? (
           <Pressable
@@ -202,14 +201,17 @@ export function JobOverviewCard({
             </View>
           ) : null}
 
-          {job.status === 'FAILED' && (job.failureMessage || job.failureCode) ? (
-            <View style={styles.cancelNotice}>
-              <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
-              <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
-                {job.failureMessage || humanizeProblemCode(job.failureCode)}
-              </Text>
-            </View>
-          ) : null}
+          {job.status === 'FAILED' ? (() => {
+            const failureText = formatJobFailureReason(job.failureCode, job.failureMessage);
+            return failureText ? (
+              <View style={styles.cancelNotice}>
+                <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
+                <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
+                  {failureText}
+                </Text>
+              </View>
+            ) : null;
+          })() : null}
         </View>
       ) : (
         <>
@@ -258,9 +260,9 @@ export function JobOverviewCard({
 }
 
 const CONTAINER_STATE: Record<string, { label: string; tone: Tone }> = {
-  PICKUP: { label: 'Waiting for pick-up', tone: 'info' },
-  'KEEP ONBOARD': { label: 'On the robot', tone: 'warning' },
-  UNLOAD: { label: 'To unload here', tone: 'warning' },
+  PICKUP: { label: 'Pending Pickup', tone: 'info' },
+  'KEEP ONBOARD': { label: 'Onboard', tone: 'warning' },
+  UNLOAD: { label: 'Unload', tone: 'warning' },
   DELIVERED: { label: 'Delivered', tone: 'success' },
 };
 
@@ -370,8 +372,8 @@ export function JobStepsAccordion({
       <View style={styles.sectionHeader}>
         <Route size={18} color={colors.textSecondary} />
         <View style={{ flex: 1 }}>
-          <Text variant="headline">Workflow Steps</Text>
-          <Text variant="caption" color="textSecondary">{t('{done} of {total} stops done', { done, total: stops.length })}</Text>
+          <Text variant="headline">Workflow Tasks</Text>
+          <Text variant="caption" color="textSecondary">{t('{done} of {total} tasks done', { done, total: stops.length })}</Text>
         </View>
       </View>
       {stops.map((stop, index) => {
@@ -507,7 +509,7 @@ export function ReportProblemCard({ onPress }: { onPress: () => void }) {
       <Text variant="bodyMedium" fontWeight="600" color={colors.dangerText} style={{ flex: 1 }}>
         Report an Issue
       </Text>
-      <ChevronRight size={18} color={colors.textMuted} />
+      <CurvedChevronRight size={16} color={colors.textPrimary} />
     </Pressable>
   );
 }

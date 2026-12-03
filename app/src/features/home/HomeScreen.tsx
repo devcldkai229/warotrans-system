@@ -9,7 +9,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 import {
-  ArrowRight,
   BatteryMedium,
   ChevronDown,
   ChevronUp,
@@ -25,6 +24,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import {
   Button,
+  CurvedArrowRight,
   ProgressMeter,
   StatusPill,
   statusTone,
@@ -116,8 +116,8 @@ export function HomeScreen() {
 
   const isWaitingHandover = Boolean(activeJob.hasWaitingHandover);
   const isQueuedOrCreated = activeJob.status === 'CREATED' || activeJob.status === 'QUEUED';
-  const activeStatusLabel = isWaitingHandover ? 'Waiting Handover' : JOB_STATUS_PRESENTATION[activeJob.status]?.label || activeJob.status;
-  const activePositionLabel = isWaitingHandover ? 'Waiting at Station' : isQueuedOrCreated ? 'Awaiting Start' : activeJob.status === 'RUNNING' ? 'En Route' : activeJob.status;
+  const activeStatusLabel = isWaitingHandover ? 'Awaiting Handover' : JOB_STATUS_PRESENTATION[activeJob.status]?.label || activeJob.status;
+  const activePositionLabel = isWaitingHandover ? 'At Stop' : isQueuedOrCreated ? 'Queued' : activeJob.status === 'RUNNING' ? 'En Route' : activeJob.status;
   const collapsedBtnTitle = isWaitingHandover ? 'Verify' : isQueuedOrCreated ? 'Start' : 'Open';
   const expandedBtnTitle = isWaitingHandover ? 'Verify Handover' : isQueuedOrCreated ? 'Open & Start Job' : 'View Job Detail';
 
@@ -289,7 +289,7 @@ export function HomeScreen() {
                 title="View Jobs"
                 variant="secondary"
                 size="sm"
-                icon={ArrowRight}
+                icon={CurvedArrowRight}
                 iconPosition="right"
                 onPress={() => {
                   triggerHaptic('tap');
@@ -332,7 +332,7 @@ export function HomeScreen() {
               variant="primary"
               size="sm"
               onPress={handleStartHandover}
-              icon={ArrowRight}
+              icon={CurvedArrowRight}
               iconPosition="right"
               style={styles.compactStartBtn}
             />
@@ -423,7 +423,7 @@ export function HomeScreen() {
               variant="primary"
               size="md"
               onPress={handleStartHandover}
-              icon={ArrowRight}
+              icon={CurvedArrowRight}
               iconPosition="right"
               style={styles.actionBtn}
             />
@@ -539,11 +539,11 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     position: 'absolute',
     left: 14,
     right: 14,
-    backgroundColor: isDark ? 'rgba(28, 30, 34, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+    backgroundColor: isDark ? 'rgba(21, 23, 28, 0.92)' : 'rgba(255, 255, 255, 0.92)',
     borderRadius: 20,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(18, 19, 23, 0.08)',
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
     paddingHorizontal: 16,
     paddingTop: 7,
     paddingBottom: 12,

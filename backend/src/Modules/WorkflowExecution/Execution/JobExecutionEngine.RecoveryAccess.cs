@@ -29,6 +29,12 @@ public sealed partial class JobExecutionEngine
         && await fleet.GetRobotAsync(robotId, cancellationToken) is { IsEnabled: true, IsOnline: true } robot
         && robot.Capabilities?.Contains(RobotRecoveryTransfer.Capability, StringComparer.Ordinal) == true;
 
+    /// <summary>An online robot that does not hold motion cannot have cargo taken off or be carried by hand.</summary>
+    internal async Task<string?> RecoverySourceStopDenialAsync(Guid? robotId, CancellationToken cancellationToken) =>
+        robotId is { } id && await fleet.GetRobotAsync(id, cancellationToken) is { IsOnline: true, MotionHeld: false }
+            ? "robot_not_stopped"
+            : null;
+
     public async Task ArmRecoveryTransferAsync(
         Guid jobId, RecoveryCaseAccess access, Guid robotId, IReadOnlyList<HandoverStopScan>? scans, CancellationToken cancellationToken)
     {

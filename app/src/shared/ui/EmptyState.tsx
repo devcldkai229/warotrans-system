@@ -1,16 +1,15 @@
-import { LucideIcon } from 'lucide-react-native';
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { SemanticTone, ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
 import { useThemedStyles } from '../theme/ThemeContext';
-import { Button, ButtonSize, ButtonVariant } from './Button';
+import { Button, ButtonIconComponent, ButtonSize, ButtonVariant } from './Button';
 import { Text } from './Text';
 
 export interface EmptyStateProps {
   /** Lucide icon component, e.g. `Radio` or `ClipboardCheck`. */
-  icon?: LucideIcon;
+  icon?: ButtonIconComponent;
   title: string;
   message?: string;
   /** Primary recovery action — the one thing worth tapping. */
@@ -18,7 +17,7 @@ export interface EmptyStateProps {
   onAction?: () => void;
   actionVariant?: ButtonVariant;
   actionSize?: ButtonSize;
-  actionIcon?: LucideIcon;
+  actionIcon?: ButtonIconComponent;
   actionIconPosition?: 'left' | 'right';
   /** Quiet live-status pill shown beneath the message when standing by. */
   statusIndicator?: { label: string; tone?: SemanticTone };

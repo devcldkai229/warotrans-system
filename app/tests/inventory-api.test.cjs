@@ -113,3 +113,61 @@ test('location filters use returned storage and endpoint identities for map3 she
   assert.equal(getContainerLocation({ currentStorageLocationId: 'actual-location', currentStorageLocationCode: 'RACK-A-01', zoneLabel: 'Zone B' }).key, 'storage:actual-location');
   assert.deepEqual(plain(containerLocationFilters([])), [{ key: 'ALL', label: 'All Locations', count: 0 }]);
 });
+
+test('containerStatusFilters orders known statuses by operational priority and counts totals accurately', () => {
+  const { containerStatusFilters } = createLoader()('src/features/inventory/inventoryData.ts');
+  const rows = [
+    { status: 'OUT_OF_SERVICE' },
+    { status: 'STORED' },
+    { status: 'CREATED' },
+    { status: 'STORED' },
+    { status: 'HOLD' },
+    { status: 'CUSTOM_Z' },
+  ];
+  assert.deepEqual(plain(containerStatusFilters(rows)), [
+    { key: 'ALL', count: 6 },
+    { key: 'STORED', count: 2 },
+    { key: 'CREATED', count: 1 },
+    { key: 'HOLD', count: 1 },
+    { key: 'OUT_OF_SERVICE', count: 1 },
+    { key: 'CUSTOM_Z', count: 1 },
+  ]);
+  assert.deepEqual(plain(containerStatusFilters([])), [{ key: 'ALL', count: 0 }]);
+});
+
+test('groupOutboundCandidates groups shelved containers by shelf or product and sorts alphabetically', () => {
+  const { groupOutboundCandidates } = createLoader()('src/features/inventory/inventoryData.ts');
+  const items = [
+    {
+      id: '1', barcode: 'C1', status: 'STORED', productId: 'p2', productSku: 'SKU-2', productName: 'Widget B',
+      currentStorageLocationId: 'L2', currentStorageLocationCode: 'SHELF-B-1', currentEndpointId: 'E2', currentLevelNo: 1,
+    },
+    {
+      id: '2', barcode: 'C2', status: 'STORED', productId: 'p1', productSku: 'SKU-1', productName: 'Adapter A',
+      currentStorageLocationId: 'L1', currentStorageLocationCode: 'SHELF-A-1', currentEndpointId: 'E1', currentLevelNo: 2,
+    },
+    {
+      id: '3', barcode: 'C3', status: 'STORED', productId: 'p1', productSku: 'SKU-1', productName: 'Adapter A',
+      currentStorageLocationId: 'L1', currentStorageLocationCode: 'SHELF-A-1', currentEndpointId: 'E1', currentLevelNo: 1,
+    },
+  ];
+  const shelfLabel = (code, endpoint) => code || endpoint || 'Unlocated';
+
+  const byShelf = groupOutboundCandidates(items, 'shelf', shelfLabel);
+  assert.deepEqual(
+    plain(byShelf.map((g) => ({ key: g.key, title: g.title, subtitle: g.subtitle, count: g.items.length }))),
+    [
+      { key: 'L1', title: 'SHELF-A-1', subtitle: null, count: 2 },
+      { key: 'L2', title: 'SHELF-B-1', subtitle: null, count: 1 },
+    ],
+  );
+
+  const byProduct = groupOutboundCandidates(items, 'product', shelfLabel);
+  assert.deepEqual(
+    plain(byProduct.map((g) => ({ key: g.key, title: g.title, subtitle: g.subtitle, count: g.items.length }))),
+    [
+      { key: 'p1', title: 'Adapter A', subtitle: 'SKU-1', count: 2 },
+      { key: 'p2', title: 'Widget B', subtitle: 'SKU-2', count: 1 },
+    ],
+  );
+});

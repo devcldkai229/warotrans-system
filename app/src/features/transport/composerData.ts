@@ -31,14 +31,21 @@ export interface ComposerContext {
 
 const onShelf = (container: ContainerListItem) => container.status === 'STORED' && !!container.currentStorageLocationId;
 
+const ELIGIBLE_TRANSPORT_STATUSES = new Set(['CREATED', 'PACKED', 'STORED']);
+
 /**
  * Whether the workflow can move this container, matching the backend's CreateTransportRequest rules:
- * INBOUND takes a container not on a shelf yet that is on a confirmed receiving voucher; OUTBOUND takes a container
- * still on its shelf that is on a confirmed shipping voucher (the voucher says which boxes leave); INTERNAL takes a
- * container on a shelf. Null when it can, else the reason.
+ * only CREATED, PACKED or STORED containers are eligible; INBOUND takes a container not on a shelf yet that is on a
+ * confirmed receiving voucher; OUTBOUND takes a container still on its shelf that is on a confirmed shipping voucher
+ * (the voucher says which boxes leave); INTERNAL takes a container on a shelf. Null when it can, else the reason.
  */
 export function ineligibleReason(container: ContainerListItem, kind: WorkflowKind, held: Set<string>): string | null {
   if (held.has(container.id) || container.inActiveTransport) return 'Already in a transport request';
+  if (!ELIGIBLE_TRANSPORT_STATUSES.has(container.status)) {
+    if (container.status === 'OUT_OF_SERVICE') return 'Container is out of service';
+    if (container.status === 'HOLD') return 'Container is on hold';
+    return 'Not ready for transport';
+  }
   const voucher = container.voucher;
   switch (kind) {
     case 'INBOUND':
@@ -52,8 +59,22 @@ export function ineligibleReason(container: ContainerListItem, kind: WorkflowKin
     case 'INTERNAL':
       return onShelf(container) ? null : 'Not on a shelf';
     default:
-      return ['CREATED', 'PACKED', 'STORED'].includes(container.status) ? null : 'Not ready for transport';
+      return null;
   }
+}
+
+/** Count how many containers each published workflow can currently move. */
+export function countEligibleByWorkflow(
+  workflows: ReadonlyArray<{ id: string; code: string }>,
+  containers: ReadonlyArray<ContainerListItem>,
+  held: Set<string>,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const workflow of workflows) {
+    const kind = workflowKindOf(workflow.code);
+    counts[workflow.id] = containers.filter((item) => !ineligibleReason(item, kind, held)).length;
+  }
+  return counts;
 }
 
 export interface ContainerGroup {
@@ -100,6 +121,29 @@ export function groupContainers(containers: ContainerListItem[], kind: WorkflowK
     return [...byShelf.values()].sort((a, b) => (a.key === 'none' ? 1 : b.key === 'none' ? -1 : a.title.localeCompare(b.title)));
   }
   return containers.length ? [{ key: 'all', title: 'Containers', subtitle: null, voucher: false, items: containers }] : [];
+}
+
+/** Group eligible containers by product, sorted alphabetically by product name. */
+export function groupContainersByProduct(containers: ContainerListItem[]): ContainerGroup[] {
+  const byProduct = new Map<string, ContainerGroup>();
+  for (const item of containers) {
+    const key = item.productId || item.productSku || item.productName || 'unknown';
+    const title = item.productName?.trim() || item.productSku?.trim() || 'Product';
+    const rawSku = item.productSku?.trim() || null;
+    const subtitle = rawSku && rawSku !== title ? rawSku : null;
+    const group = byProduct.get(key) ?? {
+      key,
+      title,
+      subtitle,
+      voucher: false,
+      items: [],
+    };
+    group.items.push(item);
+    byProduct.set(key, group);
+  }
+  return [...byProduct.values()].sort((a, b) =>
+    a.title.localeCompare(b.title, undefined, { numeric: true }),
+  );
 }
 
 const SERVICE_POINT = /(^|[-_ ])(CHARGE|CHARGER|PARK|PARKING|QUEUE|WAIT)($|[-_ ])/i;
@@ -193,6 +237,34 @@ export function allowedPlaces(kind: WorkflowKind, end: 'source' | 'destination',
   if (kind === 'OUTBOUND') return end === 'source' ? places.filter(place => place.kind === 'location') : stationNamed(places, 'OUTBOUND');
   if (kind === 'INTERNAL') return places.filter(place => place.kind === 'location');
   return places;
+}
+
+/** Exclude conflicting pick-up/delivery endpoints while keeping a non-empty fallback when all places are excluded. */
+export function availablePlacesForPick(
+  places: ComposerPlace[],
+  excludedEndpointIds: ReadonlySet<string>,
+): ComposerPlace[] {
+  if (!excludedEndpointIds.size) return places;
+  const filtered = places.filter((place) => !excludedEndpointIds.has(place.endpointId));
+  return filtered.length > 0 ? filtered : places;
+}
+
+/** Collects opposite-end endpoints that must be excluded when picking places for one, several, or all containers. */
+export function excludedEndpointsForPick(
+  items: ReadonlyArray<{ id: string }>,
+  movements: Record<string, Movement | undefined>,
+  end: 'source' | 'destination',
+  targetIds: ReadonlyArray<string> | null,
+): Set<string> {
+  if (end === 'source' && !targetIds) return new Set();
+  const scope = targetIds ? items.filter((item) => targetIds.includes(item.id)) : items;
+  const excluded = new Set<string>();
+  const opposite: 'source' | 'destination' = end === 'destination' ? 'source' : 'destination';
+  for (const item of scope) {
+    const id = movements[item.id]?.[opposite]?.endpointId;
+    if (id) excluded.add(id);
+  }
+  return excluded;
 }
 
 export function searchPlaces(places: ComposerPlace[], query: string): ComposerPlace[] {

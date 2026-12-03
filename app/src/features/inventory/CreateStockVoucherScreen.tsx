@@ -1,34 +1,47 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, Keyboard, KeyboardAvoidingView, LayoutAnimation, Platform, Pressable, ScrollView, View } from 'react-native';
+import {
+  BackHandler,
+  Keyboard,
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Box, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { createStockVoucher, setContainerContents, type ListContainersResponse } from '../../shared/api/warehouseApi';
+import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { t } from '../../shared/i18n';
-import type { StockVoucherType } from '../../shared/types/contracts';
+import type { ThemeColors } from '../../shared/theme/colors';
+import { radii } from '../../shared/theme/radii';
+import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, Card, EmptyState, ScreenHeader, SegmentedControl, Text, TextField } from '../../shared/ui';
+import type { StockVoucherType } from '../../shared/types/contracts';
+import { Button, CurvedArrowRight, EmptyState, SegmentedControl, Text } from '../../shared/ui';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import { canCreateVoucher, draftValidation, uncertainDraftWrite, voucherType } from './stockVoucherData';
 import { useVoucherWarehouse } from './useVoucherWarehouse';
-import { createVoucherStyles } from './voucherStyles';
 import { useVoucherPreparation } from './useVoucherPreparation';
-import { emptyPreparation } from './voucherPreparation';
+import { emptyPreparation, contentsQuantity } from './voucherPreparation';
 import { preparationDeviceStore } from './preparationDeviceStore';
 import { InboundContainerSelection, inboundQuantityOf } from './InboundContainerSelection';
-import { contentsQuantity } from './voucherPreparation';
 import { OutboundVoucherSelection } from './OutboundVoucherSelection';
 
 export function CreateStockVoucherScreen() {
-  const { styles, colors } = useThemedStyles(createVoucherStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const { params, replace, goBack, navigate } = useNavigation();
   const { session, allowed, query, warehouse, selectionError } = useVoucherWarehouse(true);
   const [type, setType] = useState<StockVoucherType>(() => voucherType(params?.voucherType));
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [review, setReview] = useState(false);
   const [outboundReady, setOutboundReady] = useState(false);
   const [inboundReady, setInboundReady] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const preparation = useVoucherPreparation(session?.id || '', warehouse?.id || '', `new-${type}`, type);
   const { referenceNo, note } = preparation.value;
   const [saving, setSaving] = useState<false | 'draft' | 'confirm'>(false);
@@ -43,21 +56,54 @@ export function CreateStockVoucherScreen() {
   const inbound = type === 'INBOUND';
   const writable = canCreateVoucher(session) && !!warehouse && !query.isError && !selectionError;
   const editable = writable && !saving && !uncertain;
-  useEffect(() => { alive.current = true; return () => { alive.current = false; request.current?.abort(); }; }, [session?.id]);
-  useEffect(() => { setReview(false); setError(null); setOutboundReady(false); setInboundReady(false); setUncertain(false); }, [session?.id, warehouse?.id, type]);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      request.current?.abort();
+    };
+  }, [session?.id]);
+
+  useEffect(() => {
+    setReview(false);
+    setError(null);
+    setOutboundReady(false);
+    setInboundReady(false);
+    setUncertain(false);
+  }, [session?.id, warehouse?.id, type]);
+
   // Boxes this inbound voucher can take, as the selection last loaded them (their current quantity).
   const awaiting = (): ListContainersResponse['items'] =>
     client.getQueryData<ListContainersResponse>(['inbound-awaiting-containers', session?.id || '', warehouse?.id || ''])?.items ?? [];
+
   useEffect(() => {
     if (!review || saving || uncertain) return;
-    const listener = BackHandler.addEventListener('hardwareBackPress', () => { setReview(false); return true; });
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      setReview(false);
+      return true;
+    });
     return () => listener.remove();
   }, [review, saving, uncertain]);
-  const edit = (field: 'referenceNo' | 'note', value: string) => {
-    if (!editable) return;
-    setError(null); preparation.update(previous => ({ ...previous, [field]: value }));
+
+  const onRefresh = async () => {
+    if (!warehouse || review) return;
+    triggerHaptic('tap');
+    setIsRefreshing(true);
+    try {
+      await client.refetchQueries({
+        queryKey: [inbound ? 'inbound-awaiting-containers' : 'outbound-voucher-preview', session?.id || '', warehouse.id],
+      });
+    } finally {
+      if (alive.current) setIsRefreshing(false);
+    }
   };
-  const showError = (message: string) => { setError(message); requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false })); };
+
+  const showError = (message: string) => {
+    setError(message);
+    requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }));
+  };
+
   const validate = () => {
     const metadata = draftValidation(referenceNo, note);
     if (metadata) return t(metadata);
@@ -68,24 +114,48 @@ export function CreateStockVoucherScreen() {
     const bad = chosen.find(item => contentsQuantity(inboundQuantityOf(preparation.value, known.get(item.id) ?? item)) === null);
     return bad ? t('{code}: enter how many goods it holds.', { code: bad.barcode }) : null;
   };
+
   const animateLayout = () => LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+
   const openReview = () => {
     if (!editable || !preparation.ready || !(inbound ? inboundReady : outboundReady)) return;
     Keyboard.dismiss();
     const problem = validate();
-    if (problem) { showError(problem); return; }
+    if (problem) {
+      showError(problem);
+      return;
+    }
+    triggerHaptic('tap');
     animateLayout();
-    setError(null); setReview(true); scroll.current?.scrollTo({ y: 0, animated: false });
+    setError(null);
+    setReview(true);
+    scroll.current?.scrollTo({ y: 0, animated: false });
   };
-  const back = () => { if (review && !saving && !uncertain) { animateLayout(); setReview(false); setError(null); } else goBack(); };
+
+  const back = () => {
+    if (review && !saving && !uncertain) {
+      animateLayout();
+      setReview(false);
+      setError(null);
+    } else {
+      goBack();
+    }
+  };
+
   /** `confirm`: the voucher is born CONFIRMED (outbound in one call; inbound once its Container codes are allocated). */
   const create = async (confirm: boolean) => {
     if (pending.current || !editable || !warehouse || !preparation.ready || !review) return;
     const problem = validate();
-    if (problem) { showError(problem); return; }
-    pending.current = true; setSaving(confirm ? 'confirm' : 'draft'); setError(null);
+    if (problem) {
+      showError(problem);
+      return;
+    }
+    pending.current = true;
+    setSaving(confirm ? 'confirm' : 'draft');
+    setError(null);
     const snapshot = preparation.value;
-    const controller = new AbortController(); request.current = controller;
+    const controller = new AbortController();
+    request.current = controller;
     try {
       const containerIds = Object.keys(snapshot.selected);
       if (inbound) {
@@ -109,57 +179,306 @@ export function CreateStockVoucherScreen() {
       replace('stock_voucher_detail', { voucherId: created.id, warehouseId: warehouse.id });
     } catch (failure) {
       if (!alive.current || controller.signal.aborted) return;
-      const unknown = uncertainDraftWrite(failure); setUncertain(unknown);
-      setError(unknown ? t('The result could not be confirmed. Check the voucher list before creating again.') : getUserErrorMessage(failure, 'The draft could not be created. Try again.'));
-    } finally { pending.current = false; if (alive.current) setSaving(false); }
+      const unknown = uncertainDraftWrite(failure);
+      setUncertain(unknown);
+      setError(
+        unknown
+          ? t('The result could not be confirmed. Check the voucher list before creating again.')
+          : getUserErrorMessage(failure, 'The draft could not be created. Try again.'),
+      );
+    } finally {
+      pending.current = false;
+      if (alive.current) setSaving(false);
+    }
   };
+
   const selected = Object.values(preparation.value.selected);
-  return <View style={styles.screen}>
-    <ScreenHeader title={review ? inbound ? 'Review Inbound Voucher' : 'Review Outbound Voucher' : 'New Voucher'} canGoBack onBack={back} />
-    {!allowed ? <EmptyState title="Voucher Access Unavailable" /> : <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.content}>
-        {!warehouse || query.isError ? <EmptyState compact title={query.isPending ? 'Loading Warehouse…' : 'Warehouse Unavailable'}
-          message={selectionError || (query.error ? getUserErrorMessage(query.error, 'The warehouse could not be loaded.') : undefined)}
-          actionTitle={query.isError ? 'Retry' : !query.isPending ? 'Back To Vouchers' : undefined}
-          onAction={query.isError ? () => { void query.refetch(); } : () => replace('stock_vouchers')} /> : <>
-          {!review && !saving && !uncertain && <SegmentedControl value={type} onChange={setType} accessibilityLabel="New voucher type" options={[{ label: 'Inbound', value: 'INBOUND' }, { label: 'Outbound', value: 'OUTBOUND' }]} />}
-          {preparation.ready ? <>
-            {!review && inbound && <InboundContainerSelection key={`${session?.id}:${warehouse.id}`} accountId={session?.id || ''} warehouseId={warehouse.id}
-              value={preparation.value} update={preparation.update} editable={editable} onReadinessChange={setInboundReady}
-              preselectIds={Array.isArray(params?.containerIds) ? params.containerIds : undefined}
-              onCreateContainers={() => navigate('create_container')} />}
-            {!review && !inbound && <OutboundVoucherSelection key={`${session?.id}:${warehouse.id}`} accountId={session?.id || ''} warehouseId={warehouse.id} value={preparation.value} update={preparation.update} onReview={openReview} onReadinessChange={setOutboundReady} showReviewAction={false} editable={editable} />}
-            {review && <Card gap={12} style={styles.reviewCard}>
-              <View style={styles.between}><Text variant="headline">Selected Containers</Text><Button title="Edit" variant="ghost" size="sm" style={styles.editButton} disabled={!editable} onPress={() => { animateLayout(); setReview(false); }} /></View>
-              <View style={styles.batchStatBar}>
-                <View style={styles.stat}><Text variant="title" style={styles.tabular}>{selected.length}</Text><Text variant="bodyMedium" color="textSecondary">Containers</Text></View>
+  const canOpenReview = editable && preparation.ready && (inbound ? inboundReady : outboundReady);
+
+  return (
+    <View style={styles.screen}>
+      <SubScreenHeader
+        label={warehouse?.name}
+        title={review ? (inbound ? 'Review Inbound Voucher' : 'Review Outbound Voucher') : 'New Voucher'}
+        onBack={back}
+      />
+
+      {!allowed ? (
+        <EmptyState title="Voucher Access Unavailable" />
+      ) : (
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            ref={scroll}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={styles.content}
+            refreshControl={
+              !review && warehouse ? (
+                <RefreshControl refreshing={isRefreshing} onRefresh={() => { void onRefresh(); }} tintColor={colors.textPrimary} />
+              ) : undefined
+            }
+          >
+            {!warehouse || query.isError ? (
+              <EmptyState
+                compact
+                title={query.isPending ? 'Loading Warehouse…' : 'Warehouse Unavailable'}
+                message={selectionError || (query.error ? getUserErrorMessage(query.error, 'The warehouse could not be loaded.') : undefined)}
+                actionTitle={query.isError ? 'Retry' : !query.isPending ? 'Back To Vouchers' : undefined}
+                onAction={query.isError ? () => { void query.refetch(); } : () => replace('stock_vouchers')}
+              />
+            ) : (
+              <>
+                {!review && !saving && !uncertain ? (
+                  <SegmentedControl
+                    value={type}
+                    onChange={(next) => {
+                      triggerHaptic('tap');
+                      setType(next);
+                    }}
+                    accessibilityLabel="New voucher type"
+                    options={[
+                      { label: 'Inbound', value: 'INBOUND' },
+                      { label: 'Outbound', value: 'OUTBOUND' },
+                    ]}
+                  />
+                ) : null}
+
+                {preparation.ready ? (
+                  <>
+                    {!review && inbound ? (
+                      <InboundContainerSelection
+                        key={`${session?.id}:${warehouse.id}`}
+                        accountId={session?.id || ''}
+                        warehouseId={warehouse.id}
+                        value={preparation.value}
+                        update={preparation.update}
+                        editable={editable}
+                        onReadinessChange={setInboundReady}
+                        preselectIds={Array.isArray(params?.containerIds) ? params.containerIds : undefined}
+                        onCreateContainers={() => navigate('create_container')}
+                      />
+                    ) : null}
+
+                    {!review && !inbound ? (
+                      <OutboundVoucherSelection
+                        key={`${session?.id}:${warehouse.id}`}
+                        accountId={session?.id || ''}
+                        warehouseId={warehouse.id}
+                        value={preparation.value}
+                        update={preparation.update}
+                        onReview={openReview}
+                        onReadinessChange={setOutboundReady}
+                        showReviewAction={false}
+                        editable={editable}
+                      />
+                    ) : null}
+
+                    {review ? (
+                      <View style={styles.sectionBlock}>
+                        <View style={styles.sectionHeaderRow}>
+                          <Text variant="label" color="textSecondary" style={styles.tabularNums}>
+                            {t('Containers ({count})', { count: selected.length })}
+                          </Text>
+                          <Pressable
+                            disabled={!editable}
+                            onPress={() => {
+                              triggerHaptic('tap');
+                              animateLayout();
+                              setReview(false);
+                            }}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                            accessibilityLabel="Edit selection"
+                            style={({ pressed }) => [styles.editLink, !editable && styles.disabled, pressed && { opacity: 0.65 }]}
+                          >
+                            <Text variant="caption" color="textPrimary" fontWeight="600">
+                              Edit
+                            </Text>
+                          </Pressable>
+                        </View>
+
+                        <View style={styles.groupedSurface}>
+                          {selected.map((item, index) => (
+                            <React.Fragment key={item.id}>
+                              {index > 0 ? <View style={styles.insetDivider} /> : null}
+                              <View style={styles.reviewRow}>
+                                <View style={styles.reviewInfo}>
+                                  <Text variant="code" fontWeight="700" selectable style={styles.tabularNums}>
+                                    {item.barcode}
+                                  </Text>
+                                  <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                                    {item.productName} · {item.productSku}
+                                  </Text>
+                                </View>
+                                {inbound ? (
+                                  <Text variant="bodyMedium" fontWeight="600" style={styles.tabularNums}>
+                                    {t('Qty {quantity}', { quantity: inboundQuantityOf(preparation.value, awaiting().find(box => box.id === item.id) ?? item) })}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </React.Fragment>
+                          ))}
+                        </View>
+                      </View>
+                    ) : null}
+                  </>
+                ) : !preparation.error ? (
+                  <Text variant="body" color="textSecondary">
+                    Loading Preparation…
+                  </Text>
+                ) : null}
+
+                {preparation.error ? (
+                  <View style={styles.error}>
+                    <Text variant="body" color="dangerText" accessibilityRole="alert">
+                      {preparation.error}
+                    </Text>
+                    <Button
+                      title="Retry"
+                      variant="outline"
+                      onPress={() => {
+                        if (preparation.ready) void preparation.persist().catch(() => {});
+                        else preparation.retry();
+                      }}
+                    />
+                  </View>
+                ) : null}
+              </>
+            )}
+
+            {error ? (
+              <View style={styles.error}>
+                <Text variant="body" color="dangerText" accessibilityRole="alert">
+                  {error}
+                </Text>
+                {uncertain ? (
+                  <Button title="Check Vouchers" variant="outline" onPress={() => replace('stock_vouchers')} />
+                ) : null}
               </View>
-              {selected.map((item, index) => (
-                <View key={item.id} style={[styles.summaryRow, index === 0 && { paddingTop: 4 }, index === selected.length - 1 && { borderBottomWidth: 0, paddingBottom: 2 }]}>
-                  <View style={styles.summaryIcon}>
-                    <Box size={18} strokeWidth={1.8} color={colors.primaryText} />
-                  </View>
-                  <View style={styles.summaryInfo}>
-                    <Text variant="code" selectable>{item.barcode}</Text>
-                    <Text variant="bodyMedium" numberOfLines={1}>{item.productName}</Text>
-                    <Text variant="code" color="textSecondary" numberOfLines={1}>{item.productSku}</Text>
-                  </View>
-                  {inbound && <Text variant="bodyMedium" style={styles.tabular}>{t('Qty {quantity}', { quantity: inboundQuantityOf(preparation.value, awaiting().find(box => box.id === item.id) ?? item) })}</Text>}
-                </View>
-              ))}
-            </Card>}
-          </> : !preparation.error && <Text variant="body">Loading Preparation…</Text>}
-          {preparation.error && <View style={styles.error}><Text variant="body" color="dangerText" accessibilityRole="alert">{preparation.error}</Text><Button title="Retry" variant="outline" onPress={() => { if (preparation.ready) void preparation.persist().catch(() => {}); else preparation.retry(); }} /></View>}
-        </>}
-        {error && <View style={styles.error}><Text variant="body" color="dangerText" accessibilityRole="alert">{error}</Text>{uncertain && <Button title="Check Vouchers" variant="outline" onPress={() => replace('stock_vouchers')} />}</View>}
-      </ScrollView>
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {!canCreateVoucher(session) && <Text variant="caption" color="textSecondary">Your account cannot create vouchers.</Text>}
-        {review ? <View style={styles.row}>
-          <Button title="Save As Draft" variant="outline" style={styles.flex} onPress={() => { void create(false); }} loading={saving === 'draft'} disabled={!editable || !preparation.ready} />
-          <Button title="Create And Confirm" style={styles.flex} onPress={() => { void create(true); }} loading={saving === 'confirm'} disabled={!editable || !preparation.ready} />
-        </View> : <Button title="Review Selection" onPress={openReview} disabled={!editable || !preparation.ready || !(inbound ? inboundReady : outboundReady)} fullWidth />}
-      </View>
-    </KeyboardAvoidingView>}
-  </View>;
+            ) : null}
+          </ScrollView>
+
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+            {!canCreateVoucher(session) ? (
+              <Text variant="caption" color="textSecondary">
+                Your account cannot create vouchers.
+              </Text>
+            ) : null}
+
+            {review ? (
+              <View style={styles.footerActionsRow}>
+                <Button
+                  title="Save As Draft"
+                  variant="outline"
+                  style={styles.flex}
+                  onPress={() => {
+                    void create(false);
+                  }}
+                  loading={saving === 'draft'}
+                  disabled={!editable || !preparation.ready}
+                />
+                <Button
+                  title="Create And Confirm"
+                  style={styles.flex}
+                  onPress={() => {
+                    void create(true);
+                  }}
+                  loading={saving === 'confirm'}
+                  disabled={!editable || !preparation.ready}
+                />
+              </View>
+            ) : (
+              <View style={styles.footerBar}>
+                <Text
+                  variant="bodyMedium"
+                  fontWeight="600"
+                  color={selected.length ? 'textPrimary' : 'textMuted'}
+                  style={styles.tabularNums}
+                >
+                  {t('{count} selected', { count: selected.length })}
+                </Text>
+                <Button
+                  title="Review"
+                  icon={CurvedArrowRight}
+                  iconPosition="right"
+                  disabled={!canOpenReview}
+                  onPress={openReview}
+                />
+              </View>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      )}
+    </View>
+  );
 }
+
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  flex: { flex: 1 },
+  disabled: { opacity: 0.45 },
+  tabularNums: { fontVariant: ['tabular-nums'] },
+  content: { padding: 16, gap: 14, paddingBottom: 28, flexGrow: 1 },
+  sectionBlock: { gap: 8 },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 32,
+    paddingHorizontal: 4,
+  },
+  editLink: {
+    minHeight: 32,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  groupedSurface: {
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    ...shadows.sm,
+  },
+  insetDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+    marginLeft: 16,
+  },
+  reviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  reviewInfo: { flex: 1, minWidth: 0, gap: 2 },
+  error: {
+    padding: 12,
+    gap: 10,
+    borderRadius: radii.md,
+    backgroundColor: colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+  },
+  footer: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    gap: 8,
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  footerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  footerActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+});

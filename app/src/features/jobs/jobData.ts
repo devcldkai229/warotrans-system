@@ -154,6 +154,84 @@ export function humanizeProblemCode(code: string | null | undefined): string {
   return PROBLEM_CODE_LABELS[normalized] ?? readableKey(code);
 }
 
+export function formatJobFailureReason(
+  failureCode: string | null | undefined,
+  failureMessage: string | null | undefined,
+): string | null {
+  const rawCode = failureCode?.trim() ?? '';
+  const code = rawCode.toLowerCase();
+  const rawMsg = failureMessage?.trim() ?? '';
+  const msg = rawMsg.replace(/^Every container failed:\s*/i, '').trim();
+
+  if (/taken off by hand,\s*to be returned to storage/i.test(msg) || /RETURN_TO_STORAGE/i.test(msg)) {
+    return 'Cargo was removed from this job to return to storage.';
+  }
+  if (/taken off by hand and quarantined/i.test(msg) || /QUARANTINE_CARGO/i.test(msg)) {
+    return 'Cargo was removed from this job and quarantined.';
+  }
+  if (code === 'payload_resolved_manually') {
+    return 'Cargo was removed from this job manually.';
+  }
+  if (code === 'payload_transferred') {
+    return 'Cargo was transferred to a rescue robot.';
+  }
+  if (code === 'recovery_requested' && (!msg || /^Payload recovery requested\.?$/i.test(msg))) {
+    return 'Payload recovery requested.';
+  }
+  if (code === 'robot_offline' && (!msg || /^Robot\s+\S+\s+has been offline/i.test(msg))) {
+    return 'Robot went offline.';
+  }
+  if (code === 'operator_paused' && !msg) {
+    return 'Paused by operator.';
+  }
+
+  return msg || (rawCode ? humanizeProblemCode(rawCode) : null);
+}
+
+export function formatIssueDescription(
+  description: string | null | undefined,
+  problemCode?: string | null,
+  translate: (text: string) => string = text => text,
+): string | null {
+  const raw = description?.trim() ?? '';
+  if (!raw) return null;
+
+  if (
+    /Taken off Job\s+\S+\s+after its robot failed\s*\(RETURN_TO_STORAGE\)/i.test(raw)
+    || /^Payload recovery:\s*taken off by hand,\s*to be returned to storage/i.test(raw)
+  ) {
+    const match = raw.match(/taken off by hand,\s*to be returned to storage\.?\s*(.*?)(?:Taken off Job\b.*|$)/i);
+    const extraNote = match?.[1]?.trim();
+    const summary = translate('Cargo removed from job to return to storage.');
+    return extraNote ? `${summary} ${extraNote}` : summary;
+  }
+
+  if (
+    /Taken off Job\s+\S+\s+after its robot failed\s*\(QUARANTINE_CARGO\)/i.test(raw)
+    || /^Payload recovery:\s*taken off by hand and quarantined/i.test(raw)
+  ) {
+    const match = raw.match(/taken off by hand and quarantined\.?\s*(.*?)(?:Taken off Job\b.*|$)/i);
+    const extraNote = match?.[1]?.trim();
+    const summary = translate('Cargo removed from job and quarantined.');
+    return extraNote ? `${summary} ${extraNote}` : summary;
+  }
+
+  const withoutTag = raw.replace(/^\[[A-Z0-9_]+\]\s*/, '').trim();
+  if (!withoutTag) return null;
+
+  const staffReported = withoutTag.match(/^Staff reported\s+([A-Z0-9_]+)\s+on job\s+\S+\.?$/i);
+  if (staffReported) {
+    if (problemCode) return null;
+    return translate(humanizeProblemCode(staffReported[1]));
+  }
+
+  if (problemCode && withoutTag.toLowerCase() === humanizeProblemCode(problemCode).toLowerCase()) {
+    return null;
+  }
+
+  return withoutTag;
+}
+
 const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const VI_MONTHS = [
   'Thg 1', 'Thg 2', 'Thg 3', 'Thg 4', 'Thg 5', 'Thg 6',
@@ -383,17 +461,16 @@ export function isStopStateInFlight(state?: string | null): boolean {
 export function stopStatePresentation(state?: string | null): { label: string; tone: SemanticTone } {
   switch (state) {
     case 'STOPPED_VERIFIED':
-      return { label: 'Robot Stopped (Verified)', tone: 'success' };
+      return { label: 'Stopped', tone: 'success' };
     case 'REQUESTED':
-      return { label: 'Stop Requested', tone: 'warning' };
     case 'ACCEPTED':
-      return { label: 'Stop Accepted · Stopping', tone: 'warning' };
+      return { label: 'Stopping', tone: 'warning' };
     case 'REJECTED':
-      return { label: 'Stop Rejected', tone: 'danger' };
+      return { label: 'Rejected', tone: 'danger' };
     case 'UNKNOWN':
-      return { label: 'Stop State Unknown', tone: 'danger' };
+      return { label: 'Unknown', tone: 'danger' };
     default:
-      return { label: 'No Stop Recorded', tone: 'neutral' };
+      return { label: 'Not Stopped', tone: 'neutral' };
   }
 }
 

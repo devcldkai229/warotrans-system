@@ -81,11 +81,11 @@ export function HandoverActionsCard({
         {step.deadlineAt ? ` Deadline ${clock(step.deadlineAt)}.` : ''}
       </Text>
       <View style={styles.row}>
-        {claim === 'free' ? <Button title="Take This" variant="outline" size="md" onPress={() => run('claim', () => claimJobStep(step.id))}
+        {claim === 'free' ? <Button title="Take This" variant="secondary" size="md" onPress={() => run('claim', () => claimJobStep(step.id))}
           loading={busy === 'claim'} disabled={!!busy} style={styles.half} /> : null}
-        {claim === 'mine' ? <Button title="Give Back" variant="outline" size="md" onPress={() => run('release', () => releaseJobStep(step.id))}
+        {claim === 'mine' ? <Button title="Give Back" variant="secondary" size="md" onPress={() => run('release', () => releaseJobStep(step.id))}
           loading={busy === 'release'} disabled={!!busy} style={styles.half} /> : null}
-        {claim === 'other' && canTakeOver ? <Button title="Take Over" variant="outline" size="md" onPress={() => setTakeover(true)}
+        {claim === 'other' && canTakeOver ? <Button title="Take Over" variant="secondary" size="md" onPress={() => setTakeover(true)}
           disabled={!!busy} style={styles.half} /> : null}
       </View>
 

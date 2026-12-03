@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
@@ -136,5 +137,36 @@ public sealed class PayloadRecoveryEndpointTests(WaroTransWebApplicationFactory 
         var asked = await client.SendWithTokenAsync(HttpMethod.Post, $"{Root}/{jobId}/recovery/request", tech, new { reason = "help" });
         Assert.True(asked.IsSuccessStatusCode, await asked.Content.ReadAsStringAsync());
         Assert.Equal("ASSESSMENT_REQUIRED", (await RecoveryAsync(asked)).GetProperty("phase").GetString());
+    }
+
+    [Fact]
+    public async Task Manual_resolution_is_blocked_until_the_online_failed_robot_holds_motion()
+    {
+        var robotId = await SeedRobotAsync();
+        var (jobId, caseId) = await SeedRecoveryAsync(robotId);
+        var (staffClient, staff) = await SignInAsync("pr-stop-staff", AccountRole.STAFF);
+
+        var claimed = await staffClient.SendWithTokenAsync(HttpMethod.Post, $"{Root}/{jobId}/recovery/claim", staff,
+            new { caseId, version = 0 });
+        Assert.True(claimed.IsSuccessStatusCode, await claimed.Content.ReadAsStringAsync());
+
+        var beforeStop = await staffClient.SendWithTokenAsync(HttpMethod.Get, $"{Root}/{jobId}/recovery", staff);
+        Assert.True(beforeStop.IsSuccessStatusCode, await beforeStop.Content.ReadAsStringAsync());
+        var beforeResolve = (await RecoveryAsync(beforeStop)).GetProperty("availableActions").EnumerateArray()
+            .Single(a => a.GetProperty("action").GetString() == "RESOLVE_MANUALLY");
+        Assert.False(beforeResolve.GetProperty("allowed").GetBoolean());
+        Assert.Equal("robot_not_stopped", beforeResolve.GetProperty("reason").GetString());
+
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
+            await db.Robots.Where(r => r.Id == robotId).ExecuteUpdateAsync(s => s.SetProperty(r => r.MotionHeld, true));
+        }
+
+        var afterStop = await staffClient.SendWithTokenAsync(HttpMethod.Get, $"{Root}/{jobId}/recovery", staff);
+        Assert.True(afterStop.IsSuccessStatusCode, await afterStop.Content.ReadAsStringAsync());
+        var afterResolve = (await RecoveryAsync(afterStop)).GetProperty("availableActions").EnumerateArray()
+            .Single(a => a.GetProperty("action").GetString() == "RESOLVE_MANUALLY");
+        Assert.True(afterResolve.GetProperty("allowed").GetBoolean());
     }
 }

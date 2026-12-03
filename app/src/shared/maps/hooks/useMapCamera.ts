@@ -5,8 +5,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { cameraForPoint, clampCamera, FIT_CAMERA, zoomAtPoint, type MapCamera, type MapFrame, type MapPoint } from '../mapTransform';
 
 const transition = { duration: 180, reduceMotion: ReduceMotion.System };
+const IS_WEB = typeof document !== 'undefined';
 
-/** Gestures stay on the UI runtime. React only receives a settled zoom for LOD. */
+/** Gestures stay on the UI runtime. React only receives a settled camera for LOD & native SVG re-rasterization. */
 export function useMapCamera(
   frame: MapFrame,
   identity: string,
@@ -18,16 +19,16 @@ export function useMapCamera(
   const panX = useSharedValue(0), panY = useSharedValue(0), startZoom = useSharedValue(1);
   const pinching = useSharedValue(false);
   const anchorX = useSharedValue(0), anchorY = useSharedValue(0);
-  const [settledZoom, setSettledZoom] = useState(1);
+  const [settledCamera, setSettledCamera] = useState<MapCamera>(FIT_CAMERA);
   const [lastGestureAt, setLastGestureAt] = useState(0);
-  const committed = useCallback((value: number) => { setSettledZoom(value); setLastGestureAt(Date.now()); }, []);
+  const committed = useCallback((camera: MapCamera) => { setSettledCamera(camera); setLastGestureAt(Date.now()); }, []);
 
   const moveTo = useCallback((camera: MapCamera, animate = true) => {
     cancelAnimation(zoom); cancelAnimation(x); cancelAnimation(y);
     zoom.set(animate && !reducedMotion ? withTiming(camera.zoom, transition) : camera.zoom);
     x.set(animate && !reducedMotion ? withTiming(camera.x, transition) : camera.x);
     y.set(animate && !reducedMotion ? withTiming(camera.y, transition) : camera.y);
-    setSettledZoom(camera.zoom);
+    setSettledCamera(camera);
   }, [zoom,x,y,reducedMotion]);
   useEffect(() => { moveTo(FIT_CAMERA, false); }, [identity, frame.width, frame.height, frame.rotated, moveTo]);
   useEffect(() => () => { cancelAnimation(zoom); cancelAnimation(x); cancelAnimation(y); }, [zoom,x,y]);
@@ -51,7 +52,7 @@ export function useMapCamera(
         const bounded = clampCamera({ zoom: zoom.get(), x: x.get(), y: y.get() }, frame);
         x.set(reducedMotion ? bounded.x : withTiming(bounded.x,transition));
         y.set(reducedMotion ? bounded.y : withTiming(bounded.y,transition));
-        scheduleOnRN(committed, bounded.zoom);
+        scheduleOnRN(committed, bounded);
       });
     const pinch = Gesture.Pinch()
       .onStart(event => {
@@ -69,7 +70,7 @@ export function useMapCamera(
         const bounded = clampCamera({ zoom: zoom.get(), x: x.get(), y: y.get() },frame);
         x.set(reducedMotion ? bounded.x : withTiming(bounded.x,transition));
         y.set(reducedMotion ? bounded.y : withTiming(bounded.y,transition));
-        scheduleOnRN(committed,bounded.zoom);
+        scheduleOnRN(committed,bounded);
       }).onFinalize(() => { pinching.set(false); });
     const doubleTap = Gesture.Tap().numberOfTaps(2).maxDistance(8).maxDelay(250)
       .onEnd((event,success) => {
@@ -78,7 +79,7 @@ export function useMapCamera(
         zoom.set(reducedMotion ? target.zoom : withTiming(target.zoom,transition));
         x.set(reducedMotion ? target.x : withTiming(target.x,transition));
         y.set(reducedMotion ? target.y : withTiming(target.y,transition));
-        scheduleOnRN(onManualChange); scheduleOnRN(committed,target.zoom);
+        scheduleOnRN(onManualChange); scheduleOnRN(committed,target);
       });
     const singleTap = Gesture.Tap().numberOfTaps(1).maxDistance(8)
       .onEnd((event, success) => {
@@ -91,16 +92,29 @@ export function useMapCamera(
     return Gesture.Simultaneous(pan,pinch,doubleTap,singleTap);
   }, [frame,reducedMotion,zoom,x,y,panX,panY,pinching,startZoom,anchorX,anchorY,committed,onManualChange,onSingleTap]);
 
-  const sceneStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.get() }, { translateY: y.get() }, { scale: zoom.get() }],
-  }), [x,y,zoom]);
+  const settledZoom = settledCamera.zoom;
+  const sceneCamera = IS_WEB ? FIT_CAMERA : settledCamera;
+  const sz = sceneCamera.zoom;
+  const sx = sceneCamera.x;
+  const sy = sceneCamera.y;
+
+  const sceneStyle = useAnimatedStyle(() => {
+    const ds = zoom.get() / sz;
+    return {
+      transform: [
+        { translateX: x.get() - sx * ds },
+        { translateY: y.get() - sy * ds },
+        { scale: ds },
+      ],
+    };
+  }, IS_WEB ? [x,y,zoom,sz,sx,sy] : undefined);
   const fit = useCallback(() => { onManualChange(); moveTo(FIT_CAMERA); }, [onManualChange,moveTo]);
   const zoomBy = useCallback((factor: number) => {
     onManualChange();
     moveTo(clampCamera(zoomAtPoint({zoom:zoom.get(),x:x.get(),y:y.get()},zoom.get()*factor,{x:frame.width/2,y:frame.height/2}),frame));
   }, [frame,zoom,x,y,moveTo,onManualChange]);
   const center = useCallback((point: MapPoint) => moveTo(cameraForPoint(point,{zoom:zoom.get(),x:x.get(),y:y.get()},frame),false), [frame,moveTo,zoom,x,y]);
-  return { zoom,x,y,gesture,sceneStyle,fit,zoomBy,center,settledZoom,lastGestureAt };
+  return { zoom,x,y,gesture,sceneStyle,sceneCamera,fit,zoomBy,center,settledZoom,lastGestureAt };
 }
 
 export type MapCameraController = ReturnType<typeof useMapCamera>;

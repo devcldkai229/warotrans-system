@@ -10,7 +10,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { MainTab, useNavigation } from './NavigationContext';
 
 /** Height of the tab row itself, excluding the bottom safe-area inset. */
-const TAB_ROW_HEIGHT = 54;
+const TAB_ROW_HEIGHT = 48;
 
 /** Fallback bottom padding when the platform reports no inset. */
 const FALLBACK_BOTTOM_INSET = 10;
@@ -141,8 +141,16 @@ function TabGlyph({
 export function BottomTabBar() {
   const { activeTab, switchTab, activeJobCount, setDockHeight } = useNavigation();
   const insets = useSafeAreaInsets();
-  const { styles, colors } = useThemedStyles(createStyles);
-  const bottomInset = insets.bottom || FALLBACK_BOTTOM_INSET;
+  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const barBg = isDark ? colors.surfaceSubtle : colors.surface;
+  const activePillBg = isDark ? colors.surfaceMuted : colors.surfaceMuted;
+  // For an icon-only tab bar (no labels beneath glyphs), adding the full 34pt Face ID
+  // inset below a centered row leaves ~49pt of blank whitespace under the icons. Trim the
+  // excess while keeping icons well above the ~13pt iOS home indicator.
+  const bottomInset =
+    insets.bottom > 16
+      ? Math.max(insets.bottom - 14, 16)
+      : (insets.bottom || FALLBACK_BOTTOM_INSET);
 
   const handleTabPress = (tab: MainTab) => {
     triggerHaptic('tap');
@@ -171,20 +179,22 @@ export function BottomTabBar() {
                 pressed && styles.tabBtnPressed,
               ]}
             >
-              <View style={styles.iconSlot}>
-                <TabGlyph
-                  tab={tab.value}
-                  active={isActive}
-                  ink={colors.textPrimary}
-                  cutout={colors.surface}
-                />
-                {tab.value === 'jobs' && activeJobCount > 0 ? (
-                  <View style={styles.badge}>
-                    <Text variant="caption" color="#ffffff" style={styles.badgeText}>
-                      {activeJobCount}
-                    </Text>
-                  </View>
-                ) : null}
+              <View style={[styles.iconPill, isActive && styles.iconPillActive]}>
+                <View style={styles.iconSlot}>
+                  <TabGlyph
+                    tab={tab.value}
+                    active={isActive}
+                    ink={isActive ? colors.textPrimary : colors.textMuted}
+                    cutout={isActive ? activePillBg : barBg}
+                  />
+                  {tab.value === 'jobs' && activeJobCount > 0 ? (
+                    <View style={[styles.badge, isActive && styles.badgeActive]}>
+                      <Text variant="caption" color="#ffffff" style={styles.badgeText}>
+                        {activeJobCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               </View>
             </Pressable>
           );
@@ -206,18 +216,19 @@ const TABS: ReadonlyArray<{
   { label: 'Transport', value: 'transport' },
 ];
 
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
+const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) => {
+  const barBg = isDark ? colors.surfaceSubtle : colors.surface;
+  return StyleSheet.create({
     bar: {
       position: 'absolute',
       left: 0,
       right: 0,
       bottom: 0,
       zIndex: 90,
-      backgroundColor: colors.surface,
-      borderTopWidth: 1,
+      backgroundColor: barBg,
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
-      ...(Platform.OS === 'android' ? { elevation: 8 } : null),
+      ...(Platform.OS === 'android' && !isDark ? { elevation: 8 } : null),
     },
     row: {
       flexDirection: 'row',
@@ -235,6 +246,16 @@ const createStyles = (colors: ThemeColors) =>
     tabBtnPressed: {
       opacity: 0.7,
       transform: [{ scale: 0.94 }],
+    },
+    iconPill: {
+      width: 56,
+      height: 32,
+      borderRadius: radii.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconPillActive: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.09)' : colors.surfaceMuted,
     },
     iconSlot: {
       position: 'relative',
@@ -254,7 +275,10 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: radii.full,
       backgroundColor: colors.danger,
       borderWidth: 1.5,
-      borderColor: colors.surface,
+      borderColor: barBg,
+    },
+    badgeActive: {
+      borderColor: isDark ? colors.surfaceMuted : colors.surfaceMuted,
     },
     badgeText: {
       fontWeight: '800',
@@ -263,6 +287,7 @@ const createStyles = (colors: ThemeColors) =>
       color: '#ffffff',
     },
     safeArea: {
-      backgroundColor: colors.surface,
+      backgroundColor: barBg,
     },
   });
+};

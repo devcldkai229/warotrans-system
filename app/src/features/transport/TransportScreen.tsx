@@ -1,42 +1,48 @@
-import { useRealtime } from '../../shared/realtime';
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import {
   ArrowRight,
-  PackagePlus,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  History,
-  LifeBuoy,
   FileText,
+  Package,
+  PackagePlus,
   Plus,
+  Route,
   Search,
-  ShieldAlert,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { canReadVouchers } from '../inventory/stockVoucherData';
-import { JOB_STATUS_PRESENTATION } from '../jobs/jobData';
-import { requestStatusLabel } from './dispatchData';
+import { listPublishedWorkflows, listTransportRequests } from '../../shared/api';
+import { getUserErrorMessage } from '../../shared/api/client';
+import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { t } from '../../shared/i18n';
+import { useLanguage } from '../../shared/i18n/LanguageContext';
+import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
+import { useRealtime } from '../../shared/realtime';
 import { ThemeColors } from '../../shared/theme/colors';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
-import { toast } from '../../shared/context/ToastContext';
+import { Card, CurvedChevronRight, EmptyState, StatusPill, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { EmptyState } from '../../shared/ui/EmptyState';
-import { StatusPill } from '../../shared/ui/StatusPill';
-import { Text } from '../../shared/ui/Text';
-import { listTransportRequests } from '../../shared/api';
+import {
+  formatDispatchContainerSummary,
+  formatDispatchRoute,
+  formatDispatchTimestamp,
+  formatWorkflowDisplayName,
+  requestStatusLabel,
+} from './dispatchData';
+import { WorkflowPickerSheet } from './WorkflowPickerSheet';
 
 export interface RecentDispatchItem {
   id: string;
@@ -44,65 +50,147 @@ export interface RecentDispatchItem {
   type: string;
   status: string;
   statusLabel?: string;
-  route: string;
+  source: string;
+  destination: string;
   container: string;
   containerCount: number;
+  completedCount: number;
+  showProgress: boolean;
   time: string;
 }
 
+interface WarehouseShortcut {
+  key: string;
+  label: string;
+  accessibilityLabel: string;
+  icon: LucideIcon;
+  onPress: () => void;
+}
+
 /**
- * Transport Hub Screen (Redesigned Phase 3).
+ * Transport Hub Screen.
  *
- * Implements "Calm Operations" & Machined Obsidian aesthetics:
- *   - Dual Action Console: Machined Obsidian primary button alongside crisp tactile container pack card.
- *   - Safety & Incident: Hidden during normal operations. Only displays an urgent banner during active anomalies.
- *   - Quiet Operational Safety Bar: Soft hold & block path reporting in a single calm strip.
- *   - Recent Dispatches: Structured, high-contrast operational audit cards.
+ * Implements "Calm Operations" & Apple-inspired tactile hierarchy:
+ *   - One signature primary CTA (`New Transport Request`) when permitted.
+ *   - One inset-grouped `Warehouse` utility list with hairline dividers.
+ *   - `Recent Dispatches` cards aligned with `JobCard` reading order and tokens.
  */
 export function TransportScreen() {
-  const { styles, colors } = useThemedStyles(createStyles);
+  const { styles, colors, isDark } = useThemedStyles(createStyles);
   const { navigate, dockHeight } = useNavigation();
   const { session } = useAuth();
-  const { lastJobUpdate } = useRealtime();
-  const recent = useQuery({ queryKey: ['recent-dispatches'], queryFn: () => listTransportRequests({ take: 3 }), refetchInterval: 15_000 });
+  const { language } = useLanguage();
+  const places = usePlaceDirectory();
+  const { lastJobUpdate, lastTransportStatus } = useRealtime();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [workflowPickerOpen, setWorkflowPickerOpen] = useState(false);
+
+  const canCreateTransport = sessionCan(session, PERMISSIONS.transportCreate);
+  const canCreateContainer = sessionCan(session, PERMISSIONS.containerCreate);
+  const canViewVouchers = canReadVouchers(session);
+
+  const workflowsQuery = useQuery({
+    queryKey: ['published-workflows'],
+    queryFn: () => listPublishedWorkflows(),
+    enabled: canCreateTransport,
+    staleTime: 5 * 60_000,
+  });
+
+  const recent = useQuery({
+    queryKey: ['recent-dispatches'],
+    queryFn: () => listTransportRequests({ take: 3 }),
+    refetchInterval: 15_000,
+  });
   const { refetch } = recent;
-  useEffect(() => { if (lastJobUpdate) void refetch(); }, [lastJobUpdate, refetch]);
+
+  useEffect(() => {
+    if (lastJobUpdate || lastTransportStatus) {
+      void refetch();
+    }
+  }, [lastJobUpdate, lastTransportStatus, refetch]);
+
+  const onRefresh = async () => {
+    triggerHaptic('tap');
+    setIsRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const warehouseShortcuts = useMemo<WarehouseShortcut[]>(() => {
+    const items: WarehouseShortcut[] = [
+      {
+        key: 'lookup',
+        label: 'Find Containers & Stock',
+        accessibilityLabel: 'Find containers and stock',
+        icon: Search,
+        onPress: () => {
+          triggerHaptic('tap');
+          navigate('inventory_lookup');
+        },
+      },
+    ];
+
+    if (canCreateContainer) {
+      items.push({
+        key: 'create_container',
+        label: 'Create Containers',
+        accessibilityLabel: 'Create containers',
+        icon: PackagePlus,
+        onPress: () => {
+          triggerHaptic('tap');
+          navigate('create_container');
+        },
+      });
+    }
+
+    if (canViewVouchers) {
+      items.push({
+        key: 'vouchers',
+        label: 'Stock Vouchers',
+        accessibilityLabel: 'Stock vouchers',
+        icon: FileText,
+        onPress: () => {
+          triggerHaptic('tap');
+          navigate('stock_vouchers');
+        },
+      });
+    }
+
+    return items;
+  }, [canCreateContainer, canViewVouchers, navigate]);
+
   const totalRecords = recent.data?.total ?? 0;
-  const dispatches = useMemo(() => {
+  const dispatches = useMemo<RecentDispatchItem[]>(() => {
+    const now = new Date();
     return (recent.data?.items ?? []).slice(0, 3).map((item) => {
       const details = item.details || [];
-      const first = details[0];
-      const route = first
-        ? `${first.sourceEndpointCode || first.sourceEndpointId || 'Unknown Pickup'} ➔ ${first.destinationEndpointCode || first.destinationEndpointId || 'Unknown Destination'}`
-        : 'Multi-stop movement';
-      const firstBarcode = first?.containerBarcode || first?.containerId || 'Unknown Container';
-      const containerSummary =
-        details.length > 1
-          ? `${firstBarcode} (+${details.length - 1})`
-          : firstBarcode;
+      const route = formatDispatchRoute(details, places);
+      const cargo = formatDispatchContainerSummary(details, item.status);
 
       return {
         id: item.requestCode,
         requestId: item.id,
-        type:
-          item.workflowName ||
-          (item.workflowCode ? item.workflowCode.replace(/_/g, ' ') : 'Transport Movement'),
+        type: formatWorkflowDisplayName(item.workflowName, item.workflowCode),
         status: item.status,
         statusLabel: requestStatusLabel(item.status),
-        route,
-        container: containerSummary,
-        containerCount: details.length,
-        time: item.submittedAt
-          ? new Date(item.submittedAt).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            })
-          : 'Time unavailable',
+        source: route.source,
+        destination: route.destination,
+        container: cargo.label,
+        containerCount: cargo.total,
+        completedCount: cargo.completed,
+        showProgress: cargo.showProgress,
+        time: formatDispatchTimestamp(item.submittedAt, now, language),
       };
     });
-  }, [recent.data]);
+  }, [recent.data, places, language]);
 
   const bottomInset = dockReservedSpace(dockHeight);
+  const heroInk = colors.darkActionText;
+  const isInitialLoading =
+    recent.data === undefined && !recent.error && recent.fetchStatus !== 'paused';
 
   return (
     <View style={styles.container}>
@@ -110,110 +198,92 @@ export function TransportScreen() {
         style={styles.scrollArea}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: 14, paddingBottom: bottomInset + 20 },
+          { paddingTop: 16, paddingBottom: bottomInset + 16 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
-        {/* Stock lookup first: where a container, product or shelf is right now. */}
-        <Pressable
-          onPress={() => {
-            triggerHaptic('tap');
-            navigate('inventory_lookup');
-          }}
-          style={({ pressed }) => [styles.lookupCard, pressed && styles.pressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Find containers and stock"
-        >
-          <Search size={20} color={colors.textPrimary} />
-          <View style={{ flex: 1 }}>
-            <Text variant="bodyMedium" color={colors.textPrimary} style={styles.historyTitle}>
-              Find Containers & Stock
-            </Text>
-          </View>
-          <ChevronRight size={18} color={colors.textMuted} />
-        </Pressable>
-
-        <Pressable
-          onPress={() => {
-            triggerHaptic('tap');
-            navigate('create_container');
-          }}
-          style={({ pressed }) => [styles.lookupCard, pressed && styles.pressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Create containers"
-        >
-          <PackagePlus size={20} color={colors.textPrimary} />
-          <View style={{ flex: 1 }}>
-            <Text variant="bodyMedium" color={colors.textPrimary} style={styles.historyTitle}>
-              Create Containers
-            </Text>
-          </View>
-          <ChevronRight size={18} color={colors.textMuted} />
-        </Pressable>
-
-        {/* 1. Primary Hero Actions (Machined Dual Action Console) */}
-        <View style={styles.section}>
-          <Text variant="label" color={colors.textSecondary} style={styles.sectionLabel}>
-            Dispatch Operations
-          </Text>
-
-          <View style={styles.heroGrid}>
-            {/* Card 1: New Transport Request (Machined Obsidian) */}
-            <Pressable
-              onPress={() => {
-                triggerHaptic('tap');
-                navigate('transport_create');
-              }}
-              style={({ pressed }) => [
-                styles.heroBtnPrimary,
-                pressed && styles.heroBtnPressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="New transport request"
+        {/* 1. Signature Primary Action */}
+        {canCreateTransport ? (
+          <Pressable
+            onPress={() => {
+              triggerHaptic('tap');
+              const items = workflowsQuery.data?.items;
+              if (items?.length === 1) {
+                navigate('transport_create', { workflow: items[0].id });
+                return;
+              }
+              setWorkflowPickerOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.heroCta,
+              pressed && styles.heroCtaPressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="New transport request"
+          >
+            <Plus size={20} color={heroInk} strokeWidth={2.4} />
+            <Text
+              variant="headline"
+              color={heroInk}
+              numberOfLines={1}
+              style={styles.heroCtaLabel}
             >
-              <View style={styles.heroBtnTopRow}>
-                <Plus size={20} color="#ffffff" strokeWidth={2.4} />
-                <ArrowRight size={16} color="rgba(255, 255, 255, 0.45)" />
-              </View>
+              New Transport Request
+            </Text>
+            <CurvedChevronRight size={18} color={heroInk} />
+          </Pressable>
+        ) : null}
 
-              <View style={styles.heroBtnContent}>
-                <Text variant="bodyMedium" color="#ffffff" style={styles.heroBtnTitle}>
-                  New Request
-                </Text>
-              </View>
-            </Pressable>
+        {/* 2. Warehouse Inset Grouped List */}
+        {warehouseShortcuts.length > 0 ? (
+          <View style={styles.section}>
+            <Text variant="label" color={colors.textSecondary} style={styles.sectionLabel}>
+              Warehouse
+            </Text>
 
-            {/* Warehouse documents, independent of transport requests. */}
-            <Pressable
-              onPress={() => {
-                triggerHaptic('tap');
-                navigate('stock_vouchers');
-              }}
-              style={({ pressed }) => [
-                styles.heroBtnSecondary,
-                pressed && styles.heroBtnPressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Stock vouchers"
-              accessibilityState={{ disabled: !canReadVouchers(session) }}
-              disabled={!canReadVouchers(session)}
-            >
-              <View style={styles.heroBtnTopRow}>
-                <FileText size={20} color={colors.textPrimary} strokeWidth={2.1} />
-                <ArrowRight size={16} color={colors.textMuted} />
-              </View>
-
-              <View style={styles.heroBtnContent}>
-                <Text variant="bodyMedium" color={colors.textPrimary} style={styles.heroBtnTitle}>
-                  Stock Vouchers
-                </Text>
-              </View>
-            </Pressable>
+            <View style={styles.groupedSurface}>
+              {warehouseShortcuts.map((shortcut, index) => {
+                const Icon = shortcut.icon;
+                return (
+                  <React.Fragment key={shortcut.key}>
+                    {index > 0 ? <View style={styles.rowDivider} /> : null}
+                    <Pressable
+                      onPress={shortcut.onPress}
+                      style={({ pressed }) => [
+                        styles.groupedRow,
+                        pressed && styles.groupedRowPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={shortcut.accessibilityLabel}
+                    >
+                      <Icon size={20} color={colors.textSecondary} strokeWidth={1.9} />
+                      <Text
+                        variant="bodyMedium"
+                        color={colors.textPrimary}
+                        numberOfLines={1}
+                        style={styles.groupedRowLabel}
+                      >
+                        {shortcut.label}
+                      </Text>
+                      <CurvedChevronRight size={16} color={colors.textMuted} />
+                    </Pressable>
+                  </React.Fragment>
+                );
+              })}
+            </View>
           </View>
-        </View>
+        ) : null}
 
-        {/* 4. Recent Dispatches Section */}
+        {/* 3. Recent Dispatches */}
         <View style={styles.section}>
           <View style={styles.recentSectionHeader}>
             <Text variant="label" color={colors.textSecondary} style={styles.sectionLabel}>
@@ -224,372 +294,405 @@ export function TransportScreen() {
                 triggerHaptic('tap');
                 navigate('transport_history');
               }}
-              style={({ pressed }) => [styles.viewHistoryBtn, pressed && styles.pressed]}
+              hitSlop={{ top: 6, bottom: 6, left: 10, right: 6 }}
+              style={({ pressed }) => [
+                styles.viewAllBtn,
+                pressed && styles.viewAllPressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="View history"
             >
-              <Text variant="caption" color={colors.primaryText} style={styles.viewHistoryText}>
-                {recent.data === undefined ? 'View All' : `View All (${totalRecords})`}
+              <Text variant="label" color={colors.primaryText} style={styles.viewAllText}>
+                {recent.data === undefined
+                  ? t('View All')
+                  : t('View All ({count})', { count: totalRecords })}
               </Text>
-              <ChevronRight size={14} color={colors.primaryText} />
+              <CurvedChevronRight size={15} color={colors.primaryText} />
             </Pressable>
           </View>
 
-          {recent.data === undefined ? <EmptyState compact
-            title={recent.error ? 'Dispatches Unavailable' : recent.fetchStatus === 'paused' ? 'Waiting For Connection' : 'Loading Dispatches…'}
-            message={recent.error ? recent.error.message : 'Recent requests have not loaded yet.'}
-            actionTitle={recent.error ? 'Retry' : undefined} onAction={() => { void refetch(); }} /> :
-            recent.error ? <EmptyState compact tone="warning" title="Could Not Refresh Dispatches"
-              message="Showing the last loaded requests." actionTitle="Retry" onAction={() => { void refetch(); }} /> :
-            dispatches.length === 0 ? <EmptyState compact title="No Dispatches Yet" message="Create a transport request to get started." /> : null}
-          <View style={styles.recentCardsCol}>
-            {dispatches.map((dispatch) => {
-              const label =
-                (dispatch as any).statusLabel ||
-                JOB_STATUS_PRESENTATION[dispatch.status as keyof typeof JOB_STATUS_PRESENTATION]?.label ||
-                String(dispatch.status);
-              return (
-                <Pressable
-                  key={dispatch.id}
-                  onPress={() => {
-                    triggerHaptic('tap');
-                    navigate('transport_detail', { requestId: dispatch.requestId });
+          {isInitialLoading ? (
+            <View style={styles.recentCardsCol}>
+              {[0, 1].map((slot) => (
+                <Card key={slot} padding="md" gap={10}>
+                  <View style={styles.skeletonHeader}>
+                    <View style={styles.skeletonHeaderLeft}>
+                      <View style={[styles.skeletonBar, styles.skeletonCode]} />
+                      <View style={[styles.skeletonBar, styles.skeletonSub]} />
+                    </View>
+                    <View style={[styles.skeletonBar, styles.skeletonPill]} />
+                  </View>
+                  <View style={styles.skeletonInset}>
+                    <View style={[styles.skeletonBar, styles.skeletonRoute]} />
+                    <View style={[styles.skeletonBar, styles.skeletonMeta]} />
+                  </View>
+                </Card>
+              ))}
+            </View>
+          ) : recent.data === undefined ? (
+            <EmptyState
+              compact
+              title={recent.error ? 'Dispatches Unavailable' : 'Waiting For Connection'}
+              message={recent.error ? recent.error.message : 'Recent requests have not loaded yet.'}
+              actionTitle={recent.error ? 'Retry' : undefined}
+              onAction={() => {
+                void refetch();
+              }}
+            />
+          ) : (
+            <>
+              {recent.error ? (
+                <EmptyState
+                  compact
+                  tone="warning"
+                  title="Could Not Refresh Dispatches"
+                  message="Showing the last loaded requests."
+                  actionTitle="Retry"
+                  onAction={() => {
+                    void refetch();
                   }}
-                  style={({ pressed }) => [
-                    styles.dispatchCard,
-                    pressed && styles.dispatchCardPressed,
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Dispatch ${dispatch.id}, ${dispatch.type}`}
-                >
-                  {/* Top: TR Badge + Workflow Name stacked on left, Status Pill on right */}
-                  <View style={[styles.dispatchTopRow, { alignItems: 'flex-start' }]}>
-                    <View style={{ flex: 1, minWidth: 0, marginRight: 8, gap: 4 }}>
-                      <View style={[styles.trCodeChip, { alignSelf: 'flex-start' }]}>
-                        <Text variant="caption" color={colors.primaryText} style={styles.trCodeText}>
-                          {dispatch.id}
-                        </Text>
+                />
+              ) : null}
+
+              {dispatches.length === 0 ? (
+                <EmptyState
+                  compact
+                  title="No Dispatches Yet"
+                  message="Create a transport request to get started."
+                />
+              ) : (
+                <View style={styles.recentCardsCol}>
+                  {dispatches.map((dispatch) => (
+                    <Card
+                      key={dispatch.requestId || dispatch.id}
+                      padding="md"
+                      gap={10}
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        navigate('transport_detail', { requestId: dispatch.requestId });
+                      }}
+                      accessibilityLabel={`Dispatch ${dispatch.id}, ${dispatch.type}`}
+                    >
+                      <View style={styles.dispatchHeader}>
+                        <View style={styles.dispatchHeaderLeft}>
+                          <Text
+                            variant="bodyMedium"
+                            color={colors.textPrimary}
+                            numberOfLines={1}
+                            style={[styles.requestCode, styles.tabularNums]}
+                          >
+                            {dispatch.id}
+                          </Text>
+                          <Text
+                            variant="caption"
+                            color={colors.textSecondary}
+                            numberOfLines={1}
+                            style={styles.tabularNums}
+                          >
+                            {dispatch.time
+                              ? `${t(dispatch.type)} · ${dispatch.time}`
+                              : t(dispatch.type)}
+                          </Text>
+                        </View>
+                        <StatusPill
+                          status={dispatch.status}
+                          label={dispatch.statusLabel}
+                          size="sm"
+                        />
                       </View>
-                      <Text variant="caption" color={colors.textSecondary} numberOfLines={1} style={styles.dispatchTypeName}>
-                        {dispatch.type}
-                      </Text>
-                    </View>
 
-                    <StatusPill status={dispatch.status} label={label} />
-                  </View>
+                      <View style={styles.insetWell}>
+                        <View style={styles.insetRow}>
+                          <Route size={14} color={colors.textSecondary} style={styles.insetIcon} />
+                          <View style={styles.routeTrack}>
+                            <Text
+                              variant="bodyMedium"
+                              color={colors.textPrimary}
+                              numberOfLines={1}
+                              style={styles.routeEndpoint}
+                            >
+                              {dispatch.source}
+                            </Text>
+                            <ArrowRight
+                              size={13}
+                              color={colors.textMuted}
+                              style={styles.insetIcon}
+                            />
+                            <Text
+                              variant="bodyMedium"
+                              color={colors.textPrimary}
+                              numberOfLines={1}
+                              style={styles.routeEndpoint}
+                            >
+                              {dispatch.destination}
+                            </Text>
+                          </View>
+                          <CurvedChevronRight
+                            size={15}
+                            color={colors.textMuted}
+                            style={styles.insetIcon}
+                          />
+                        </View>
 
-                  {/* Route */}
-                  <Text variant="body" color={colors.textPrimary} numberOfLines={1} style={styles.dispatchRoute}>
-                    {dispatch.route}
-                  </Text>
-
-                  {/* Footer: Robot (no-wrap), Container summary, Time */}
-                  <View style={styles.dispatchFooter}>
-                    <View style={[styles.dispatchMetaGroup, { flex: 1, minWidth: 0, marginRight: 8 }]}>
-                      <Text
-                        variant="caption"
-                        color={colors.textPrimary}
-                        numberOfLines={1}
-                        style={[styles.boldText, { flexShrink: 0 }]}
-                      >
-                        {dispatch.containerCount} {dispatch.containerCount === 1 ? 'Container' : 'Containers'}
-                      </Text>
-                      <Text variant="caption" color={colors.textMuted}>·</Text>
-                      <Text variant="caption" color={colors.textPrimary} numberOfLines={1} style={[styles.boldMono, { flexShrink: 1 }]}>
-                        {dispatch.container}
-                      </Text>
-                    </View>
-                    <Text variant="caption" color={colors.textMuted} style={{ flexShrink: 0 }}>
-                      {dispatch.time}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
+                        <View style={styles.insetMetaRow}>
+                          <View style={styles.containerLeft}>
+                            <Package
+                              size={14}
+                              color={colors.textSecondary}
+                              style={styles.insetIcon}
+                            />
+                            <Text
+                              variant="code"
+                              color={colors.textPrimary}
+                              numberOfLines={1}
+                              style={styles.containerCode}
+                            >
+                              {dispatch.container}
+                            </Text>
+                          </View>
+                          <Text
+                            variant="caption"
+                            color={colors.textSecondary}
+                            style={[styles.countText, styles.tabularNums]}
+                          >
+                            {dispatch.showProgress
+                              ? t('{completed}/{total} done', {
+                                  completed: dispatch.completedCount,
+                                  total: dispatch.containerCount,
+                                })
+                              : dispatch.containerCount === 1
+                                ? t('1 Container')
+                                : t('{count} Containers', { count: dispatch.containerCount })}
+                          </Text>
+                        </View>
+                      </View>
+                    </Card>
+                  ))}
+                </View>
+              )}
+            </>
+          )}
         </View>
-
       </ScrollView>
+
+      {workflowPickerOpen ? (
+        <WorkflowPickerSheet
+          workflows={workflowsQuery.data?.items ?? []}
+          loading={workflowsQuery.isPending}
+          error={
+            workflowsQuery.isError
+              ? getUserErrorMessage(workflowsQuery.error, 'Workflows could not be loaded.')
+              : null
+          }
+          onRetry={() => {
+            void workflowsQuery.refetch();
+          }}
+          onSelect={(workflowId) => {
+            setWorkflowPickerOpen(false);
+            navigate('transport_create', { workflow: workflowId });
+          }}
+          onClose={() => setWorkflowPickerOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
-  lookupCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, ...shadows.sm,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  scrollArea: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    gap: 18,
-  },
-  section: {
-    gap: 8,
-  },
-  sectionLabel: {
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-  heroGrid: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  heroBtnPrimary: {
-    flex: 1,
-    minHeight: 90,
-    backgroundColor: colors.darkAction, // Warm Dark Gray (Graphite)
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.darkActionBorder,
-    padding: 14,
-    justifyContent: 'space-between',
-    ...shadows.md,
-  },
-  heroBtnSecondary: {
-    flex: 1,
-    minHeight: 90,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
-    justifyContent: 'space-between',
-    ...shadows.sm,
-  },
-  heroBtnPressed: {
-    transform: [{ scale: 0.98 }],
-    opacity: 0.9,
-  },
-  heroBtnTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  heroBtnContent: {
-    gap: 2,
-    marginTop: 10,
-  },
-  heroBtnTitle: {
-    fontWeight: '700',
-  },
-  activeAlertCard: {
-    backgroundColor: colors.dangerBg,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    padding: 14,
-    gap: 10,
-    ...shadows.sm,
-  },
-  alertHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  alertTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  alertTitle: {
-    fontWeight: '700',
-  },
-  detailsToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  alertDesc: {
-    lineHeight: 16,
-  },
-  rescueBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: 44,
-    backgroundColor: colors.danger,
-    borderRadius: radii.md,
-  },
-  rescueBtnPressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.985 }],
-  },
-  safetyStrip: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    paddingVertical: 4,
-    ...shadows.sm,
-  },
-  safetyStripBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 10,
-  },
-  safetyStripBtnHolding: {
-    backgroundColor: colors.warningBg,
-    borderRadius: radii.md,
-  },
-  safetyStripTextCol: {
-    flex: 1,
-    gap: 1,
-  },
-  safetyBtnTitle: {
-    fontWeight: '700',
-  },
-  safetyDivider: {
-    width: 1,
-    height: 36,
-    backgroundColor: colors.border,
-  },
-  recentSectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  viewHistoryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  viewHistoryText: {
-    fontWeight: '600',
-  },
-  recentCardsCol: {
-    gap: 10,
-  },
-  dispatchCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
-    gap: 8,
-    ...shadows.sm,
-  },
-  dispatchCardPressed: {
-    backgroundColor: colors.surfaceSubtle,
-  },
-  dispatchTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  dispatchBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  trCodeChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radii.full,
-    backgroundColor: colors.primaryLight,
-  },
-  trCodeText: {
-    fontWeight: '700',
-  },
-  dispatchTypeName: {
-    fontWeight: '700',
-  },
-  dispatchRoute: {
-    fontWeight: '600',
-  },
-  boldText: {
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  boldMono: {
-    fontWeight: '700',
-    color: colors.textPrimary,
-    fontFamily: typography.fontMono,
-  },
-  dispatchFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 4,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
-  },
-  dispatchMetaGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  historyEntryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 14,
-    ...shadows.sm,
-  },
-  historyLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
-  historyTextCol: {
-    flex: 1,
-    gap: 2,
-  },
-  historyHeadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  historyTitle: {
-    fontWeight: '700',
-  },
-  recordsPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radii.full,
-    backgroundColor: colors.surfaceSubtle,
-  },
-  recordsText: {
-    fontWeight: '600',
-  },
-  beaconContainer: {
-    width: 14,
-    height: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  beaconPing: {
-    position: 'absolute',
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: colors.danger,
-  },
-  beaconCore: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.danger,
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-});
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    scrollArea: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: 16,
+      gap: 20,
+    },
+    heroCta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 56,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderRadius: radii.lg,
+      backgroundColor: colors.darkAction,
+      borderWidth: 1,
+      borderColor: colors.darkActionBorder,
+      ...shadows.md,
+    },
+    heroCtaPressed: {
+      backgroundColor: colors.darkActionPressed,
+      transform: [{ scale: 0.985 }],
+    },
+    heroCtaLabel: {
+      flex: 1,
+      fontWeight: '600',
+    },
+    section: {
+      gap: 8,
+    },
+    sectionLabel: {
+      paddingLeft: 4,
+      fontWeight: '600',
+    },
+    groupedSurface: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    groupedRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 52,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    groupedRowPressed: {
+      backgroundColor: colors.surfaceSubtle,
+    },
+    groupedRowLabel: {
+      flex: 1,
+      fontWeight: '500',
+    },
+    rowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginLeft: 48,
+    },
+    recentSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: 32,
+    },
+    viewAllBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+      minHeight: 44,
+      paddingLeft: 8,
+    },
+    viewAllPressed: {
+      opacity: 0.65,
+    },
+    viewAllText: {
+      fontWeight: '600',
+    },
+    recentCardsCol: {
+      gap: 12,
+    },
+    dispatchHeader: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    dispatchHeaderLeft: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    requestCode: {
+      fontWeight: '700',
+    },
+    tabularNums: {
+      fontVariant: ['tabular-nums'],
+    },
+    insetWell: {
+      backgroundColor: colors.surfaceSubtle,
+      borderRadius: radii.md,
+      padding: 12,
+      gap: 8,
+    },
+    insetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    routeTrack: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    routeEndpoint: {
+      flexShrink: 1,
+      fontWeight: '600',
+    },
+    insetMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    containerLeft: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    containerCode: {
+      flexShrink: 1,
+      fontWeight: '600',
+      fontFamily: typography.fontMono,
+    },
+    countText: {
+      flexShrink: 0,
+      fontWeight: '500',
+    },
+    insetIcon: {
+      flexShrink: 0,
+    },
+    skeletonHeader: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    skeletonHeaderLeft: {
+      flex: 1,
+      gap: 6,
+    },
+    skeletonBar: {
+      borderRadius: radii.sm,
+      backgroundColor: colors.surfaceMuted,
+    },
+    skeletonCode: {
+      width: 112,
+      height: 16,
+    },
+    skeletonSub: {
+      width: 156,
+      height: 12,
+    },
+    skeletonPill: {
+      width: 72,
+      height: 22,
+      borderRadius: radii.pill,
+    },
+    skeletonInset: {
+      backgroundColor: colors.surfaceSubtle,
+      borderRadius: radii.md,
+      padding: 12,
+      gap: 10,
+    },
+    skeletonRoute: {
+      width: '78%',
+      height: 14,
+    },
+    skeletonMeta: {
+      width: '55%',
+      height: 12,
+    },
+  });

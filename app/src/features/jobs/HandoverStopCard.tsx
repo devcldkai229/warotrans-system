@@ -1,4 +1,4 @@
-import { AlertTriangle, Bot, Check, ChevronRight, Lock, Route, ScanLine } from 'lucide-react-native';
+import { AlertTriangle, Bot, Check, Clock, Lock, Package, Route, ScanLine } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -13,12 +13,28 @@ import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import type { HandoverStopResponse, JobDetailResponse } from '../../shared/types/contracts';
-import { BarcodeScanField, Button, Card, StatusPill, Text } from '../../shared/ui';
+import { BarcodeScanField, Button, Card, CurvedChevronRight, StatusPill, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
-  handoverStopOwnerState, handoverStopPhase, recordStopScan, stopScanProgress,
+  handoverStopOwnerState, recordStopScan, stopScanProgress,
 } from './handoverData';
 import { formatDeadlineCountdown, formatJobClockTime, type JobContainerItem } from './jobData';
+
+function formatRelativeRoute(routeLabel: string | undefined, placeName: string): string | null {
+  if (!routeLabel) return null;
+  const parts = routeLabel.split(/\s*(?:→|➔|->)\s*/);
+  if (parts.length === 2) {
+    const [from, to] = [parts[0].trim(), parts[1].trim()];
+    const current = placeName.trim();
+    if (from === current && to && to !== current) {
+      return t('To {place}', { place: to });
+    }
+    if (to === current && from && from !== current) {
+      return t('From {place}', { place: from });
+    }
+  }
+  return routeLabel;
+}
 
 export interface HandoverStopJobMeta {
   workflowName?: string;
@@ -90,7 +106,6 @@ export function HandoverStopCard({
   }, [stop.id, stop.moveId]);
 
   const owner = handoverStopOwnerState(stop, accountId);
-  const phase = handoverStopPhase(stop, accountId);
   const claimAction = getHandoverStopAction(stop, 'CLAIM');
   const canClaim = canOperate && isHandoverStopActionAllowed(stop, 'CLAIM');
   const canBegin = canOperate && isHandoverStopActionAllowed(stop, 'BEGIN');
@@ -176,19 +191,26 @@ export function HandoverStopCard({
     }
   };
 
-  const turnLabel =
+  const actionLabel =
     stop.action === 'PICKUP'
-      ? 'Pickup Turn'
+      ? 'Pickup'
       : stop.action === 'DROPOFF'
-        ? 'Drop-off Turn'
+        ? 'Drop-off'
         : stop.action;
+
+  const claimTitle =
+    stop.action === 'PICKUP'
+      ? 'Claim Pickup'
+      : stop.action === 'DROPOFF'
+        ? 'Claim Drop-off'
+        : 'Claim Handover';
 
   const ownerLabel =
     owner === 'mine'
       ? 'Claimed by You'
       : owner === 'other'
         ? t('Claimed by {name}', { name: stop.claimedByName || t('Another Operator') })
-        : 'Unclaimed';
+        : null;
 
   const containersList = stop.containers
     .map(item => item.barcode || item.containerId)
@@ -200,37 +222,65 @@ export function HandoverStopCard({
   const beginClock = formatJobClockTime(stop.beginDeadline);
   const startedClock = formatJobClockTime(stop.beganAt);
   const otherContainers = jobMeta?.otherContainers ?? [];
+  const relativeRoute = formatRelativeRoute(jobMeta?.routeLabel, placeName);
+  const isAtStop = Boolean(stop.robotReadyAt);
+  const showStatusGroup =
+    Boolean(ownerLabel) ||
+    Boolean(stop.beganAt) ||
+    Boolean(stop.beginDeadline) ||
+    blockedByZonePriority ||
+    waitingForArrival;
 
-  const titleBlock = (
+  const headerAndTitleBlock = (
     <View style={styles.titleBlock}>
-      <View style={styles.titleMainRow}>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text variant="headline" numberOfLines={2}>
-            {showJobLink ? `${stop.jobNo} · ${placeName}` : placeName}
-          </Text>
-          {jobMeta?.routeLabel || jobMeta?.robotCode ? (
-            <View style={styles.jobMetaInline}>
-              {jobMeta.routeLabel ? (
-                <View style={styles.jobMetaPiece}>
-                  <Route size={13} color={colors.textMuted} style={{ flexShrink: 0 }} />
-                  <Text variant="caption" color="textSecondary" numberOfLines={1} style={{ flexShrink: 1 }}>
-                    {jobMeta.routeLabel}
-                  </Text>
-                </View>
-              ) : null}
-              {jobMeta.robotCode ? (
-                <View style={styles.jobMetaPiece}>
-                  <Bot size={13} color={colors.textMuted} style={{ flexShrink: 0 }} />
-                  <Text variant="code" color="textSecondary">{jobMeta.robotCode}</Text>
-                </View>
-              ) : null}
+      <View style={styles.headerRow}>
+        <Text variant="caption" fontWeight="600" color="textSecondary" style={styles.tabularNums}>
+          {showJobLink ? `${t(actionLabel)} · ${stop.jobNo}` : t(actionLabel)}
+        </Text>
+        <View style={styles.headerStatusGroup}>
+          <View style={styles.statusIndicator}>
+            <View
+              style={[
+                styles.statusIndicatorDot,
+                { backgroundColor: isAtStop ? colors.warning : colors.info },
+              ]}
+            />
+            <Text
+              variant="caption"
+              fontWeight="600"
+              color={isAtStop ? 'warningText' : 'infoText'}
+            >
+              {isAtStop ? t('At Stop') : t('En Route')}
+            </Text>
+          </View>
+          {showJobLink && onOpenJob ? (
+            <CurvedChevronRight size={16} color={colors.textPrimary} style={{ flexShrink: 0 }} />
+          ) : null}
+        </View>
+      </View>
+
+      <Text variant="headline" color="textPrimary" numberOfLines={2}>
+        {placeName}
+      </Text>
+
+      {jobMeta?.robotCode || relativeRoute ? (
+        <View style={styles.jobMetaInline}>
+          {jobMeta?.robotCode ? (
+            <View style={styles.jobMetaPiece}>
+              <Bot size={13} color={colors.textMuted} style={{ flexShrink: 0 }} />
+              <Text variant="code" color="textSecondary">{jobMeta.robotCode}</Text>
+            </View>
+          ) : null}
+          {relativeRoute ? (
+            <View style={styles.jobMetaPiece}>
+              <Route size={13} color={colors.textMuted} style={{ flexShrink: 0 }} />
+              <Text variant="caption" color="textSecondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {relativeRoute}
+              </Text>
             </View>
           ) : null}
         </View>
-        {showJobLink && onOpenJob ? (
-          <ChevronRight size={18} color={colors.textMuted} style={{ flexShrink: 0 }} />
-        ) : null}
-      </View>
+      ) : null}
     </View>
   );
 
@@ -238,21 +288,7 @@ export function HandoverStopCard({
     <Card
       padding="md"
       gap={10}
-      style={phase === 'claimed_ready' || phase === 'in_progress' ? styles.mineCard : undefined}
     >
-      <View style={styles.headerRow}>
-        <Text variant="label" color="textPrimary">
-          {turnLabel}
-        </Text>
-        <StatusPill
-          status={stop.robotReadyAt ? 'READY' : 'EN_ROUTE'}
-          label={stop.robotReadyAt ? t('Robot Ready at Stop') : t('En Route · Pre-arrival Offer')}
-          tone={stop.robotReadyAt ? 'success' : 'info'}
-          size="sm"
-          dot
-        />
-      </View>
-
       {showJobLink && onOpenJob ? (
         <Pressable
           onPress={() => {
@@ -263,94 +299,107 @@ export function HandoverStopCard({
           accessibilityLabel={`${t('Open Job')} · ${stop.jobNo}`}
           style={({ pressed }) => [pressed && { opacity: 0.72 }]}
         >
-          {titleBlock}
+          {headerAndTitleBlock}
         </Pressable>
-      ) : titleBlock}
+      ) : headerAndTitleBlock}
 
       {!isScanningPhase ? (
-        <View style={styles.metaBox}>
-          <Text variant="caption" color="textSecondary">
-            {t('Containers ({count})', { count: stop.containers.length })}
-          </Text>
-          <Text variant="body" color="textPrimary" style={styles.monoText}>
-            {containersList || '—'}
-          </Text>
-          {jobMeta?.productSummary ? (
-            <Text variant="caption" color="textSecondary" numberOfLines={1}>
-              {jobMeta.productSummary}
-            </Text>
-          ) : null}
+        <View style={styles.containerStrip}>
+          <Package size={14} color={colors.textMuted} style={{ marginTop: 3, flexShrink: 0 }} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <View style={styles.containerStripHeader}>
+              <Text variant="body" color="textPrimary" style={[styles.monoText, { flex: 1 }]}>
+                {containersList || '—'}
+              </Text>
+              {stop.containers.length > 1 ? (
+                <Text variant="caption" color="textSecondary">
+                  {t('{count} containers', { count: stop.containers.length })}
+                </Text>
+              ) : null}
+            </View>
+            {jobMeta?.productSummary ? (
+              <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                {jobMeta.productSummary}
+              </Text>
+            ) : null}
+          </View>
         </View>
       ) : null}
 
+      {showStatusGroup ? (
       <View style={styles.statusGroup}>
-        <Text
-          variant="body"
-          color={owner === 'mine' ? 'primaryText' : owner === 'other' ? 'warningText' : 'textSecondary'}
-          fontWeight={owner === 'mine' ? '700' : '500'}
-        >
-          {ownerLabel}
-        </Text>
+        {owner === 'mine' ? (
+          <Text variant="caption" color="textPrimary" fontWeight="600" style={styles.tabularNums}>
+            {stop.beganAt && startedClock ? `${t('Claimed by You')} · ${startedClock}` : t('Claimed by You')}
+          </Text>
+        ) : ownerLabel ? (
+          <Text variant="caption" color="warningText" fontWeight="500">
+            {ownerLabel}
+          </Text>
+        ) : null}
 
         {stop.beganAt ? (
-          <>
-            <Text variant="caption" color="successText" style={styles.tabularNums}>
-              {t('Handover Started: {time} · Ownership locked until completion', {
-                time: startedClock ?? '—',
-              })}
-            </Text>
-            {stop.workDeadline ? (
-              <View style={styles.deadlineRow}>
+          stop.workDeadline ? (
+            <View style={styles.deadlineRow}>
+              <View style={[styles.deadlineMeta, styles.deadlineText]}>
+                <Clock
+                  size={13}
+                  color={workCountdown?.urgent ? colors.dangerText : colors.warningText}
+                  style={{ flexShrink: 0 }}
+                />
                 <Text
                   variant="caption"
                   color={workCountdown?.urgent ? 'dangerText' : 'warningText'}
                   fontWeight={workCountdown?.urgent ? '600' : '500'}
                   style={[styles.deadlineText, styles.tabularNums]}
                 >
-                  {t('Work Deadline: {time}', {
-                    time: workCountdown
-                      ? `${workCountdown.text}${workClock ? ` · ${workClock}` : ''}`
-                      : (workClock ?? '—'),
-                  })}
+                  {workCountdown
+                    ? `${workCountdown.text}${workClock ? ` · ${workClock}` : ''}`
+                    : (workClock ?? '—')}
                 </Text>
-                {canExtend ? (
-                  <Pressable
-                    onPress={() => {
-                      void runAction('extend', () =>
-                        extendHandoverStop(stop.jobId, stop.id, stop.moveId, stop.version),
-                      );
-                    }}
-                    disabled={!!busy}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('Extend Time')}
-                    style={({ pressed }) => [
-                      styles.extendChip,
-                      pressed && styles.extendChipPressed,
-                      !!busy && styles.extendChipDisabled,
-                    ]}
-                  >
-                    <Text variant="caption" color="primaryText" fontWeight="600">
-                      {busy === 'extend' ? t('Extending…') : t('Extend')}
-                    </Text>
-                  </Pressable>
-                ) : null}
               </View>
-            ) : null}
-          </>
+              {canExtend ? (
+                <Pressable
+                  onPress={() => {
+                    void runAction('extend', () =>
+                      extendHandoverStop(stop.jobId, stop.id, stop.moveId, stop.version),
+                    );
+                  }}
+                  disabled={!!busy}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Extend Time')}
+                  style={({ pressed }) => [
+                    styles.extendChip,
+                    pressed && styles.extendChipPressed,
+                    !!busy && styles.extendChipDisabled,
+                  ]}
+                >
+                  <Text variant="caption" color="primaryText" fontWeight="600">
+                    {busy === 'extend' ? t('Extending…') : t('Extend')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null
         ) : stop.beginDeadline ? (
-          <Text
-            variant="caption"
-            color={beginCountdown?.urgent ? 'dangerText' : 'warningText'}
-            fontWeight={beginCountdown?.urgent ? '600' : '500'}
-            style={styles.tabularNums}
-          >
-            {t('Begin Deadline: {time}', {
-              time: beginCountdown
+          <View style={styles.deadlineMeta}>
+            <Clock
+              size={13}
+              color={beginCountdown?.urgent ? colors.dangerText : colors.warningText}
+              style={{ flexShrink: 0 }}
+            />
+            <Text
+              variant="caption"
+              color={beginCountdown?.urgent ? 'dangerText' : 'warningText'}
+              fontWeight={beginCountdown?.urgent ? '600' : '500'}
+              style={[styles.deadlineText, styles.tabularNums]}
+            >
+              {beginCountdown
                 ? `${beginCountdown.text}${beginClock ? ` · ${beginClock}` : ''}`
-                : (beginClock ?? '—'),
-            })}
-          </Text>
+                : (beginClock ?? '—')}
+            </Text>
+          </View>
         ) : owner === 'mine' && !stop.robotReadyAt ? (
           <Text variant="caption" color="textSecondary">
             Pre-arrival claim: begin window starts once robot arrives.
@@ -371,6 +420,7 @@ export function HandoverStopCard({
           </Text>
         ) : null}
       </View>
+      ) : null}
 
       {isScanningPhase ? (
         <View style={styles.confirmSection}>
@@ -399,37 +449,34 @@ export function HandoverStopCard({
                 </View>
                 <StatusPill
                   status={isScanned ? 'CONFIRMED' : 'WAITING'}
-                  label={isScanned ? t('Scanned') : t('Scan Required')}
+                  label={isScanned ? t('Scanned') : t('To Scan')}
                   tone={isScanned ? 'success' : 'neutral'}
                   size="sm"
-                  dot
                 />
               </View>
             );
           })}
 
-          <BarcodeScanField
-            value={manualCode}
-            onChangeText={(text) => {
-              setManualCode(text);
-              if (scanError) setScanError(null);
-            }}
-            onSubmit={() => {
-              triggerHaptic('tap');
-              applyScan(manualCode);
-            }}
-            onOpenScanner={() => {
-              triggerHaptic('tap');
-              setScannerOpen(true);
-            }}
-            error={scanError}
-            disabled={!!busy}
-          />
+          {!progress.complete ? (
+            <BarcodeScanField
+              value={manualCode}
+              onChangeText={(text) => {
+                setManualCode(text);
+                if (scanError) setScanError(null);
+              }}
+              onSubmit={() => {
+                triggerHaptic('tap');
+                applyScan(manualCode);
+              }}
+              error={scanError}
+              disabled={!!busy}
+            />
+          ) : null}
 
           {scanError && onReportContainerProblem ? (
             <Button
               title="Report Wrong Container"
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={!!busy}
               onPress={() =>
@@ -531,7 +578,7 @@ export function HandoverStopCard({
         <View style={styles.actionsRow}>
           {canClaim ? (
             <Button
-              title="Claim Turn"
+              title={claimTitle}
               variant="primary"
               size="sm"
               loading={busy === 'claim'}
@@ -563,8 +610,8 @@ export function HandoverStopCard({
 
           {canRelease ? (
             <Button
-              title="Release Turn"
-              variant="outline"
+              title="Release"
+              variant="secondary"
               size="sm"
               loading={busy === 'release'}
               disabled={!!busy}
@@ -594,29 +641,38 @@ export function HandoverStopCard({
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    mineCard: {
-      borderColor: colors.primaryBorder,
-    },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
     },
-    titleBlock: {
-      gap: 4,
-    },
-    titleMainRow: {
+    headerStatusGroup: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 8,
+      gap: 6,
+      flexShrink: 0,
+    },
+    statusIndicator: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    statusIndicatorDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      flexShrink: 0,
+    },
+    titleBlock: {
+      gap: 4,
     },
     jobMetaInline: {
       flexDirection: 'row',
       alignItems: 'center',
       flexWrap: 'wrap',
       gap: 10,
+      marginTop: 2,
     },
     jobMetaPiece: {
       flexDirection: 'row',
@@ -625,11 +681,19 @@ const createStyles = (colors: ThemeColors) =>
       flexShrink: 1,
       minWidth: 0,
     },
-    metaBox: {
-      gap: 3,
-      padding: 10,
-      borderRadius: radii.sm,
-      backgroundColor: colors.surfaceSubtle,
+    containerStrip: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingTop: 10,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+    },
+    containerStripHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
     },
     monoText: {
       fontFamily: typography.fontMono,
@@ -648,12 +712,17 @@ const createStyles = (colors: ThemeColors) =>
       gap: 8,
       marginTop: 2,
     },
+    deadlineMeta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
     deadlineText: {
       flex: 1,
       minWidth: 0,
     },
     extendChip: {
-      minHeight: 32,
+      minHeight: 36,
       paddingHorizontal: 10,
       borderRadius: radii.pill,
       borderWidth: 1,
@@ -703,7 +772,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: 6,
     },
     otherHeader: {
-      minHeight: 32,
+      minHeight: 44,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',

@@ -10,6 +10,7 @@ const {
   recoveryActionReasonLabel,
   rankedRecoveryEndpoints,
   recoveryPhaseLabel,
+  recoveryReasonLabel,
   waitsForTechnician,
   recoveryPhaseFromCase,
   recoveryScanProgress,
@@ -272,6 +273,11 @@ test('payloadRecoveryData waits for the technician and follows the ranked transf
   assert.ok(recoveryPhaseLabel('ASSESSMENT_REQUIRED').includes('technician'));
   assert.equal(recoveryPhaseLabel(null), null);
   assert.ok(recoveryActionReasonLabel('recovery_source_not_secured').includes('technician'));
+  assert.ok(recoveryActionReasonLabel('robot_not_stopped').includes('hold still'));
+  assert.equal(recoveryReasonLabel('recovery_requested'), 'Recovery requested');
+  assert.equal(recoveryReasonLabel('robot_offline'), 'Robot offline');
+  assert.equal(recoveryReasonLabel('custom_code'), 'Custom code');
+  assert.equal(recoveryReasonLabel(null), null);
 
   const map = {
     id: 'map-1',

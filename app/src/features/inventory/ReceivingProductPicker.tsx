@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Box, Check, Plus, Search, X } from 'lucide-react-native';
+import { Box, Check, Plus, Search, X } from 'lucide-react-native';
 import { useAuth } from '../auth/authContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
@@ -11,7 +11,7 @@ import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, EmptyState, Text, TextField } from '../../shared/ui';
+import { Button, CurvedArrowLeft, EmptyState, Text, TextField } from '../../shared/ui';
 import {
   buildCreateProductBody,
   lookupReceivingProduct,
@@ -168,10 +168,10 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
     {mode === 'create' ? <>
       <View style={styles.sheetHeader}>
         <View style={styles.headerLeft}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('Back to product catalog')} disabled={creating}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('Back to product catalog')} disabled={creating} hitSlop={6}
             onPress={() => { createController.current?.abort(); setMode('browse'); }}
-            style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-            <ArrowLeft size={20} color={colors.textPrimary} />
+            style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}>
+            <CurvedArrowLeft size={20} color={colors.textPrimary} />
           </Pressable>
           <Text variant="headline">New Product</Text>
         </View>
@@ -306,9 +306,10 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   flex: { flex: 1, minWidth: 0, gap: 2 },
   sheetHeader: { paddingHorizontal: 18, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  backButton: { minHeight: 44, minWidth: 44, marginLeft: -10, alignItems: 'center', justifyContent: 'center' },
+  backButton: { width: 36, height: 36, borderRadius: radii.full, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  backButtonPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
   newProductButton: { minHeight: 44, paddingHorizontal: 12, borderRadius: radii.pill, backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primaryBorder, flexDirection: 'row', alignItems: 'center', gap: 5 },
   newProductText: { fontWeight: '600' },
   closeButton: { minHeight: 44, minWidth: 44, marginRight: -7, alignItems: 'center', justifyContent: 'center' },

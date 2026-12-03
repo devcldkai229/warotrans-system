@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { LayoutAnimation, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Box, Check, ChevronRight, Minus, Plus, Trash2 } from 'lucide-react-native';
+import { Box, Check, Minus, Plus, Trash2 } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { radii } from '../../shared/theme/radii';
-import { Button, Text, TextField } from '../../shared/ui';
+import { Button, CurvedChevronRight, Text, TextField } from '../../shared/ui';
 import { ReceivingProductPicker } from './ReceivingProductPicker';
 import { applyBatchGroupProduct, batchCounts, newBatchGroup, type InboundBatchGroup } from './inboundBatch';
 
@@ -40,7 +40,7 @@ export function InboundBatchEditor({ requestedCount, groups, editable, onChange 
               <Text variant="bodyMedium" color={group.product ? 'textPrimary' : 'primaryText'} numberOfLines={1}>{group.product?.name || t('Choose Product')}</Text>
               <Text variant="caption" color="textSecondary" numberOfLines={1}>{group.product?.sku || t('Product Group {group}', { group: index + 1 })}</Text>
             </View>
-            <ChevronRight size={18} color={group.product ? colors.textMuted : colors.primaryText} />
+            <CurvedChevronRight size={16} color={colors.textPrimary} />
           </Pressable>
           {groups.length > 1 && <Pressable style={({ pressed }) => [styles.action, pressed && editable && styles.actionPressed]} disabled={!editable} accessibilityRole="button" accessibilityState={{ disabled: !editable }} accessibilityLabel={t('Remove Product Group {group}', { group: index + 1 })} onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); onChange(groups.filter(item => item.key !== group.key)); }}><Trash2 size={18} color={colors.textMuted} /></Pressable>}
         </View>

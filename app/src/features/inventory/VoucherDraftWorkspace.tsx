@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { Check, ChevronRight, ScanLine } from 'lucide-react-native';
+import { Check, ScanLine } from 'lucide-react-native';
 import type { StockVoucherDetail } from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, Card, Text, TextField } from '../../shared/ui';
+import { Button, Card, CurvedChevronRight, Text, TextField } from '../../shared/ui';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { InboundBatchEditor } from './InboundBatchEditor';
 import { InboundBatchSummary } from './InboundBatchSummary';
@@ -117,7 +117,7 @@ export function VoucherDraftWorkspace({ data, accountId, writable, preparation }
           return <View key={line.id} style={styles.containerRow}>
             <Pressable style={[styles.row, { minHeight: 44 }]} accessibilityRole="button" accessibilityState={{ expanded: expanded === line.containerId }} accessibilityLabel={`Edit container ${index + 1}, ${line.containerBarcode}`} onPress={() => { setExpanded(expanded === line.containerId ? null : line.containerId); setReviewError(null); }}>
               <View style={styles.flex}><Text variant="caption" color="textMuted">Container {index + 1} Of {data.lines.length}</Text><Text variant="code" selectable>{line.containerBarcode}</Text><Text variant="bodyMedium">{value?.product?.name || line.productName}</Text><Text variant="caption" color="textSecondary">{!problem ? t('Qty {quantity}', { quantity: value!.quantity }) : 'Contents incomplete'}</Text></View>
-              {!problem ? <Check size={20} color={colors.primaryText} /> : <ChevronRight size={20} color={colors.textMuted} />}
+              {!problem ? <Check size={20} color={colors.primaryText} /> : <CurvedChevronRight size={18} color={colors.textPrimary} />}
             </Pressable>
             {expanded === line.containerId && <View style={styles.formSection}>
               <Text variant="caption" color="textSecondary">Server product: {line.productName} · {line.productSku}</Text>

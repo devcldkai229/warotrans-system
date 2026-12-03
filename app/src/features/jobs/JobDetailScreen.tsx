@@ -1,8 +1,9 @@
 import { useAuth } from '../auth/authContext';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
@@ -10,8 +11,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
   Lock,
   Maximize2,
   MoreVertical,
@@ -27,7 +26,7 @@ import { typography } from '../../shared/theme/typography';
 import { dockReservedSpace, useTopInset } from '../../shared/theme/layout';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { Button, Card, EmptyState, ReasonSheet, StatusPill, Text } from '../../shared/ui';
+import { Button, Card, CurvedArrowLeft, CurvedArrowRight, EmptyState, ReasonSheet, StatusPill, Text } from '../../shared/ui';
 import { JobContainersCard, JobOverviewCard, JobStepsAccordion, ReportProblemCard } from './JobDetailParts';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useQuery } from '@tanstack/react-query';
@@ -37,6 +36,7 @@ import {
   extractJobCancelReason,
   formatHistoryDateHeader,
   formatJobClockTime,
+  formatJobFailureReason,
   formatPlaceDisplayName,
   humanizeProblemCode,
   isStopStateInFlight,
@@ -78,7 +78,7 @@ import { createJobRefresh } from './jobRefresh';
 
 export function JobDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, goBack, params } = useNavigation();
+  const { navigate, goBack, switchTab, params } = useNavigation();
   const topInset = useTopInset();
   const insets = useSafeAreaInsets();
   const { language } = useLanguage();
@@ -110,6 +110,7 @@ export function JobDetailScreen() {
   const [pauseSheetOpen, setPauseSheetOpen] = useState(false);
   const [pauseNotice, setPauseNotice] = useState<string | null>(null);
   const [bottomConsoleHeight, setBottomConsoleHeight] = useState(110);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
 
   const jobId = params?.jobId || '';
   const [job, setJob] = useState<AppJobItem>(EMPTY_JOB);
@@ -239,6 +240,12 @@ export function JobDetailScreen() {
     : [];
   const [inspecting, setInspecting] = useState<{ id: string; barcode: string } | null>(null);
   const activeContainer = job.containers.find(container => container.containerId === activeContainerId);
+  const issueModalContainers = useMemo(
+    () => job.containers
+      .filter((c): c is typeof c & { containerId: string } => Boolean(c.containerId))
+      .map(c => ({ containerId: c.containerId, code: c.code })),
+    [job.containers],
+  );
 
   useEffect(() => {
     setTargetContainer(primaryTarget?.code || '');
@@ -277,6 +284,34 @@ export function JobDetailScreen() {
     refetchInterval: q => isStopStateInFlight(q.state.data?.state) ? 2_000 : job.status === 'PAUSED' ? 5_000 : false,
     retry: false,
   });
+  const handlePullRefresh = useCallback(async () => {
+    triggerHaptic('tap');
+    setIsPullRefreshing(true);
+    try {
+      const tasks: Promise<unknown>[] = [refreshJob().catch(() => {})];
+      if (job.assignedRobotId) tasks.push(robotQuery.refetch());
+      if (canOperate && job.id && job.status === 'RUNNING') tasks.push(refetchStops());
+      if (canReadIssues && job.id) tasks.push(refetchIssues());
+      if (job.assignedRobotId && (job.status === 'PAUSED' || Boolean(pauseNotice))) {
+        tasks.push(stopStateQuery.refetch());
+      }
+      await Promise.all(tasks);
+    } finally {
+      setIsPullRefreshing(false);
+    }
+  }, [
+    canOperate,
+    canReadIssues,
+    job.assignedRobotId,
+    job.id,
+    job.status,
+    pauseNotice,
+    refetchIssues,
+    refetchStops,
+    refreshJob,
+    robotQuery,
+    stopStateQuery,
+  ]);
   const startAction = getJobAction(job, 'START');
   const resumeAction = getJobAction(job, 'RESUME');
   const canStart = canOperate && isJobActionAllowed(job, 'START', true);
@@ -357,7 +392,7 @@ export function JobDetailScreen() {
   };
 
   const handleIssueSubmit = async (input: IssueSubmitInput) => {
-    const description = input.notes.trim() || `Staff reported ${input.category} on job ${job.jobNo}`;
+    const description = input.notes.trim() || humanizeProblemCode(input.category);
     const targetContainerId = input.containerId ?? activeContainerId;
     const stepIdForIssue = targetContainerId === activeContainerId ? job.activeStepId : undefined;
     const outcome = await submitIssueAndOptionalPause({
@@ -400,7 +435,7 @@ export function JobDetailScreen() {
             message={jobError ?? undefined}
             actionTitle={isLoadingJob ? undefined : 'Back to Jobs'}
             actionVariant="secondary"
-            onAction={isLoadingJob ? undefined : () => navigate('jobs')}
+            onAction={isLoadingJob ? undefined : () => switchTab('jobs')}
           />
         </View>
       </View>
@@ -419,11 +454,12 @@ export function JobDetailScreen() {
       <View style={[styles.header, { paddingTop: topInset + 8 }]} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
         <Pressable
           onPress={goBack}
-          style={({ pressed }) => [styles.headerBtn, pressed && styles.btnPressed]}
+          hitSlop={6}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.backBtnPressed]}
           accessibilityRole="button"
           accessibilityLabel="Back to jobs"
         >
-          <ArrowLeft size={20} color={colors.textPrimary} />
+          <CurvedArrowLeft size={20} color={colors.textPrimary} />
         </Pressable>
 
         <View style={styles.headerTitleCol}>
@@ -516,11 +552,19 @@ export function JobDetailScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={() => { void handlePullRefresh(); }}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {jobRefreshError ? <View style={styles.refreshWarning} accessibilityLiveRegion="polite">
           <Text variant="body" color={colors.warningText}>Could not refresh this job. Showing the last loaded status.</Text>
           <Text variant="caption" color={colors.warningText}>{jobRefreshError}</Text>
-          <Button title="Retry Refresh" variant="outline" size="sm" onPress={() => { void refreshJob().catch(() => {}); }} />
+          <Button title="Retry Refresh" variant="secondary" size="sm" onPress={() => { void refreshJob().catch(() => {}); }} />
         </View> : null}
         <JobOverviewCard
           job={job}
@@ -544,30 +588,27 @@ export function JobDetailScreen() {
           const pauseClock = formatJobClockTime(job.operatorPause?.pausedAt ?? undefined);
           const pauseTime = pauseDate && pauseClock ? `${pauseDate} · ${pauseClock}` : pauseClock;
           return (
-            <Card padding="md" gap={10}>
-              <View style={styles.cardHeaderRow}>
-                <Text variant="headline">
-                  {job.operatorPause
-                    ? t('Paused By Operator')
-                    : job.status === 'PAUSED'
-                      ? t('Job Paused')
-                      : t('Pause Status Unverified')}
-                </Text>
-                <StatusPill status={job.status} size="sm" dot />
-              </View>
+            <Card padding="md" gap={12}>
+              <Text variant="headline">
+                {job.operatorPause
+                  ? t('Paused By Operator')
+                  : job.status === 'PAUSED'
+                    ? t('Job Paused')
+                    : t('Pause Status Unverified')}
+              </Text>
               {job.operatorPause ? (
                 <View style={{ gap: 4 }}>
+                  <Text variant="body" color={colors.textPrimary}>
+                    {job.operatorPause.reason || '—'}
+                  </Text>
                   <Text variant="caption" color={colors.textSecondary} style={styles.tabularNums}>
                     {job.operatorPause.pausedBy === session?.id ? t('Paused by you') : t('Paused by another operator')}
                     {pauseTime ? ` · ${pauseTime}` : ''}
                   </Text>
-                  <Text variant="body" color={colors.textPrimary}>
-                    {t('Reason: {reason}', { reason: job.operatorPause.reason || '—' })}
-                  </Text>
                 </View>
               ) : job.status === 'PAUSED' ? (
                 <Text variant="body" color={colors.textSecondary}>
-                  {job.failureMessage || humanizeProblemCode(job.failureCode) || t('Execution paused by system or workflow policy.')}
+                  {formatJobFailureReason(job.failureCode, job.failureMessage) || t('Execution paused by system or workflow policy.')}
                 </Text>
               ) : null}
               {pauseNotice ? (
@@ -575,7 +616,7 @@ export function JobDetailScreen() {
                   <Text variant="caption" color={colors.warningText}>{pauseNotice}</Text>
                   <Button
                     title="Refresh Job & Stop State"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     onPress={() => {
                       setPauseNotice(null);
@@ -586,23 +627,41 @@ export function JobDetailScreen() {
                 </View>
               ) : null}
               {job.assignedRobotId ? (
-                <View style={styles.stopStateBox}>
+                <View style={styles.stopSection}>
                   <View style={styles.cardHeaderRow}>
-                    <Text variant="label" color={colors.textSecondary}>Robot Stop State</Text>
-                    {stopStateQuery.data ? (
-                      <StatusPill
-                        status={stopState!.state}
-                        label={t(stopMeta.label)}
-                        tone={stopMeta.tone}
-                        size="sm"
-                        dot
-                      />
-                    ) : null}
+                    <Text variant="caption" fontWeight="600" color={colors.textSecondary}>
+                      Robot Motion
+                    </Text>
+                    <View style={styles.stopHeaderActions}>
+                      {stopStateQuery.data ? (
+                        <StatusPill
+                          status={stopState!.state}
+                          label={t(stopMeta.label)}
+                          tone={stopMeta.tone}
+                          size="sm"
+                        />
+                      ) : null}
+                      {stopState && (isStopStateInFlight(stopState.state) || stopState.state === 'UNKNOWN' || stopState.state === 'REJECTED') ? (
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('tap');
+                            void stopStateQuery.refetch();
+                          }}
+                          disabled={stopStateQuery.isFetching}
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel="Refresh Stop State"
+                          style={({ pressed }) => [styles.inlineRefreshBtn, pressed && { opacity: 0.65 }]}
+                        >
+                          <RefreshCw size={15} color={colors.textSecondary} />
+                        </Pressable>
+                      ) : null}
+                    </View>
                   </View>
                   {stopStateQuery.isError ? (
                     <View style={{ gap: 8 }}>
                       <Text variant="caption" color={colors.dangerText}>Could not load robot stop state.</Text>
-                      <Button title="Retry" variant="outline" size="sm" onPress={() => { void stopStateQuery.refetch(); }} />
+                      <Button title="Retry" variant="secondary" size="sm" onPress={() => { void stopStateQuery.refetch(); }} />
                     </View>
                   ) : stopState ? (
                     <>
@@ -616,15 +675,6 @@ export function JobDetailScreen() {
                           {humanizeProblemCode(stopState.errorCode)}
                         </Text>
                       ) : null}
-                      {(isStopStateInFlight(stopState.state) || stopState.state === 'UNKNOWN' || stopState.state === 'REJECTED') ? (
-                        <Button
-                          title="Refresh Stop State"
-                          variant="outline"
-                          size="sm"
-                          loading={stopStateQuery.isFetching}
-                          onPress={() => { void stopStateQuery.refetch(); }}
-                        />
-                      ) : null}
                     </>
                   ) : (
                     <Text variant="caption" color={colors.textSecondary}>Loading…</Text>
@@ -633,18 +683,20 @@ export function JobDetailScreen() {
               ) : null}
 
               {job.status === 'PAUSED' && canOperateRecovery && hasOnboardCargo ? (
-                <Button
-                  title="Request Payload Recovery"
-                  variant="danger"
-                  size="md"
-                  fullWidth
-                  icon={AlertTriangle}
-                  iconPosition="right"
-                  loading={isRequestingRecovery}
-                  disabled={isRequestingRecovery}
-                  onPress={handleRequestRecovery}
-                  accessibilityLabel="Request payload recovery: the robot cannot go on with its cargo"
-                />
+                <View style={styles.recoveryDivider}>
+                  <Button
+                    title="Request Payload Recovery"
+                    variant="secondary"
+                    size="md"
+                    fullWidth
+                    icon={AlertTriangle}
+                    iconPosition="right"
+                    loading={isRequestingRecovery}
+                    disabled={isRequestingRecovery}
+                    onPress={handleRequestRecovery}
+                    accessibilityLabel="Request payload recovery: the robot cannot go on with its cargo"
+                  />
+                </View>
               ) : null}
             </Card>
           );
@@ -772,16 +824,16 @@ export function JobDetailScreen() {
         {waitingForHandoverOffer ? (
           <Card padding="md" gap={8}>
             <View style={styles.cardHeaderRow}>
-              <Text variant="headline">{t('Waiting For Handover Offer')}</Text>
-              <StatusPill status="WAITING" size="sm" dot />
+              <Text variant="headline">{t('Waiting for Handover')}</Text>
+              <StatusPill status="WAITING" size="sm" />
             </View>
             <Text variant="body" color={colors.textSecondary}>
-              {t('This stop uses the grouped handover queue. Wait for the offer to appear here or refresh the queue.')}
+              {t('Waiting for this stop to open for handover. Refresh to check again.')}
             </Text>
             {canOperate ? (
               <Button
                 title="Refresh Queue"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 icon={RefreshCw}
                 loading={stopsQuery.isFetching}
@@ -927,7 +979,7 @@ export function JobDetailScreen() {
                 {canPause ? (
                   <Button
                     title="Pause"
-                    variant="outline"
+                    variant="secondary"
                     size="md"
                     icon={PauseCircle}
                     onPress={() => setPauseSheetOpen(true)}
@@ -937,7 +989,7 @@ export function JobDetailScreen() {
                   title="Verify Handover"
                   variant="primary"
                   size="md"
-                  icon={ArrowRight}
+                  icon={CurvedArrowRight}
                   iconPosition="right"
                   onPress={() => handleOpenVerify(targetContainer)}
                   accessibilityLabel="Verify handover payload"
@@ -949,7 +1001,7 @@ export function JobDetailScreen() {
                 {canPause && (isWaiting || isEnRoute) ? (
                   <Button
                     title="Pause"
-                    variant="outline"
+                    variant="secondary"
                     size="md"
                     icon={PauseCircle}
                     onPress={() => setPauseSheetOpen(true)}
@@ -1001,9 +1053,7 @@ export function JobDetailScreen() {
         robotCode={job.robot}
         jobId={job.id}
         containerCode={activeContainer?.code}
-        containers={job.containers
-          .filter((c): c is typeof c & { containerId: string } => Boolean(c.containerId))
-          .map(c => ({ containerId: c.containerId, code: c.code }))}
+        containers={issueModalContainers}
         initialCategory={issueModalCategory}
         initialContainerId={issueModalContainerId ?? activeContainerId}
         canPause={canPause}
@@ -1024,8 +1074,9 @@ export function JobDetailScreen() {
       {pauseSheetOpen ? (
         <ReasonSheet
           title="Pause Job"
-          message="Pause this running job and send a STOP (PAUSE) command to the robot. Your reason is recorded."
+          message="The robot will be asked to stop and hold position."
           confirmTitle="Pause Job"
+          quickReasons={['Path blocked', 'Container issue', 'Operator check', 'Safety hold']}
           required
           danger
           onClose={() => setPauseSheetOpen(false)}
@@ -1038,7 +1089,29 @@ export function JobDetailScreen() {
 
 const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
   refreshWarning: { padding: 12, gap: 8, backgroundColor: colors.warningBg, borderRadius: radii.md },
-  stopStateBox: { padding: 12, gap: 8, backgroundColor: colors.surfaceSubtle, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border },
+  stopSection: {
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    gap: 6,
+  },
+  stopHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  inlineRefreshBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recoveryDivider: {
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   root: {
     flex: 1,
     backgroundColor: colors.background,
@@ -1061,6 +1134,19 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     borderBottomColor: colors.border,
     zIndex: 10,
   },
+  backBtn: {
+    width: 38,
+    height: 38,
+    flexShrink: 0,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backBtnPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.94 }],
+  },
   headerBtn: {
     width: 44,
     height: 44,
@@ -1075,7 +1161,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   headerTitleCol: {
     flex: 1,
     minWidth: 0,
-    paddingHorizontal: 8,
+    paddingLeft: 12,
+    paddingRight: 8,
   },
   headerTitleTarget: {
     minHeight: 44,
@@ -1144,7 +1231,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     borderRadius: radii.pill,
   },
   focusTargetPillText: {
-    color: '#ffffff',
+    color: colors.darkActionText,
     fontWeight: '700',
     fontSize: 12,
   },
@@ -1186,7 +1273,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 32,
+    minHeight: 44,
   },
   otherContainersLeft: {
     flexDirection: 'row',

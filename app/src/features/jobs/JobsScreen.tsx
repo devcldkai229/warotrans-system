@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   ClipboardCheck,
@@ -12,7 +11,7 @@ import {
   SearchX,
 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
@@ -21,6 +20,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
 import {
+  CurvedArrowRight,
   EmptyState,
   SegmentedControl,
   Text,
@@ -28,7 +28,7 @@ import {
 } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
-  getMyHandoverWorkZone, getUserErrorMessage, listHandoverStops, listJobs, setMyHandoverWorkZone,
+  getUserErrorMessage, listHandoverStops, listJobs,
 } from '../../shared/api';
 import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
 import { t } from '../../shared/i18n';
@@ -162,24 +162,19 @@ function inScope(job: AppJobItem, scope: JobScope, myStopJobIds: Set<string>): b
  */
 export function JobsScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, params, dockHeight, setActiveJobCount } = useNavigation();
+  const { currentScreen, navigate, params, dockHeight, setActiveJobCount } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
-  const client = useQueryClient();
   const { isConnected, lastJobUpdate, lastHandoverStopsChange } = useRealtime();
-  const deepLinkedScope = scopeFromParams(params?.view);
+  const deepLinkedScope = currentScreen === 'jobs' ? scopeFromParams(params?.view) : null;
   const [scope, setScope] = useState<JobScope>(deepLinkedScope ?? 'fleet');
   const [query, setQuery] = useState('');
   const [historyFilter, setHistoryFilter] = useState<HistoryStatusFilter>('ALL');
   const [areaId, setAreaId] = useState<string | null>(null);
   const [areaPickerOpen, setAreaPickerOpen] = useState(false);
-  const [workZonePickerOpen, setWorkZonePickerOpen] = useState(false);
-  const [workZoneError, setWorkZoneError] = useState<string | null>(null);
-  const [workZoneSaving, setWorkZoneSaving] = useState(false);
   const places = usePlaceDirectory();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const canOperate = sessionCan(session, PERMISSIONS.jobOperate);
-  const canSelectWorkZone = canOperate && session?.role === 'STAFF' && places.areas.length > 0;
   const jobsQuery = useQuery({
     queryKey: ['jobs-list', session?.id],
     queryFn: () => listJobs(),
@@ -191,11 +186,6 @@ export function JobsScreen() {
     queryFn: ({ signal }) => listHandoverStops({ signal }),
     enabled: !!session?.id && canOperate,
     refetchInterval: 5_000,
-  });
-  const workZoneQuery = useQuery({
-    queryKey: ['handover-work-zone', session?.id],
-    queryFn: ({ signal }) => getMyHandoverWorkZone(signal),
-    enabled: Boolean(session?.id && canOperate && session?.role === 'STAFF'),
   });
   const jobsList = useMemo(() => (jobsQuery.data ?? []).map(detail => {
     const job = mapJobDetailToAppJobItem(detail, session?.id);
@@ -359,31 +349,6 @@ export function JobsScreen() {
     navigate('job_detail', { jobId: job.id });
   };
 
-  const activeWorkZoneCode = workZoneQuery.data?.code ?? null;
-  const activeWorkZoneLabel = activeWorkZoneCode
-    ? (places.areas.find(a => a.code.toUpperCase() === activeWorkZoneCode.toUpperCase())?.name ?? activeWorkZoneCode)
-    : t('Warehouse-wide');
-
-  const handleSelectWorkZone = async (nextZoneId: string | null) => {
-    if (workZoneSaving) return;
-    triggerHaptic('tap');
-    setWorkZoneSaving(true);
-    setWorkZoneError(null);
-    try {
-      const updated = await setMyHandoverWorkZone(nextZoneId);
-      client.setQueryData(['handover-work-zone', session?.id], updated);
-      setWorkZonePickerOpen(false);
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ['handover-stops'] }),
-        client.invalidateQueries({ queryKey: ['handover-stops-mine'] }),
-      ]);
-    } catch (failure) {
-      setWorkZoneError(getUserErrorMessage(failure, 'Could not update your priority work zone.'));
-    } finally {
-      setWorkZoneSaving(false);
-    }
-  };
-
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
@@ -445,7 +410,7 @@ export function JobsScreen() {
                 >
                   <Text
                     variant="caption"
-                    color={active ? '#ffffff' : colors.textSecondary}
+                    color={active ? colors.darkActionText : colors.textSecondary}
                     fontWeight={active ? '600' : '500'}
                   >
                     {chip.label}
@@ -466,34 +431,6 @@ export function JobsScreen() {
             <MapPin size={15} color={area ? colors.primaryText : colors.textSecondary} />
             <Text variant="label" numberOfLines={1} style={{ flex: 1 }} color={area ? colors.primaryText : colors.textPrimary}>
               {area?.name ?? 'All areas'}
-            </Text>
-            <ChevronDown size={16} color={colors.textMuted} />
-          </Pressable>
-        ) : null}
-
-        {canSelectWorkZone ? (
-          <Pressable
-            onPress={() => {
-              triggerHaptic('tap');
-              setWorkZoneError(null);
-              setWorkZonePickerOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={t('My Work Zone: {zone}', { zone: activeWorkZoneLabel })}
-            style={({ pressed }) => [
-              styles.areaSelect,
-              activeWorkZoneCode && styles.areaSelectActive,
-              pressed && { opacity: 0.85 },
-            ]}
-          >
-            <MapPin size={15} color={activeWorkZoneCode ? colors.primaryText : colors.textSecondary} />
-            <Text
-              variant="label"
-              numberOfLines={1}
-              style={{ flex: 1 }}
-              color={activeWorkZoneCode ? colors.primaryText : colors.textPrimary}
-            >
-              {t('My Work Zone: {zone}', { zone: activeWorkZoneLabel })}
             </Text>
             <ChevronDown size={16} color={colors.textMuted} />
           </Pressable>
@@ -559,7 +496,7 @@ export function JobsScreen() {
                   compact
                   tone="warning"
                   title="Could Not Load Handover Queue"
-                  message={getUserErrorMessage(stopsQuery.error, 'Could not load open handover offers. Try again.')}
+                  message={getUserErrorMessage(stopsQuery.error, 'Could not load pending handovers. Try again.')}
                   actionTitle="Retry"
                   onAction={() => { void refetchStops(); }}
                 />
@@ -568,8 +505,8 @@ export function JobsScreen() {
                 <View style={styles.stopsSection}>
                   <Text variant="label" color="textSecondary" style={styles.stopsSectionTitle}>
                     {scope === 'mine'
-                      ? t('My Claimed Handovers ({count})', { count: visibleStops.length })
-                      : t('Open Handover Offers ({count})', { count: visibleStops.length })}
+                      ? t('My Handovers ({count})', { count: visibleStops.length })
+                      : t('Waiting for Handover ({count})', { count: visibleStops.length })}
                   </Text>
                   {visibleStops.map((stop) => {
                     const stopJob = jobsById.get(stop.jobId);
@@ -634,43 +571,37 @@ export function JobsScreen() {
           </View>
         )}
       />
-      {areaPickerOpen ? <BottomSheet onClose={() => setAreaPickerOpen(false)} accessibilityLabel="Choose an area">
-        <View style={styles.areaSheet}>
-          <Text variant="title">Filter by area</Text>
-          {[{ id: null as string | null, name: 'All areas' }, ...places.areas].map(item => {
-            const chosen = item.id === areaId;
-            return <Pressable key={item.id ?? 'all'} accessibilityRole="radio" accessibilityState={{ checked: chosen }}
-              onPress={() => { triggerHaptic('tap'); setAreaId(item.id); setAreaPickerOpen(false); }}
-              style={[styles.areaOption, chosen && styles.areaOptionActive]}>
-              <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? colors.primaryText : colors.textPrimary}>{item.name}</Text>
-              {chosen ? <Check size={18} color={colors.primaryText} /> : null}
-            </Pressable>;
-          })}
-        </View>
-      </BottomSheet> : null}
-      {workZonePickerOpen ? <BottomSheet onClose={() => setWorkZonePickerOpen(false)} accessibilityLabel={t('My Priority Work Zone')}>
-        <View style={styles.areaSheet}>
-          <Text variant="title">My Priority Work Zone</Text>
-          <Text variant="caption" color="textSecondary">
-            Select a ZONE-AREA work zone to prioritize handover offers near you before warehouse-wide release.
-          </Text>
-          {workZoneError ? <Text variant="caption" color="dangerText">{workZoneError}</Text> : null}
-          {[
-            { id: null as string | null, code: '', name: t('Warehouse-wide (All Zones)') },
-            ...places.areas,
-          ].map(item => {
-            const chosen = item.id === null
-              ? !activeWorkZoneCode
-              : Boolean(activeWorkZoneCode && item.code.toUpperCase() === activeWorkZoneCode.toUpperCase());
-            return <Pressable key={item.id ?? 'warehouse-wide'} disabled={workZoneSaving} accessibilityRole="radio" accessibilityState={{ checked: chosen }}
-              onPress={() => { void handleSelectWorkZone(item.id); }}
-              style={[styles.areaOption, chosen && styles.areaOptionActive]}>
-              <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? colors.primaryText : colors.textPrimary}>{item.name}</Text>
-              {chosen ? <Check size={18} color={colors.primaryText} /> : null}
-            </Pressable>;
-          })}
-        </View>
-      </BottomSheet> : null}
+      {areaPickerOpen ? (
+        <BottomSheet onClose={() => setAreaPickerOpen(false)} accessibilityLabel="Choose an area" autoHeight>
+          <View style={styles.areaSheet}>
+            <Text variant="title">Filter by area</Text>
+            <View style={styles.areaListGroup}>
+              {[{ id: null as string | null, name: 'All areas' }, ...places.areas].map((item, idx) => {
+                const chosen = item.id === areaId;
+                return (
+                  <Pressable
+                    key={item.id ?? 'all'}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: chosen }}
+                    onPress={() => { triggerHaptic('tap'); setAreaId(item.id); setAreaPickerOpen(false); }}
+                    style={({ pressed }) => [
+                      styles.areaOption,
+                      idx > 0 && styles.areaOptionBorder,
+                      chosen && styles.areaOptionActive,
+                      pressed && { opacity: 0.78 },
+                    ]}
+                  >
+                    <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? 'primaryText' : 'textPrimary'} fontWeight={chosen ? '600' : '500'}>
+                      {item.name}
+                    </Text>
+                    {chosen ? <Check size={17} color={colors.primary} strokeWidth={2.4} /> : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </BottomSheet>
+      ) : null}
     </View>
   );
 }
@@ -754,7 +685,7 @@ function ListEmpty({
           message="Claim an open handover or waiting job from All Jobs to begin."
           actionTitle={t('Browse All Jobs ({count})', { count: fleetAvailableCount })}
           actionVariant="secondary"
-          actionIcon={ArrowRight}
+          actionIcon={CurvedArrowRight}
           actionIconPosition="right"
           onAction={onShowFleet}
         />
@@ -827,8 +758,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   areaSelect: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: radii.pill,
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   areaSelectActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-  areaSheet: { paddingHorizontal: 20, paddingBottom: 24, gap: 8 },
-  areaOption: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 14, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  areaSheet: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  areaListGroup: {
+    borderRadius: radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+    overflow: 'hidden',
+  },
+  areaOption: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 14 },
+  areaOptionBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   areaOptionActive: { backgroundColor: colors.primaryLight },
   zoneChip: {
     flexDirection: 'row',
@@ -851,7 +790,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   zoneChipTextActive: {
     fontWeight: '700',
-    color: '#ffffff',
+    color: colors.darkActionText,
   },
   listContent: {
     paddingHorizontal: 16,
@@ -871,7 +810,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: 2,
   },
   historyChip: {
-    minHeight: 34,
+    minHeight: 36,
     paddingHorizontal: 12,
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
