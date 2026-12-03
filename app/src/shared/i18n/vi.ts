@@ -2023,6 +2023,7 @@ export const vi: Record<string, string> = {
   "From Catalog": "Chọn từ danh mục",
   "Supplier package (optional)": "Mã kiện nhà cung cấp (tùy chọn)",
   "Supplier package": "Mã kiện nhà cung cấp",
+  "Create containers first to add them to a voucher.": "Hãy tạo container trước để thêm vào phiếu.",
   "Package barcode": "Mã kiện",
   "How many containers": "Số lượng container",
   "Each container gets its own code, for example C181126001.": "Mỗi container có mã riêng, ví dụ C181126001.",

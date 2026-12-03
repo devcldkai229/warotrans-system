@@ -61,6 +61,39 @@ export interface WarehouseStockSummary {
   allocatedContainers: number;
 }
 
+export interface OutboundContainerGroup {
+  key: string;
+  title: string;
+  subtitle: string | null;
+  items: ContainerListItem[];
+}
+
+export function groupOutboundCandidates(
+  items: ReadonlyArray<ContainerListItem>,
+  mode: 'shelf' | 'product',
+  shelfLabel: (code: string | null | undefined, endpointCode: string | null | undefined) => string,
+): OutboundContainerGroup[] {
+  const groups = new Map<string, OutboundContainerGroup>();
+  for (const item of items) {
+    const key =
+      mode === 'shelf'
+        ? (item.currentStorageLocationId ?? item.currentStorageLocationCode ?? item.currentEndpointId ?? 'other')
+        : (item.productId || item.productSku);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(item);
+      continue;
+    }
+    const title =
+      mode === 'shelf'
+        ? shelfLabel(item.currentStorageLocationCode, item.currentEndpointCode)
+        : (item.productName || item.productSku);
+    const subtitle = mode === 'shelf' ? null : (item.productSku || null);
+    groups.set(key, { key, title, subtitle, items: [item] });
+  }
+  return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title));
+}
+
 export function summarizeWarehouseStock(
   page: { warehouseContainerCount?: number; unallocatedContainerCount?: number } | undefined,
 ): WarehouseStockSummary | null {
