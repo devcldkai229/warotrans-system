@@ -177,20 +177,22 @@ export function BottomTabBar() {
                 pressed && styles.tabBtnPressed,
               ]}
             >
-              <View style={styles.iconSlot}>
-                <TabGlyph
-                  tab={tab.value}
-                  active={isActive}
-                  ink={colors.textPrimary}
-                  cutout={colors.surface}
-                />
-                {tab.value === 'jobs' && activeJobCount > 0 ? (
-                  <View style={styles.badge}>
-                    <Text variant="caption" color="#ffffff" style={styles.badgeText}>
-                      {activeJobCount}
-                    </Text>
-                  </View>
-                ) : null}
+              <View style={[styles.iconPill, isActive && styles.iconPillActive]}>
+                <View style={styles.iconSlot}>
+                  <TabGlyph
+                    tab={tab.value}
+                    active={isActive}
+                    ink={colors.textPrimary}
+                    cutout={isActive ? colors.surfaceMuted : colors.surface}
+                  />
+                  {tab.value === 'jobs' && activeJobCount > 0 ? (
+                    <View style={[styles.badge, isActive && styles.badgeActive]}>
+                      <Text variant="caption" color="#ffffff" style={styles.badgeText}>
+                        {activeJobCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               </View>
             </Pressable>
           );
@@ -242,6 +244,16 @@ const createStyles = (colors: ThemeColors) =>
       opacity: 0.7,
       transform: [{ scale: 0.94 }],
     },
+    iconPill: {
+      width: 60,
+      height: 34,
+      borderRadius: radii.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    iconPillActive: {
+      backgroundColor: colors.surfaceMuted,
+    },
     iconSlot: {
       position: 'relative',
       alignItems: 'center',
@@ -261,6 +273,9 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.danger,
       borderWidth: 1.5,
       borderColor: colors.surface,
+    },
+    badgeActive: {
+      borderColor: colors.surfaceMuted,
     },
     badgeText: {
       fontWeight: '800',
