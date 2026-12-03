@@ -32,6 +32,7 @@ export function SubScreenHeader({
       <View style={styles.leftGroup}>
         <Pressable
           onPress={onBack}
+          hitSlop={6}
           style={({ pressed }) => [
             styles.backBtn,
             pressed && styles.backBtnPressed,
@@ -83,15 +84,14 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     backBtn: {
       width: 38,
       height: 38,
-      borderRadius: radii.sm,
-      backgroundColor: colors.surfaceSubtle,
-      borderWidth: 1,
-      borderColor: colors.border,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
       alignItems: 'center',
       justifyContent: 'center',
     },
     backBtnPressed: {
-      backgroundColor: colors.surfaceMuted,
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
     },
     titleGroup: {
       flex: 1,

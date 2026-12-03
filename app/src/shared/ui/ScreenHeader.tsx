@@ -81,7 +81,7 @@ export function ScreenHeader({
             hitSlop={6}
             style={({ pressed }) => [styles.backBtn, pressed && styles.backBtnPressed]}
           >
-            <CurvedArrowLeft size={22} color={colors.textPrimary} />
+            <CurvedArrowLeft size={20} color={colors.textPrimary} />
           </Pressable>
         ) : null}
 
@@ -126,15 +126,16 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       gap: 12,
     },
     backBtn: {
-      width: 44,
-      height: 44,
-      marginLeft: -10,
+      width: 38,
+      height: 38,
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: radii.pill,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
     },
     backBtnPressed: {
-      backgroundColor: colors.surfaceSubtle,
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
     },
     titleGroup: {
       flex: 1,

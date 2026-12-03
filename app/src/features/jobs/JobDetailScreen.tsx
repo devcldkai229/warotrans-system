@@ -454,7 +454,8 @@ export function JobDetailScreen() {
       <View style={[styles.header, { paddingTop: topInset + 8 }]} onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)}>
         <Pressable
           onPress={goBack}
-          style={({ pressed }) => [styles.headerBtn, pressed && styles.btnPressed]}
+          hitSlop={6}
+          style={({ pressed }) => [styles.backBtn, pressed && styles.backBtnPressed]}
           accessibilityRole="button"
           accessibilityLabel="Back to jobs"
         >
@@ -1133,6 +1134,19 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     borderBottomColor: colors.border,
     zIndex: 10,
   },
+  backBtn: {
+    width: 38,
+    height: 38,
+    flexShrink: 0,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backBtnPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.94 }],
+  },
   headerBtn: {
     width: 44,
     height: 44,
@@ -1147,7 +1161,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   headerTitleCol: {
     flex: 1,
     minWidth: 0,
-    paddingHorizontal: 8,
+    paddingLeft: 12,
+    paddingRight: 8,
   },
   headerTitleTarget: {
     minHeight: 44,
