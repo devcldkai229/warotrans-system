@@ -1,16 +1,16 @@
 import React, { memo, useMemo } from 'react';
-import { StyleSheet } from 'react-native';
 import Svg, { G, Line, Path, Rect } from 'react-native-svg';
 import type { EndpointDto, MapVersionDetailDto } from '../../api/navigationApi';
 import { computeStationArchitecture } from '../mapArchitecture';
 import { visualKindColor } from '../mapStyle';
-import type { MapFrame } from '../mapTransform';
+import { createSvgViewport, FIT_CAMERA, type MapCamera, type MapFrame } from '../mapTransform';
 
 interface Props {
   map: MapVersionDetailDto;
   frame: MapFrame;
   endpoints: readonly { x: number; y: number; endpoint: EndpointDto }[];
   zoom: number;
+  sceneCamera?: MapCamera;
   isDark: boolean;
   showWallShelves?: boolean;
 }
@@ -25,6 +25,7 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
   frame,
   endpoints,
   zoom,
+  sceneCamera = FIT_CAMERA,
   isDark,
   showWallShelves = true,
 }: Props) {
@@ -38,6 +39,7 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
 
   if (dockBays.length === 0 && shelfBays.length === 0) return null;
 
+  const svgViewport = createSvgViewport(frame, sceneCamera);
   const strokeUnit = 1 / Math.sqrt(Math.max(1, zoom));
   const rackColor = isDark ? '#b2bac6' : '#475569';
   const rackFill = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(30, 41, 59, 0.055)';
@@ -45,9 +47,10 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
 
   return (
     <Svg
-      width={frame.width}
-      height={frame.height}
-      style={StyleSheet.absoluteFill}
+      width={svgViewport.width}
+      height={svgViewport.height}
+      viewBox={svgViewport.viewBox}
+      style={{ position: 'absolute', left: svgViewport.left, top: svgViewport.top }}
       pointerEvents="none"
       accessibilityLabel="Station docking bays and recessed shelf architecture"
     >

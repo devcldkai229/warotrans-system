@@ -141,7 +141,9 @@ function TabGlyph({
 export function BottomTabBar() {
   const { activeTab, switchTab, activeJobCount, setDockHeight } = useNavigation();
   const insets = useSafeAreaInsets();
-  const { styles, colors } = useThemedStyles(createStyles);
+  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const barBg = isDark ? colors.surfaceSubtle : colors.surface;
+  const activePillBg = isDark ? colors.surfaceMuted : colors.surfaceMuted;
   // For an icon-only tab bar (no labels beneath glyphs), adding the full 34pt Face ID
   // inset below a centered row leaves ~49pt of blank whitespace under the icons. Trim the
   // excess while keeping icons well above the ~13pt iOS home indicator.
@@ -182,8 +184,8 @@ export function BottomTabBar() {
                   <TabGlyph
                     tab={tab.value}
                     active={isActive}
-                    ink={colors.textPrimary}
-                    cutout={isActive ? colors.surfaceMuted : colors.surface}
+                    ink={isActive ? colors.textPrimary : colors.textMuted}
+                    cutout={isActive ? activePillBg : barBg}
                   />
                   {tab.value === 'jobs' && activeJobCount > 0 ? (
                     <View style={[styles.badge, isActive && styles.badgeActive]}>
@@ -214,18 +216,19 @@ const TABS: ReadonlyArray<{
   { label: 'Transport', value: 'transport' },
 ];
 
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
+const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) => {
+  const barBg = isDark ? colors.surfaceSubtle : colors.surface;
+  return StyleSheet.create({
     bar: {
       position: 'absolute',
       left: 0,
       right: 0,
       bottom: 0,
       zIndex: 90,
-      backgroundColor: colors.surface,
-      borderTopWidth: 1,
+      backgroundColor: barBg,
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
-      ...(Platform.OS === 'android' ? { elevation: 8 } : null),
+      ...(Platform.OS === 'android' && !isDark ? { elevation: 8 } : null),
     },
     row: {
       flexDirection: 'row',
@@ -245,14 +248,14 @@ const createStyles = (colors: ThemeColors) =>
       transform: [{ scale: 0.94 }],
     },
     iconPill: {
-      width: 60,
-      height: 34,
+      width: 56,
+      height: 32,
       borderRadius: radii.full,
       alignItems: 'center',
       justifyContent: 'center',
     },
     iconPillActive: {
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.09)' : colors.surfaceMuted,
     },
     iconSlot: {
       position: 'relative',
@@ -272,10 +275,10 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: radii.full,
       backgroundColor: colors.danger,
       borderWidth: 1.5,
-      borderColor: colors.surface,
+      borderColor: barBg,
     },
     badgeActive: {
-      borderColor: colors.surfaceMuted,
+      borderColor: isDark ? colors.surfaceMuted : colors.surfaceMuted,
     },
     badgeText: {
       fontWeight: '800',
@@ -284,6 +287,7 @@ const createStyles = (colors: ThemeColors) =>
       color: '#ffffff',
     },
     safeArea: {
-      backgroundColor: colors.surface,
+      backgroundColor: barBg,
     },
   });
+};

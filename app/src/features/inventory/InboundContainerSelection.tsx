@@ -124,7 +124,7 @@ export function InboundContainerSelection({
     else setNotFound(t('{code} is not a received container waiting for a voucher.', { code: code.trim() }));
   };
 
-  const onAccentInk = isDark ? colors.textPrimary : colors.textInverse;
+  const onAccentInk = colors.darkActionText;
 
   return (
     <View style={styles.root}>

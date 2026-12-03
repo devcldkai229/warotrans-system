@@ -118,11 +118,11 @@ function getTone(colors: ThemeColors): Record<ButtonVariant, { container: ViewSt
   return {
     primary: {
       container: {
-        backgroundColor: colors.darkAction, // Warm Dark Gray (Graphite)
+        backgroundColor: colors.darkAction,
         borderWidth: 1,
         borderColor: colors.darkActionBorder,
       },
-      text: '#ffffff',
+      text: colors.darkActionText,
     },
     secondary: {
       container: { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },

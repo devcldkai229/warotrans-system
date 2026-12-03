@@ -410,7 +410,7 @@ export function JobsScreen() {
                 >
                   <Text
                     variant="caption"
-                    color={active ? '#ffffff' : colors.textSecondary}
+                    color={active ? colors.darkActionText : colors.textSecondary}
                     fontWeight={active ? '600' : '500'}
                   >
                     {chip.label}
@@ -790,7 +790,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   zoneChipTextActive: {
     fontWeight: '700',
-    color: '#ffffff',
+    color: colors.darkActionText,
   },
   listContent: {
     paddingHorizontal: 16,

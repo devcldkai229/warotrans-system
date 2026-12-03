@@ -304,7 +304,7 @@ export function MapToolCluster({
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
   const iconSize = horizontal ? 16 : 17;
-  const selectedIconColor = isDark ? '#18191A' : '#FFFFFF';
+  const selectedIconColor = colors.darkActionText;
 
   return (
     <View style={[styles.clusterPill, WEB_HUD_GLASS_STYLE, horizontal && styles.clusterRow]}>
@@ -495,13 +495,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: 12,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
     },
     selected: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(18, 19, 23, 0.08)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(18, 19, 23, 0.18)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(18, 19, 23, 0.18)',
     },
     pressed: { opacity: 0.78 },
     pressedScale: { opacity: 0.85, transform: [{ scale: 0.94 }] },
@@ -521,9 +521,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingLeft: 11,
       paddingRight: 6,
       borderRadius: 999,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.82)' : 'rgba(255, 255, 255, 0.86)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.86)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.sm,
     },
     statusGroup: {
@@ -606,9 +606,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     clusterPill: {
       borderRadius: 23,
       padding: 3,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       alignItems: 'center',
       ...shadows.md,
     },
@@ -629,7 +629,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 18,
     },
     clusterBtnSelected: {
-      backgroundColor: isDark ? '#E4E6EB' : '#1C1C1E',
+      backgroundColor: colors.darkAction,
     },
     dividerH: {
       width: 22,
@@ -650,8 +650,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 19,
       borderCurve: 'continuous',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
       paddingHorizontal: 9,
       paddingVertical: 5,
       gap: 7,

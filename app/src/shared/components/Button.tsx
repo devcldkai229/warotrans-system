@@ -61,7 +61,13 @@ export function Button({
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'primary' || variant === 'danger' ? '#ffffff' : colors.primary}
+          color={
+            variant === 'primary'
+              ? colors.darkActionText
+              : variant === 'danger'
+              ? '#ffffff'
+              : colors.primary
+          }
         />
       ) : (
         <View style={baseStyles.contentRow}>
@@ -182,7 +188,7 @@ const createButtonStyles = (colors: ThemeColors) => ({
       flexShrink: 1,
     },
     primary: {
-      color: '#ffffff',
+      color: colors.darkActionText,
     },
     secondary: {
       color: colors.textPrimary,

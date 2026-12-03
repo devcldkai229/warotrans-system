@@ -541,7 +541,7 @@ export function TransportHistoryScreen() {
                         accessibilityLabel={`Queue transport request ${order.requestCode}`}
                       >
                         <Rocket size={14} color="#ffffff" style={{ marginRight: 6 }} />
-                        <Text style={styles.actionBtnPrimaryText}>
+                        <Text style={[styles.actionBtnPrimaryText, { color: '#ffffff' }]}>
                           {queueingId === order.rawId ? 'Queueing...' : 'Queue Now'}
                         </Text>
                       </Pressable>
@@ -553,7 +553,7 @@ export function TransportHistoryScreen() {
                         accessibilityLabel={`View request ${order.requestCode}`}
                       >
                         <Text style={styles.actionBtnPrimaryText}>View Request</Text>
-                        <CurvedArrowRight size={15} color="#ffffff" style={{ marginLeft: 8 }} />
+                        <CurvedArrowRight size={15} color={colors.darkActionText} style={{ marginLeft: 8 }} />
                       </Pressable>
                     ) : isCompleted ? (
                       <>
@@ -607,7 +607,7 @@ export function TransportHistoryScreen() {
                         style={[styles.actionBtnPrimary, { flex: 1 }]}
                         accessibilityRole="button"
                       >
-                        <RefreshCw size={14} color="#ffffff" style={{ marginRight: 6 }} />
+                        <RefreshCw size={14} color={colors.darkActionText} style={{ marginRight: 6 }} />
                         <Text style={styles.actionBtnPrimaryText}>
                           Re-dispatch order
                         </Text>
@@ -763,7 +763,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     fontFamily: typography.fontSans,
   },
   filterChipTextActive: {
-    color: '#ffffff',
+    color: colors.darkActionText,
     fontWeight: '700',
   },
   ordersList: {
@@ -972,7 +972,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   actionBtnPrimaryText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#ffffff',
+    color: colors.darkActionText,
     fontFamily: typography.fontSans,
   },
   actionBtnOutline: {

@@ -188,7 +188,7 @@ export function TransportScreen() {
   }, [recent.data, places, language]);
 
   const bottomInset = dockReservedSpace(dockHeight);
-  const heroInk = isDark ? colors.textPrimary : colors.textInverse;
+  const heroInk = colors.darkActionText;
   const isInitialLoading =
     recent.data === undefined && !recent.error && recent.fetchStatus !== 'paused';
 
@@ -265,7 +265,7 @@ export function TransportScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={shortcut.accessibilityLabel}
                     >
-                      <Icon size={20} color={colors.textPrimary} strokeWidth={1.9} />
+                      <Icon size={20} color={colors.textSecondary} strokeWidth={1.9} />
                       <Text
                         variant="bodyMedium"
                         color={colors.textPrimary}
@@ -274,7 +274,7 @@ export function TransportScreen() {
                       >
                         {shortcut.label}
                       </Text>
-                      <CurvedChevronRight size={16} color={colors.textPrimary} />
+                      <CurvedChevronRight size={16} color={colors.textMuted} />
                     </Pressable>
                   </React.Fragment>
                 );
@@ -302,12 +302,12 @@ export function TransportScreen() {
               accessibilityRole="button"
               accessibilityLabel="View history"
             >
-              <Text variant="label" color={colors.textPrimary} style={styles.viewAllText}>
+              <Text variant="label" color={colors.primaryText} style={styles.viewAllText}>
                 {recent.data === undefined
                   ? t('View All')
                   : t('View All ({count})', { count: totalRecords })}
               </Text>
-              <CurvedChevronRight size={15} color={colors.textPrimary} />
+              <CurvedChevronRight size={15} color={colors.primaryText} />
             </Pressable>
           </View>
 
@@ -429,7 +429,7 @@ export function TransportScreen() {
                           </View>
                           <CurvedChevronRight
                             size={15}
-                            color={colors.textPrimary}
+                            color={colors.textMuted}
                             style={styles.insetIcon}
                           />
                         </View>

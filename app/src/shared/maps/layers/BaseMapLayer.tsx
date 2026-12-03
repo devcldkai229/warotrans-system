@@ -4,7 +4,8 @@ import Svg, { ClipPath, Defs, G, Line, Path, Rect } from 'react-native-svg';
 import type { MapVersionDetailDto } from '../../api/navigationApi';
 import { useTheme } from '../../theme/ThemeContext';
 import type { MapModel } from '../mapModel';
-import { type MapFrame } from '../mapTransform';
+import { createSvgViewport, FIT_CAMERA, type MapCamera, type MapFrame } from '../mapTransform';
+import { useCrispMapRaster } from '../hooks/useCrispMapRaster';
 import { worldToMapPercent } from '../../utils/mapCoordinates';
 import { mapGridLines } from '../mapGrid';
 
@@ -15,6 +16,7 @@ interface Props {
   scan: boolean;
   grid: boolean;
   zoom: number;
+  sceneCamera?: MapCamera;
   uri: string | null;
   imageAttempt: number;
   onImageLoad: () => void;
@@ -28,6 +30,7 @@ export const BaseMapLayer = memo(function BaseMapLayer({
   scan,
   grid,
   zoom,
+  sceneCamera = FIT_CAMERA,
   uri,
   imageAttempt,
   onImageLoad,
@@ -35,6 +38,11 @@ export const BaseMapLayer = memo(function BaseMapLayer({
 }: Props) {
   const { colors, isDark } = useTheme();
   const raster = !model || scan;
+  const displayUri = useCrispMapRaster(uri, raster);
+  const sz = Math.max(1, sceneCamera.zoom);
+  const sx = sceneCamera.x;
+  const sy = sceneCamera.y;
+  const svgViewport = createSvgViewport(frame, sceneCamera);
   const clip = `map-floor-${map.id}`;
   const transform = `translate(${frame.left + (frame.rotated ? frame.mapWidth : 0)} ${frame.top}) ${frame.rotated ? 'rotate(90)' : ''} scale(${frame.scale})`;
   const safeZoom = Math.max(1, zoom);
@@ -56,19 +64,19 @@ export const BaseMapLayer = memo(function BaseMapLayer({
       <View
         style={{
           position: 'absolute',
-          left: frame.left,
-          top: frame.top,
-          width: frame.mapWidth,
-          height: frame.mapHeight,
+          left: frame.left * sz + sx,
+          top: frame.top * sz + sy,
+          width: frame.mapWidth * sz,
+          height: frame.mapHeight * sz,
           backgroundColor: model && !scan ? colors.mapFloor : isDark ? colors.mapFloor : colors.surface,
           overflow: 'hidden',
         }}
       >
-        {raster && uri ? (
+        {raster && displayUri ? (
           <View style={[StyleSheet.absoluteFill, isDark ? styles.darkRasterFilter : null]}>
             <Image
               key={`${map.id}:${uri}:${imageAttempt}`}
-              source={{ uri }}
+              source={{ uri: displayUri }}
               accessibilityLabel={`Published occupancy map ${map.code}`}
               onLoad={onImageLoad}
               onError={onImageError}
@@ -76,10 +84,10 @@ export const BaseMapLayer = memo(function BaseMapLayer({
               style={[
                 {
                   position: 'absolute',
-                  width: map.imageWidthPixels * frame.scale,
-                  height: map.imageHeightPixels * frame.scale,
-                  left: (frame.mapWidth - map.imageWidthPixels * frame.scale) / 2,
-                  top: (frame.mapHeight - map.imageHeightPixels * frame.scale) / 2,
+                  width: map.imageWidthPixels * frame.scale * sz,
+                  height: map.imageHeightPixels * frame.scale * sz,
+                  left: (frame.mapWidth * sz - map.imageWidthPixels * frame.scale * sz) / 2,
+                  top: (frame.mapHeight * sz - map.imageHeightPixels * frame.scale * sz) / 2,
                   transform: [{ rotate: frame.rotated ? '90deg' : '0deg' }],
                 },
                 Platform.OS === 'web'
@@ -92,9 +100,14 @@ export const BaseMapLayer = memo(function BaseMapLayer({
       </View>
 
       <Svg
-        style={StyleSheet.absoluteFill}
-        width={frame.width}
-        height={frame.height}
+        style={{
+          position: 'absolute',
+          left: svgViewport.left,
+          top: svgViewport.top,
+        }}
+        width={svgViewport.width}
+        height={svgViewport.height}
+        viewBox={svgViewport.viewBox}
         accessibilityLabel={model && !scan ? 'Warehouse operational model' : 'Warehouse base map'}
       >
         <Defs>
@@ -178,7 +191,7 @@ export const BaseMapLayer = memo(function BaseMapLayer({
           width={frame.mapWidth}
           height={frame.mapHeight}
           fill="none"
-          stroke={isDark ? 'rgba(204, 212, 222, 0.28)' : colors.borderStrong}
+          stroke={isDark ? 'rgba(255, 255, 255, 0.12)' : colors.borderStrong}
           strokeWidth={(isDark ? 1 : 1.2) / safeZoom}
         />
       </Svg>
@@ -188,6 +201,6 @@ export const BaseMapLayer = memo(function BaseMapLayer({
 
 const styles = StyleSheet.create({
   darkRasterFilter: {
-    filter: 'invert(0.73) contrast(1.12) brightness(1.02)',
+    filter: 'invert(0.90) contrast(0.82) brightness(0.62)',
   },
 });

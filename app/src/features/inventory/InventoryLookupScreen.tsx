@@ -218,7 +218,7 @@ export function InventoryLookupScreen() {
     });
   }, [containers, activeLocationFilter, activeStatusFilter, selectedLevel]);
 
-  const onAccentInk = isDark ? colors.textPrimary : colors.textInverse;
+  const onAccentInk = colors.darkActionText;
   const hasActiveFilters = activeLocationFilter !== 'ALL' || activeStatusFilter !== 'ALL' || selectedLevel !== 'ALL';
 
   const sheetOptions = filterSheet === 'location'

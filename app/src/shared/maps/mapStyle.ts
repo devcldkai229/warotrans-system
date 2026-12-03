@@ -60,7 +60,7 @@ export function laneArrowColor(isDark: boolean): string {
 }
 
 export function laneBandOpacity(isDark: boolean): number {
-  return isDark ? 0.26 : 0.13;
+  return isDark ? 0.18 : 0.13;
 }
 
 export function trailColor(isDark: boolean): string {
@@ -122,14 +122,14 @@ export const ENDPOINT_NAME: Record<string, string> = {
 };
 
 export const ROBOT_COLOR: Record<string, string> = {
-  EXECUTING: '#2d88ff',
-  AVAILABLE: '#45bd62',
-  RESERVED: '#37b6ee',
-  PAUSED: '#f7b928',
+  EXECUTING: '#3b82f6',
+  AVAILABLE: '#30d158',
+  RESERVED: '#38bdf8',
+  PAUSED: '#ff9f0a',
   CHARGING: '#2dc7b4',
-  MAINTENANCE: '#a66cff',
-  ERROR: '#f02849',
-  OFFLINE: '#8a8f98',
+  MAINTENANCE: '#a78bfa',
+  ERROR: '#ff453a',
+  OFFLINE: '#6b7280',
 };
 
 export function zoneColorOf(type: string): string {

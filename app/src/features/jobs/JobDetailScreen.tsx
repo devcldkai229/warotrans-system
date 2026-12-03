@@ -1231,7 +1231,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     borderRadius: radii.pill,
   },
   focusTargetPillText: {
-    color: '#ffffff',
+    color: colors.darkActionText,
     fontWeight: '700',
     fontSize: 12,
   },

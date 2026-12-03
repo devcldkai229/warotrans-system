@@ -15,7 +15,7 @@ import {
 } from '../mapStyle';
 import type { MapPlannedPath } from '../mapTraffic';
 import type { MapJobMovement } from '../mapTrails';
-import { worldToBase, type MapFrame, type MapPoint } from '../mapTransform';
+import { createSvgViewport, FIT_CAMERA, worldToBase, type MapCamera, type MapFrame, type MapPoint } from '../mapTransform';
 
 interface Props {
   map: MapVersionDetailDto;
@@ -23,6 +23,7 @@ interface Props {
   zones: boolean;
   lanes: boolean;
   zoom: number;
+  sceneCamera?: MapCamera;
   isDark: boolean;
   selectedZoneId?: string | null;
   selectedEdgeId?: string | null;
@@ -51,6 +52,7 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
   zones,
   lanes,
   zoom,
+  sceneCamera = FIT_CAMERA,
   isDark,
   selectedZoneId = null,
   selectedEdgeId = null,
@@ -60,6 +62,7 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
   trailSegments = [],
   showJobRoute = false,
 }: Props) {
+  const svgViewport = createSvgViewport(frame, sceneCamera);
   const clip = `infrastructure-${map.id}`;
   const hatch = `hatch-${map.id}`;
   const pxPerMetre = frame.scale / (map.resolution || 0.05);
@@ -73,9 +76,10 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
 
   return (
     <Svg
-      width={frame.width}
-      height={frame.height}
-      style={{ position: 'absolute' }}
+      width={svgViewport.width}
+      height={svgViewport.height}
+      viewBox={svgViewport.viewBox}
+      style={{ position: 'absolute', left: svgViewport.left, top: svgViewport.top }}
       pointerEvents="none"
       accessibilityLabel="Configured lanes and zones"
     >

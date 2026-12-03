@@ -57,7 +57,7 @@ export function CreateContainerScreen() {
   const number = Number.parseInt(count, 10) || 0;
   const setNumber = (next: number) => setCount(String(Math.max(1, Math.min(200, next))));
   const quantity = contentsQuantity(perBox);
-  const onAccentInk = isDark ? colors.textPrimary : colors.textInverse;
+  const onAccentInk = colors.darkActionText;
 
   const onScanned = (code: string) => {
     const value = code.trim();

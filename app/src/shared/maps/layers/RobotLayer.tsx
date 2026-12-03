@@ -1,5 +1,5 @@
 import React, { memo, useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import type { MapVersionDetailDto } from '../../api/navigationApi';
@@ -21,7 +21,7 @@ import {
 import { mapHeading } from '../mapModel';
 import { ROBOT_COLOR } from '../mapStyle';
 import { mapRobotState, type MapUpdateMode } from '../mapTelemetry';
-import { worldToBase, type MapFrame, type MapPoint } from '../mapTransform';
+import { createSvgViewport, worldToBase, type MapFrame, type MapPoint } from '../mapTransform';
 
 interface Props {
   map: MapVersionDetailDto;
@@ -94,7 +94,9 @@ const RobotInteractiveOverlay = memo(function RobotInteractiveOverlay({
         transform: [{ translateX: tx }, { translateY: ty }],
       };
     },
-    [pointX, pointY, halfLength, zoom, camX, camY, placement, tagWidth],
+    Platform.OS === 'web'
+      ? [pointX, pointY, halfLength, zoom, camX, camY, placement, tagWidth]
+      : undefined,
   );
 
   return (
@@ -209,6 +211,7 @@ export function RobotLayer({
 
   if (entries.length === 0) return null;
 
+  const svgViewport = createSvgViewport(frame, camera.sceneCamera);
   const noseH = Math.max(3, l * 0.24);
   const noseW = Math.max(2.6, w * 0.24);
   const strokeUnit = 1 / Math.sqrt(Math.max(1, camera.settledZoom));
@@ -226,9 +229,10 @@ export function RobotLayer({
         style={[StyleSheet.absoluteFill, { transformOrigin: '0px 0px' }, camera.sceneStyle]}
       >
         <Svg
-          width={frame.width}
-          height={frame.height}
-          style={StyleSheet.absoluteFill}
+          width={svgViewport.width}
+          height={svgViewport.height}
+          viewBox={svgViewport.viewBox}
+          style={{ position: 'absolute', left: svgViewport.left, top: svgViewport.top }}
           pointerEvents="none"
           accessibilityLabel="Live robots"
         >

@@ -149,16 +149,17 @@ export function AppHeader({
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
-  StyleSheet.create({
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) => {
+  const headerBg = isDark ? colors.background : colors.surface;
+  return StyleSheet.create({
     header: {
-      backgroundColor: colors.surface,
-      borderBottomWidth: 1,
+      backgroundColor: headerBg,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
       paddingHorizontal: 16,
       paddingBottom: 10,
       zIndex: 999,
-      ...shadows.sm,
+      ...(isDark ? null : shadows.sm),
     },
     row: {
       flexDirection: 'row',
@@ -206,7 +207,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 8,
       backgroundColor: colors.danger,
       borderWidth: 1.5,
-      borderColor: colors.surface,
+      borderColor: headerBg,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 3.5,
@@ -224,9 +225,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       marginLeft: 8,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? colors.darkAction : colors.surfaceMuted,
+      backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
-      borderColor: isDark ? colors.darkActionBorder : colors.border,
+      borderColor: isDark ? colors.borderStrong : colors.border,
     },
     avatarPressed: {
       opacity: 0.85,
@@ -238,3 +239,4 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       color: colors.textPrimary,
     },
   });
+};

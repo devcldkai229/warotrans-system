@@ -104,7 +104,7 @@ export function OutboundVoucherSelection({
     });
   };
 
-  const onAccentInk = isDark ? colors.textPrimary : colors.textInverse;
+  const onAccentInk = colors.darkActionText;
 
   return (
     <View style={styles.root}>

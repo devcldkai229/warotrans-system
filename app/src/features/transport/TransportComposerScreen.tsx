@@ -624,7 +624,7 @@ export function TransportComposerScreen() {
         ? 'Pick-up & Delivery'
         : 'Review Request';
   const stepIndex = step === 'containers' ? 0 : step === 'places' ? 1 : 2;
-  const onAccentInk = isDark ? colors.textPrimary : colors.textInverse;
+  const onAccentInk = colors.darkActionText;
   const WorkflowIcon = workflowKindIcon(kind);
   const workflowHeaderLabel = workflow
     ? formatWorkflowDisplayName(workflow.name, workflow.code)

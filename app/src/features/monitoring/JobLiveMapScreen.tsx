@@ -217,7 +217,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     ...shadows.float,
   },
   toastText: {
-    color: '#ffffff',
+    color: colors.darkActionText,
     fontSize: 12,
     fontWeight: '600',
     fontFamily: typography.fontSans,
