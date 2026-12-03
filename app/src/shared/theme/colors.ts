@@ -56,9 +56,9 @@ export const lightColors = {
   /* ---------------------------------------------------------------- */
   /* Warm Dark Gray action tokens (Tactile Hardware CTAs)             */
   /* ---------------------------------------------------------------- */
-  /** Warm Dark Gray for signature buttons — matte graphite / warm slate. */
-  darkAction: '#32353e',
-  darkActionPressed: '#23252c',
+  /** Deep near-black charcoal for signature buttons — crisp without harsh #000. */
+  darkAction: '#181a20',
+  darkActionPressed: '#0e1014',
   darkActionBorder: 'rgba(255, 255, 255, 0.18)',
 
   /* ---------------------------------------------------------------- */

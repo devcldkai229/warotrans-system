@@ -111,7 +111,7 @@ function LegacyOperationalMap({ map, fleet, selectedRobotId, onSelectRobot, bott
           {model.occupied.map(([x,y,w,h],i) => <Rect key={i} x={x} y={y} width={w} height={h} fill={colors.mapRack} stroke={colors.borderStrong} strokeWidth={0.35} />)}
           {model.shelves?.map(rack => {
             const a = pixel(rack.x-rack.sx/2, rack.y+rack.sy/2), b = pixel(rack.x+rack.sx/2, rack.y-rack.sy/2);
-            return <G key={rack.code}><Rect x={a.x} y={a.y} width={b.x-a.x} height={b.y-a.y} fill={colors.darkAction} stroke={colors.textSecondary} strokeWidth={1} />
+            return <G key={rack.code}><Rect x={a.x} y={a.y} width={b.x-a.x} height={b.y-a.y} fill={isDark ? colors.darkAction : colors.mapWall} stroke={colors.textSecondary} strokeWidth={1} />
               {Array.from({length: rack.levels}, (_,i) => <Rect key={i} x={a.x+1.5} y={a.y+1.5+i*(b.y-a.y)/rack.levels} width={b.x-a.x-3} height={(b.y-a.y)/rack.levels-3} rx={0.7} fill={colors.mapRack} />)}</G>;
           })}
         </G> : null}
