@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   ClipboardCheck,
@@ -21,6 +20,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
 import {
+  CurvedArrowRight,
   EmptyState,
   SegmentedControl,
   Text,
@@ -685,7 +685,7 @@ function ListEmpty({
           message="Claim an open handover or waiting job from All Jobs to begin."
           actionTitle={t('Browse All Jobs ({count})', { count: fleetAvailableCount })}
           actionVariant="secondary"
-          actionIcon={ArrowRight}
+          actionIcon={CurvedArrowRight}
           actionIconPosition="right"
           onAction={onShowFleet}
         />

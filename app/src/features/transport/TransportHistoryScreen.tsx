@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { translateText } from '../../shared/i18n';
 import { RawText as Text } from '../../shared/ui/Text';
+import { CurvedArrowRight } from '../../shared/ui';
 import {
   AlertTriangle,
   ArrowRight,
@@ -552,7 +553,7 @@ export function TransportHistoryScreen() {
                         accessibilityLabel={`View request ${order.requestCode}`}
                       >
                         <Text style={styles.actionBtnPrimaryText}>View Request</Text>
-                        <ArrowRight size={14} color="#ffffff" style={{ marginLeft: 8 }} />
+                        <CurvedArrowRight size={15} color="#ffffff" strokeWidth={1.9} style={{ marginLeft: 8 }} />
                       </Pressable>
                     ) : isCompleted ? (
                       <>

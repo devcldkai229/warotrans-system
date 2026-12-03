@@ -1,12 +1,12 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ArrowLeft } from 'lucide-react-native';
 import { colors, ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
 import { useTopInset } from '../theme/layout';
 import { useThemedStyles } from '../theme/ThemeContext';
+import { CurvedArrowLeft } from '../ui/icons/CurvedArrow';
 import { Text } from '../ui/Text';
 
 interface SubScreenHeaderProps {
@@ -39,7 +39,7 @@ export function SubScreenHeader({
           accessibilityRole="button"
           accessibilityLabel={translateText('Go back')}
         >
-          <ArrowLeft size={20} color={colors.textPrimary} />
+          <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.85} />
         </Pressable>
 
         <View style={styles.titleGroup}>

@@ -36,6 +36,7 @@ import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import {
   Button,
+  CurvedArrowRight,
   EmptyState,
   SegmentedControl,
   StatusPill,
@@ -1104,7 +1105,7 @@ export function TransportComposerScreen() {
                 </Text>
                 <Button
                   title="Next"
-                  icon={ArrowRight}
+                  icon={CurvedArrowRight}
                   iconPosition="right"
                   disabled={!selectedItems.length || !workflow}
                   onPress={goPlaces}
@@ -1735,7 +1736,7 @@ export function TransportComposerScreen() {
                 </Text>
                 <Button
                   title="Review"
-                  icon={ArrowRight}
+                  icon={CurvedArrowRight}
                   iconPosition="right"
                   disabled={!placesReady}
                   onPress={() => {

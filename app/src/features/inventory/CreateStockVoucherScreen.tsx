@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowRight } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { createStockVoucher, setContainerContents, type ListContainersResponse } from '../../shared/api/warehouseApi';
@@ -24,7 +23,7 @@ import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { StockVoucherType } from '../../shared/types/contracts';
-import { Button, EmptyState, SegmentedControl, Text } from '../../shared/ui';
+import { Button, CurvedArrowRight, EmptyState, SegmentedControl, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { canCreateVoucher, draftValidation, uncertainDraftWrite, voucherType } from './stockVoucherData';
 import { useVoucherWarehouse } from './useVoucherWarehouse';
@@ -400,7 +399,7 @@ export function CreateStockVoucherScreen() {
                 </Text>
                 <Button
                   title="Review"
-                  icon={ArrowRight}
+                  icon={CurvedArrowRight}
                   iconPosition="right"
                   disabled={!canOpenReview}
                   onPress={openReview}

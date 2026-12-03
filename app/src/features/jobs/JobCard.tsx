@@ -1,15 +1,14 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { ArrowRight, Bot, ChevronRight, Package, Route } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
 import { JobStatus } from '../../shared/types/contracts';
-import { Button, Card, ProgressMeter, StatusPill, Text } from '../../shared/ui';
-import type { ButtonVariant, MeterTone } from '../../shared/ui';
+import { Button, Card, CurvedArrowRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import type { ButtonIconComponent, ButtonVariant, MeterTone } from '../../shared/ui';
 import { AppJobItem, formatJobClockTime, JOB_STATUS_PRESENTATION } from './jobData';
 
 /**
@@ -34,7 +33,7 @@ interface JobAction {
   title: string;
   variant: ButtonVariant;
   /** `null` renders the button without an icon. */
-  icon?: LucideIcon;
+  icon?: ButtonIconComponent;
   iconPosition?: 'left' | 'right';
 }
 
@@ -100,7 +99,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
   const effectiveStatus = job.status;
   const status = JOB_STATUS_PRESENTATION[effectiveStatus];
   const action: JobAction = job.hasWaitingHandover
-    ? { title: 'View Handover', variant: 'primary', icon: ArrowRight, iconPosition: 'right' }
+    ? { title: 'View Handover', variant: 'primary', icon: CurvedArrowRight, iconPosition: 'right' }
     : ACTION_BY_STATUS[effectiveStatus];
   const primaryCode = job.containers?.[0]?.code ?? job.payloadSummary;
   const extraCount = (job.containers?.length ?? 0) > 1 ? job.containers!.length - 1 : 0;
@@ -264,7 +263,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
           variant="primary"
           size="md"
           fullWidth
-          icon={ArrowRight}
+          icon={CurvedArrowRight}
           iconPosition="right"
           accessibilityLabel={`Accept task ${job.id}`}
         />

@@ -16,9 +16,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Mask, Rect, Stop } from 'react-native-svg';
-import { ArrowRight, Camera, CameraOff, ImageIcon, Keyboard, X, Zap } from 'lucide-react-native';
+import { Camera, CameraOff, ImageIcon, Keyboard, X, Zap } from 'lucide-react-native';
 import { t, translateText } from '../../shared/i18n';
 import { classifyCode, createScanGuard, SCAN_KIND_LABEL, type ScanKind, type ScannedCode } from '../../shared/scan/scanCodes';
+import { CurvedArrowRight } from '../../shared/ui';
 import { RawText as Text } from '../../shared/ui/Text';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -575,10 +576,10 @@ export function BarcodeScannerHUD({
                     accessibilityRole="button"
                     accessibilityLabel={translateText('Use code')}
                   >
-                    <ArrowRight
+                    <CurvedArrowRight
                       size={18}
                       color={manualBarcode.trim() ? '#0f172a' : 'rgba(255, 255, 255, 0.38)'}
-                      strokeWidth={2.4}
+                      strokeWidth={2.0}
                     />
                   </Pressable>
                 </View>

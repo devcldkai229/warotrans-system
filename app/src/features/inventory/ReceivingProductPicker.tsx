@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Box, Check, Plus, Search, X } from 'lucide-react-native';
+import { Box, Check, Plus, Search, X } from 'lucide-react-native';
 import { useAuth } from '../auth/authContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
@@ -11,7 +11,7 @@ import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, EmptyState, Text, TextField } from '../../shared/ui';
+import { Button, CurvedArrowLeft, EmptyState, Text, TextField } from '../../shared/ui';
 import {
   buildCreateProductBody,
   lookupReceivingProduct,
@@ -171,7 +171,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
           <Pressable accessibilityRole="button" accessibilityLabel={t('Back to product catalog')} disabled={creating}
             onPress={() => { createController.current?.abort(); setMode('browse'); }}
             style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-            <ArrowLeft size={20} color={colors.textPrimary} />
+            <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.85} />
           </Pressable>
           <Text variant="headline">New Product</Text>
         </View>

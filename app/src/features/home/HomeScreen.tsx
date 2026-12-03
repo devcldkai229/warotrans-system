@@ -9,7 +9,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 import {
-  ArrowRight,
   BatteryMedium,
   ChevronDown,
   ChevronUp,
@@ -25,6 +24,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import {
   Button,
+  CurvedArrowRight,
   ProgressMeter,
   StatusPill,
   statusTone,
@@ -289,7 +289,7 @@ export function HomeScreen() {
                 title="View Jobs"
                 variant="secondary"
                 size="sm"
-                icon={ArrowRight}
+                icon={CurvedArrowRight}
                 iconPosition="right"
                 onPress={() => {
                   triggerHaptic('tap');
@@ -332,7 +332,7 @@ export function HomeScreen() {
               variant="primary"
               size="sm"
               onPress={handleStartHandover}
-              icon={ArrowRight}
+              icon={CurvedArrowRight}
               iconPosition="right"
               style={styles.compactStartBtn}
             />
@@ -423,7 +423,7 @@ export function HomeScreen() {
               variant="primary"
               size="md"
               onPress={handleStartHandover}
-              icon={ArrowRight}
+              icon={CurvedArrowRight}
               iconPosition="right"
               style={styles.actionBtn}
             />

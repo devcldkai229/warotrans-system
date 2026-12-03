@@ -1,4 +1,3 @@
-import { ChevronLeft } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { ThemeColors } from '../theme/colors';
@@ -7,6 +6,7 @@ import { useTopInset } from '../theme/layout';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
 import { useThemedStyles } from '../theme/ThemeContext';
+import { CurvedArrowLeft } from './icons/CurvedArrow';
 import { Text } from './Text';
 
 /**
@@ -81,7 +81,7 @@ export function ScreenHeader({
             hitSlop={6}
             style={({ pressed }) => [styles.backBtn, pressed && styles.backBtnPressed]}
           >
-            <ChevronLeft size={24} color={colors.textPrimary} strokeWidth={2.2} />
+            <CurvedArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
           </Pressable>
         ) : null}
 

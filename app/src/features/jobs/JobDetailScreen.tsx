@@ -11,8 +11,6 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
   Lock,
   Maximize2,
   MoreVertical,
@@ -28,7 +26,7 @@ import { typography } from '../../shared/theme/typography';
 import { dockReservedSpace, useTopInset } from '../../shared/theme/layout';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { Button, Card, EmptyState, ReasonSheet, StatusPill, Text } from '../../shared/ui';
+import { Button, Card, CurvedArrowLeft, CurvedArrowRight, EmptyState, ReasonSheet, StatusPill, Text } from '../../shared/ui';
 import { JobContainersCard, JobOverviewCard, JobStepsAccordion, ReportProblemCard } from './JobDetailParts';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useQuery } from '@tanstack/react-query';
@@ -460,7 +458,7 @@ export function JobDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Back to jobs"
         >
-          <ArrowLeft size={20} color={colors.textPrimary} />
+          <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.85} />
         </Pressable>
 
         <View style={styles.headerTitleCol}>
@@ -990,7 +988,7 @@ export function JobDetailScreen() {
                   title="Verify Handover"
                   variant="primary"
                   size="md"
-                  icon={ArrowRight}
+                  icon={CurvedArrowRight}
                   iconPosition="right"
                   onPress={() => handleOpenVerify(targetContainer)}
                   accessibilityLabel="Verify handover payload"
