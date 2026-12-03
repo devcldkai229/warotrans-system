@@ -688,6 +688,6 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       height: StyleSheet.hairlineWidth,
       marginLeft: 50,
       marginRight: 12,
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: colors.rowSeparator,
     },
   });

@@ -1358,7 +1358,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     manifestRowDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
     },
     manifestLeft: {
       flex: 1,

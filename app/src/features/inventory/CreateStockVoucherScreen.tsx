@@ -442,7 +442,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   insetDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
+    backgroundColor: colors.rowSeparator,
     marginLeft: 16,
   },
   reviewRow: {

@@ -570,7 +570,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows) => StyleSheet
     gap: 12,
     paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: colors.rowSeparator,
   },
   metaRowLast: { borderBottomWidth: 0, paddingBottom: 2 },
   metaValue: { flexShrink: 1, textAlign: 'right' },

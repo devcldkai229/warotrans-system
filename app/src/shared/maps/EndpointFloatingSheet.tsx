@@ -712,7 +712,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     insetDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
     },
     ctaRow: {
       flexDirection: 'row',

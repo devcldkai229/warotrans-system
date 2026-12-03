@@ -335,7 +335,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   catalogRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 11, backgroundColor: colors.surface, borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.border },
   catalogRowFirst: { borderTopWidth: 1, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, borderCurve: 'continuous' },
   catalogRowLast: { borderBottomWidth: 1, borderBottomLeftRadius: radii.lg, borderBottomRightRadius: radii.lg, borderCurve: 'continuous' },
-  catalogRowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  catalogRowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.rowSeparator },
   catalogSelected: { backgroundColor: colors.primaryLight },
   catalogPressed: { backgroundColor: colors.surfaceSubtle },
   rowIcon: { width: 36, height: 36, borderRadius: radii.sm, borderCurve: 'continuous', backgroundColor: colors.surfaceSubtle, alignItems: 'center', justifyContent: 'center' },

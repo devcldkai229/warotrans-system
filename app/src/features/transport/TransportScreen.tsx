@@ -564,7 +564,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     rowDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 48,
     },
     recentSectionHeader: {

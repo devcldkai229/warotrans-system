@@ -197,7 +197,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     rowDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 48,
     },
     rowTextCol: {

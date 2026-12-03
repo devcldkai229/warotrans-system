@@ -2567,7 +2567,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       minHeight: 40,
       paddingHorizontal: 16,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
       backgroundColor: colors.surfaceSubtle,
     },
     groupUtilityBtn: {
@@ -2588,14 +2588,14 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     containerFullDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
     },
     containerDividerWrap: {
       backgroundColor: colors.surface,
     },
     containerDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 46,
     },
     check: {
@@ -2690,17 +2690,17 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     bulkDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 44,
     },
     insetRowDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 16,
     },
     selectRowDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 48,
     },
     tripRow: {
@@ -2753,7 +2753,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     inlineNodeDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 12,
     },
     inlineRole: {
@@ -2869,7 +2869,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     placeOptionBorder: {
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
     },
     placeOptionSelected: {
       backgroundColor: colors.surfaceSubtle,

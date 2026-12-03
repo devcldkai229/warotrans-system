@@ -678,7 +678,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   insetDivider: {
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 12,
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.07)',
+    backgroundColor: colors.rowSeparator,
   },
   detailLabel: {
     width: 62,

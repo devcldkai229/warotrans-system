@@ -606,11 +606,11 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     gridCellRowDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
     },
     gridCellRightCol: {
       borderLeftWidth: StyleSheet.hairlineWidth,
-      borderLeftColor: colors.border,
+      borderLeftColor: colors.rowSeparator,
     },
     miniTileBox: {
       width: 28,
@@ -667,7 +667,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     divider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 14,
     },
   });

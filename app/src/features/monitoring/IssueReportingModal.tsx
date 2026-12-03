@@ -447,7 +447,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   catRowBorder: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: colors.rowSeparator,
   },
   catRowSelected: {
     backgroundColor: colors.primaryLight,

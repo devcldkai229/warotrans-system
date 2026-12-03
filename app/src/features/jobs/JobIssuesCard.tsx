@@ -303,7 +303,7 @@ const createStyles = (colors: ThemeColors) =>
       paddingTop: 12,
       marginTop: 12,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
     },
     rowBetween: {
       flexDirection: 'row',

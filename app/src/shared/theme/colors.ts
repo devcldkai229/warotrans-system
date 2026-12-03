@@ -29,6 +29,8 @@ export const lightColors = {
   /* ---------------------------------------------------------------- */
   /** Default 1px hairline. Translucent so it works on any surface. */
   border: 'rgba(33, 34, 38, 0.08)',
+  /** Hairlines between adjacent rows in a grouped list. */
+  rowSeparator: 'rgba(33, 34, 38, 0.12)',
   /** Hairline that must read as a boundary on top of `background`. */
   borderStrong: '#c4c8d0',
 
@@ -140,6 +142,7 @@ export const darkColors: ThemeColors = {
   /* Borders                                                           */
   /* ---------------------------------------------------------------- */
   border: 'rgba(255, 255, 255, 0.07)',
+  rowSeparator: 'rgba(255, 255, 255, 0.12)',
   borderStrong: 'rgba(255, 255, 255, 0.14)',
 
   /* ---------------------------------------------------------------- */

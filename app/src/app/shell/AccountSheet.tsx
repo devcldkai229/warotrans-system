@@ -339,7 +339,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     hairline: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(60, 60, 67, 0.12)',
+      backgroundColor: colors.rowSeparator,
     },
     profileRow: {
       flexDirection: 'row',

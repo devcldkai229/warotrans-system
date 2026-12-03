@@ -129,7 +129,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   divider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 12,
-    backgroundColor: colors.border,
+    backgroundColor: colors.rowSeparator,
   },
   emptyWrap: { paddingHorizontal: 14, paddingVertical: 12 },
   code: { fontFamily: typography.fontMono },

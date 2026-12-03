@@ -389,7 +389,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     sourceRowBorder: {
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
     },
     sourceRowPressed: {
       backgroundColor: colors.surfaceSubtle,

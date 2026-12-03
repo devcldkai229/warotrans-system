@@ -2015,7 +2015,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     insetDivider: {
       height: 1,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 56,
     },
 
@@ -2045,7 +2045,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     zoneDivider: {
       height: 1,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 32,
     },
     noticeBox: {

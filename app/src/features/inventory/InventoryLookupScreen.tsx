@@ -984,7 +984,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
   },
   insetRowDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
+    backgroundColor: colors.rowSeparator,
     marginLeft: 16,
   },
   containerRow: {
@@ -1061,7 +1061,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
+    borderBottomColor: colors.rowSeparator,
   },
   productHeaderText: { flex: 1, minWidth: 0, gap: 2 },
   stockCountBadge: {
@@ -1075,7 +1075,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
   },
   skuDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
+    backgroundColor: colors.rowSeparator,
     marginLeft: 16,
   },
   startpointRow: {

@@ -396,7 +396,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     minHeight: 40,
     paddingHorizontal: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: colors.rowSeparator,
     backgroundColor: colors.surfaceSubtle,
   },
   groupUtilityBtn: {
@@ -409,12 +409,12 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     paddingTop: 10,
     paddingBottom: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    borderTopColor: colors.rowSeparator,
   },
   containerDividerWrap: { backgroundColor: colors.surface },
   containerDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
+    backgroundColor: colors.rowSeparator,
     marginLeft: 46,
   },
   containerRow: {

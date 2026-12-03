@@ -687,7 +687,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   auditRowBorder: {
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    borderBottomColor: colors.rowSeparator,
   },
   auditRowTop: {
     flexDirection: 'row',

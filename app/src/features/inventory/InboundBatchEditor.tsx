@@ -108,7 +108,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   pressed: { opacity: 0.88, transform: [{ scale: 0.985 }] },
   productIcon: { width: 36, height: 36, backgroundColor: colors.surfaceMuted, borderRadius: radii.sm, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
   productIconActive: { backgroundColor: colors.primaryLight },
-  groupDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  groupDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.rowSeparator },
   action: { minWidth: 44, minHeight: 44, borderRadius: radii.sm, borderCurve: 'continuous', justifyContent: 'center', alignItems: 'center' },
   actionPressed: { backgroundColor: colors.dangerBg, transform: [{ scale: 0.95 }] },
   fields: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },

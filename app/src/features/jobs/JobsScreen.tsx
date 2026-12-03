@@ -767,7 +767,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     overflow: 'hidden',
   },
   areaOption: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 14 },
-  areaOptionBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  areaOptionBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.rowSeparator },
   areaOptionActive: { backgroundColor: colors.primaryLight },
   zoneChip: {
     flexDirection: 'row',
