@@ -185,15 +185,17 @@ export const BaseMapLayer = memo(function BaseMapLayer({
             />
           ))}
         </G>
-        <Rect
-          x={frame.left}
-          y={frame.top}
-          width={frame.mapWidth}
-          height={frame.mapHeight}
-          fill="none"
-          stroke={isDark ? 'rgba(255, 255, 255, 0.12)' : colors.borderStrong}
-          strokeWidth={(isDark ? 1 : 1.2) / safeZoom}
-        />
+        {!isDark ? (
+          <Rect
+            x={frame.left}
+            y={frame.top}
+            width={frame.mapWidth}
+            height={frame.mapHeight}
+            fill="none"
+            stroke={colors.borderStrong}
+            strokeWidth={1.2 / safeZoom}
+          />
+        ) : null}
       </Svg>
     </View>
   );
@@ -201,6 +203,6 @@ export const BaseMapLayer = memo(function BaseMapLayer({
 
 const styles = StyleSheet.create({
   darkRasterFilter: {
-    filter: 'invert(0.90) contrast(0.82) brightness(0.62)',
+    filter: 'invert(0.90) contrast(0.84) brightness(0.64)',
   },
 });

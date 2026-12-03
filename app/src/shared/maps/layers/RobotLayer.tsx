@@ -217,10 +217,10 @@ export function RobotLayer({
   const strokeUnit = 1 / Math.sqrt(Math.max(1, camera.settledZoom));
   const hitSize = Math.min(96, Math.max(48, Math.round(l * camera.settledZoom)));
 
-  const chassisFill = isDark ? '#ffffff' : '#1e293b';
-  const chassisStroke = isDark ? '#0b0f17' : '#ffffff';
-  const deckFill = isDark ? '#dbe2ec' : '#334155';
-  const deckStroke = isDark ? '#94a3b8' : '#475569';
+  const chassisFill = isDark ? '#edf1f7' : '#1e293b';
+  const chassisStroke = isDark ? '#090b10' : '#ffffff';
+  const deckFill = isDark ? '#cfd8e5' : '#334155';
+  const deckStroke = isDark ? '#8a96a8' : '#475569';
 
   return (
     <>
@@ -239,9 +239,9 @@ export function RobotLayer({
           {entries.map(({ robot, point, tone, isSelected, isError, state, heading }) => (
             <G key={`chassis-${robot.id}`} transform={`translate(${point.x} ${point.y})`}>
               <Circle
-                r={l * (isSelected ? 0.68 : 0.58)}
+                r={l * (isSelected ? 0.68 : 0.56)}
                 fill={isError ? ROBOT_COLOR.ERROR : tone}
-                opacity={isSelected ? (isDark ? 0.28 : 0.2) : isDark ? 0.18 : 0.12}
+                opacity={isSelected ? (isDark ? 0.24 : 0.2) : isDark ? 0.13 : 0.12}
               />
               {isSelected ? (
                 <Circle
@@ -360,7 +360,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     tagDefault: {
       backgroundColor: colors.mapLabelBg,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : colors.mapHudBorder,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : colors.mapHudBorder,
     },
     tagSelected: {
       backgroundColor: isDark ? '#F3F4F6' : '#18191B',

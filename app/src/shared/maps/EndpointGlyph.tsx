@@ -103,9 +103,15 @@ export const EndpointTile = memo(function EndpointTile({
   const tileBorderColor = hasAccentBorder
     ? accentColor
     : isDark
-    ? 'rgba(226, 232, 240, 0.54)'
+    ? 'rgba(148, 163, 184, 0.34)'
     : 'rgba(31, 41, 55, 0.26)';
-  const tileBackground = selected ? accentColor : isDark ? '#242830' : '#ffffff';
+  const tileBackground = selected ? accentColor : isDark ? '#171a21' : '#ffffff';
+  const arrowOpacity = isDark ? (hasAccentBorder ? 0.80 : 0.56) : 0.78;
+  const iconColor = selected
+    ? '#ffffff'
+    : isDark && !hasAccentBorder && visualKind !== 'WAIT'
+    ? '#c4cddb'
+    : baseColor;
 
   return (
     <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
@@ -119,7 +125,7 @@ export const EndpointTile = memo(function EndpointTile({
         }}
       >
         <Svg width={32} height={32} viewBox="-16 -16 32 32">
-          <Path d={arrowPath} fill={accentColor} opacity={0.78} />
+          <Path d={arrowPath} fill={accentColor} opacity={arrowOpacity} />
         </Svg>
       </View>
 
@@ -191,7 +197,7 @@ export const EndpointTile = memo(function EndpointTile({
             name={name}
             size={10.5}
             isDark={isDark}
-            color={selected ? '#ffffff' : baseColor}
+            color={iconColor}
           />
         </View>
       )}

@@ -1806,14 +1806,14 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     areaWatermarkBelow: {
       position: 'absolute',
-      top: 45,
+      top: 49,
       left: 0,
       right: 0,
       alignItems: 'center',
     },
     areaWatermarkAbove: {
       position: 'absolute',
-      bottom: 45,
+      bottom: 49,
       left: 0,
       right: 0,
       alignItems: 'center',

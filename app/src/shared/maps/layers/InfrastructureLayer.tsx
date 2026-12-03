@@ -100,8 +100,8 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
             x2={0}
             y2={6 * hair}
             stroke={keepOutStroke}
-            strokeOpacity={isDark ? 0.65 : 0.5}
-            strokeWidth={1.6 * hair}
+            strokeOpacity={isDark ? 0.82 : 0.5}
+            strokeWidth={1.65 * hair}
           />
         </Pattern>
       </Defs>
@@ -122,17 +122,19 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                 const baseOpacity = zoneFillOpacity(zone.zoneType, isDark);
                 const fillOpacity = isSelected ? Math.min(0.36, baseOpacity + 0.14) : baseOpacity;
 
+                const fillColor = isDark ? strokeColor : color;
+
                 return (
                   <G key={zone.id}>
                     <Path
                       d={d}
                       fillRule="evenodd"
-                      fill={color}
+                      fill={fillColor}
                       fillOpacity={fillOpacity}
                       stroke={strokeColor}
-                      strokeOpacity={isSelected ? 0.96 : isDark ? 0.72 : 0.60}
-                      strokeWidth={(isSelected ? 2 : isDark ? 1.05 : 1.1) * hair}
-                      strokeDasharray={isKeepOut || isSelected ? undefined : `${4 * hair} ${3 * hair}`}
+                      strokeOpacity={isSelected ? 1 : isDark ? 0.90 : 0.60}
+                      strokeWidth={(isSelected ? 2.2 : isDark ? 1.35 : 1.1) * hair}
+                      strokeDasharray={isKeepOut || isSelected ? undefined : `${4.5 * hair} ${3 * hair}`}
                       strokeLinejoin="round"
                     />
                     {isKeepOut ? <Path d={d} fillRule="evenodd" fill={`url(#${hatch})`} /> : null}
@@ -186,8 +188,8 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         points={toPoints(side)}
                         fill="none"
                         stroke={edgeColor}
-                        strokeOpacity={isDark ? 0.44 : 0.34}
-                        strokeWidth={0.85 * hair}
+                        strokeOpacity={isDark ? 0.68 : 0.34}
+                        strokeWidth={1.05 * hair}
                       />
                     ))}
                     {glyphs.divider ? (
@@ -195,8 +197,8 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         points={toPoints(glyphs.divider)}
                         fill="none"
                         stroke={edgeColor}
-                        strokeOpacity={isDark ? 0.42 : 0.42}
-                        strokeWidth={0.85 * hair}
+                        strokeOpacity={isDark ? 0.58 : 0.42}
+                        strokeWidth={0.95 * hair}
                         strokeDasharray={`${4 * hair} ${3.5 * hair}`}
                       />
                     ) : (
@@ -204,8 +206,8 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         points={toPoints(stage)}
                         fill="none"
                         stroke={edgeColor}
-                        strokeOpacity={isDark ? 0.18 : 0.16}
-                        strokeWidth={0.8 * hair}
+                        strokeOpacity={isDark ? 0.24 : 0.16}
+                        strokeWidth={0.85 * hair}
                       />
                     )}
                     {glyphs.chevrons.map((c, index) => (
@@ -213,7 +215,7 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         key={index}
                         d={LANE_ARROW_PATH}
                         fill={arrowColor}
-                        fillOpacity={isDark ? 0.72 : 0.72}
+                        fillOpacity={isDark ? 0.92 : 0.72}
                         transform={`translate(${c.x} ${c.y}) rotate(${c.angle}) scale(${arrowScale})`}
                       />
                     ))}

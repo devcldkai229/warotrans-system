@@ -48,19 +48,19 @@ export const JOB_HIGHLIGHT_COLOR = {
 } as const;
 
 export function laneBandColor(isDark: boolean): string {
-  return isDark ? '#1976b8' : LANE_BLUE;
+  return isDark ? '#2082e8' : LANE_BLUE;
 }
 
 export function laneEdgeColor(isDark: boolean): string {
-  return isDark ? '#38a9e8' : LANE_BLUE;
+  return isDark ? '#56b8ff' : LANE_BLUE;
 }
 
 export function laneArrowColor(isDark: boolean): string {
-  return isDark ? '#b8d8ec' : '#1d4ed8';
+  return isDark ? '#e0f2fe' : '#1d4ed8';
 }
 
 export function laneBandOpacity(isDark: boolean): number {
-  return isDark ? 0.18 : 0.13;
+  return isDark ? 0.24 : 0.13;
 }
 
 export function trailColor(isDark: boolean): string {
@@ -74,17 +74,17 @@ export function jobRouteColor(isDark: boolean): string {
 export function zoneFillOpacity(type: string, isDark: boolean): number {
   switch (type) {
     case 'KEEP_OUT':
-      return isDark ? 0.18 : 0.16;
+      return isDark ? 0.22 : 0.16;
     case 'SPEED':
-      return isDark ? 0.17 : 0.12;
+      return isDark ? 0.18 : 0.12;
     case 'SINGLE_OCCUPANCY':
-      return isDark ? 0.14 : 0.14;
+      return isDark ? 0.18 : 0.14;
     case 'NO_STOP':
-      return isDark ? 0.13 : 0.12;
+      return isDark ? 0.17 : 0.12;
     case 'JUNCTION':
-      return isDark ? 0.12 : 0.11;
+      return isDark ? 0.15 : 0.11;
     default:
-      return isDark ? 0.13 : 0.12;
+      return isDark ? 0.17 : 0.12;
   }
 }
 
@@ -92,15 +92,15 @@ export function zoneStrokeColor(type: string, isDark: boolean): string {
   if (!isDark) return zoneColorOf(type);
   switch (type) {
     case 'KEEP_OUT':
-      return '#e06c75';
+      return '#ff5c54';
     case 'SPEED':
-      return '#d8c84a';
+      return '#fbbf24';
     case 'NO_STOP':
-      return '#68b8d6';
+      return '#22d3ee';
     case 'SINGLE_OCCUPANCY':
-      return '#9b8ce8';
+      return '#c084fc';
     case 'JUNCTION':
-      return '#c4cad4';
+      return '#a5b4fc';
     default:
       return zoneColorOf(type);
   }

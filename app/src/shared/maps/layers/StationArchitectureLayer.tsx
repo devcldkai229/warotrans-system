@@ -41,9 +41,9 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
 
   const svgViewport = createSvgViewport(frame, sceneCamera);
   const strokeUnit = 1 / Math.sqrt(Math.max(1, zoom));
-  const rackColor = isDark ? '#b2bac6' : '#475569';
-  const rackFill = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(30, 41, 59, 0.055)';
-  const openingColor = isDark ? '#e2e8f0' : '#1e293b';
+  const rackColor = isDark ? '#8894a6' : '#475569';
+  const rackFill = isDark ? 'rgba(148, 163, 184, 0.10)' : 'rgba(30, 41, 59, 0.055)';
+  const openingColor = isDark ? '#cbd5e1' : '#1e293b';
 
   return (
     <Svg
@@ -59,6 +59,8 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
         const hl = bay.length / 2;
         const arm = 0.24 * Math.min(bay.width, bay.length);
         const color = visualKindColor(bay.kind, bay.endpointType, isDark);
+        const isSemanticBay =
+          bay.kind === 'INBOUND' || bay.kind === 'OUTBOUND' || bay.kind === 'CHARGER';
         const bracketsPath = [
           `M${-hw + arm} ${-hl} L${-hw} ${-hl} L${-hw} ${-hl + arm}`,
           `M${hw - arm} ${-hl} L${hw} ${-hl} L${hw} ${-hl + arm}`,
@@ -75,13 +77,13 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
               height={bay.length}
               rx={2 * strokeUnit}
               fill={color}
-              fillOpacity={isDark ? 0.045 : 0.03}
+              fillOpacity={isDark ? (isSemanticBay ? 0.05 : 0.03) : 0.03}
             />
             <Path
               d={bracketsPath}
               fill="none"
               stroke={color}
-              strokeOpacity={isDark ? 0.68 : 0.38}
+              strokeOpacity={isDark ? (isSemanticBay ? 0.78 : 0.52) : 0.38}
               strokeWidth={1.1 * strokeUnit}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -92,7 +94,7 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
               x2={hw - arm * 0.65}
               y2={-hl}
               stroke={color}
-              strokeOpacity={isDark ? 0.82 : 0.52}
+              strokeOpacity={isDark ? (isSemanticBay ? 0.92 : 0.68) : 0.52}
               strokeWidth={1.3 * strokeUnit}
               strokeLinecap="round"
             />
@@ -137,7 +139,7 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
                 x2={bay.connector.x2}
                 y2={bay.connector.y2}
                 stroke={rackColor}
-                strokeOpacity={isDark ? 0.46 : 0.36}
+                strokeOpacity={isDark ? 0.34 : 0.36}
                 strokeWidth={strokeUnit}
                 strokeDasharray={`${2.4 * strokeUnit} ${2 * strokeUnit}`}
               />
@@ -150,8 +152,8 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
               rx={2 * strokeUnit}
               fill={rackFill}
               stroke={rackColor}
-              strokeOpacity={isDark ? 0.72 : 0.62}
-              strokeWidth={1.15 * strokeUnit}
+              strokeOpacity={isDark ? 0.58 : 0.62}
+              strokeWidth={1.1 * strokeUnit}
             />
             <Line
               x1={shelfBar.x1}
@@ -159,7 +161,7 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
               x2={shelfBar.x2}
               y2={shelfBar.y2}
               stroke={rackColor}
-              strokeOpacity={isDark ? 0.34 : 0.28}
+              strokeOpacity={isDark ? 0.26 : 0.28}
               strokeWidth={0.85 * strokeUnit}
             />
             {dividers.map((div, idx) => (
@@ -170,7 +172,7 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
                 x2={div.x2}
                 y2={div.y2}
                 stroke={rackColor}
-                strokeOpacity={isDark ? 0.52 : 0.44}
+                strokeOpacity={isDark ? 0.38 : 0.44}
                 strokeWidth={0.9 * strokeUnit}
               />
             ))}
@@ -180,8 +182,8 @@ export const StationArchitectureLayer = memo(function StationArchitectureLayer({
               x2={bay.opening.x2}
               y2={bay.opening.y2}
               stroke={openingColor}
-              strokeOpacity={isDark ? 0.86 : 0.72}
-              strokeWidth={1.4 * strokeUnit}
+              strokeOpacity={isDark ? 0.62 : 0.72}
+              strokeWidth={1.35 * strokeUnit}
               strokeLinecap="round"
             />
           </G>
