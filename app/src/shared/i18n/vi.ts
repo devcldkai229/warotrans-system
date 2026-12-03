@@ -2022,6 +2022,7 @@ export const vi: Record<string, string> = {
   "Barcode on the product or its box": "Mã vạch trên sản phẩm hoặc thùng",
   "From Catalog": "Chọn từ danh mục",
   "Supplier package (optional)": "Mã kiện nhà cung cấp (tùy chọn)",
+  "Supplier package": "Mã kiện nhà cung cấp",
   "Package barcode": "Mã kiện",
   "How many containers": "Số lượng container",
   "Each container gets its own code, for example C181126001.": "Mỗi container có mã riêng, ví dụ C181126001.",
