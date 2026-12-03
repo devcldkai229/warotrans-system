@@ -265,7 +265,7 @@ export function TransportScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={shortcut.accessibilityLabel}
                     >
-                      <Icon size={20} color={colors.textSecondary} strokeWidth={1.9} />
+                      <Icon size={20} color={colors.foregroundStrong} strokeWidth={1.9} />
                       <Text
                         variant="bodyMedium"
                         color={colors.textPrimary}
@@ -274,7 +274,7 @@ export function TransportScreen() {
                       >
                         {shortcut.label}
                       </Text>
-                      <CurvedChevronRight size={16} color={colors.textMuted} />
+                      <CurvedChevronRight size={16} color={colors.foregroundStrong} />
                     </Pressable>
                   </React.Fragment>
                 );
@@ -429,7 +429,7 @@ export function TransportScreen() {
                           </View>
                           <CurvedChevronRight
                             size={15}
-                            color={colors.textMuted}
+                            color={colors.foregroundStrong}
                             style={styles.insetIcon}
                           />
                         </View>

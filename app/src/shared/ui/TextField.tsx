@@ -9,7 +9,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { colors, ThemeColors } from '../theme/colors';
+import type { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
 import { useThemedStyles } from '../theme/ThemeContext';
@@ -60,7 +60,7 @@ export function TextField({
   ...props
 }: TextFieldProps) {
   const [isFocused, setIsFocused] = useState(false);
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   /**
    * `showClearButton` is a request, not a command: clearing a read-only field
    * would leave the operator staring at a value they cannot edit or remove, so
@@ -127,7 +127,7 @@ export function TextField({
             hitSlop={8}
             style={({ pressed }) => [styles.clearBtn, pressed && styles.clearBtnPressed]}
           >
-            <X size={16} color={colors.textMuted} strokeWidth={2.2} />
+            <X size={16} color={colors.foregroundStrong} strokeWidth={2.2} />
           </Pressable>
         ) : rightIcon ? (
           <View style={styles.adornment}>{rightIcon}</View>

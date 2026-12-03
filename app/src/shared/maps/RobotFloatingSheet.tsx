@@ -200,7 +200,7 @@ export function RobotFloatingSheet({
             accessibilityLabel={t('Close robot details')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
-            <X size={16} color={colors.textSecondary} />
+            <X size={16} color={colors.foregroundStrong} />
           </Pressable>
         </View>
       </View>

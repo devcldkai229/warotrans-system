@@ -428,11 +428,11 @@ export function JobsScreen() {
             accessibilityLabel={`Area filter: ${area?.name ?? 'All areas'}. Tap to change.`}
             style={({ pressed }) => [styles.areaSelect, area && styles.areaSelectActive, pressed && { opacity: 0.85 }]}
           >
-            <MapPin size={15} color={area ? colors.primaryText : colors.textSecondary} />
+            <MapPin size={15} color={area ? colors.primaryText : colors.foregroundStrong} />
             <Text variant="label" numberOfLines={1} style={{ flex: 1 }} color={area ? colors.primaryText : colors.textPrimary}>
               {area?.name ?? 'All areas'}
             </Text>
-            <ChevronDown size={16} color={colors.textMuted} />
+            <ChevronDown size={16} color={colors.foregroundStrong} />
           </Pressable>
         ) : null}
       </View>

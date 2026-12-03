@@ -353,7 +353,7 @@ export function TransportHistoryScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Clear search"
                 >
-                  <X size={16} color={colors.textMuted} />
+                  <X size={16} color={colors.foregroundStrong} />
                 </Pressable>
               ) : null}
             </View>
@@ -372,7 +372,7 @@ export function TransportHistoryScreen() {
             >
               <SlidersHorizontal
                 size={16}
-                color={categoryFilter !== 'ALL' || showCategoryChips ? colors.textPrimary : colors.textMuted}
+                color={colors.foregroundStrong}
               />
               {categoryFilter !== 'ALL' && <View style={styles.filterDotBadge} />}
             </Pressable>

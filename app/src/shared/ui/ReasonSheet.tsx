@@ -68,7 +68,7 @@ export function ReasonSheet({
             accessibilityLabel="Close"
             style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
           >
-            <X size={18} color={colors.textSecondary} />
+            <X size={18} color={colors.foregroundStrong} />
           </Pressable>
         </View>
 

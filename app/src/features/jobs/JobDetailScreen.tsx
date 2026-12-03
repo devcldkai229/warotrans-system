@@ -486,7 +486,7 @@ export function JobDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="More options"
         >
-          <MoreVertical size={18} color={colors.textSecondary} />
+          <MoreVertical size={18} color={colors.foregroundStrong} />
         </Pressable>
       </View>
 
@@ -749,7 +749,7 @@ export function JobDetailScreen() {
             </View>
 
             <View style={styles.focusBody}>
-              <Text variant="caption" color={colors.textSecondary} style={styles.focusLabel}>
+              <Text variant="caption" color="foregroundStrong" style={styles.focusLabel}>
                 {inspectionStep ? t('Container to Inspect')
                   : job.activeStepOperation === 'PICKUP_CONFIRM' || primaryTarget.action === 'PICKUP'
                   ? 'Container to Load (Pickup)' : 'Container to Unload (Dropoff)'}
@@ -807,8 +807,8 @@ export function JobDetailScreen() {
                           </Text>
                         </View>
                         <View style={styles.keepTag}>
-                          <Lock size={10} color={colors.textMuted} style={{ marginRight: 3 }} />
-                          <Text variant="caption" color={colors.textMuted} style={{ fontWeight: '600' }}>
+                          <Lock size={10} color={colors.foregroundStrong} style={{ marginRight: 3 }} />
+                          <Text variant="caption" color="foregroundStrong" style={{ fontWeight: '600' }}>
                             Keep
                           </Text>
                         </View>
@@ -1241,7 +1241,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   focusLabel: {
     fontSize: 12,
     fontWeight: '500',
-    color: colors.textSecondary,
   },
   focusBarcode: {
     fontWeight: '800',

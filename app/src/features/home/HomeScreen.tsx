@@ -367,7 +367,7 @@ export function HomeScreen() {
                   accessibilityLabel="Collapse card"
                   style={({ pressed }) => [styles.collapseBtn, pressed && styles.pressed]}
                 >
-                  <ChevronDown size={16} color={colors.textSecondary} />
+                  <ChevronDown size={16} color={colors.foregroundStrong} />
                 </Pressable>
               </View>
             </View>

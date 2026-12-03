@@ -36,6 +36,8 @@ export const lightColors = {
   /* Text                                                             */
   /* ---------------------------------------------------------------- */
   textPrimary: '#121317',
+  /** Black or white for controls and labels that need maximum contrast. */
+  foregroundStrong: '#000000',
   textSecondary: '#45474d',
   /** Notes and placeholders only — never for content an operator must read. */
   textMuted: '#6a6a71',
@@ -144,6 +146,7 @@ export const darkColors: ThemeColors = {
   /* Text                                                             */
   /* ---------------------------------------------------------------- */
   textPrimary: '#f3f5f8',
+  foregroundStrong: '#ffffff',
   textSecondary: '#9ca3af',
   textMuted: '#6b7280',
   textInverse: '#0b0c0f',

@@ -177,7 +177,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={t('Close product catalog')} onPress={onClose}
           style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-          <View style={styles.closeCircle}><X size={16} strokeWidth={2.2} color={colors.textSecondary} /></View>
+          <View style={styles.closeCircle}><X size={16} strokeWidth={2.2} color={colors.foregroundStrong} /></View>
         </Pressable>
       </View>
       <ScrollView style={styles.catalogList} contentContainerStyle={styles.createContent} keyboardShouldPersistTaps="handled">
@@ -237,7 +237,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
             </Pressable>
           )}
           <Pressable accessibilityRole="button" accessibilityLabel={t('Close product catalog')} onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-            <View style={styles.closeCircle}><X size={16} strokeWidth={2.2} color={colors.textSecondary} /></View>
+            <View style={styles.closeCircle}><X size={16} strokeWidth={2.2} color={colors.foregroundStrong} /></View>
           </Pressable>
         </View>
       </View>

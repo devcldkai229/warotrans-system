@@ -155,7 +155,7 @@ const handlePress = (action: SafetyAction) => {
               accessibilityLabel="Close safety actions"
               style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
             >
-              <X size={18} color={colors.textSecondary} />
+              <X size={18} color={colors.foregroundStrong} />
             </Pressable>
           </View>
 

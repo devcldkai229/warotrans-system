@@ -1217,7 +1217,7 @@ function MapCanvas({
             hitSlop={10}
             style={({ pressed }) => [styles.inspectClose, pressed && styles.btnPressed]}
           >
-            <X size={15} color={colors.textSecondary} />
+            <X size={15} color={colors.foregroundStrong} />
           </Pressable>
         </View>
       ) : null}
@@ -1326,7 +1326,7 @@ function MapCanvas({
               accessibilityLabel="Close sheet"
               style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
             >
-              <X size={18} color={colors.textSecondary} />
+              <X size={18} color={colors.foregroundStrong} />
             </Pressable>
           </View>
 

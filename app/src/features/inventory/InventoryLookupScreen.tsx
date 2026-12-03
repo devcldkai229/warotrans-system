@@ -335,7 +335,7 @@ export function InventoryLookupScreen() {
               accessibilityRole="button"
               accessibilityLabel="Dismiss verified card"
             >
-              <X size={16} color={colors.textSecondary} />
+              <X size={16} color={colors.foregroundStrong} />
             </Pressable>
           </View>
 
@@ -458,7 +458,7 @@ export function InventoryLookupScreen() {
               >
                 {locationLabel(activeLocationFilter)}
               </Text>
-              <ChevronDown size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.textSecondary} />
+              <ChevronDown size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
             </Pressable>
 
             <Pressable
@@ -483,7 +483,7 @@ export function InventoryLookupScreen() {
               >
                 {statusFilterLabel(activeStatusFilter)}
               </Text>
-              <ChevronDown size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.textSecondary} />
+              <ChevronDown size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
             </Pressable>
 
             {levelOptions.length > 1 ? (
@@ -509,7 +509,7 @@ export function InventoryLookupScreen() {
                 >
                   {selectedLevel === 'ALL' ? t('All levels') : t('Level {level}', { level: selectedLevel })}
                 </Text>
-                <ChevronDown size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.textSecondary} />
+                <ChevronDown size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
               </Pressable>
             ) : null}
 

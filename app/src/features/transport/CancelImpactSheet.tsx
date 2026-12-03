@@ -87,7 +87,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
 
             {cancellable.length > 0 && data.details.length > 1 ? (
               <Pressable style={styles.toggle} onPress={() => setOnlySome(!onlySome)} accessibilityRole="checkbox" accessibilityState={{ checked: onlySome }}>
-                {onlySome ? <Check size={18} color={colors.primaryText} /> : <Square size={18} color={colors.textMuted} />}
+                {onlySome ? <Check size={18} color={colors.primaryText} /> : <Square size={18} color={colors.foregroundStrong} />}
                 <Text variant="body">{t('Cancel Only Some Containers (Not Picked Up Yet)')}</Text>
               </Pressable>
             ) : null}
@@ -102,7 +102,11 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                   accessibilityState={{ checked: on, disabled: !detail.canCancelAlone }}
                   onPress={() => setChosen(current => on ? current.filter(id => id !== detail.detailId) : [...current, detail.detailId])}
                 >
-                  {on ? <Check size={18} color={colors.primaryText} /> : <Square size={18} color={colors.textMuted} />}
+                  {on ? (
+                    <Check size={18} color={colors.primaryText} />
+                  ) : (
+                    <Square size={18} color={detail.canCancelAlone ? colors.foregroundStrong : colors.textMuted} />
+                  )}
                   <Text variant="code">{detail.containerBarcode ?? detail.containerId.slice(0, 8)}</Text>
                   <StatusPill status={detail.jobContainerStatus ?? detail.detailStatus} size="sm" />
                 </Pressable>

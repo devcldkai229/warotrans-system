@@ -79,7 +79,7 @@ export function StockVouchersScreen() {
             <Text variant="caption" color="textSecondary">{pages.length ? `${pages[0].total} vouchers` : 'Vouchers'}</Text>
             <View style={[styles.dropdownAnchor, dropdown === 'status' && styles.dropdownLayer]}>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: dropdown === 'status' }} accessibilityLabel={t('Filter voucher status')} onPress={() => openDropdown('status')} style={styles.statusFilter}>
-              <Text variant="caption">{STATUSES.find(item => item.value === status)?.label}</Text><ChevronDown size={14} color={colors.textMuted} />
+              <Text variant="caption">{STATUSES.find(item => item.value === status)?.label}</Text><ChevronDown size={14} color={colors.foregroundStrong} />
             </Pressable>
             {dropdown === 'status' && <View style={styles.statusMenu} accessibilityLabel={t('Voucher status')}>
               {STATUSES.map(item => <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ checked: status === item.value }}

@@ -422,7 +422,7 @@ export function JobStepsAccordion({
                   {t(STEP_STATUS[status] ?? status)} · {t('{done}/{total} steps', { done: stepsDone, total: stop.steps.length })}
                 </Text>
               </View>
-              {expanded ? <ChevronUp size={18} color={colors.textSecondary} /> : <ChevronDown size={18} color={colors.textSecondary} />}
+              {expanded ? <ChevronUp size={18} color={colors.foregroundStrong} /> : <ChevronDown size={18} color={colors.foregroundStrong} />}
             </Pressable>
             {expanded ? (
               <View style={styles.stepList}>

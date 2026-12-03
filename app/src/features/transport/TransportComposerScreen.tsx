@@ -1798,7 +1798,7 @@ export function TransportComposerScreen() {
                             <View style={styles.routeLine}>
                               <Text
                                 variant="bodyMedium"
-                                color="textSecondary"
+                                color="foregroundStrong"
                                 numberOfLines={1}
                                 style={{ flexShrink: 1 }}
                               >
@@ -1808,6 +1808,7 @@ export function TransportComposerScreen() {
                               <Text
                                 variant="bodyMedium"
                                 fontWeight="600"
+                                color="foregroundStrong"
                                 numberOfLines={1}
                                 style={{ flexShrink: 1 }}
                               >

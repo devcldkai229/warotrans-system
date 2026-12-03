@@ -213,7 +213,7 @@ export function VerifyModal({
                 accessibilityLabel="Close verification"
                 style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
               >
-                <X size={18} color={colors.textSecondary} />
+                <X size={18} color={colors.foregroundStrong} />
               </Pressable>
             </View>
           </View>
@@ -360,7 +360,7 @@ export function VerifyModal({
               accessibilityLabel="Close verification"
               style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
             >
-              <X size={18} color={colors.textSecondary} />
+              <X size={18} color={colors.foregroundStrong} />
             </Pressable>
           </View>
 

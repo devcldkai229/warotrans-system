@@ -198,7 +198,7 @@ export function IssuePhotoSection({
               accessibilityLabel="Close"
               style={({ pressed }) => [styles.sheetCloseBtn, pressed && { opacity: 0.7 }]}
             >
-              <X size={18} color={colors.textSecondary} />
+              <X size={18} color={colors.foregroundStrong} />
             </Pressable>
           </View>
 

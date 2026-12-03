@@ -328,7 +328,7 @@ export function EndpointFloatingSheet({
             accessibilityLabel={t('Close station details')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
-            <X size={16} color={colors.textSecondary} />
+            <X size={16} color={colors.foregroundStrong} />
           </Pressable>
         </View>
       </View>
