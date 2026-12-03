@@ -5,7 +5,6 @@ import {
   ArrowLeftRight,
   ArrowUpFromLine,
   Check,
-  ChevronRight,
   Package,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -15,7 +14,7 @@ import { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { type ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { EmptyState, Text } from '../../shared/ui';
+import { CurvedChevronRight, EmptyState, Text } from '../../shared/ui';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { workflowKindOf, type WorkflowKind } from './composerData';
@@ -155,7 +154,7 @@ export function WorkflowPickerSheet({
                     {isSelected ? (
                       <Check size={18} color={colors.textPrimary} strokeWidth={2.3} />
                     ) : (
-                      <ChevronRight size={17} color={colors.textMuted} />
+                      <CurvedChevronRight size={16} color={colors.textMuted} />
                     )}
                   </Pressable>
                 </React.Fragment>

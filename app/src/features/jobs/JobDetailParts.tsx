@@ -6,7 +6,6 @@ import {
   Bot,
   Check,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Circle,
   Clock,
@@ -24,7 +23,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
-import { ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import { CurvedChevronRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
 import type { MeterTone } from '../../shared/ui';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import type { PlaceDirectory } from '../../shared/places/placeDirectory';
@@ -510,7 +509,7 @@ export function ReportProblemCard({ onPress }: { onPress: () => void }) {
       <Text variant="bodyMedium" fontWeight="600" color={colors.dangerText} style={{ flex: 1 }}>
         Report an Issue
       </Text>
-      <ChevronRight size={18} color={colors.textMuted} />
+      <CurvedChevronRight size={16} color={colors.textMuted} />
     </Pressable>
   );
 }

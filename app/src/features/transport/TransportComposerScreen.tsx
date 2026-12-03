@@ -17,7 +17,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   CircleAlert,
   Clock,
@@ -37,6 +36,7 @@ import { BottomSheet } from '../../shared/ui/BottomSheet';
 import {
   Button,
   CurvedArrowRight,
+  CurvedChevronRight,
   EmptyState,
   SegmentedControl,
   StatusPill,
@@ -1291,7 +1291,7 @@ export function TransportComposerScreen() {
                                     : (subsetSourceLabel ?? t('Select'))
                                   : (commonSourceLabel ?? t('Select'))}
                               </Text>
-                              <ChevronRight size={16} color={colors.textMuted} />
+                              <CurvedChevronRight size={16} color={colors.textMuted} />
                             </Pressable>
                             <View style={styles.bulkDivider} />
                           </>
@@ -1350,7 +1350,7 @@ export function TransportComposerScreen() {
                                 : (subsetDestLabel ?? t('Select'))
                               : (commonDestinationLabel ?? t('Select'))}
                           </Text>
-                          <ChevronRight size={16} color={colors.textMuted} />
+                          <CurvedChevronRight size={16} color={colors.textMuted} />
                         </Pressable>
                       </View>
                     ) : null}
@@ -1579,7 +1579,7 @@ export function TransportComposerScreen() {
                                     >
                                       {item.productName}
                                     </Text>
-                                    <ChevronRight size={16} color={colors.textMuted} />
+                                    <CurvedChevronRight size={16} color={colors.textMuted} />
                                   </View>
 
                                   <View style={styles.tripRouteRow}>
@@ -1667,7 +1667,7 @@ export function TransportComposerScreen() {
                                     >
                                       {sourceText}
                                     </Text>
-                                    <ChevronRight size={15} color={colors.textMuted} />
+                                    <CurvedChevronRight size={15} color={colors.textMuted} />
                                   </Pressable>
 
                                   <View style={styles.inlineNodeDivider} />
@@ -1702,7 +1702,7 @@ export function TransportComposerScreen() {
                                     >
                                       {destText}
                                     </Text>
-                                    <ChevronRight size={15} color={colors.textMuted} />
+                                    <CurvedChevronRight size={15} color={colors.textMuted} />
                                   </Pressable>
                                 </View>
 
@@ -2012,7 +2012,7 @@ function PlaceButton({
           {placeLabel ?? t('Select')}
         </Text>
       </View>
-      <ChevronRight size={18} color={colors.textMuted} />
+      <CurvedChevronRight size={18} color={colors.textMuted} />
     </Pressable>
   );
 }
@@ -2390,7 +2390,7 @@ function ReceiptView({
                         tone={statusTone}
                         size="sm"
                       />
-                      <ChevronRight size={17} color={colors.textMuted} />
+                      <CurvedChevronRight size={17} color={colors.textMuted} />
                     </Pressable>
                   </React.Fragment>
                 );

@@ -48,5 +48,9 @@ export {
   CurvedArrowLeft,
   CurvedArrowRight,
   CurvedArrowUp,
+  CurvedChevronDown,
+  CurvedChevronLeft,
+  CurvedChevronRight,
+  CurvedChevronUp,
 } from './icons/CurvedArrow';
 export type { CurvedArrowProps } from './icons/CurvedArrow';

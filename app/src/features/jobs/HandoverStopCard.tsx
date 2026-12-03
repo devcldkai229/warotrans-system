@@ -1,4 +1,4 @@
-import { AlertTriangle, Bot, Check, ChevronRight, Clock, Lock, Package, Route, ScanLine } from 'lucide-react-native';
+import { AlertTriangle, Bot, Check, Clock, Lock, Package, Route, ScanLine } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -13,7 +13,7 @@ import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import type { HandoverStopResponse, JobDetailResponse } from '../../shared/types/contracts';
-import { BarcodeScanField, Button, Card, StatusPill, Text } from '../../shared/ui';
+import { BarcodeScanField, Button, Card, CurvedChevronRight, StatusPill, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   handoverStopOwnerState, recordStopScan, stopScanProgress,
@@ -254,7 +254,7 @@ export function HandoverStopCard({
             </Text>
           </View>
           {showJobLink && onOpenJob ? (
-            <ChevronRight size={16} color={colors.textMuted} style={{ flexShrink: 0 }} />
+            <CurvedChevronRight size={16} color={colors.textMuted} style={{ flexShrink: 0 }} />
           ) : null}
         </View>
       </View>

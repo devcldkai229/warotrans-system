@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import {
   ArrowRight,
-  ChevronRight,
   FileText,
   Package,
   PackagePlus,
@@ -34,7 +33,7 @@ import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
-import { Card, EmptyState, StatusPill, Text } from '../../shared/ui';
+import { Card, CurvedChevronRight, EmptyState, StatusPill, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   formatDispatchContainerSummary,
@@ -241,7 +240,7 @@ export function TransportScreen() {
             >
               New Transport Request
             </Text>
-            <ChevronRight size={18} color={heroChevron} />
+            <CurvedChevronRight size={18} color={heroChevron} />
           </Pressable>
         ) : null}
 
@@ -276,7 +275,7 @@ export function TransportScreen() {
                       >
                         {shortcut.label}
                       </Text>
-                      <ChevronRight size={17} color={colors.textMuted} />
+                      <CurvedChevronRight size={17} color={colors.textMuted} />
                     </Pressable>
                   </React.Fragment>
                 );
@@ -309,7 +308,7 @@ export function TransportScreen() {
                   ? t('View All')
                   : t('View All ({count})', { count: totalRecords })}
               </Text>
-              <ChevronRight size={15} color={colors.primaryText} />
+              <CurvedChevronRight size={15} color={colors.primaryText} />
             </Pressable>
           </View>
 
@@ -429,7 +428,7 @@ export function TransportScreen() {
                               {dispatch.destination}
                             </Text>
                           </View>
-                          <ChevronRight
+                          <CurvedChevronRight
                             size={15}
                             color={colors.textMuted}
                             style={styles.insetIcon}

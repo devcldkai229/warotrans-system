@@ -2,12 +2,12 @@ import React, { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Box, CheckCircle2, ChevronRight, Minus, Package, Plus, Printer, ScanLine, Tag } from 'lucide-react-native';
+import { Box, CheckCircle2, Minus, Package, Plus, Printer, ScanLine, Tag } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
-import { Button, EmptyState, SegmentedControl, Text } from '../../shared/ui';
+import { Button, CurvedChevronRight, EmptyState, SegmentedControl, Text } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
@@ -232,7 +232,7 @@ export function CreateContainerScreen() {
                     {product.supplierBarcode ? ` · ${product.supplierBarcode}` : ''}
                   </Text>
                 </View>
-                <ChevronRight size={18} color={colors.textMuted} />
+                <CurvedChevronRight size={16} color={colors.textMuted} />
               </Pressable>
             ) : (
               <View style={styles.productActionsRow}>
@@ -351,7 +351,7 @@ export function CreateContainerScreen() {
                   <Text variant="bodyMedium" fontWeight="600" style={{ flex: 1 }}>
                     Scan QR
                   </Text>
-                  <ChevronRight size={18} color={colors.textMuted} />
+                  <CurvedChevronRight size={16} color={colors.textMuted} />
                 </Pressable>
               )}
 

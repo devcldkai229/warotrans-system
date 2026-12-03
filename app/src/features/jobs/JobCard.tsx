@@ -1,13 +1,13 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ArrowRight, Bot, ChevronRight, Package, Route } from 'lucide-react-native';
+import { ArrowRight, Bot, Package, Route } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
 import { JobStatus } from '../../shared/types/contracts';
-import { Button, Card, CurvedArrowRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import { Button, Card, CurvedArrowRight, CurvedChevronRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
 import type { ButtonIconComponent, ButtonVariant, MeterTone } from '../../shared/ui';
 import { AppJobItem, formatJobClockTime, JOB_STATUS_PRESENTATION } from './jobData';
 
@@ -150,7 +150,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
               {destinationLabel}
             </Text>
           </View>
-          <ChevronRight size={16} color={colors.textMuted} style={styles.insetIcon} />
+          <CurvedChevronRight size={16} color={colors.textMuted} style={styles.insetIcon} />
         </View>
 
         {effectiveStatus === 'FAILED' && job.failureMessage ? (

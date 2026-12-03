@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ChevronRight, WifiOff } from 'lucide-react-native';
+import { WifiOff } from 'lucide-react-native';
 import { useNavigation } from '../navigation/NavigationContext';
 import { t } from '../../shared/i18n';
 import { useRealtime } from '../../shared/realtime';
@@ -9,7 +9,7 @@ import { useTopInset } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Text } from '../../shared/ui';
+import { CurvedChevronRight, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 
 interface RealtimeStatusBannerProps {
@@ -64,7 +64,7 @@ export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
       <Text variant="caption" fontWeight="600" color="warningText" numberOfLines={1} style={styles.label}>
         Live updates paused · Reconnecting…
       </Text>
-      <ChevronRight size={14} color={colors.warningText} strokeWidth={2.2} />
+      <CurvedChevronRight size={14} color={colors.warningText} strokeWidth={2.0} />
     </Pressable>
   );
 

@@ -458,7 +458,7 @@ export function JobDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Back to jobs"
         >
-          <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.85} />
+          <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.7} />
         </Pressable>
 
         <View style={styles.headerTitleCol}>

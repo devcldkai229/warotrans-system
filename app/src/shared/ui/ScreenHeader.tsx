@@ -81,7 +81,7 @@ export function ScreenHeader({
             hitSlop={6}
             style={({ pressed }) => [styles.backBtn, pressed && styles.backBtnPressed]}
           >
-            <CurvedArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+            <CurvedArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.75} />
           </Pressable>
         ) : null}
 

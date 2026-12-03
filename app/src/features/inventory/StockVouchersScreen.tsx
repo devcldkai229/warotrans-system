@@ -2,14 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, ChevronRight, FileText, Plus, Search, Warehouse } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, FileText, Plus, Search, Warehouse } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
 import { listStockVouchers } from '../../shared/api/warehouseApi';
 import type { StockVoucherStatus, StockVoucherType } from '../../shared/types/contracts';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, EmptyState, ScreenHeader, SegmentedControl, StatusPill, Text, TextField } from '../../shared/ui';
+import { Button, CurvedChevronRight, EmptyState, ScreenHeader, SegmentedControl, StatusPill, Text, TextField } from '../../shared/ui';
 import { canCreateVoucher, incompleteVoucherPages, nextVoucherPage, voucherDate, voucherRows } from './stockVoucherData';
 import { useVoucherWarehouse } from './useVoucherWarehouse';
 import { createVoucherStyles } from './voucherStyles';
@@ -101,7 +101,7 @@ export function StockVouchersScreen() {
               <View style={styles.ledgerMeta}><Text variant="caption" color="textSecondary">{item.type === 'INBOUND' ? 'Inbound' : 'Outbound'}</Text><Text variant="caption">{item.containerCount} {item.containerCount === 1 ? 'container' : 'containers'}</Text></View>
               <Text variant="caption" color="textMuted">{voucherDate(item.createdAt)}</Text>
               {!!item.referenceNo && <Text variant="caption" color="textSecondary" numberOfLines={1}>{item.referenceNo}</Text>}
-            </View><ChevronRight size={16} color={colors.textMuted} />
+            </View><CurvedChevronRight size={16} color={colors.textMuted} />
           </Pressable>)}</View> : vouchers.isPending && !warehouseQuery.isError ? <View style={styles.state}><ActivityIndicator color={colors.primary} /><Text variant="caption">Loading Vouchers…</Text></View>
             : vouchers.error ? <EmptyState compact icon={FileText} title="Vouchers Unavailable" message={getUserErrorMessage(vouchers.error, 'Vouchers could not be loaded.')} actionTitle="Retry" onAction={() => { void vouchers.refetch(); }} />
               : incompleteVoucherPages(pages) ? <EmptyState compact icon={FileText} title="Vouchers Could Not Be Loaded" actionTitle="Refresh" onAction={() => { void vouchers.refetch(); }} />

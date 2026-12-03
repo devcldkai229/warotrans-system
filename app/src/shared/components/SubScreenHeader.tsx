@@ -39,7 +39,7 @@ export function SubScreenHeader({
           accessibilityRole="button"
           accessibilityLabel={translateText('Go back')}
         >
-          <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.85} />
+          <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.7} />
         </Pressable>
 
         <View style={styles.titleGroup}>
