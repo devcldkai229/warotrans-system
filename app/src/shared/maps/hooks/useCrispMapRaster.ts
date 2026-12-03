@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { upscalePngNearestNeighbor } from '../crispMapRaster';
 
-const MAX_CACHE_ENTRIES = 6;
+const MAX_CACHE_ENTRIES = 12;
 const crispRasterCache = new Map<string, string>();
 
 function cacheCrispUri(key: string, value: string): void {
@@ -21,58 +21,106 @@ function cacheCrispUri(key: string, value: string): void {
 }
 
 /**
+ * Fetches binary bytes reliably across iOS/Android React Native using XMLHttpRequest
+ * (`responseType = 'arraybuffer'`), avoiding `whatwg-fetch`'s missing `response.arrayBuffer()`.
+ */
+function fetchArrayBufferNative(uri: string): { promise: Promise<Uint8Array | null>; abort: () => void } {
+  let xhr: XMLHttpRequest | null = null;
+  const promise = new Promise<Uint8Array | null>((resolve) => {
+    if (typeof XMLHttpRequest === 'undefined') {
+      resolve(null);
+      return;
+    }
+    xhr = new XMLHttpRequest();
+    xhr.open('GET', uri, true);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = () => {
+      if (xhr && xhr.status >= 200 && xhr.status < 300 && xhr.response instanceof ArrayBuffer) {
+        resolve(new Uint8Array(xhr.response));
+      } else {
+        resolve(null);
+      }
+    };
+    xhr.onerror = () => resolve(null);
+    xhr.onabort = () => resolve(null);
+    try {
+      xhr.send();
+    } catch {
+      resolve(null);
+    }
+  });
+  return {
+    promise,
+    abort: () => {
+      try {
+        xhr?.abort();
+      } catch {
+        // Ignore abort errors on already-completed requests.
+      }
+    },
+  };
+}
+
+/**
  * On native iOS/Android, `<Image>` uses bilinear interpolation when scaling up
- * small ROS occupancy-grid PNGs (e.g. 75×89 px), blurring wall edges.
- * This hook fetches and integer-replicates small PNGs with nearest-neighbor
- * into a cached PNG data URI, falling back silently to the original URI while
- * loading or if the image is already high-resolution.
+ * small ROS occupancy-grid PNGs (e.g. 75×89 px) and iOS does not support CSS
+ * `filter: invert(...)` on views. This hook fetches the PNG via native XHR,
+ * applies integer nearest-neighbor upscaling plus dark-mode pixel remapping
+ * when `isDark` is true, and caches the resulting PNG data URI.
  */
 export function useCrispMapRaster(
   uri: string | null,
   enabled: boolean,
+  isDark = false,
 ): string | null {
   const shouldProcess = Platform.OS !== 'web' && enabled && Boolean(uri);
-  const [crisp, setCrisp] = useState<{ sourceUri: string; dataUri: string } | null>(() => {
-    if (!shouldProcess || !uri) return null;
-    const cached = crispRasterCache.get(uri);
-    return cached ? { sourceUri: uri, dataUri: cached } : null;
+  const cacheKey = uri ? `${isDark ? 'dark' : 'light'}:${uri}` : '';
+  const [state, setState] = useState<{ key: string; dataUri: string | null; failed?: boolean } | null>(() => {
+    if (!shouldProcess || !cacheKey) return null;
+    const cached = crispRasterCache.get(cacheKey);
+    return cached ? { key: cacheKey, dataUri: cached } : null;
   });
 
   useEffect(() => {
-    if (!shouldProcess || !uri) return;
+    if (!shouldProcess || !uri || !cacheKey) return;
 
-    const cached = crispRasterCache.get(uri);
+    const cached = crispRasterCache.get(cacheKey);
     if (cached) {
-      setCrisp({ sourceUri: uri, dataUri: cached });
+      setState({ key: cacheKey, dataUri: cached });
       return;
     }
 
     let cancelled = false;
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const req = fetchArrayBufferNative(uri);
 
-    void fetch(uri, controller ? { signal: controller.signal } : undefined)
-      .then(async (response) => {
-        if (!response.ok) return null;
-        const buffer = await response.arrayBuffer();
-        if (cancelled) return null;
-        return upscalePngNearestNeighbor(new Uint8Array(buffer));
-      })
-      .then((result) => {
-        if (cancelled || !result) return;
-        cacheCrispUri(uri, result.dataUri);
-        setCrisp({ sourceUri: uri, dataUri: result.dataUri });
-      })
-      .catch(() => {
-        // Keep the original URI; Image's own onError handles auth/network retries.
-      });
+    void req.promise.then((bytes) => {
+      if (cancelled) return;
+      if (!bytes) {
+        setState({ key: cacheKey, dataUri: null, failed: true });
+        return;
+      }
+      const result = upscalePngNearestNeighbor(bytes, { dark: isDark });
+      if (!result) {
+        setState({ key: cacheKey, dataUri: null, failed: true });
+        return;
+      }
+      cacheCrispUri(cacheKey, result.dataUri);
+      setState({ key: cacheKey, dataUri: result.dataUri });
+    });
 
     return () => {
       cancelled = true;
-      controller?.abort();
+      req.abort();
     };
-  }, [uri, shouldProcess]);
+  }, [uri, cacheKey, isDark, shouldProcess]);
 
   if (!shouldProcess || !uri) return uri;
-  if (crisp && crisp.sourceUri === uri) return crisp.dataUri;
-  return crispRasterCache.get(uri) ?? uri;
+  if (state && state.key === cacheKey) {
+    if (state.dataUri) return state.dataUri;
+    if (state.failed) return uri;
+  }
+  const cached = crispRasterCache.get(cacheKey);
+  if (cached) return cached;
+  // In dark mode on native, avoid flashing the un-inverted bright white PNG while decoding.
+  return isDark ? null : uri;
 }

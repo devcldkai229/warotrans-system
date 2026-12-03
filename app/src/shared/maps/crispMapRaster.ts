@@ -530,17 +530,43 @@ export function computeNearestScale(width: number, height: number): number {
   return Math.max(1, scale);
 }
 
+export interface UpscalePngOptions {
+  /** Remap light occupancy-grid pixels to dark-mode obsidian floor & architectural walls. */
+  dark?: boolean;
+}
+
 /**
- * Upscale a small PNG with exact integer nearest-neighbor replication and return
- * a valid PNG data URI. Returns `null` when the input is not a supported 8-bit PNG
- * or is already large enough that upscaling is unnecessary.
+ * Maps an 8-bit occupancy-grid luminance channel from Light Mode (white floor 254,
+ * gray unknown 205, black wall 0) into Dark Mode (obsidian floor 27, deep unknown 16,
+ * crisp architectural slate wall 136), matching the web CSS filter on iOS and Android
+ * where CSS `filter: invert(...)` is unsupported on native views.
  */
-export function upscalePngNearestNeighbor(bytes: Uint8Array): UpscaledPngResult | null {
+export function mapDarkRasterChannel(value: number): number {
+  if (value >= 230) return 27;
+  if (value >= 198 && value <= 212) return 16;
+  if (value <= 40) return 136;
+  const n = value / 255;
+  const inverted = n * 0.10 + (1 - n) * 0.90;
+  const contrasted = (inverted - 0.5) * 0.84 + 0.5;
+  const darkened = contrasted * 0.64;
+  return Math.max(0, Math.min(255, Math.round(darkened * 255)));
+}
+
+/**
+ * Upscale a small PNG with exact integer nearest-neighbor replication and optional
+ * dark-mode pixel remapping, returning a valid PNG data URI. Returns `null` when the
+ * input is not a supported 8-bit PNG or neither upscaling nor dark remapping is needed.
+ */
+export function upscalePngNearestNeighbor(
+  bytes: Uint8Array,
+  options?: UpscalePngOptions,
+): UpscaledPngResult | null {
   const decoded = decodePng(bytes);
   if (!decoded) return null;
 
+  const dark = Boolean(options?.dark);
   const scale = computeNearestScale(decoded.width, decoded.height);
-  if (scale <= 1) return null;
+  if (scale <= 1 && !dark) return null;
 
   const { width, height, bpp, colorType, pixels, plte, trns } = decoded;
   const outWidth = width * scale;
@@ -549,6 +575,7 @@ export function upscalePngNearestNeighbor(bytes: Uint8Array): UpscaledPngResult 
   const rawOut = new Uint8Array(outHeight * outRowLen);
   const expandedRow = new Uint8Array(outRowLen);
   const srcStride = width * bpp;
+  const colorChannels = colorType === 4 ? 1 : colorType === 6 ? 3 : bpp;
 
   for (let y = 0; y < height; y++) {
     expandedRow[0] = 0; // Filter: None
@@ -556,7 +583,8 @@ export function upscalePngNearestNeighbor(bytes: Uint8Array): UpscaledPngResult 
     let dst = 1;
     if (bpp === 1) {
       for (let x = 0; x < width; x++) {
-        const px = pixels[srcRow + x];
+        const rawPx = pixels[srcRow + x];
+        const px = dark && colorType === 0 ? mapDarkRasterChannel(rawPx) : rawPx;
         for (let r = 0; r < scale; r++) {
           expandedRow[dst++] = px;
         }
@@ -566,7 +594,9 @@ export function upscalePngNearestNeighbor(bytes: Uint8Array): UpscaledPngResult 
         const p = srcRow + x * bpp;
         for (let r = 0; r < scale; r++) {
           for (let c = 0; c < bpp; c++) {
-            expandedRow[dst++] = pixels[p + c];
+            const rawVal = pixels[p + c];
+            expandedRow[dst++] =
+              dark && c < colorChannels ? mapDarkRasterChannel(rawVal) : rawVal;
           }
         }
       }
@@ -574,6 +604,14 @@ export function upscalePngNearestNeighbor(bytes: Uint8Array): UpscaledPngResult 
     const baseOutRow = y * scale * outRowLen;
     for (let ry = 0; ry < scale; ry++) {
       rawOut.set(expandedRow, baseOutRow + ry * outRowLen);
+    }
+  }
+
+  let outPlte = plte;
+  if (dark && colorType === 3 && plte) {
+    outPlte = new Uint8Array(plte.length);
+    for (let i = 0; i < plte.length; i++) {
+      outPlte[i] = mapDarkRasterChannel(plte[i]);
     }
   }
 
@@ -590,7 +628,7 @@ export function upscalePngNearestNeighbor(bytes: Uint8Array): UpscaledPngResult 
     PNG_SIGNATURE,
     encodePngChunk('IHDR', ihdrData),
   ];
-  if (plte) chunks.push(encodePngChunk('PLTE', plte));
+  if (outPlte) chunks.push(encodePngChunk('PLTE', outPlte));
   if (trns) chunks.push(encodePngChunk('tRNS', trns));
   chunks.push(encodePngChunk('IDAT', encodeStoredZlib(rawOut)));
   chunks.push(encodePngChunk('IEND', new Uint8Array(0)));

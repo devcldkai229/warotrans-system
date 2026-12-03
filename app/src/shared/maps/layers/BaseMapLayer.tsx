@@ -38,7 +38,7 @@ export const BaseMapLayer = memo(function BaseMapLayer({
 }: Props) {
   const { colors, isDark } = useTheme();
   const raster = !model || scan;
-  const displayUri = useCrispMapRaster(uri, raster);
+  const displayUri = useCrispMapRaster(uri, raster, isDark);
   const sz = Math.max(1, sceneCamera.zoom);
   const sx = sceneCamera.x;
   const sy = sceneCamera.y;
@@ -73,9 +73,14 @@ export const BaseMapLayer = memo(function BaseMapLayer({
         }}
       >
         {raster && displayUri ? (
-          <View style={[StyleSheet.absoluteFill, isDark ? styles.darkRasterFilter : null]}>
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              Platform.OS === 'web' && isDark ? styles.darkRasterFilter : null,
+            ]}
+          >
             <Image
-              key={`${map.id}:${uri}:${imageAttempt}`}
+              key={`${map.id}:${uri}:${imageAttempt}:${isDark ? 'dark' : 'light'}`}
               source={{ uri: displayUri }}
               accessibilityLabel={`Published occupancy map ${map.code}`}
               onLoad={onImageLoad}

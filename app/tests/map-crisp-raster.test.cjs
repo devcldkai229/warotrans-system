@@ -79,6 +79,39 @@ test('upscalePngNearestNeighbor decodes real ROS map PNGs and replicates pixels 
   }
 });
 
+test('upscalePngNearestNeighbor remaps occupancy pixels for native dark mode without CSS filter', () => {
+  const load = createLoader();
+  const { decodePng, mapDarkRasterChannel, upscalePngNearestNeighbor } = load(
+    'src/shared/maps/crispMapRaster.ts',
+  );
+
+  assert.equal(mapDarkRasterChannel(254), 27);
+  assert.equal(mapDarkRasterChannel(205), 16);
+  assert.equal(mapDarkRasterChannel(0), 136);
+
+  const rawBytes = loadSamplePng('samples/maps/MAP-ONE-V024/map-preview.png');
+  const lightDecoded = decodePng(rawBytes);
+  const darkUpscaled = upscalePngNearestNeighbor(rawBytes, { dark: true });
+  assert.ok(darkUpscaled);
+  assert.ok(darkUpscaled.dataUri.startsWith('data:image/png;base64,'));
+
+  const inflated = zlib.inflateSync(extractIdat(darkUpscaled.bytes));
+  assert.equal(inflated.length, darkUpscaled.height * (1 + darkUpscaled.width));
+
+  const roundTrip = decodePng(darkUpscaled.bytes);
+  assert.ok(roundTrip);
+  for (let y = 0; y < darkUpscaled.height; y++) {
+    const sy = Math.floor(y / darkUpscaled.scale);
+    for (let x = 0; x < darkUpscaled.width; x++) {
+      const sx = Math.floor(x / darkUpscaled.scale);
+      assert.equal(
+        roundTrip.pixels[y * darkUpscaled.width + x],
+        mapDarkRasterChannel(lightDecoded.pixels[sy * lightDecoded.width + sx]),
+      );
+    }
+  }
+});
+
 test('upscalePngNearestNeighbor skips high-resolution maps and returns null on invalid bytes', () => {
   const load = createLoader();
   const { computeNearestScale, upscalePngNearestNeighbor } = load('src/shared/maps/crispMapRaster.ts');
