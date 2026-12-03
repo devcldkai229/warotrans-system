@@ -10,7 +10,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { MainTab, useNavigation } from './NavigationContext';
 
 /** Height of the tab row itself, excluding the bottom safe-area inset. */
-const TAB_ROW_HEIGHT = 54;
+const TAB_ROW_HEIGHT = 48;
 
 /** Fallback bottom padding when the platform reports no inset. */
 const FALLBACK_BOTTOM_INSET = 10;
@@ -142,7 +142,13 @@ export function BottomTabBar() {
   const { activeTab, switchTab, activeJobCount, setDockHeight } = useNavigation();
   const insets = useSafeAreaInsets();
   const { styles, colors } = useThemedStyles(createStyles);
-  const bottomInset = insets.bottom || FALLBACK_BOTTOM_INSET;
+  // For an icon-only tab bar (no labels beneath glyphs), adding the full 34pt Face ID
+  // inset below a centered row leaves ~49pt of blank whitespace under the icons. Trim the
+  // excess while keeping icons well above the ~13pt iOS home indicator.
+  const bottomInset =
+    insets.bottom > 16
+      ? Math.max(insets.bottom - 14, 16)
+      : (insets.bottom || FALLBACK_BOTTOM_INSET);
 
   const handleTabPress = (tab: MainTab) => {
     triggerHaptic('tap');
