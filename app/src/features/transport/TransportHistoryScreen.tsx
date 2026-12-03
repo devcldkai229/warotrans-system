@@ -553,7 +553,7 @@ export function TransportHistoryScreen() {
                         accessibilityLabel={`View request ${order.requestCode}`}
                       >
                         <Text style={styles.actionBtnPrimaryText}>View Request</Text>
-                        <CurvedArrowRight size={15} color="#ffffff" strokeWidth={1.9} style={{ marginLeft: 8 }} />
+                        <CurvedArrowRight size={15} color="#ffffff" style={{ marginLeft: 8 }} />
                       </Pressable>
                     ) : isCompleted ? (
                       <>

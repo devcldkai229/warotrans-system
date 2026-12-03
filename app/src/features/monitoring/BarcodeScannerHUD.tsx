@@ -579,7 +579,7 @@ export function BarcodeScannerHUD({
                     <CurvedArrowRight
                       size={18}
                       color={manualBarcode.trim() ? '#0f172a' : 'rgba(255, 255, 255, 0.38)'}
-                      strokeWidth={2.0}
+                      strokeWidth={2.3}
                     />
                   </Pressable>
                 </View>

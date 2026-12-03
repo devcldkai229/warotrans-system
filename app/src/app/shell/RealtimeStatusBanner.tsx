@@ -64,7 +64,7 @@ export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
       <Text variant="caption" fontWeight="600" color="warningText" numberOfLines={1} style={styles.label}>
         Live updates paused · Reconnecting…
       </Text>
-      <CurvedChevronRight size={14} color={colors.warningText} strokeWidth={2.0} />
+      <CurvedChevronRight size={14} color={colors.warningText} />
     </Pressable>
   );
 

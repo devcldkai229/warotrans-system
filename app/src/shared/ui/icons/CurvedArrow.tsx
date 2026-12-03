@@ -24,7 +24,7 @@ function CurvedGlyphBase({
   stem,
   head,
   defaultSize = 20,
-  defaultStrokeWidth = 1.65,
+  defaultStrokeWidth = 2.15,
 }: DirectionalArrowProps) {
   const resolvedSize = size ?? defaultSize;
   const resolvedStroke = strokeWidth ?? defaultStrokeWidth;
@@ -100,7 +100,7 @@ export function CurvedChevronRight(props: CurvedArrowProps) {
     <CurvedGlyphBase
       {...props}
       defaultSize={16}
-      defaultStrokeWidth={1.9}
+      defaultStrokeWidth={2.35}
       head="M9.2 5.5C9.7 8.8 12.4 11 15.8 12C12.4 13 9.7 15.2 9.2 18.5"
     />
   );
@@ -112,7 +112,7 @@ export function CurvedChevronLeft(props: CurvedArrowProps) {
     <CurvedGlyphBase
       {...props}
       defaultSize={16}
-      defaultStrokeWidth={1.9}
+      defaultStrokeWidth={2.35}
       head="M14.8 18.5C14.3 15.2 11.6 13 8.2 12C11.6 11 14.3 8.8 14.8 5.5"
     />
   );
@@ -124,7 +124,7 @@ export function CurvedChevronDown(props: CurvedArrowProps) {
     <CurvedGlyphBase
       {...props}
       defaultSize={16}
-      defaultStrokeWidth={1.9}
+      defaultStrokeWidth={2.35}
       head="M18.5 9.2C15.2 9.7 13 12.4 12 15.8C11 12.4 8.8 9.7 5.5 9.2"
     />
   );
@@ -136,7 +136,7 @@ export function CurvedChevronUp(props: CurvedArrowProps) {
     <CurvedGlyphBase
       {...props}
       defaultSize={16}
-      defaultStrokeWidth={1.9}
+      defaultStrokeWidth={2.35}
       head="M5.5 14.8C8.8 14.3 11 11.6 12 8.2C13 11.6 15.2 14.3 18.5 14.8"
     />
   );

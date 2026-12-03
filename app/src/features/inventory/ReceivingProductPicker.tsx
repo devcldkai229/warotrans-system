@@ -171,7 +171,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
           <Pressable accessibilityRole="button" accessibilityLabel={t('Back to product catalog')} disabled={creating}
             onPress={() => { createController.current?.abort(); setMode('browse'); }}
             style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-            <CurvedArrowLeft size={20} color={colors.textPrimary} strokeWidth={1.7} />
+            <CurvedArrowLeft size={20} color={colors.textPrimary} />
           </Pressable>
           <Text variant="headline">New Product</Text>
         </View>
