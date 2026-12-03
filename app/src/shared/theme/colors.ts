@@ -139,9 +139,9 @@ export const darkColors: ThemeColors = {
   /* ---------------------------------------------------------------- */
   /* Text                                                             */
   /* ---------------------------------------------------------------- */
-  textPrimary: '#e4e6eb',
-  textSecondary: '#b0b3b8',
-  textMuted: '#8a8d91',
+  textPrimary: '#f5f6f8',
+  textSecondary: '#b4b8bf',
+  textMuted: '#91959c',
   textInverse: '#121317',
 
   /* ---------------------------------------------------------------- */
