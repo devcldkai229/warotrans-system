@@ -144,6 +144,7 @@ export function BottomTabBar() {
   const { styles, colors, isDark } = useThemedStyles(createStyles);
   const barBg = isDark ? colors.surfaceSubtle : colors.surface;
   const activePillBg = isDark ? colors.surfaceMuted : colors.surfaceMuted;
+  const inactiveIconColor = isDark ? colors.textMuted : '#000000';
   // For an icon-only tab bar (no labels beneath glyphs), adding the full 34pt Face ID
   // inset below a centered row leaves ~49pt of blank whitespace under the icons. Trim the
   // excess while keeping icons well above the ~13pt iOS home indicator.
@@ -184,7 +185,7 @@ export function BottomTabBar() {
                   <TabGlyph
                     tab={tab.value}
                     active={isActive}
-                    ink={isActive ? colors.textPrimary : colors.textMuted}
+                    ink={isActive ? colors.textPrimary : inactiveIconColor}
                     cutout={isActive ? activePillBg : barBg}
                   />
                   {tab.value === 'jobs' && activeJobCount > 0 ? (
