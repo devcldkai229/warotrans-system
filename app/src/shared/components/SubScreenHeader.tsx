@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { colors, ThemeColors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
@@ -25,7 +25,7 @@ export function SubScreenHeader({
   rightAction,
 }: SubScreenHeaderProps) {
   const topInset = useTopInset();
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
 
   return (
     <View style={[styles.header, { paddingTop: topInset, minHeight: topInset + HEADER_CONTENT }]}>
@@ -60,19 +60,19 @@ export function SubScreenHeader({
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
   StyleSheet.create({
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: colors.surface,
-      borderBottomWidth: 1,
+      backgroundColor: isDark ? colors.background : colors.surface,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
       paddingHorizontal: 16,
       paddingBottom: 10,
       zIndex: 30,
-      ...shadows.sm,
+      ...(isDark ? null : shadows.sm),
     },
     leftGroup: {
       flexDirection: 'row',

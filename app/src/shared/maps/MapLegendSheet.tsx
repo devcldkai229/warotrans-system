@@ -62,10 +62,10 @@ function MiniAmrGlyph({
   isDark: boolean;
   stale?: boolean;
 }) {
-  const chassisFill = isDark ? '#ffffff' : '#1e293b';
-  const chassisStroke = isDark ? '#0b0f17' : '#ffffff';
-  const deckFill = isDark ? '#dbe2ec' : '#334155';
-  const deckStroke = isDark ? '#94a3b8' : '#475569';
+  const chassisFill = isDark ? '#edf1f7' : '#1e293b';
+  const chassisStroke = isDark ? '#090b10' : '#ffffff';
+  const deckFill = isDark ? '#cfd8e5' : '#334155';
+  const deckStroke = isDark ? '#8a96a8' : '#475569';
 
   return (
     <Svg width={26} height={26} viewBox="-14 -16 28 32">
@@ -119,7 +119,7 @@ function MiniZoneSwatch({ type, isDark }: { type: string; isDark: boolean }) {
             x2={0}
             y2={5}
             stroke={zoneStrokeColor('KEEP_OUT', isDark)}
-            strokeOpacity={isDark ? 0.68 : 0.55}
+            strokeOpacity={isDark ? 0.82 : 0.55}
             strokeWidth={1.6}
           />
         </Pattern>
@@ -130,10 +130,10 @@ function MiniZoneSwatch({ type, isDark }: { type: string; isDark: boolean }) {
         width={29}
         height={19}
         rx={4}
-        fill={color}
+        fill={isDark ? strokeColor : color}
         fillOpacity={fillOpacity}
         stroke={strokeColor}
-        strokeOpacity={isDark ? 0.85 : 0.72}
+        strokeOpacity={isDark ? 0.90 : 0.72}
         strokeWidth={1.3}
         strokeDasharray={isKeepOut ? undefined : '4 2.5'}
       />
@@ -261,13 +261,13 @@ function MiniLaneSwatch({
   return (
     <Svg width={36} height={20} viewBox="0 0 36 20">
       <Rect x={1} y={2} width={34} height={16} rx={3} fill={bandColor} fillOpacity={bandOp} />
-      <Line x1={1} y1={2} x2={35} y2={2} stroke={edgeColor} strokeOpacity={isDark ? 0.56 : 0.45} strokeWidth={0.9} />
-      <Line x1={1} y1={18} x2={35} y2={18} stroke={edgeColor} strokeOpacity={isDark ? 0.56 : 0.45} strokeWidth={0.9} />
+      <Line x1={1} y1={2} x2={35} y2={2} stroke={edgeColor} strokeOpacity={isDark ? 0.68 : 0.45} strokeWidth={0.95} />
+      <Line x1={1} y1={18} x2={35} y2={18} stroke={edgeColor} strokeOpacity={isDark ? 0.68 : 0.45} strokeWidth={0.95} />
       {kind === 'one-way' ? (
         <>
-          <Line x1={3} y1={10} x2={33} y2={10} stroke={edgeColor} strokeOpacity={isDark ? 0.22 : 0.18} strokeWidth={0.9} />
-          <Path d="M5 9.4 L11.5 9.4 L11.5 7.4 L15.5 10 L11.5 12.6 L11.5 10.6 L5 10.6 Z" fill={arrow} fillOpacity={0.72} />
-          <Path d="M20.5 9.4 L27 9.4 L27 7.4 L31 10 L27 12.6 L27 10.6 L20.5 10.6 Z" fill={arrow} fillOpacity={0.72} />
+          <Line x1={3} y1={10} x2={33} y2={10} stroke={edgeColor} strokeOpacity={isDark ? 0.24 : 0.18} strokeWidth={0.9} />
+          <Path d="M5 9.4 L11.5 9.4 L11.5 7.4 L15.5 10 L11.5 12.6 L11.5 10.6 L5 10.6 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
+          <Path d="M20.5 9.4 L27 9.4 L27 7.4 L31 10 L27 12.6 L27 10.6 L20.5 10.6 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
         </>
       ) : (
         <>
@@ -277,12 +277,12 @@ function MiniLaneSwatch({
             x2={35}
             y2={10}
             stroke={edgeColor}
-            strokeOpacity={isDark ? 0.56 : 0.48}
+            strokeOpacity={isDark ? 0.58 : 0.48}
             strokeWidth={0.9}
             strokeDasharray="3 2.5"
           />
-          <Path d="M12 5 L18 5 L18 3.2 L23 6 L18 8.8 L18 7 L12 7 Z" fill={arrow} fillOpacity={0.72} />
-          <Path d="M24 13 L18 13 L18 11.2 L13 14 L18 16.8 L18 15 L24 15 Z" fill={arrow} fillOpacity={0.72} />
+          <Path d="M12 5 L18 5 L18 3.2 L23 6 L18 8.8 L18 7 L12 7 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
+          <Path d="M24 13 L18 13 L18 11.2 L13 14 L18 16.8 L18 15 L24 15 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
         </>
       )}
     </Svg>
@@ -296,8 +296,8 @@ function MiniArchitectureSwatch({
   kind: 'recessed-shelf' | 'dock-bay';
   isDark: boolean;
 }) {
-  const rackStroke = isDark ? '#a1aab8' : '#475569';
-  const rackOpening = isDark ? '#e2e8f0' : '#1e293b';
+  const rackStroke = isDark ? '#8894a6' : '#475569';
+  const rackOpening = isDark ? '#cbd5e1' : '#1e293b';
   const slate = visualKindColor('PARK', 'WAYPOINT', isDark);
 
   if (kind === 'recessed-shelf') {

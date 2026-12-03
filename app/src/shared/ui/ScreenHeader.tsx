@@ -102,21 +102,21 @@ export function ScreenHeader({
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
   StyleSheet.create({
     header: {
       paddingHorizontal: 16,
       paddingBottom: HEADER_BOTTOM_PADDING,
     },
     surface: {
-      backgroundColor: colors.surface,
-      ...shadows.sm,
+      backgroundColor: isDark ? colors.background : colors.surface,
+      ...(isDark ? null : shadows.sm),
     },
     transparent: {
       backgroundColor: 'transparent',
     },
     bordered: {
-      borderBottomWidth: 1,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
     },
     row: {

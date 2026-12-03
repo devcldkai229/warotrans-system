@@ -30,12 +30,13 @@ import { ThemeProvider, useTheme, useThemedStyles } from './src/shared/theme/The
 import { typography } from './src/shared/theme/typography';
 
 function AuthenticatedShell() {
+  const { colors } = useTheme();
   const { session, isLoading, connectionError, retrySession, logout } = useAuth();
   if (connectionError) return <AuthConnectionScreen message={connectionError} loading={isLoading} onRetry={retrySession} onSignOut={logout} />;
   // Checking the saved session: say so instead of a blank screen (a slow or unreachable server is visible).
-  if (isLoading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-    <ActivityIndicator size="large" />
-    <Text style={{ fontSize: 15, opacity: 0.7 }}>{t('Connecting to the server…')}</Text>
+  if (isLoading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: colors.background }}>
+    <ActivityIndicator size="large" color={colors.primary} />
+    <Text style={{ fontSize: 15, color: colors.textSecondary }}>{t('Connecting to the server…')}</Text>
   </View>;
   return (
     <NavigationProvider key={session?.id || 'signed-out'}>

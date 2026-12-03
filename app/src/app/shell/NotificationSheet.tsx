@@ -124,7 +124,7 @@ function notificationIconSpec(
     };
   }
   const neutralWell = isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.06)';
-  const neutralInk = isDark ? '#E4E6EB' : '#1C1C1E';
+  const neutralInk = isDark ? '#f3f5f8' : '#121317';
   if (
     item.category === 'JOB_ASSIGNED' ||
     JOB_READY_PATTERN.test(`${item.title} ${item.message}`)
@@ -491,12 +491,12 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       maxWidth: '84%',
       maxHeight: 312,
       zIndex: 1000,
-      backgroundColor: isDark ? 'rgba(28, 30, 34, 0.94)' : 'rgba(255, 255, 255, 0.94)',
+      backgroundColor: isDark ? 'rgba(21, 23, 28, 0.94)' : 'rgba(255, 255, 255, 0.94)',
       borderRadius: 16,
       borderCurve: 'continuous',
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
       shadowColor: '#000000',
       shadowOffset: { width: 0, height: 16 },
       shadowOpacity: isDark ? 0.52 : 0.14,
@@ -676,7 +676,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       width: 6,
       height: 6,
       borderRadius: 3,
-      backgroundColor: isDark ? '#0A84FF' : '#007AFF',
+      backgroundColor: colors.primary,
       flexShrink: 0,
     },
     itemSummary: {

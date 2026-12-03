@@ -1847,8 +1847,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 16,
       borderCurve: 'continuous',
       borderWidth: 1,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.90)' : 'rgba(255, 255, 255, 0.92)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(21, 23, 28, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.md,
     },
     inspectBody: {
@@ -1904,8 +1904,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingVertical: 5,
       borderRadius: 999,
       borderWidth: 1,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.sm,
     },
 
