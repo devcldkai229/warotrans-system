@@ -249,6 +249,24 @@ export function availablePlacesForPick(
   return filtered.length > 0 ? filtered : places;
 }
 
+/** Collects opposite-end endpoints that must be excluded when picking places for one, several, or all containers. */
+export function excludedEndpointsForPick(
+  items: ReadonlyArray<{ id: string }>,
+  movements: Record<string, Movement | undefined>,
+  end: 'source' | 'destination',
+  targetIds: ReadonlyArray<string> | null,
+): Set<string> {
+  if (end === 'source' && !targetIds) return new Set();
+  const scope = targetIds ? items.filter((item) => targetIds.includes(item.id)) : items;
+  const excluded = new Set<string>();
+  const opposite: 'source' | 'destination' = end === 'destination' ? 'source' : 'destination';
+  for (const item of scope) {
+    const id = movements[item.id]?.[opposite]?.endpointId;
+    if (id) excluded.add(id);
+  }
+  return excluded;
+}
+
 export function searchPlaces(places: ComposerPlace[], query: string): ComposerPlace[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return places;

@@ -265,3 +265,33 @@ test('non-eligible statuses (OUT_OF_SERVICE, HOLD, ISSUED, EMPTY, IN_TRANSIT, RE
     { 'wf-in': 1 },
   );
 });
+
+test('excludedEndpointsForPick scopes pick-up exclusions to the selected group so other shelves remain available', () => {
+  const shelfA = places.find((p) => p.code === 'SHELF-A-1');
+  const shelfC = places.find((p) => p.code === 'SHELF-C-1');
+  const items = [container('a1'), container('a2'), container('b1')];
+  const movements = {
+    a1: { source: shelfA, destination: shelfC },
+    a2: { source: shelfA, destination: null },
+    b1: { source: shelfC, destination: null },
+  };
+  const shelfPlaces = data.allowedPlaces('INTERNAL', 'destination', places);
+
+  // Bulk all: excludes pick-up shelves of every container
+  const allExcluded = data.excludedEndpointsForPick(items, movements, 'destination', null);
+  assert.deepEqual([...allExcluded].sort(), ['e-EP-SHELF-A-1', 'e-EP-SHELF-C-1']);
+
+  // Group pick on b1 (from Shelf C 1): only excludes Shelf C 1, so Shelf A 1 remains selectable as destination
+  const groupBExcluded = data.excludedEndpointsForPick(items, movements, 'destination', ['b1']);
+  assert.deepEqual([...groupBExcluded], ['e-EP-SHELF-C-1']);
+  assert.deepEqual(plain(data.availablePlacesForPick(shelfPlaces, groupBExcluded).map((p) => p.code)), ['SHELF-A-1']);
+
+  // Group pick on a1 + a2 (from Shelf A 1): only excludes Shelf A 1, so Shelf C 1 remains selectable
+  const groupAExcluded = data.excludedEndpointsForPick(items, movements, 'destination', ['a1', 'a2']);
+  assert.deepEqual([...groupAExcluded], ['e-EP-SHELF-A-1']);
+  assert.deepEqual(plain(data.availablePlacesForPick(shelfPlaces, groupAExcluded).map((p) => p.code)), ['SHELF-C-1']);
+
+  // Source pick: bulk all returns empty set, targeted pick excludes destination endpoint
+  assert.equal(data.excludedEndpointsForPick(items, movements, 'source', null).size, 0);
+  assert.deepEqual([...data.excludedEndpointsForPick(items, movements, 'source', ['a1'])], ['e-EP-SHELF-C-1']);
+});

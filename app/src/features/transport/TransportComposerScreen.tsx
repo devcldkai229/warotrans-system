@@ -85,6 +85,7 @@ import {
   countEligibleByWorkflow,
   defaultDestination,
   defaultSource,
+  excludedEndpointsForPick,
   groupContainers,
   groupContainersByProduct,
   inboundGates,
@@ -108,7 +109,7 @@ import {
 
 type Step = 'containers' | 'places' | 'review';
 type GroupMode = 'default' | 'product';
-type PickTarget = { end: 'source' | 'destination'; containerId: string | null } | null;
+type PickTarget = { end: 'source' | 'destination'; containerIds: string[] | null } | null;
 type NoticeBanner = { text: string; tone: 'success' | 'warning' } | null;
 
 interface ReceiptSummary {
@@ -187,6 +188,8 @@ export function TransportComposerScreen() {
   const [query, setQuery] = useState('');
   const [scanner, setScanner] = useState(false);
   const [pick, setPick] = useState<PickTarget>(null);
+  const [placeSelectMode, setPlaceSelectMode] = useState(false);
+  const [placeSelectedIds, setPlaceSelectedIds] = useState<string[]>([]);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [startNow, setStartNow] = useState(true);
   const [pending, setPending] = useState(false);
@@ -272,6 +275,17 @@ export function TransportComposerScreen() {
   const selectedItems = selected
     .map((id) => byId.get(id))
     .filter((item): item is ContainerListItem => !!item);
+  const canUsePlaceSelect = kind !== 'OUTBOUND' && selectedItems.length >= 3;
+  const isPlaceSelectActive = placeSelectMode && canUsePlaceSelect;
+  const activePlaceSelectedIds = useMemo(
+    () => placeSelectedIds.filter((id) => selected.includes(id)),
+    [placeSelectedIds, selected],
+  );
+  const placeSelectedSet = useMemo(() => new Set(activePlaceSelectedIds), [activePlaceSelectedIds]);
+  const togglePlaceSelected = (id: string) => {
+    triggerHaptic('tap');
+    setPlaceSelectedIds((prev) => (prev.includes(id) ? prev.filter((entry) => entry !== id) : [...prev, id]));
+  };
 
   // Workflow from the route ("workflow" param: id, code, or kind), repeated request, or the only one published.
   useEffect(() => {
@@ -384,6 +398,8 @@ export function TransportComposerScreen() {
       setOutboundGate(null);
       setExpandedGroups({});
       setGroupMode('default');
+      setPlaceSelectMode(false);
+      setPlaceSelectedIds([]);
       setStep('containers');
     }
     setWorkflowId(id);
@@ -462,16 +478,19 @@ export function TransportComposerScreen() {
       ),
     );
     setError(null);
+    setPlaceSelectMode(false);
+    setPlaceSelectedIds([]);
     setStep('places');
   };
 
   const applyPlace = (place: ComposerPlace) => {
     if (!pick) return;
     triggerHaptic('success');
+    const targetSet = pick.containerIds ? new Set(pick.containerIds) : null;
     setMovements((previous) => {
       const next = { ...previous };
       for (const item of selectedItems) {
-        if (pick.containerId && pick.containerId !== item.id) continue;
+        if (targetSet && !targetSet.has(item.id)) continue;
         next[item.id] = {
           ...(next[item.id] ?? { source: null, destination: null }),
           [pick.end]: place,
@@ -479,6 +498,17 @@ export function TransportComposerScreen() {
       }
       return next;
     });
+    if (isPlaceSelectActive && pick.containerIds) {
+      setPlaceSelectedIds([]);
+      const allDestinationsSet = selectedItems.every((item) =>
+        pick.end === 'destination' && (!targetSet || targetSet.has(item.id))
+          ? true
+          : Boolean(movements[item.id]?.destination),
+      );
+      if (pick.end === 'destination' && allDestinationsSet) {
+        setPlaceSelectMode(false);
+      }
+    }
     setPick(null);
   };
 
@@ -506,8 +536,11 @@ export function TransportComposerScreen() {
       return;
     }
     if (step === 'review') setStep('places');
-    else if (step === 'places') setStep('containers');
-    else goBack();
+    else if (step === 'places') {
+      setPlaceSelectMode(false);
+      setPlaceSelectedIds([]);
+      setStep('containers');
+    } else goBack();
   };
 
   const uniqueSources = [
@@ -652,34 +685,61 @@ export function TransportComposerScreen() {
 
   const commonSourceLabel = uniqueSources.length === 1 ? uniqueSources[0] : null;
   const commonDestinationLabel = uniqueDestinations.length === 1 ? uniqueDestinations[0] : null;
+  const unsetDestinationIds = selectedItems
+    .filter((item) => !effectiveMovements[item.id]?.destination)
+    .map((item) => item.id);
+  const selectedSubsetCount = activePlaceSelectedIds.length;
+  const subsetDestinations = [
+    ...new Set(
+      activePlaceSelectedIds
+        .map((id) => formatPlaceLabel(effectiveMovements[id]?.destination?.name))
+        .filter(Boolean),
+    ),
+  ];
+  const subsetSources = [
+    ...new Set(
+      activePlaceSelectedIds
+        .map((id) => formatPlaceLabel(effectiveMovements[id]?.source?.name))
+        .filter(Boolean),
+    ),
+  ];
+  const subsetDestLabel =
+    selectedSubsetCount > 0 &&
+    subsetDestinations.length === 1 &&
+    activePlaceSelectedIds.every((id) => Boolean(effectiveMovements[id]?.destination))
+      ? subsetDestinations[0]
+      : null;
+  const subsetSourceLabel =
+    selectedSubsetCount > 0 &&
+    subsetSources.length === 1 &&
+    activePlaceSelectedIds.every((id) => Boolean(effectiveMovements[id]?.source))
+      ? subsetSources[0]
+      : null;
 
-  const activePickEndpointId = pick
-    ? pick.containerId
-      ? effectiveMovements[pick.containerId]?.[pick.end]?.endpointId ?? null
-      : pick.end === 'destination' && uniqueDestinations.length === 1
-        ? effectiveMovements[selectedItems[0]?.id]?.destination?.endpointId ?? null
-        : pick.end === 'source' && uniqueSources.length === 1
-          ? effectiveMovements[selectedItems[0]?.id]?.source?.endpointId ?? null
-          : null
-    : null;
+  const pickTargetItems = pick
+    ? pick.containerIds
+      ? selectedItems.filter((item) => pick.containerIds!.includes(item.id))
+      : selectedItems
+    : [];
+  const pickTargetEndpoints = pick
+    ? [
+        ...new Set(
+          pickTargetItems
+            .map((item) => effectiveMovements[item.id]?.[pick.end]?.endpointId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ]
+    : [];
+  const activePickEndpointId =
+    pick &&
+    pickTargetEndpoints.length === 1 &&
+    pickTargetItems.every((item) => Boolean(effectiveMovements[item.id]?.[pick.end]?.endpointId))
+      ? pickTargetEndpoints[0]
+      : null;
 
-  const excludedPickEndpoints = new Set<string>();
-  if (pick) {
-    if (pick.end === 'destination') {
-      if (pick.containerId) {
-        const srcId = effectiveMovements[pick.containerId]?.source?.endpointId;
-        if (srcId) excludedPickEndpoints.add(srcId);
-      } else {
-        for (const item of selectedItems) {
-          const srcId = effectiveMovements[item.id]?.source?.endpointId;
-          if (srcId) excludedPickEndpoints.add(srcId);
-        }
-      }
-    } else if (pick.containerId) {
-      const destId = effectiveMovements[pick.containerId]?.destination?.endpointId;
-      if (destId) excludedPickEndpoints.add(destId);
-    }
-  }
+  const excludedPickEndpoints = pick
+    ? excludedEndpointsForPick(selectedItems, effectiveMovements, pick.end, pick.containerIds)
+    : new Set<string>();
 
   const pickAllowedPlaces = pick
     ? availablePlacesForPick(allowedPlaces(kind, pick.end, places), excludedPickEndpoints)
@@ -1178,28 +1238,57 @@ export function TransportComposerScreen() {
                         {showSourceBulk ? (
                           <>
                             <Pressable
+                              disabled={isPlaceSelectActive && selectedSubsetCount === 0}
                               onPress={() => {
                                 triggerHaptic('tap');
-                                setPick({ end: 'source', containerId: null });
+                                setPick({
+                                  end: 'source',
+                                  containerIds: isPlaceSelectActive ? activePlaceSelectedIds : null,
+                                });
                               }}
                               accessibilityRole="button"
-                              accessibilityLabel={t('Pick up all from')}
+                              accessibilityLabel={
+                                isPlaceSelectActive
+                                  ? selectedSubsetCount > 0
+                                    ? t('Pick up {count} from', { count: selectedSubsetCount })
+                                    : t('Pick up selected from')
+                                  : t('Pick up all from')
+                              }
                               style={({ pressed }) => [
                                 styles.bulkActionRow,
+                                isPlaceSelectActive &&
+                                  selectedSubsetCount === 0 &&
+                                  styles.bulkActionRowDisabled,
                                 pressed && styles.surfacePressed,
                               ]}
                             >
                               <MapPin size={18} color={colors.textSecondary} strokeWidth={1.9} />
                               <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
-                                Pick up all from
+                                {isPlaceSelectActive
+                                  ? selectedSubsetCount > 0
+                                    ? t('Pick up {count} from', { count: selectedSubsetCount })
+                                    : t('Pick up selected from')
+                                  : t('Pick up all from')}
                               </Text>
                               <Text
                                 variant="bodyMedium"
-                                fontWeight={commonSourceLabel ? '600' : '400'}
-                                color={commonSourceLabel ? 'textPrimary' : 'textMuted'}
+                                fontWeight={
+                                  (isPlaceSelectActive ? subsetSourceLabel : commonSourceLabel)
+                                    ? '600'
+                                    : '400'
+                                }
+                                color={
+                                  (isPlaceSelectActive ? subsetSourceLabel : commonSourceLabel)
+                                    ? 'textPrimary'
+                                    : 'textMuted'
+                                }
                                 numberOfLines={1}
                               >
-                                {commonSourceLabel ?? t('Select')}
+                                {isPlaceSelectActive
+                                  ? selectedSubsetCount === 0
+                                    ? t('Select containers')
+                                    : (subsetSourceLabel ?? t('Select'))
+                                  : (commonSourceLabel ?? t('Select'))}
                               </Text>
                               <ChevronRight size={16} color={colors.textMuted} />
                             </Pressable>
@@ -1208,28 +1297,57 @@ export function TransportComposerScreen() {
                         ) : null}
 
                         <Pressable
+                          disabled={isPlaceSelectActive && selectedSubsetCount === 0}
                           onPress={() => {
                             triggerHaptic('tap');
-                            setPick({ end: 'destination', containerId: null });
+                            setPick({
+                              end: 'destination',
+                              containerIds: isPlaceSelectActive ? activePlaceSelectedIds : null,
+                            });
                           }}
                           accessibilityRole="button"
-                          accessibilityLabel={t('Deliver all to')}
+                          accessibilityLabel={
+                            isPlaceSelectActive
+                              ? selectedSubsetCount > 0
+                                ? t('Deliver {count} to', { count: selectedSubsetCount })
+                                : t('Deliver selected to')
+                              : t('Deliver all to')
+                          }
                           style={({ pressed }) => [
                             styles.bulkActionRow,
+                            isPlaceSelectActive &&
+                              selectedSubsetCount === 0 &&
+                              styles.bulkActionRowDisabled,
                             pressed && styles.surfacePressed,
                           ]}
                         >
                           <MapPin size={18} color={colors.textSecondary} strokeWidth={1.9} />
                           <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
-                            Deliver all to
+                            {isPlaceSelectActive
+                              ? selectedSubsetCount > 0
+                                ? t('Deliver {count} to', { count: selectedSubsetCount })
+                                : t('Deliver selected to')
+                              : t('Deliver all to')}
                           </Text>
                           <Text
                             variant="bodyMedium"
-                            fontWeight={commonDestinationLabel ? '600' : '400'}
-                            color={commonDestinationLabel ? 'textPrimary' : 'textMuted'}
+                            fontWeight={
+                              (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
+                                ? '600'
+                                : '400'
+                            }
+                            color={
+                              (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
+                                ? 'textPrimary'
+                                : 'textMuted'
+                            }
                             numberOfLines={1}
                           >
-                            {commonDestinationLabel ?? t('Select')}
+                            {isPlaceSelectActive
+                              ? selectedSubsetCount === 0
+                                ? t('Select containers')
+                                : (subsetDestLabel ?? t('Select'))
+                              : (commonDestinationLabel ?? t('Select'))}
                           </Text>
                           <ChevronRight size={16} color={colors.textMuted} />
                         </Pressable>
@@ -1237,9 +1355,92 @@ export function TransportComposerScreen() {
                     ) : null}
 
                     <View style={styles.sectionBlock}>
-                      <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
-                        {t('Containers ({count})', { count: selectedItems.length })}
-                      </Text>
+                      <View style={styles.sectionHeaderRow}>
+                        <Text variant="label" color="textSecondary" style={styles.sectionEyebrowNoPad}>
+                          {t('Containers ({count})', { count: selectedItems.length })}
+                        </Text>
+                        {canUsePlaceSelect ? (
+                          !isPlaceSelectActive ? (
+                            <Pressable
+                              onPress={() => {
+                                triggerHaptic('tap');
+                                setPlaceSelectedIds([]);
+                                setPlaceSelectMode(true);
+                              }}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={t('Select')}
+                              style={({ pressed }) => [
+                                styles.headerActionButton,
+                                pressed && { opacity: 0.6 },
+                              ]}
+                            >
+                              <Text variant="caption" color="textPrimary" fontWeight="600">
+                                Select
+                              </Text>
+                            </Pressable>
+                          ) : (
+                            <View style={styles.headerActionRow}>
+                              {unsetDestinationIds.length > 0 &&
+                              !unsetDestinationIds.every((id) => placeSelectedSet.has(id)) ? (
+                                <Pressable
+                                  onPress={() => {
+                                    triggerHaptic('tap');
+                                    setPlaceSelectedIds(unsetDestinationIds);
+                                  }}
+                                  hitSlop={8}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t('Select unset')}
+                                  style={({ pressed }) => [
+                                    styles.headerActionButton,
+                                    pressed && { opacity: 0.6 },
+                                  ]}
+                                >
+                                  <Text variant="caption" color="textSecondary" fontWeight="600">
+                                    Select unset
+                                  </Text>
+                                </Pressable>
+                              ) : activePlaceSelectedIds.length > 0 ? (
+                                <Pressable
+                                  onPress={() => {
+                                    triggerHaptic('tap');
+                                    setPlaceSelectedIds([]);
+                                  }}
+                                  hitSlop={8}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t('Clear')}
+                                  style={({ pressed }) => [
+                                    styles.headerActionButton,
+                                    pressed && { opacity: 0.6 },
+                                  ]}
+                                >
+                                  <Text variant="caption" color="textSecondary" fontWeight="600">
+                                    Clear
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                              <Pressable
+                                onPress={() => {
+                                  triggerHaptic('tap');
+                                  setPlaceSelectMode(false);
+                                  setPlaceSelectedIds([]);
+                                }}
+                                hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityLabel={t('Done')}
+                                style={({ pressed }) => [
+                                  styles.headerActionButton,
+                                  pressed && { opacity: 0.6 },
+                                ]}
+                              >
+                                <Text variant="caption" color="textPrimary" fontWeight="700">
+                                  Done
+                                </Text>
+                              </Pressable>
+                            </View>
+                          )
+                        ) : null}
+                      </View>
 
                       <View style={styles.groupedSurface}>
                         {selectedItems.map((item, index) => {
@@ -1260,6 +1461,90 @@ export function TransportComposerScreen() {
                             ? formatPlaceLabel(movement.destination.name)
                             : t('Select shelf');
 
+                          if (isPlaceSelectActive) {
+                            const isChecked = placeSelectedSet.has(item.id);
+                            return (
+                              <React.Fragment key={item.id}>
+                                {index > 0 ? <View style={styles.selectRowDivider} /> : null}
+                                <Pressable
+                                  onPress={() => togglePlaceSelected(item.id)}
+                                  accessibilityRole="checkbox"
+                                  accessibilityState={{ checked: isChecked }}
+                                  accessibilityLabel={`${item.barcode}, ${sourceText} to ${destText}`}
+                                  style={({ pressed }) => [
+                                    styles.tripSelectRow,
+                                    isChecked && styles.containerRowOn,
+                                    pressed && styles.surfacePressed,
+                                  ]}
+                                >
+                                  <View style={[styles.check, isChecked && styles.checkOn]}>
+                                    {isChecked ? (
+                                      <Check
+                                        size={14}
+                                        color={isDark ? colors.textPrimary : colors.textInverse}
+                                        strokeWidth={2.6}
+                                      />
+                                    ) : null}
+                                  </View>
+
+                                  <View style={styles.tripRowBody}>
+                                    <View style={styles.tripTopRow}>
+                                      <Text
+                                        variant="code"
+                                        fontWeight="700"
+                                        numberOfLines={1}
+                                        style={styles.tabularNums}
+                                      >
+                                        {item.barcode}
+                                      </Text>
+                                      <Text
+                                        variant="caption"
+                                        color="textMuted"
+                                        numberOfLines={1}
+                                        style={styles.tripProductText}
+                                      >
+                                        {item.productName}
+                                      </Text>
+                                    </View>
+
+                                    <View style={styles.tripRouteRow}>
+                                      <Text
+                                        variant="bodyMedium"
+                                        color={missingFixedSource ? 'warningText' : 'textSecondary'}
+                                        numberOfLines={1}
+                                        style={{ flexShrink: 1 }}
+                                      >
+                                        {sourceText}
+                                      </Text>
+                                      <ArrowRight size={13} color={colors.textMuted} />
+                                      <Text
+                                        variant="bodyMedium"
+                                        fontWeight={movement?.destination ? '600' : '500'}
+                                        color={
+                                          sameEndpointConflict
+                                            ? 'warningText'
+                                            : movement?.destination
+                                              ? 'textPrimary'
+                                              : 'textMuted'
+                                        }
+                                        numberOfLines={1}
+                                        style={{ flexShrink: 1 }}
+                                      >
+                                        {destText}
+                                      </Text>
+                                    </View>
+
+                                    {sameEndpointConflict ? (
+                                      <Text variant="caption" color="warningText">
+                                        Pick-up and delivery must differ
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                </Pressable>
+                              </React.Fragment>
+                            );
+                          }
+
                           if (!canEditSource) {
                             return (
                               <React.Fragment key={item.id}>
@@ -1267,7 +1552,7 @@ export function TransportComposerScreen() {
                                 <Pressable
                                   onPress={() => {
                                     triggerHaptic('tap');
-                                    setPick({ end: 'destination', containerId: item.id });
+                                    setPick({ end: 'destination', containerIds: [item.id] });
                                   }}
                                   accessibilityRole="button"
                                   accessibilityLabel={`${item.barcode}, ${sourceText} to ${destText}`}
@@ -1360,7 +1645,7 @@ export function TransportComposerScreen() {
                                   <Pressable
                                     onPress={() => {
                                       triggerHaptic('tap');
-                                      setPick({ end: 'source', containerId: item.id });
+                                      setPick({ end: 'source', containerIds: [item.id] });
                                     }}
                                     accessibilityRole="button"
                                     accessibilityLabel={`${t('Pick up at')}: ${sourceText}`}
@@ -1389,7 +1674,7 @@ export function TransportComposerScreen() {
                                   <Pressable
                                     onPress={() => {
                                       triggerHaptic('tap');
-                                      setPick({ end: 'destination', containerId: item.id });
+                                      setPick({ end: 'destination', containerIds: [item.id] });
                                     }}
                                     accessibilityRole="button"
                                     accessibilityLabel={`${t('Deliver to')}: ${destText}`}
@@ -1655,7 +1940,8 @@ export function TransportComposerScreen() {
           places={pickAllowedPlaces}
           suggested={pickSuggestedPlaces}
           end={pick.end}
-          bulk={!pick.containerId}
+          bulk={!pick.containerIds}
+          targetCount={pick.containerIds ? pick.containerIds.length : null}
           selectedEndpointId={activePickEndpointId}
           map={data.map}
           onPick={applyPlace}
@@ -1735,6 +2021,7 @@ function PlacePickerSheet({
   suggested,
   end,
   bulk,
+  targetCount,
   selectedEndpointId,
   map,
   onPick,
@@ -1744,12 +2031,14 @@ function PlacePickerSheet({
   suggested: ComposerPlace[];
   end: 'source' | 'destination';
   bulk: boolean;
+  targetCount?: number | null;
   selectedEndpointId?: string | null;
   map: Parameters<typeof MapViewport>[0]['map'];
   onPick: (place: ComposerPlace) => void;
   onClose: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  useLanguage();
   const [mode, setMode] = useState<'list' | 'map'>('list');
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(suggested.length === 0);
@@ -1759,12 +2048,16 @@ function PlacePickerSheet({
   );
   const title =
     end === 'source'
-      ? bulk
-        ? 'Pick-up place for all'
-        : 'Pick-up place'
-      : bulk
-        ? 'Delivery place for all'
-        : 'Delivery place';
+      ? targetCount && targetCount > 1
+        ? t('Pick-up place ({count})', { count: targetCount })
+        : bulk
+          ? t('Pick-up place for all')
+          : t('Pick-up place')
+      : targetCount && targetCount > 1
+        ? t('Delivery place ({count})', { count: targetCount })
+        : bulk
+          ? t('Delivery place for all')
+          : t('Delivery place');
 
   return (
     <BottomSheet onClose={onClose} accessibilityLabel={title}>
@@ -2343,6 +2636,26 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     sectionBlock: {
       gap: 8,
     },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: 36,
+      paddingHorizontal: 4,
+    },
+    sectionEyebrowNoPad: {
+      fontWeight: '600',
+    },
+    headerActionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+    },
+    headerActionButton: {
+      minHeight: 36,
+      justifyContent: 'center',
+      paddingHorizontal: 4,
+    },
     sectionEyebrow: {
       paddingLeft: 4,
       fontWeight: '600',
@@ -2367,6 +2680,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingHorizontal: 16,
       paddingVertical: 12,
     },
+    bulkActionRowDisabled: {
+      opacity: 0.48,
+    },
     bulkActionLabel: {
       flex: 1,
     },
@@ -2380,10 +2696,27 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       backgroundColor: colors.border,
       marginLeft: 16,
     },
+    selectRowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginLeft: 48,
+    },
     tripRow: {
       paddingHorizontal: 16,
       paddingVertical: 12,
       gap: 6,
+    },
+    tripSelectRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    tripRowBody: {
+      flex: 1,
+      minWidth: 0,
+      gap: 4,
     },
     tripTopRow: {
       flexDirection: 'row',
