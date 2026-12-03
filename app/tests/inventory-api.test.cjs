@@ -114,6 +114,27 @@ test('location filters use returned storage and endpoint identities for map3 she
   assert.deepEqual(plain(containerLocationFilters([])), [{ key: 'ALL', label: 'All Locations', count: 0 }]);
 });
 
+test('containerStatusFilters orders known statuses by operational priority and counts totals accurately', () => {
+  const { containerStatusFilters } = createLoader()('src/features/inventory/inventoryData.ts');
+  const rows = [
+    { status: 'OUT_OF_SERVICE' },
+    { status: 'STORED' },
+    { status: 'CREATED' },
+    { status: 'STORED' },
+    { status: 'HOLD' },
+    { status: 'CUSTOM_Z' },
+  ];
+  assert.deepEqual(plain(containerStatusFilters(rows)), [
+    { key: 'ALL', count: 6 },
+    { key: 'STORED', count: 2 },
+    { key: 'CREATED', count: 1 },
+    { key: 'HOLD', count: 1 },
+    { key: 'OUT_OF_SERVICE', count: 1 },
+    { key: 'CUSTOM_Z', count: 1 },
+  ]);
+  assert.deepEqual(plain(containerStatusFilters([])), [{ key: 'ALL', count: 0 }]);
+});
+
 test('groupOutboundCandidates groups shelved containers by shelf or product and sorts alphabetically', () => {
   const { groupOutboundCandidates } = createLoader()('src/features/inventory/inventoryData.ts');
   const items = [
