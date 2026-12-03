@@ -189,7 +189,6 @@ export function TransportScreen() {
 
   const bottomInset = dockReservedSpace(dockHeight);
   const heroInk = isDark ? colors.textPrimary : colors.textInverse;
-  const heroChevron = isDark ? colors.textSecondary : 'rgba(255, 255, 255, 0.55)';
   const isInitialLoading =
     recent.data === undefined && !recent.error && recent.fetchStatus !== 'paused';
 
@@ -240,7 +239,7 @@ export function TransportScreen() {
             >
               New Transport Request
             </Text>
-            <CurvedChevronRight size={18} color={heroChevron} />
+            <CurvedChevronRight size={18} color={heroInk} />
           </Pressable>
         ) : null}
 
