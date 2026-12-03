@@ -449,7 +449,7 @@ export function InventoryLookupScreen() {
               accessibilityRole="button"
               accessibilityLabel="Filter by location"
             >
-              <MapPin size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.textSecondary} />
+              <MapPin size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.textPrimary} />
               <Text
                 variant="caption"
                 fontWeight="600"
@@ -458,7 +458,7 @@ export function InventoryLookupScreen() {
               >
                 {locationLabel(activeLocationFilter)}
               </Text>
-              <ChevronDown size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.textMuted} />
+              <ChevronDown size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.textSecondary} />
             </Pressable>
 
             <Pressable
@@ -474,7 +474,7 @@ export function InventoryLookupScreen() {
               accessibilityRole="button"
               accessibilityLabel="Filter by status"
             >
-              <ListFilter size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.textSecondary} />
+              <ListFilter size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.textPrimary} />
               <Text
                 variant="caption"
                 fontWeight="600"
@@ -483,7 +483,7 @@ export function InventoryLookupScreen() {
               >
                 {statusFilterLabel(activeStatusFilter)}
               </Text>
-              <ChevronDown size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.textMuted} />
+              <ChevronDown size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.textSecondary} />
             </Pressable>
 
             {levelOptions.length > 1 ? (
@@ -500,7 +500,7 @@ export function InventoryLookupScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Filter by level"
               >
-                <Layers size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.textSecondary} />
+                <Layers size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.textPrimary} />
                 <Text
                   variant="caption"
                   fontWeight="600"
@@ -509,7 +509,7 @@ export function InventoryLookupScreen() {
                 >
                   {selectedLevel === 'ALL' ? t('All levels') : t('Level {level}', { level: selectedLevel })}
                 </Text>
-                <ChevronDown size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.textMuted} />
+                <ChevronDown size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.textSecondary} />
               </Pressable>
             ) : null}
 
@@ -641,8 +641,17 @@ export function InventoryLookupScreen() {
                     </Text>
 
                     <View style={styles.locationRow}>
-                      <MapPin size={13} color={colors.textMuted} />
-                      <Text variant="caption" color="textMuted" numberOfLines={1} style={styles.locationText}>
+                      <MapPin
+                        size={13}
+                        color={c.currentStorageLocationCode || c.currentEndpointId ? colors.textSecondary : colors.textMuted}
+                      />
+                      <Text
+                        variant="caption"
+                        color={c.currentStorageLocationCode || c.currentEndpointId ? 'textPrimary' : 'textMuted'}
+                        fontWeight={c.currentStorageLocationCode || c.currentEndpointId ? '600' : '400'}
+                        numberOfLines={1}
+                        style={styles.locationText}
+                      >
                         {placeText}
                         {levelSuffix}
                       </Text>
@@ -709,7 +718,7 @@ export function InventoryLookupScreen() {
                   <Text variant="bodyMedium" fontWeight="700" numberOfLines={1}>
                     {prod.name}
                   </Text>
-                  <Text variant="code" color="textMuted" numberOfLines={1}>
+                  <Text variant="code" color="textSecondary" numberOfLines={1}>
                     {prod.sku}
                   </Text>
                 </View>
@@ -724,7 +733,7 @@ export function InventoryLookupScreen() {
                 <React.Fragment key={sp.id}>
                   {locIndex > 0 ? <View style={styles.skuDivider} /> : null}
                   <View style={styles.startpointRow}>
-                    <MapPin size={13} color={colors.textMuted} />
+                    <MapPin size={13} color={colors.textSecondary} />
                     <View style={styles.startpointInfo}>
                       <Text variant="caption" fontWeight="600" numberOfLines={1} style={styles.tabularValue}>
                         {shelfName(sp.storageLocationCode)} · {t('Level {level}', { level: sp.levelNo })}

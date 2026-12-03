@@ -509,7 +509,7 @@ export function ReportProblemCard({ onPress }: { onPress: () => void }) {
       <Text variant="bodyMedium" fontWeight="600" color={colors.dangerText} style={{ flex: 1 }}>
         Report an Issue
       </Text>
-      <CurvedChevronRight size={16} color={colors.textMuted} />
+      <CurvedChevronRight size={16} color={colors.textPrimary} />
     </Pressable>
   );
 }

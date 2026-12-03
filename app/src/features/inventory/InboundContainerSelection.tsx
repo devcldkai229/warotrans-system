@@ -236,10 +236,10 @@ export function InboundContainerSelection({
                       </Text>
                     </View>
                   ) : null}
-                  <Text variant="caption" color="textMuted" style={styles.tabularNums}>
+                  <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
                     {group.items.length}
                   </Text>
-                  {expanded ? <ChevronUp size={18} color={colors.textMuted} /> : <ChevronDown size={18} color={colors.textMuted} />}
+                  {expanded ? <ChevronUp size={18} color={colors.textPrimary} /> : <ChevronDown size={18} color={colors.textPrimary} />}
                 </Pressable>
 
                 {expanded ? (

@@ -58,7 +58,7 @@ export function JobTaskPlan({ tasks, jobStatus, onSelectTask }: JobTaskPlanProps
                 <View style={styles.cardTop}>
                   <Text variant="bodyMedium" color={quiet ? colors.textSecondary : colors.textPrimary} style={styles.flex}>{task.title}</Text>
                   <StatusPill status={task.status} size="sm" dot />
-                  <CurvedChevronRight size={16} color={colors.textMuted} />
+                  <CurvedChevronRight size={16} color={colors.textPrimary} />
                 </View>
                 {task.endpointCode ? <View style={styles.metaRow}><MapPin size={13} color={colors.textMuted} /><Text variant="caption" style={styles.flex}>{task.endpointCode}</Text></View> : null}
                 {task.containerCodes.length > 0 ? <View style={styles.metaRow}><Package size={13} color={colors.textMuted} /><Text variant="caption" numberOfLines={1} style={styles.flex}>{task.containerCodes.join(', ')}</Text></View> : null}

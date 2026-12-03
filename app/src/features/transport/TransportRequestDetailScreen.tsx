@@ -293,7 +293,7 @@ export function TransportRequestDetailScreen() {
                 const robot = fleet.data?.items.find(robot => robot.id === job.assignedRobotId);
                 return (
                   <Pressable key={job.id} onPress={() => navigate('job_detail', { jobId: job.id })} accessibilityRole="button" accessibilityLabel={`View job ${job.jobNo}`} style={({ pressed }) => [styles.jobCard, pressed && styles.pressed]}>
-                    <View style={styles.detailHeading}><Text variant="bodyMedium" style={styles.flex}>{job.jobNo}</Text><StatusPill status={job.status} size="sm" dot /><CurvedChevronRight size={16} color={colors.textMuted} /></View>
+                    <View style={styles.detailHeading}><Text variant="bodyMedium" style={styles.flex}>{job.jobNo}</Text><StatusPill status={job.status} size="sm" dot /><CurvedChevronRight size={16} color={colors.textPrimary} /></View>
                     <Text variant="caption">{job.containerCount} Containers · {job.completedSteps}/{job.totalSteps} Steps Completed</Text>
                     <ProgressMeter value={job.totalSteps ? job.completedSteps / job.totalSteps * 100 : 0} accessibilityLabel={`${job.jobNo} step completion`} />
                     <Text variant="caption">Robot: {robot?.code || job.assignedRobotId || 'Unassigned'}</Text>

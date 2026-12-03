@@ -818,7 +818,7 @@ export function TransportComposerScreen() {
                   >
                     {workflow ? t(WORKFLOW_KIND_TITLE[kind]) : t('Choose what to do')}
                   </Text>
-                  <ChevronDown size={16} color={colors.textMuted} />
+                  <ChevronDown size={16} color={colors.textPrimary} />
                 </Pressable>
 
                 {workflow ? (
@@ -996,9 +996,9 @@ export function TransportComposerScreen() {
                         )}
 
                         {isExpanded ? (
-                          <ChevronUp size={17} color={colors.textMuted} />
+                          <ChevronUp size={17} color={colors.textPrimary} />
                         ) : (
-                          <ChevronDown size={17} color={colors.textMuted} />
+                          <ChevronDown size={17} color={colors.textPrimary} />
                         )}
                       </Pressable>
 
@@ -1184,7 +1184,7 @@ export function TransportComposerScreen() {
                                   </Text>
                                   <Text
                                     variant="caption"
-                                    color="textMuted"
+                                    color="textSecondary"
                                     numberOfLines={1}
                                     style={styles.tripProductText}
                                   >
@@ -1263,7 +1263,7 @@ export function TransportComposerScreen() {
                                 pressed && styles.surfacePressed,
                               ]}
                             >
-                              <MapPin size={18} color={colors.textSecondary} strokeWidth={1.9} />
+                              <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
                               <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
                                 {isPlaceSelectActive
                                   ? selectedSubsetCount > 0
@@ -1291,7 +1291,7 @@ export function TransportComposerScreen() {
                                     : (subsetSourceLabel ?? t('Select'))
                                   : (commonSourceLabel ?? t('Select'))}
                               </Text>
-                              <CurvedChevronRight size={16} color={colors.textMuted} />
+                              <CurvedChevronRight size={16} color={colors.textPrimary} />
                             </Pressable>
                             <View style={styles.bulkDivider} />
                           </>
@@ -1322,7 +1322,7 @@ export function TransportComposerScreen() {
                             pressed && styles.surfacePressed,
                           ]}
                         >
-                          <MapPin size={18} color={colors.textSecondary} strokeWidth={1.9} />
+                          <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
                           <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
                             {isPlaceSelectActive
                               ? selectedSubsetCount > 0
@@ -1350,7 +1350,7 @@ export function TransportComposerScreen() {
                                 : (subsetDestLabel ?? t('Select'))
                               : (commonDestinationLabel ?? t('Select'))}
                           </Text>
-                          <CurvedChevronRight size={16} color={colors.textMuted} />
+                          <CurvedChevronRight size={16} color={colors.textPrimary} />
                         </Pressable>
                       </View>
                     ) : null}
@@ -1500,7 +1500,7 @@ export function TransportComposerScreen() {
                                       </Text>
                                       <Text
                                         variant="caption"
-                                        color="textMuted"
+                                        color="textSecondary"
                                         numberOfLines={1}
                                         style={styles.tripProductText}
                                       >
@@ -1573,13 +1573,13 @@ export function TransportComposerScreen() {
                                     </Text>
                                     <Text
                                       variant="caption"
-                                      color="textMuted"
+                                      color="textSecondary"
                                       numberOfLines={1}
                                       style={styles.tripProductText}
                                     >
                                       {item.productName}
                                     </Text>
-                                    <CurvedChevronRight size={16} color={colors.textMuted} />
+                                    <CurvedChevronRight size={16} color={colors.textPrimary} />
                                   </View>
 
                                   <View style={styles.tripRouteRow}>
@@ -1634,7 +1634,7 @@ export function TransportComposerScreen() {
                                   </Text>
                                   <Text
                                     variant="caption"
-                                    color="textMuted"
+                                    color="textSecondary"
                                     numberOfLines={1}
                                     style={styles.tripProductText}
                                   >
@@ -1667,7 +1667,7 @@ export function TransportComposerScreen() {
                                     >
                                       {sourceText}
                                     </Text>
-                                    <CurvedChevronRight size={15} color={colors.textMuted} />
+                                    <CurvedChevronRight size={15} color={colors.textPrimary} />
                                   </Pressable>
 
                                   <View style={styles.inlineNodeDivider} />
@@ -1702,7 +1702,7 @@ export function TransportComposerScreen() {
                                     >
                                       {destText}
                                     </Text>
-                                    <CurvedChevronRight size={15} color={colors.textMuted} />
+                                    <CurvedChevronRight size={15} color={colors.textPrimary} />
                                   </Pressable>
                                 </View>
 
@@ -2012,7 +2012,7 @@ function PlaceButton({
           {placeLabel ?? t('Select')}
         </Text>
       </View>
-      <CurvedChevronRight size={18} color={colors.textMuted} />
+      <CurvedChevronRight size={18} color={colors.textPrimary} />
     </Pressable>
   );
 }
@@ -2153,7 +2153,7 @@ function PlacePickerSheet({
                     >
                       {formatPlaceLabel(place.name)}
                     </Text>
-                    <Text variant="caption" color="textMuted">
+                    <Text variant="caption" color="textSecondary">
                       {place.kind === 'location' ? t('Shelf') : t('Station')}
                     </Text>
                     {isSelected ? (
@@ -2390,7 +2390,7 @@ function ReceiptView({
                         tone={statusTone}
                         size="sm"
                       />
-                      <CurvedChevronRight size={17} color={colors.textMuted} />
+                      <CurvedChevronRight size={17} color={colors.textPrimary} />
                     </Pressable>
                   </React.Fragment>
                 );

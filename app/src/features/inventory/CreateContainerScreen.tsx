@@ -232,7 +232,7 @@ export function CreateContainerScreen() {
                     {product.supplierBarcode ? ` · ${product.supplierBarcode}` : ''}
                   </Text>
                 </View>
-                <CurvedChevronRight size={16} color={colors.textMuted} />
+                <CurvedChevronRight size={16} color={colors.textPrimary} />
               </Pressable>
             ) : (
               <View style={styles.productActionsRow}>
@@ -351,7 +351,7 @@ export function CreateContainerScreen() {
                   <Text variant="bodyMedium" fontWeight="600" style={{ flex: 1 }}>
                     Scan QR
                   </Text>
-                  <CurvedChevronRight size={16} color={colors.textMuted} />
+                  <CurvedChevronRight size={16} color={colors.textPrimary} />
                 </Pressable>
               )}
 

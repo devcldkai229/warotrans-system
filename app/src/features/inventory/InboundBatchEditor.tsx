@@ -40,7 +40,7 @@ export function InboundBatchEditor({ requestedCount, groups, editable, onChange 
               <Text variant="bodyMedium" color={group.product ? 'textPrimary' : 'primaryText'} numberOfLines={1}>{group.product?.name || t('Choose Product')}</Text>
               <Text variant="caption" color="textSecondary" numberOfLines={1}>{group.product?.sku || t('Product Group {group}', { group: index + 1 })}</Text>
             </View>
-            <CurvedChevronRight size={16} color={group.product ? colors.textMuted : colors.primaryText} />
+            <CurvedChevronRight size={16} color={colors.textPrimary} />
           </Pressable>
           {groups.length > 1 && <Pressable style={({ pressed }) => [styles.action, pressed && editable && styles.actionPressed]} disabled={!editable} accessibilityRole="button" accessibilityState={{ disabled: !editable }} accessibilityLabel={t('Remove Product Group {group}', { group: index + 1 })} onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); onChange(groups.filter(item => item.key !== group.key)); }}><Trash2 size={18} color={colors.textMuted} /></Pressable>}
         </View>

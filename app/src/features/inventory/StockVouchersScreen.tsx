@@ -101,7 +101,7 @@ export function StockVouchersScreen() {
               <View style={styles.ledgerMeta}><Text variant="caption" color="textSecondary">{item.type === 'INBOUND' ? 'Inbound' : 'Outbound'}</Text><Text variant="caption">{item.containerCount} {item.containerCount === 1 ? 'container' : 'containers'}</Text></View>
               <Text variant="caption" color="textMuted">{voucherDate(item.createdAt)}</Text>
               {!!item.referenceNo && <Text variant="caption" color="textSecondary" numberOfLines={1}>{item.referenceNo}</Text>}
-            </View><CurvedChevronRight size={16} color={colors.textMuted} />
+            </View><CurvedChevronRight size={16} color={colors.textPrimary} />
           </Pressable>)}</View> : vouchers.isPending && !warehouseQuery.isError ? <View style={styles.state}><ActivityIndicator color={colors.primary} /><Text variant="caption">Loading Vouchers…</Text></View>
             : vouchers.error ? <EmptyState compact icon={FileText} title="Vouchers Unavailable" message={getUserErrorMessage(vouchers.error, 'Vouchers could not be loaded.')} actionTitle="Retry" onAction={() => { void vouchers.refetch(); }} />
               : incompleteVoucherPages(pages) ? <EmptyState compact icon={FileText} title="Vouchers Could Not Be Loaded" actionTitle="Refresh" onAction={() => { void vouchers.refetch(); }} />

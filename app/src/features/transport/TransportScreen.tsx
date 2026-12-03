@@ -266,7 +266,7 @@ export function TransportScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={shortcut.accessibilityLabel}
                     >
-                      <Icon size={20} color={colors.textSecondary} strokeWidth={1.9} />
+                      <Icon size={20} color={colors.textPrimary} strokeWidth={1.9} />
                       <Text
                         variant="bodyMedium"
                         color={colors.textPrimary}
@@ -275,7 +275,7 @@ export function TransportScreen() {
                       >
                         {shortcut.label}
                       </Text>
-                      <CurvedChevronRight size={17} color={colors.textMuted} />
+                      <CurvedChevronRight size={16} color={colors.textPrimary} />
                     </Pressable>
                   </React.Fragment>
                 );
@@ -303,12 +303,12 @@ export function TransportScreen() {
               accessibilityRole="button"
               accessibilityLabel="View history"
             >
-              <Text variant="label" color={colors.primaryText} style={styles.viewAllText}>
+              <Text variant="label" color={colors.textPrimary} style={styles.viewAllText}>
                 {recent.data === undefined
                   ? t('View All')
                   : t('View All ({count})', { count: totalRecords })}
               </Text>
-              <CurvedChevronRight size={15} color={colors.primaryText} />
+              <CurvedChevronRight size={15} color={colors.textPrimary} />
             </Pressable>
           </View>
 
@@ -404,7 +404,7 @@ export function TransportScreen() {
 
                       <View style={styles.insetWell}>
                         <View style={styles.insetRow}>
-                          <Route size={14} color={colors.textMuted} style={styles.insetIcon} />
+                          <Route size={14} color={colors.textSecondary} style={styles.insetIcon} />
                           <View style={styles.routeTrack}>
                             <Text
                               variant="bodyMedium"
@@ -430,7 +430,7 @@ export function TransportScreen() {
                           </View>
                           <CurvedChevronRight
                             size={15}
-                            color={colors.textMuted}
+                            color={colors.textPrimary}
                             style={styles.insetIcon}
                           />
                         </View>
@@ -439,7 +439,7 @@ export function TransportScreen() {
                           <View style={styles.containerLeft}>
                             <Package
                               size={14}
-                              color={colors.textMuted}
+                              color={colors.textSecondary}
                               style={styles.insetIcon}
                             />
                             <Text

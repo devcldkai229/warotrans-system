@@ -131,7 +131,7 @@ export function WorkflowPickerSheet({
                     <Icon
                       size={20}
                       strokeWidth={1.9}
-                      color={isSelected ? colors.textPrimary : colors.textSecondary}
+                      color={colors.textPrimary}
                     />
                     <View style={styles.rowTextCol}>
                       <Text
@@ -154,7 +154,7 @@ export function WorkflowPickerSheet({
                     {isSelected ? (
                       <Check size={18} color={colors.textPrimary} strokeWidth={2.3} />
                     ) : (
-                      <CurvedChevronRight size={16} color={colors.textMuted} />
+                      <CurvedChevronRight size={16} color={colors.textPrimary} />
                     )}
                   </Pressable>
                 </React.Fragment>

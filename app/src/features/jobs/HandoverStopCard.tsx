@@ -254,7 +254,7 @@ export function HandoverStopCard({
             </Text>
           </View>
           {showJobLink && onOpenJob ? (
-            <CurvedChevronRight size={16} color={colors.textMuted} style={{ flexShrink: 0 }} />
+            <CurvedChevronRight size={16} color={colors.textPrimary} style={{ flexShrink: 0 }} />
           ) : null}
         </View>
       </View>

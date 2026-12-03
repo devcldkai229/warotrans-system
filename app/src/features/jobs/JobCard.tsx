@@ -141,7 +141,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
         <View style={styles.historyRouteRow}>
           <View style={styles.historyRouteTrack}>
-            <Route size={14} color={colors.textMuted} style={styles.insetIcon} />
+            <Route size={14} color={colors.textSecondary} style={styles.insetIcon} />
             <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
               {sourceLabel}
             </Text>
@@ -150,7 +150,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
               {destinationLabel}
             </Text>
           </View>
-          <CurvedChevronRight size={16} color={colors.textMuted} style={styles.insetIcon} />
+          <CurvedChevronRight size={16} color={colors.textPrimary} style={styles.insetIcon} />
         </View>
 
         {effectiveStatus === 'FAILED' && job.failureMessage ? (
@@ -161,14 +161,14 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
         <View style={styles.historyMetaRow}>
           <View style={styles.metaItemLeft}>
-            <Package size={14} color={colors.textMuted} style={styles.insetIcon} />
+            <Package size={14} color={colors.textSecondary} style={styles.insetIcon} />
             <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
               {containerCode}
             </Text>
           </View>
           {hasAssignedRobot ? (
             <View style={styles.robotTag}>
-              <Bot size={14} color={colors.textMuted} style={styles.insetIcon} />
+              <Bot size={14} color={colors.textSecondary} style={styles.insetIcon} />
               <Text variant="code" color={colors.textSecondary} style={styles.robotCode}>
                 {job.robot}
               </Text>
@@ -210,7 +210,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
         <View style={styles.inset}>
           <View style={styles.insetRow}>
-            <Route size={15} color={colors.textMuted} style={styles.insetIcon} />
+            <Route size={15} color={colors.textSecondary} style={styles.insetIcon} />
             <View style={styles.routeInline}>
               <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
                 {sourceLabel}
@@ -224,14 +224,14 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
           <View style={styles.insetMetaRow}>
             <View style={styles.metaItemLeft}>
-              <Package size={15} color={colors.textMuted} style={styles.insetIcon} />
+              <Package size={15} color={colors.textSecondary} style={styles.insetIcon} />
               <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
                 {containerCode}
               </Text>
             </View>
             {hasAssignedRobot ? (
               <View style={styles.robotTag}>
-                <Bot size={14} color={colors.textMuted} style={styles.insetIcon} />
+                <Bot size={14} color={colors.textSecondary} style={styles.insetIcon} />
                 <Text variant="code" color={colors.textSecondary} style={styles.robotCode}>
                   {job.robot}
                 </Text>
