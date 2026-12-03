@@ -1958,6 +1958,8 @@ export const vi: Record<string, string> = {
   "{code}: {reason}.": "{code}: {reason}.",
   "{code} selected.": "Đã chọn {code}.",
   "Already in a transport request": "Đã nằm trong một yêu cầu vận chuyển",
+  "Container is out of service": "Container đã ngừng sử dụng",
+  "Container is on hold": "Container đang bị tạm giữ",
   "Already on a shelf": "Đã lên kệ",
   "Not on a confirmed receiving voucher": "Không thuộc phiếu nhập đã xác nhận",
   "Not on a confirmed issue voucher": "Không thuộc phiếu xuất đã xác nhận",

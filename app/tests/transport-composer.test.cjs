@@ -237,3 +237,31 @@ test('availablePlacesForPick excludes pick-up shelves and falls back when all pl
   const unchanged = data.availablePlacesForPick(shelfPlaces, new Set());
   assert.deepEqual(plain(unchanged.map((p) => p.code)), ['SHELF-A-1', 'SHELF-C-1']);
 });
+
+test('non-eligible statuses (OUT_OF_SERVICE, HOLD, ISSUED, EMPTY, IN_TRANSIT, RESERVED) are blocked even on a confirmed inbound voucher', () => {
+  const held = new Set();
+  const inboundVoucher = voucher('INBOUND');
+
+  const outOfService = container('oos', { status: 'OUT_OF_SERVICE', voucher: inboundVoucher });
+  for (const kind of ['INBOUND', 'OUTBOUND', 'INTERNAL', 'OTHER']) {
+    assert.equal(data.ineligibleReason(outOfService, kind, held), 'Container is out of service');
+  }
+
+  const onHold = container('hold', { status: 'HOLD', voucher: inboundVoucher });
+  assert.equal(data.ineligibleReason(onHold, 'INBOUND', held), 'Container is on hold');
+
+  for (const status of ['ISSUED', 'EMPTY', 'IN_TRANSIT', 'RESERVED']) {
+    assert.equal(
+      data.ineligibleReason(container(status, { status, voucher: inboundVoucher }), 'INBOUND', held),
+      'Not ready for transport',
+    );
+  }
+
+  const packed = container('packed', { status: 'PACKED', voucher: inboundVoucher });
+  assert.equal(data.ineligibleReason(packed, 'INBOUND', held), null);
+
+  assert.deepEqual(
+    plain(data.countEligibleByWorkflow([{ id: 'wf-in', code: 'INBOUND' }], [outOfService, onHold, packed], held)),
+    { 'wf-in': 1 },
+  );
+});
