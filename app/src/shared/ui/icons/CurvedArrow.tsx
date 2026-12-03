@@ -55,8 +55,8 @@ export function CurvedArrowUp(props: CurvedArrowProps) {
   return (
     <CurvedGlyphBase
       {...props}
-      stem="M12 20V4"
-      head="M5.5 11.8C8.8 11.4 11 8.4 12 4C13 8.4 15.2 11.4 18.5 11.8"
+      stem="M12 20.5V3.5"
+      head="M3.8 13.2C8.0 12.6 10.7 9.0 12 3.5C13.3 9.0 16.0 12.6 20.2 13.2"
     />
   );
 }
@@ -66,8 +66,8 @@ export function CurvedArrowRight(props: CurvedArrowProps) {
   return (
     <CurvedGlyphBase
       {...props}
-      stem="M4 12H20"
-      head="M12.2 5.5C12.6 8.8 15.6 11 20 12C15.6 13 12.6 15.2 12.2 18.5"
+      stem="M3.5 12H20.5"
+      head="M10.8 3.8C11.4 8.0 15.0 10.7 20.5 12C15.0 13.3 11.4 16.0 10.8 20.2"
     />
   );
 }
@@ -77,8 +77,8 @@ export function CurvedArrowDown(props: CurvedArrowProps) {
   return (
     <CurvedGlyphBase
       {...props}
-      stem="M12 4V20"
-      head="M18.5 12.2C15.2 12.6 13 15.6 12 20C11 15.6 8.8 12.6 5.5 12.2"
+      stem="M12 3.5V20.5"
+      head="M20.2 10.8C16.0 11.4 13.3 15.0 12 20.5C10.7 15.0 8.0 11.4 3.8 10.8"
     />
   );
 }
@@ -88,8 +88,8 @@ export function CurvedArrowLeft(props: CurvedArrowProps) {
   return (
     <CurvedGlyphBase
       {...props}
-      stem="M20 12H4"
-      head="M11.8 18.5C11.4 15.2 8.4 13 4 12C8.4 11 11.4 8.8 11.8 5.5"
+      stem="M20.5 12H3.5"
+      head="M13.2 20.2C12.6 16.0 9.0 13.3 3.5 12C9.0 10.7 12.6 8.0 13.2 3.8"
     />
   );
 }
