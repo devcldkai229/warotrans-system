@@ -62,6 +62,7 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   EMPTY: 'neutral',
   ARCHIVED: 'neutral',
   SKIPPED: 'neutral',
+  NOT_PICKED_UP: 'neutral',
 
   // In motion.
   EXECUTING: 'info',
@@ -89,6 +90,8 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   POSTED: 'success',
   LOCALIZED: 'success',
   PUBLISHED: 'success',
+  HANDED_OVER: 'success',
+  RECOVERED_MANUALLY: 'success',
 
   // Temporarily held.
   PAUSED: 'warning',
@@ -100,6 +103,8 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   RESERVED: 'warning',
   REASSIGNING: 'warning',
   PARTIALLY_COMPLETED: 'warning',
+  CANCELLING: 'warning',
+  CANCEL_PENDING_RECOVERY: 'warning',
 
   // Needs a human.
   ERROR: 'danger',
@@ -111,6 +116,7 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   REJECTED: 'danger',
   OUT_OF_SERVICE: 'danger',
   RECOVERY_REQUIRED: 'danger',
+  UNRECOVERED: 'danger',
 };
 
 /** `RECOVERY_REQUIRED` -> `Recovery Required`. */

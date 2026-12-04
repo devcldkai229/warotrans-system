@@ -9,7 +9,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowRight,
@@ -73,6 +73,7 @@ import {
   formatPlaceLabel,
   formatWorkflowDisplayName,
   parseStaffInputs,
+  staffInputDefaults,
 } from './dispatchData';
 import { submitDispatch } from './dispatchSubmission';
 import { startQueuedJobs, type JobStartResult } from './startQueuedJobs';
@@ -125,12 +126,12 @@ const KIND_HINT: Record<WorkflowKind, string> = {
   OTHER: 'Containers ready for transport.',
 };
 
-async function loadComposer(repeatId: string, barcodes: string[]) {
+async function loadComposer(repeatId: string, barcodes: string[], preferredWarehouseId?: string) {
   const [workflows, previous] = await Promise.all([
     listPublishedWorkflows(),
     repeatId ? getTransportRequest(repeatId) : Promise.resolve(null),
   ]);
-  const operating = await getOperatingContext(previous?.warehouseId);
+  const operating = await getOperatingContext(previous?.warehouseId || preferredWarehouseId || undefined);
   const [containers, locations, map, requests] = await Promise.all([
     listContainers({ warehouseId: operating.warehouse.id, eligibleOnly: false, take: 500 }),
     listStorageLocations({ warehouseId: operating.warehouse.id, activeOnly: true }),
@@ -144,7 +145,7 @@ async function loadComposer(repeatId: string, barcodes: string[]) {
     ...operating,
     map,
     previous,
-    workflows: workflows.items,
+    workflows: workflows.items.filter((item) => item.staffVisible !== false),
     containers: [...containers.items, ...extra],
     locations: locations.items,
     held: activeContainerIds(requests.items),
@@ -152,12 +153,14 @@ async function loadComposer(repeatId: string, barcodes: string[]) {
 }
 
 export function TransportComposerScreen() {
-  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const { replace, goBack, params } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
+  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const repeatId = typeof params?.repeatRequestId === 'string' ? params.repeatRequestId : '';
+  const routeWarehouseId = typeof params?.warehouseId === 'string' ? params.warehouseId : '';
   // "Move" on a shelved container or "Dispatch" on a voucher: containers arrive preselected.
   const routeBarcodes = useMemo(
     () =>
@@ -171,12 +174,13 @@ export function TransportComposerScreen() {
   );
   const routeKey = routeBarcodes.join('|');
   const context = useQuery({
-    queryKey: ['composer-context', session?.id, repeatId, routeKey],
-    queryFn: () => loadComposer(repeatId, routeBarcodes),
+    queryKey: ['composer-context', session?.id, repeatId, routeWarehouseId, routeKey],
+    queryFn: () => loadComposer(repeatId, routeBarcodes, routeWarehouseId),
     retry: false,
     staleTime: 0,
   });
   const prefilled = useRef('');
+  const repeatInputsApplied = useRef('');
   const data = context.data;
   const [workflowId, setWorkflowId] = useState('');
   const [workflowSheet, setWorkflowSheet] = useState(false);
@@ -212,8 +216,8 @@ export function TransportComposerScreen() {
   const workflow = data?.workflows.find((item) => item.id === workflowId);
   const kind = workflowKindOf(workflow?.code);
   const schema = useQuery({
-    queryKey: ['workflow-input-schema', workflowId],
-    queryFn: () => getWorkflowRequestInputSchema(workflowId),
+    queryKey: ['workflow-input-schema', workflowId, data?.map.id],
+    queryFn: () => getWorkflowRequestInputSchema(workflowId, data?.map.id),
     enabled: !!workflowId,
   });
   const staffFields = schema.data?.workflowInputs ?? [];
@@ -224,19 +228,31 @@ export function TransportComposerScreen() {
         : [],
     [data],
   );
-  const gates = useMemo(() => outboundGates(places), [places]);
+  const fixedPickupPlace = useMemo(
+    () => (schema.data?.fixedPickupEndpointId ? placeForEndpoint(places, schema.data.fixedPickupEndpointId) : null),
+    [places, schema.data?.fixedPickupEndpointId],
+  );
+  const fixedDropoffPlace = useMemo(
+    () => (schema.data?.fixedDropoffEndpointId ? placeForEndpoint(places, schema.data.fixedDropoffEndpointId) : null),
+    [places, schema.data?.fixedDropoffEndpointId],
+  );
+  const gates = useMemo(
+    () => (fixedDropoffPlace ? [fixedDropoffPlace] : outboundGates(places)),
+    [places, fixedDropoffPlace],
+  );
   const allowedSourceCount = useMemo(
-    () => allowedPlaces(kind, 'source', places).length,
-    [kind, places],
+    () => (fixedPickupPlace ? 1 : allowedPlaces(kind, 'source', places).length),
+    [kind, places, fixedPickupPlace],
   );
   const effectiveOutboundGate = useMemo(
     () =>
-      outboundGate && gates.some((gate) => gate.endpointId === outboundGate.endpointId)
+      fixedDropoffPlace ??
+      (outboundGate && gates.some((gate) => gate.endpointId === outboundGate.endpointId)
         ? outboundGate
         : gates.length === 1
           ? gates[0]
-          : null,
-    [outboundGate, gates],
+          : null),
+    [fixedDropoffPlace, outboundGate, gates],
   );
   const locationName = (id: string | null) =>
     places.find((place) => place.storageLocationId === id)?.name ?? t('Unknown shelf');
@@ -291,16 +307,23 @@ export function TransportComposerScreen() {
   useEffect(() => {
     if (!data || workflowId) return;
     const wanted = String(data.previous?.workflowId || params?.workflow || '').toLowerCase();
+    const explicitAliasKind: WorkflowKind | null =
+      wanted === 'inbound'
+        ? 'INBOUND'
+        : wanted === 'outbound'
+          ? 'OUTBOUND'
+          : wanted === 'reallocation' || wanted === 'internal'
+            ? 'INTERNAL'
+            : null;
     const match =
       data.workflows.find(
         (item) => item.id.toLowerCase() === wanted || item.code.toLowerCase() === wanted,
       ) ??
-      data.workflows.find((item) => wanted && workflowKindOf(item.code) === workflowKindOf(wanted)) ??
-      (wanted === 'inbound' || wanted === 'outbound' || wanted === 'reallocation' || wanted === 'internal'
-        ? data.workflows.find(
-            (item) =>
-              workflowKindOf(item.code) === (wanted === 'reallocation' ? 'INTERNAL' : wanted.toUpperCase()),
-          )
+      (explicitAliasKind
+        ? data.workflows.find((item) => workflowKindOf(item.code) === explicitAliasKind)
+        : undefined) ??
+      (wanted && workflowKindOf(wanted) !== 'OTHER'
+        ? data.workflows.find((item) => workflowKindOf(item.code) === workflowKindOf(wanted))
         : undefined) ??
       (data.workflows.length === 1 ? data.workflows[0] : undefined);
 
@@ -317,6 +340,13 @@ export function TransportComposerScreen() {
         mapId: data.map.id,
       });
       const initialKind = match ? workflowKindOf(match.code) : 'OTHER';
+      const containerLookup = new Map(data.containers.map((item) => [item.id, item]));
+      const eligibleLines = data.previous.details.filter((line) => {
+        const container = containerLookup.get(line.containerId);
+        return Boolean(container && !ineligibleReason(container, initialKind, data.held));
+      });
+      const skippedCount = data.previous.details.length - eligibleLines.length;
+
       if (initialKind === 'OUTBOUND') {
         const previousGateId = data.previous.details[0]?.destinationEndpointId;
         const previousGate = previousGateId
@@ -324,20 +354,53 @@ export function TransportComposerScreen() {
           : null;
         if (previousGate) setOutboundGate(previousGate);
       }
-      setSelected(data.previous.details.map((line) => line.containerId));
+      setSelected(eligibleLines.map((line) => line.containerId));
       setMovements(
         Object.fromEntries(
-          data.previous.details.map((line) => [
-            line.containerId,
-            {
-              source: placeForEndpoint(initialPlaces, line.sourceEndpointId),
-              destination: placeForEndpoint(initialPlaces, line.destinationEndpointId),
-            },
-          ]),
+          eligibleLines.map((line) => {
+            const container = containerLookup.get(line.containerId);
+            // For internal relocation, always start from the container's current shelf instead of a stale previous source.
+            const freshSource =
+              initialKind === 'INTERNAL' && container
+                ? defaultSource(container, 'INTERNAL', initialPlaces)
+                : placeForEndpoint(initialPlaces, line.sourceEndpointId) ??
+                  (container ? defaultSource(container, initialKind, initialPlaces) : null);
+            const prevDest = placeForEndpoint(initialPlaces, line.destinationEndpointId);
+            const validDest =
+              prevDest && freshSource && prevDest.endpointId === freshSource.endpointId ? null : prevDest;
+            return [
+              line.containerId,
+              {
+                source: freshSource,
+                destination: validDest,
+              },
+            ];
+          }),
         ),
       );
+      if (skippedCount > 0) {
+        setNotice({
+          tone: 'warning',
+          text: t('{count} container(s) from the previous request are no longer eligible.', {
+            count: skippedCount,
+          }),
+        });
+      }
     }
   }, [data, workflowId, params?.workflow]);
+
+  // Prefill workflow staff inputs when repeating a request once the workflow schema loads.
+  useEffect(() => {
+    const prevInputs = data?.previous?.workflowInputs;
+    if (!data?.previous || !prevInputs || !staffFields.length || repeatInputsApplied.current === `${data.previous.id}:${workflowId}`) {
+      return;
+    }
+    repeatInputsApplied.current = `${data.previous.id}:${workflowId}`;
+    const defaults = staffInputDefaults(staffFields, prevInputs);
+    if (Object.keys(defaults).length > 0) {
+      setInputs((prev) => ({ ...defaults, ...prev }));
+    }
+  }, [data?.previous, staffFields, workflowId]);
 
   useEffect(() => {
     if (!data || !workflow || !routeBarcodes.length || prefilled.current === `${routeKey}:${workflow.id}`) {
@@ -513,14 +576,28 @@ export function TransportComposerScreen() {
   };
 
   const effectiveMovements = useMemo(() => {
-    if (kind !== 'OUTBOUND') return movements;
+    if (kind === 'OUTBOUND') {
+      return Object.fromEntries(
+        selectedItems.map((item) => [
+          item.id,
+          { source: defaultSource(item, 'OUTBOUND', places), destination: effectiveOutboundGate },
+        ]),
+      );
+    }
+    if (!fixedPickupPlace && !fixedDropoffPlace) return movements;
     return Object.fromEntries(
-      selectedItems.map((item) => [
-        item.id,
-        { source: defaultSource(item, 'OUTBOUND', places), destination: effectiveOutboundGate },
-      ]),
+      selectedItems.map((item) => {
+        const current = movements[item.id];
+        return [
+          item.id,
+          {
+            source: fixedPickupPlace ?? current?.source ?? null,
+            destination: fixedDropoffPlace ?? current?.destination ?? null,
+          },
+        ];
+      }),
     );
-  }, [kind, movements, selectedItems, places, effectiveOutboundGate]);
+  }, [kind, movements, selectedItems, places, effectiveOutboundGate, fixedPickupPlace, fixedDropoffPlace]);
 
   const problems = selectedItems.map((item) =>
     kind === 'OUTBOUND'
@@ -593,6 +670,9 @@ export function TransportComposerScreen() {
             ? `${uniqueSources[0]} → ${t('{count} destinations', { count: uniqueDestinations.length })}`
             : t('{count} routes', { count: selectedItems.length });
       triggerHaptic('success');
+      void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
+      void queryClient.invalidateQueries({ queryKey: ['transport-history'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-containers'] });
       setReceipt({
         ...result,
         started,
@@ -1481,7 +1561,7 @@ export function TransportComposerScreen() {
                                     {isChecked ? (
                                       <Check
                                         size={14}
-                                        color={isDark ? colors.textPrimary : colors.textInverse}
+                                        color={onAccentInk}
                                         strokeWidth={2.6}
                                       />
                                     ) : null}

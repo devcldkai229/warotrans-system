@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, X } from 'lucide-react-native';
-import { cancelTransportRequest, getCancelPreview, getUserErrorMessage } from '../../shared/api';
+import { ApiError, cancelTransportRequest, getCancelPreview, getUserErrorMessage } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { Button, StatusPill, Text, TextField } from '../../shared/ui';
@@ -36,7 +36,7 @@ function formatReasonCode(code: string): string {
  */
 export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled }: CancelImpactSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
-  const [idempotencyKey] = useState(() => newIdempotencyKey());
+  const [idempotencyKey, setIdempotencyKey] = useState(() => newIdempotencyKey());
   const [reasonCode, setReasonCode] = useState('OPERATOR_REQUESTED');
   const [reason, setReason] = useState('');
   const [onlySome, setOnlySome] = useState(false);
@@ -48,6 +48,8 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
   const cancellable = data?.details.filter(detail => detail.canCancelAlone) ?? [];
   const canSubmit = !!data?.canCancel && reason.trim().length > 0 && (!onlySome || chosen.length > 0) && !busy;
 
+  const rotateKey = () => setIdempotencyKey(newIdempotencyKey());
+
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);
@@ -56,6 +58,9 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
       await cancelTransportRequest(requestId, reason.trim(), { reasonCode, idempotencyKey, detailIds: onlySome ? chosen : undefined });
       onCancelled();
     } catch (failure) {
+      if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
+        rotateKey();
+      }
       setError(getUserErrorMessage(failure, 'The request could not be cancelled.'));
     } finally {
       setBusy(false);
@@ -168,6 +173,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                     onPress={() => {
                       triggerHaptic('tap');
                       setOnlySome(!onlySome);
+                      rotateKey();
                     }}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: onlySome }}
@@ -200,6 +206,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                                 setChosen((current) =>
                                   on ? current.filter((id) => id !== detail.detailId) : [...current, detail.detailId],
                                 );
+                                rotateKey();
                               }}
                             >
                               <View style={[styles.checkbox, on && styles.checkboxChecked]}>

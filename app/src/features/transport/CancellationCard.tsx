@@ -16,6 +16,8 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useAuth } from '../auth/authContext';
+import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
 import {
   BLOCKED_ACTION_TEXT, CANCELLATION_STAGE_TEXT, CANCELLATION_STATUS_TEXT, cancellationTone, cargoStillOnRobot, isCancellationActive,
   matchScannedContainer, openActions, robotNextStep,
@@ -25,6 +27,7 @@ interface CancellationCardProps {
   requestId: string;
   requestStatus: string;
   warehouseId: string;
+  hasCancelledDetails?: boolean;
   onChanged: () => void;
 }
 
@@ -32,14 +35,18 @@ interface CancellationCardProps {
  * TRN-03 Cancellation Progress, one block per robot: where it is, where the destination policy sends it, and the next
  * steps the server leaves open (continue delivery, send to a recovery point, ask for a manual handover, unload by scan).
  */
-export function CancellationCard({ requestId, requestStatus, warehouseId, onChanged }: CancellationCardProps) {
+export function CancellationCard({ requestId, requestStatus, warehouseId, hasCancelledDetails = false, onChanged }: CancellationCardProps) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const { session } = useAuth();
+  const canRecover = sessionCan(session, PERMISSIONS.containerRecover);
+  const canOperateJobs = sessionCan(session, PERMISSIONS.jobOperate);
   const queryClient = useQueryClient();
   const key = ['transport-request-cancellation', requestId];
   const query = useQuery({
     queryKey: key,
     queryFn: () => getCancellation(requestId),
-    enabled: ['CANCELLING', 'CANCELLED', 'PARTIALLY_COMPLETED'].includes(requestStatus),
+    enabled:
+      ['CANCELLING', 'CANCELLED', 'PARTIALLY_COMPLETED'].includes(requestStatus) || hasCancelledDetails,
     refetchInterval: q => isCancellationActive(q.state.data) ? 3_000 : false,
   });
   const [unloading, setUnloading] = useState<CancellationItem | null>(null);
@@ -114,10 +121,10 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, onChan
                 <StatusPill status={container.resolution ?? container.jobContainerStatus} size="sm" />
               </View>
             ))}
-            {active && onboard > 0 && actions.has('UNLOAD_BY_SCAN') ? (
+            {active && onboard > 0 && canRecover && actions.has('UNLOAD_BY_SCAN') ? (
               <Button title={t('Unload Cargo ({count})', { count: onboard })} onPress={() => setUnloading(item)} fullWidth icon={ScanLine} />
             ) : null}
-            {shows('CONTINUE_DELIVERY') ? (
+            {canOperateJobs && shows('CONTINUE_DELIVERY') ? (
               <Button
                 title={item.phase === 'AT_DROPOFF' ? 'Confirm Drop-off' : 'Continue Delivery'}
                 variant="secondary" icon={Truck} fullWidth
@@ -127,11 +134,11 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, onChan
                   t('{robot} is delivering remaining cargo.', { robot: robotName(item) }), 'Could not continue delivery.'); }}
               />
             ) : null}
-            {shows('SEND_TO_RECOVERY') ? (
+            {canOperateJobs && shows('SEND_TO_RECOVERY') ? (
               <Button title="Move to Recovery Point" variant="outline" icon={MapPin} fullWidth
                 disabled={!actions.has('SEND_TO_RECOVERY')} onPress={() => setChoosingPoint(item)} />
             ) : null}
-            {shows('REQUEST_MANUAL_HANDOVER') ? (
+            {canOperateJobs && shows('REQUEST_MANUAL_HANDOVER') ? (
               <Button title="Request Manual Unload" variant="ghost" icon={Hand} fullWidth
                 disabled={!actions.has('REQUEST_MANUAL_HANDOVER')}
                 loading={busy === `${item.jobId}:handover`}

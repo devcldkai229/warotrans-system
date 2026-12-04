@@ -74,6 +74,7 @@ export function InventoryLookupScreen() {
   const { styles, colors, isDark } = useThemedStyles(createStyles);
   const { goBack, navigate, params } = useNavigation();
   const { session } = useAuth();
+  const canMove = sessionCan(session, PERMISSIONS.transportCreate);
   const insets = useSafeAreaInsets();
   const screenLayoutRef = useRef({ width: 390, height: 844 });
   const filterBarLayoutRef = useRef({ y: 216, height: 52 });
@@ -447,7 +448,7 @@ export function InventoryLookupScreen() {
               </Text>
             </Pressable>
 
-            {verifiedContainer.status === 'STORED' && verifiedContainer.currentStorageLocationId ? (
+            {canMove && verifiedContainer.status === 'STORED' && verifiedContainer.currentStorageLocationId && !verifiedContainer.inActiveTransport ? (
               <Button
                 title="Move To Another Shelf"
                 icon={ArrowUpRight}
@@ -725,7 +726,7 @@ export function InventoryLookupScreen() {
                         </Text>
                         <StatusPill status={c.status || 'UNKNOWN'} size="sm" />
                       </View>
-                      {isStored && c.currentStorageLocationId && !c.inActiveTransport ? (
+                      {canMove && isStored && c.currentStorageLocationId && !c.inActiveTransport ? (
                         <Pressable
                           onPress={(event) => {
                             event.stopPropagation();

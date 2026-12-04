@@ -557,6 +557,7 @@ export function StockVoucherDetailScreen() {
                     onPress={() => {
                       triggerHaptic('tap');
                       navigate('transport_create', {
+                        warehouseId: data.warehouseId,
                         workflow: inbound ? 'inbound' : 'outbound',
                         containers: dispatchLines
                           .filter(line => !checked.length || checked.includes(line.containerBarcode))

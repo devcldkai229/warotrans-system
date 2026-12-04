@@ -103,6 +103,7 @@ export function TransportRequestDetailScreen() {
     if (!lastTransportStatus || lastTransportStatus.transportRequestId !== requestId) return;
     void queryClient.invalidateQueries({ queryKey: ['transport-request', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs', requestId] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
   }, [lastTransportStatus, requestId, queryClient]);
 
   const data = request.data;
@@ -162,7 +163,9 @@ export function TransportRequestDetailScreen() {
   const afterAction = () => {
     void queryClient.invalidateQueries({ queryKey: requestKey });
     void queryClient.invalidateQueries({ queryKey: jobsKey });
-    void queryClient.invalidateQueries({ queryKey: ['transport-requests'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
+    void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-history'] });
   };
 
   const queue = async () => {
@@ -331,6 +334,9 @@ export function TransportRequestDetailScreen() {
             requestId={data.id}
             requestStatus={data.status}
             warehouseId={data.warehouseId}
+            hasCancelledDetails={data.details.some(
+              (detail) => detail.status === 'CANCELLED' || detail.status === 'CANCEL_PENDING_RECOVERY',
+            )}
             onChanged={afterAction}
           />
 

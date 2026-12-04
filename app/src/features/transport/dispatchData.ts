@@ -141,7 +141,7 @@ export function requestStatusLabel(status: string): string {
   const labels: Record<string, string> = {
     SUBMITTED: 'Submitted', QUEUED: 'Queued', IN_PROGRESS: 'In Progress',
     PARTIALLY_COMPLETED: 'Partially Completed', COMPLETED: 'Completed',
-    CANCELLED: 'Cancelled', REJECTED: 'Rejected', FAILED: 'Failed',
+    CANCELLING: 'Cancelling', CANCELLED: 'Cancelled', REJECTED: 'Rejected', FAILED: 'Failed',
   };
   return labels[status] || status;
 }

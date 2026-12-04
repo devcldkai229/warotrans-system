@@ -17,6 +17,8 @@ import {
   queueTransportRequest,
   type TransportRequestListItem,
 } from '../../shared/api';
+import { useAuth } from '../auth/authContext';
+import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
@@ -92,6 +94,8 @@ export function TransportHistoryScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { navigate, goBack } = useNavigation();
   const { lastJobUpdate, lastTransportStatus } = useRealtime();
+  const { session } = useAuth();
+  const canQueue = sessionCan(session, PERMISSIONS.transportCreate);
   const insets = useSafeAreaInsets();
   const { language } = useLanguage();
   const places = usePlaceDirectory();
@@ -452,7 +456,7 @@ export function TransportHistoryScreen() {
                       >
                         {t(order.workflowName)} · {cargoSummary}
                       </Text>
-                      {isSubmitted ? (
+                      {isSubmitted && canQueue ? (
                         <Pressable
                           disabled={queueingId === order.rawId}
                           onPress={(event) => {

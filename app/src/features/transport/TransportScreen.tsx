@@ -94,6 +94,10 @@ export function TransportScreen() {
     enabled: canCreateTransport,
     staleTime: 5 * 60_000,
   });
+  const staffWorkflows = useMemo(
+    () => (workflowsQuery.data?.items ?? []).filter((item) => item.staffVisible !== false),
+    [workflowsQuery.data?.items],
+  );
 
   const recent = useQuery({
     queryKey: ['recent-dispatches'],
@@ -215,9 +219,8 @@ export function TransportScreen() {
           <Pressable
             onPress={() => {
               triggerHaptic('tap');
-              const items = workflowsQuery.data?.items;
-              if (items?.length === 1) {
-                navigate('transport_create', { workflow: items[0].id });
+              if (staffWorkflows.length === 1) {
+                navigate('transport_create', { workflow: staffWorkflows[0].id });
                 return;
               }
               setWorkflowPickerOpen(true);
@@ -476,7 +479,7 @@ export function TransportScreen() {
 
       {workflowPickerOpen ? (
         <WorkflowPickerSheet
-          workflows={workflowsQuery.data?.items ?? []}
+          workflows={staffWorkflows}
           loading={workflowsQuery.isPending}
           error={
             workflowsQuery.isError

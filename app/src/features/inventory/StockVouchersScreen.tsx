@@ -155,7 +155,7 @@ export function StockVouchersScreen() {
   const rows = voucherRows(pages);
   const filtered = type !== 'ALL' || !!status || !!search.trim();
   const canCreate = canCreateVoucher(session) && !!warehouse && !warehouseQuery.isError;
-  const onAccentInk = isDark ? colors.textPrimary : colors.textInverse;
+  const onAccentInk = colors.darkActionText;
 
   const newVoucher = () => {
     if (!canCreate) return;
