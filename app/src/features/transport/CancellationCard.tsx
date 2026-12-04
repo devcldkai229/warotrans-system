@@ -216,7 +216,7 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
         <View style={styles.sheetHeader}>
           <View style={styles.headerMeta}>
             <Text variant="title" numberOfLines={1}>
-              Send To Recovery Point
+              Recovery Point
             </Text>
             <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
               {item.robotCode ?? item.jobNo}
@@ -245,7 +245,7 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
           showsVerticalScrollIndicator={false}
         >
           <Text variant="caption" color="textSecondary">
-            {t('The robot drives its cargo there through traffic and holds still, so it can be unloaded by scan.')}
+            {t('Robot navigates to the selected point and holds for scan-based unloading.')}
           </Text>
           {points.isPending ? (
             <View style={styles.loadingWrap}>
@@ -304,7 +304,7 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
                         ) : null}
                       </View>
                       <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
-                        {point.free ? (point.distanceMeters != null ? `${point.distanceMeters.toFixed(1)} m` : '') : t('Taken')}
+                        {point.free ? (point.distanceMeters != null ? `${point.distanceMeters.toFixed(1)} m` : '') : t('In use')}
                       </Text>
                       {isSelected ? <Check size={17} strokeWidth={2.3} color={colors.textPrimary} /> : null}
                     </Pressable>
@@ -377,7 +377,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
           <View style={styles.sheetHeader}>
             <View style={styles.headerMeta}>
               <Text variant="title" numberOfLines={1}>
-                Unload By Scan
+                Unload Cargo
               </Text>
               <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
                 {item.robotCode ?? item.jobNo}
@@ -406,7 +406,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
             showsVerticalScrollIndicator={false}
           >
             <Text variant="caption" color="textSecondary">
-              {t('Take each container off the stopped robot, put it on the shelf you choose, and scan its label.')}
+              {t('Select destination shelf and level, then scan each container as you unload it.')}
             </Text>
 
             <View style={styles.sectionBlock}>
@@ -510,7 +510,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
 
           <View style={styles.stickyFooter}>
             <Button
-              title={t('Scan Containers ({count} On Robot)', { count: cargoStillOnRobot(item).length })}
+              title={t('Scan Containers ({count})', { count: cargoStillOnRobot(item).length })}
               icon={ScanLine}
               size="lg"
               onPress={() => setScanning(true)}

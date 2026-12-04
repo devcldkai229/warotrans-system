@@ -2050,19 +2050,19 @@ function PlacePickerSheet({
   const title =
     end === 'source'
       ? targetCount && targetCount > 1
-        ? t('Pick-up place ({count})', { count: targetCount })
+        ? t('Pick-up Point ({count})', { count: targetCount })
         : bulk
-          ? t('Pick-up place for all')
-          : t('Pick-up place')
+          ? t('Pick-up Point (All)')
+          : t('Pick-up Point')
       : targetCount && targetCount > 1
-        ? t('Delivery place ({count})', { count: targetCount })
+        ? t('Drop-off Point ({count})', { count: targetCount })
         : bulk
-          ? t('Delivery place for all')
-          : t('Delivery place');
+          ? t('Drop-off Point (All)')
+          : t('Drop-off Point');
 
   return (
-    <BottomSheet onClose={onClose} accessibilityLabel={title}>
-      <View style={styles.placeSheet}>
+    <BottomSheet autoHeight={mode === 'list'} onClose={onClose} accessibilityLabel={title}>
+      <View style={mode === 'list' ? styles.placeSheetAuto : styles.placeSheet}>
         <View style={styles.placeSheetHeader}>
           <Text variant="title" numberOfLines={1} style={{ flex: 1 }}>
             {title}
@@ -2096,7 +2096,7 @@ function PlacePickerSheet({
         </View>
 
         {mode === 'list' ? (
-          <View style={styles.placeListMode}>
+          <View style={styles.placeListModeAuto}>
             <View style={styles.placeSheetControls}>
               <TextField
                 value={query}
@@ -2161,7 +2161,7 @@ function PlacePickerSheet({
             <FlatList
               data={list}
               keyExtractor={(place) => place.key}
-              style={styles.placeList}
+              style={styles.placeListAuto}
               contentContainerStyle={styles.placeListContent}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -2221,7 +2221,7 @@ function PlacePickerSheet({
         ) : (
           <View style={styles.mapPick}>
             <Text variant="caption" color="textSecondary">
-              Tap a station on the map to choose it.
+              Tap a location on the map
             </Text>
             <View style={styles.mapFrame}>
               <MapViewport
@@ -2241,7 +2241,7 @@ function PlacePickerSheet({
             <View style={styles.mapHintRow}>
               <MapIcon size={14} color={colors.textMuted} />
               <Text variant="caption" color="textMuted">
-                Chargers and parking spots cannot be chosen.
+                Chargers and parking spots are unavailable.
               </Text>
             </View>
           </View>
@@ -2903,6 +2903,10 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       minHeight: 0,
       gap: 10,
     },
+    placeSheetAuto: {
+      flexShrink: 1,
+      gap: 10,
+    },
     placeSheetHeader: {
       paddingHorizontal: 20,
       paddingTop: 2,
@@ -2960,20 +2964,21 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     placeChipPressed: {
       opacity: 0.76,
     },
-    placeListMode: {
-      flex: 1,
-      minHeight: 0,
+    placeListModeAuto: {
+      flexShrink: 1,
       gap: 10,
     },
     placeListDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.border,
     },
-    placeList: {
-      flex: 1,
+    placeListAuto: {
+      flexGrow: 0,
+      flexShrink: 1,
     },
     placeListContent: {
       paddingBottom: 12,
+      minHeight: 168,
     },
     placeOption: {
       flexDirection: 'row',

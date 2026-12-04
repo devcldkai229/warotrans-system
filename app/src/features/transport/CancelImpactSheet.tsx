@@ -63,8 +63,8 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
   };
 
   return (
-    <BottomSheet onClose={busy ? () => {} : onClose} accessibilityLabel={t('Cancel {code}', { code: requestCode })}>
-      <View style={styles.sheetFill}>
+    <BottomSheet autoHeight onClose={busy ? () => {} : onClose} accessibilityLabel={t('Cancel {code}', { code: requestCode })}>
+      <View style={styles.sheetWrap}>
         <View style={styles.sheetHeader}>
           <View style={styles.headerMeta}>
             <Text variant="title" numberOfLines={1}>
@@ -120,7 +120,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                 <View style={styles.metricDivider} />
                 <MetricCell value={data.onRobot} label={t('On robot')} styles={styles} warn={data.onRobot > 0} />
                 <View style={styles.metricDivider} />
-                <MetricCell value={data.notPickedUp} label={t('Waiting')} styles={styles} />
+                <MetricCell value={data.notPickedUp} label={t('Unpicked')} styles={styles} />
               </View>
 
               {data.jobs.length > 0 ? (
@@ -148,7 +148,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                 <View style={styles.warnCallout}>
                   <AlertTriangle size={16} color={colors.warningText} strokeWidth={2} style={styles.calloutIcon} />
                   <Text variant="caption" color="warningText" style={styles.flexOne}>
-                    {t('Robots carrying cargo are told to stop. Then deliver the cargo anyway or unload each container by scanning it.')}
+                    {t('Robots with cargo will stop. Deliver remaining cargo or unload by scan.')}
                   </Text>
                 </View>
               ) : null}
@@ -176,7 +176,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                       {onlySome ? <Check size={13} strokeWidth={2.6} color={colors.darkActionText} /> : null}
                     </View>
                     <Text variant="bodyMedium" fontWeight="600" style={styles.flexOne}>
-                      {t('Cancel Only Some Containers (Not Picked Up Yet)')}
+                      {t('Cancel selected unpicked containers')}
                     </Text>
                   </Pressable>
 
@@ -254,21 +254,20 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
               </View>
 
               <TextField
-                label="Explain"
+                label="Note"
                 value={reason}
                 onChangeText={(next) => {
                   setReason(next);
                   if (error) setError(null);
                 }}
-                placeholder="Enter cancellation reason…"
+                placeholder="Add cancellation note…"
                 multiline
                 maxLength={500}
                 editable={!busy}
               />
 
               <Text variant="caption" color="textMuted" style={styles.safetyNote}>
-                {t('Containers already delivered stay delivered; nothing is undone.')}{' '}
-                {t('This is not an emergency stop. If a robot is unsafe, use its physical E-stop.')}
+                {t('Delivered containers are unaffected. Not an E-stop — use the physical E-stop for safety stops.')}
               </Text>
             </>
           ) : null}
@@ -284,7 +283,13 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
 
         <View style={styles.stickyFooter}>
           <Button
-            title={onlySome ? t('Cancel {count} Container(s)', { count: chosen.length }) : 'Cancel The Request'}
+            title={
+              onlySome
+                ? chosen.length === 1
+                  ? t('Cancel 1 Container')
+                  : t('Cancel {count} Containers', { count: chosen.length })
+                : 'Cancel Request'
+            }
             variant="danger"
             size="lg"
             onPress={submit}
@@ -323,7 +328,7 @@ function MetricCell({
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    sheetFill: { flex: 1, minHeight: 0 },
+    sheetWrap: { flexShrink: 1 },
     flexOne: { flex: 1, minWidth: 0 },
     tabularNums: { fontVariant: ['tabular-nums'] },
     sheetHeader: {
@@ -346,7 +351,7 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
     },
     closeBtnPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
-    scroll: { flex: 1, minHeight: 0 },
+    scroll: { flexGrow: 0, flexShrink: 1 },
     body: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 20, gap: 14 },
     loadingWrap: { paddingVertical: 24, alignItems: 'center' },
     metricsBar: {

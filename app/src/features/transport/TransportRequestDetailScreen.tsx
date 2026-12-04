@@ -315,7 +315,7 @@ export function TransportRequestDetailScreen() {
           void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', data.id] });
         }} /> : null}
       {sheet === 'reject' && data ? <ReasonSheet title="Reject Request" danger required confirmTitle="Reject Request"
-        message="Only before any of its Jobs ran. The requester is notified with your reason."
+        message="The requester will be notified with your reason."
         onClose={() => setSheet(null)}
         onSubmit={async reason => { await rejectTransportRequest(data.id, reason); setSheet(null); toast.success(`${data.requestCode} rejected.`); afterAction(); }} /> : null}
     </View>

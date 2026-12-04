@@ -169,9 +169,9 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
   const categoryItems = categories.data?.items ?? [];
 
   return (
-    <BottomSheet onClose={onClose} accessibilityLabel="product catalog">
+    <BottomSheet autoHeight onClose={onClose} accessibilityLabel="product catalog">
       {mode === 'create' ? (
-        <View style={styles.sheetFill}>
+        <View style={styles.sheetWrap}>
           <View style={styles.sheetHeader}>
             <View style={styles.headerLeft}>
               <Pressable
@@ -350,7 +350,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
 
           <View style={styles.stickyFooter}>
             <Button
-              title="Create & Select Product"
+              title="Create Product"
               fullWidth
               loading={creating}
               disabled={!canSubmitCreate}
@@ -361,10 +361,10 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
           </View>
         </View>
       ) : (
-        <View style={styles.sheetFill}>
+        <View style={styles.sheetWrap}>
           <View style={styles.sheetHeader}>
             <Text variant="title" numberOfLines={1} style={styles.headerTitle}>
-              Choose Product
+              Select Product
             </Text>
             <View style={styles.headerActions}>
               {canCreateProduct ? (
@@ -419,14 +419,14 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
             />
           </View>
 
-          {!lookup && categoryItems.length > 0 ? (
+          {!lookup && categoryItems.length > 1 ? (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               style={styles.categoryScroll}
               contentContainerStyle={styles.categoryRow}
             >
-              {[{ id: '', name: 'All Products' }, ...categoryItems].map((category) => {
+              {[{ id: '', name: 'All' }, ...categoryItems].map((category) => {
                 const selected = categoryId === category.id;
                 return (
                   <Pressable
@@ -490,7 +490,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
                 ) : lookup && resolved.data?.kind === 'choose' ? (
                   <View style={styles.lookupNotice}>
                     <Text variant="bodyMedium" fontWeight="600">
-                      {multiple ? 'Multiple Products Match This Code' : 'Confirm The Product'}
+                      {multiple ? 'Multiple matching products' : 'Confirm product'}
                     </Text>
                     <Text variant="caption" color="textSecondary">
                       {multiple ? 'Select the correct product.' : 'Choose a product or refine your search.'}
@@ -556,14 +556,14 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
                       compact
                       title={
                         notFound
-                          ? 'No Active Product Found'
+                          ? 'No matching product'
                           : error
                             ? lookup
                               ? 'Lookup Unavailable'
                               : 'Catalog Unavailable'
                             : lookup
                               ? 'Refine Your Search'
-                              : 'No Products Found'
+                              : 'No products found'
                       }
                       message={
                         notFound
@@ -604,7 +604,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
 
 const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =>
   StyleSheet.create({
-    sheetFill: { flex: 1, minHeight: 0 },
+    sheetWrap: { flexShrink: 1 },
     flex: { flex: 1, minWidth: 0, gap: 2 },
     tabularNums: { fontVariant: ['tabular-nums'] },
     sheetHeader: {
@@ -673,8 +673,8 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
     },
     categoryWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     categorySelected: { backgroundColor: colors.darkAction, borderColor: colors.darkAction },
-    catalogList: { flex: 1, minHeight: 0 },
-    catalogContent: { paddingBottom: 16 },
+    catalogList: { flexGrow: 0, flexShrink: 1 },
+    catalogContent: { paddingBottom: 16, minHeight: 168 },
     createContent: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 20, gap: 14 },
     stickyFooter: {
       paddingHorizontal: 20,
