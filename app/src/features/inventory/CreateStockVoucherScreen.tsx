@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
@@ -16,14 +17,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { createStockVoucher, setContainerContents, type ListContainersResponse } from '../../shared/api/warehouseApi';
-import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { StockVoucherType } from '../../shared/types/contracts';
-import { Button, CurvedArrowRight, EmptyState, SegmentedControl, Text } from '../../shared/ui';
+import { Button, CurvedArrowRight, EmptyState, ScreenHeader, SegmentedControl, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { canCreateVoucher, draftValidation, uncertainDraftWrite, voucherType } from './stockVoucherData';
 import { useVoucherWarehouse } from './useVoucherWarehouse';
@@ -115,7 +115,11 @@ export function CreateStockVoucherScreen() {
     return bad ? t('{code}: enter how many goods it holds.', { code: bad.barcode }) : null;
   };
 
-  const animateLayout = () => LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  const animateLayout = () => {
+    if (Platform.OS !== 'web') {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    }
+  };
 
   const openReview = () => {
     if (!editable || !preparation.ready || !(inbound ? inboundReady : outboundReady)) return;
@@ -197,9 +201,10 @@ export function CreateStockVoucherScreen() {
 
   return (
     <View style={styles.screen}>
-      <SubScreenHeader
-        label={warehouse?.name}
+      <ScreenHeader
         title={review ? (inbound ? 'Review Inbound Voucher' : 'Review Outbound Voucher') : 'New Voucher'}
+        subtitle={warehouse?.name}
+        canGoBack
         onBack={back}
       />
 
@@ -327,9 +332,12 @@ export function CreateStockVoucherScreen() {
                     ) : null}
                   </>
                 ) : !preparation.error ? (
-                  <Text variant="body" color="textSecondary">
-                    Loading Preparation…
-                  </Text>
+                  <View style={styles.loadingState}>
+                    <ActivityIndicator size="small" color={colors.textSecondary} />
+                    <Text variant="caption" color="textSecondary">
+                      Loading Preparation…
+                    </Text>
+                  </View>
                 ) : null}
 
                 {preparation.error ? (
@@ -339,7 +347,7 @@ export function CreateStockVoucherScreen() {
                     </Text>
                     <Button
                       title="Retry"
-                      variant="outline"
+                      variant="secondary"
                       onPress={() => {
                         if (preparation.ready) void preparation.persist().catch(() => {});
                         else preparation.retry();
@@ -356,7 +364,7 @@ export function CreateStockVoucherScreen() {
                   {error}
                 </Text>
                 {uncertain ? (
-                  <Button title="Check Vouchers" variant="outline" onPress={() => replace('stock_vouchers')} />
+                  <Button title="Check Vouchers" variant="secondary" onPress={() => replace('stock_vouchers')} />
                 ) : null}
               </View>
             ) : null}
@@ -373,7 +381,7 @@ export function CreateStockVoucherScreen() {
               <View style={styles.footerActionsRow}>
                 <Button
                   title="Save As Draft"
-                  variant="outline"
+                  variant="secondary"
                   style={styles.flex}
                   onPress={() => {
                     void create(false);
@@ -438,11 +446,17 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   groupedSurface: {
     borderRadius: radii.lg,
+    borderCurve: 'continuous',
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
     ...shadows.sm,
+  },
+  loadingState: {
+    paddingVertical: 28,
+    alignItems: 'center',
+    gap: 8,
   },
   insetDivider: {
     height: StyleSheet.hairlineWidth,

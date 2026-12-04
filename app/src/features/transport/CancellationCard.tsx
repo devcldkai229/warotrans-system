@@ -11,7 +11,7 @@ import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { Scanner, type ScanFeedback } from '../../shared/scan/Scanner';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, Card, SharpMinus, SharpPlus, StatusPill, Text } from '../../shared/ui';
+import { Button, SharpMinus, SharpPlus, StatusPill, Text } from '../../shared/ui';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
@@ -75,19 +75,43 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, hasCan
   const robotName = (item: CancellationItem) => item.robotCode ?? item.jobNo;
 
   return (
-    <Card gap={12}>
-      <View style={styles.heading}>
-        <Text variant="headline" style={styles.flex}>{cancellation.scope === 'DETAILS' ? 'Containers Cancelled' : 'Cancellation'}</Text>
-        <StatusPill status={cancellation.status} label={t(CANCELLATION_STATUS_TEXT[cancellation.status])} tone={cancellationTone(cancellation.status)} dot />
+    <View style={styles.cardSurface}>
+      <View style={styles.cardHeader}>
+        <Text variant="headline" style={styles.flex}>
+          {cancellation.scope === 'DETAILS' ? 'Containers Cancelled' : 'Cancellation'}
+        </Text>
+        <StatusPill
+          status={cancellation.status}
+          label={t(CANCELLATION_STATUS_TEXT[cancellation.status])}
+          tone={cancellationTone(cancellation.status)}
+          size="sm"
+        />
       </View>
-      <View style={styles.tiles}>
-        <Tile label="Delivered" value={cancellation.delivered} color={colors.successText} />
-        <Tile label="Unloaded" value={cancellation.handedOver} color={colors.textSecondary} />
-        <Tile label="Unpicked" value={cancellation.notPickedUp} color={colors.textSecondary} />
-        <Tile label="On robot" value={cancellation.onRobot} color={cancellation.onRobot > 0 ? colors.warningText : colors.textSecondary} />
+
+      <View style={styles.cardBody}>
+        <View style={styles.metricsBar}>
+          <MetricCell label="Delivered" value={cancellation.delivered} styles={styles} />
+          <View style={styles.metricDivider} />
+          <MetricCell label="Unloaded" value={cancellation.handedOver} styles={styles} />
+          <View style={styles.metricDivider} />
+          <MetricCell label="Unpicked" value={cancellation.notPickedUp} styles={styles} />
+          <View style={styles.metricDivider} />
+          <MetricCell label="On robot" value={cancellation.onRobot} warn={cancellation.onRobot > 0} styles={styles} />
+        </View>
+        {cancellation.reason ? (
+          <Text variant="caption" color="textSecondary">
+            {cancellation.reason}
+          </Text>
+        ) : null}
+        {cancellation.lastError ? (
+          <View style={styles.dangerCallout}>
+            <Text variant="caption" color="dangerText" accessibilityRole="alert">
+              {cancellation.lastError}
+            </Text>
+          </View>
+        ) : null}
       </View>
-      {cancellation.reason ? <Text variant="caption">{cancellation.reason}</Text> : null}
-      {cancellation.lastError ? <Text variant="body" color={colors.dangerText}>{cancellation.lastError}</Text> : null}
+
       {cancellation.items.map(item => {
         const step = robotNextStep(item);
         const actions = openActions(item);
@@ -96,63 +120,81 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, hasCan
         const shows = (action: CancellationAction) => active && onboard > 0 && (actions.has(action) || !!blocked[action]);
         const reasons = Array.from(new Set(Object.values(blocked).filter((why): why is string => !!why && why !== 'already_requested')));
         return (
-          <View key={item.jobId} style={[styles.item, step.warn && styles.itemWarn]}>
-            <View style={styles.heading}>
-              <Text variant="bodyMedium" style={styles.flex}>{robotName(item)}</Text>
-              <StatusPill status={item.stage} label={t(CANCELLATION_STAGE_TEXT[item.stage])} size="sm"
-                tone={item.stage === 'DONE' ? 'success'
-                  : item.stage === 'MANUAL' || item.stage === 'WAITING_ROBOT' || item.stage === 'SAFE_STOP' ? 'danger'
-                    : item.stage === 'DELIVERING' || item.stage === 'TO_RECOVERY' ? 'info' : 'warning'} />
-            </View>
-            <View style={styles.where}>
-              <MapPin size={14} color={step.warn ? colors.dangerText : colors.textMuted} />
-              <View style={styles.flex}>
-                <Text variant="body">{t(step.where, step.params)}</Text>
-                {step.next ? (
-                  <Text variant="caption" color={step.warn ? colors.dangerText : undefined}>
-                    {t('Next: {step}', { step: t(step.next, step.params) })}
-                  </Text>
-                ) : null}
+          <React.Fragment key={item.jobId}>
+            <View style={styles.headerDivider} />
+            <View style={[styles.itemSection, step.warn && styles.itemSectionWarn]}>
+              <View style={styles.heading}>
+                <Text variant="bodyMedium" fontWeight="700" style={[styles.flex, styles.tabularNums]}>
+                  {robotName(item)}
+                </Text>
+                <StatusPill
+                  status={item.stage}
+                  label={t(CANCELLATION_STAGE_TEXT[item.stage])}
+                  size="sm"
+                  tone={item.stage === 'DONE' ? 'success'
+                    : item.stage === 'MANUAL' || item.stage === 'WAITING_ROBOT' || item.stage === 'SAFE_STOP' ? 'danger'
+                      : item.stage === 'DELIVERING' || item.stage === 'TO_RECOVERY' ? 'info' : 'warning'}
+                />
               </View>
-            </View>
-            {item.containers.map(container => (
-              <View key={container.containerId} style={styles.containerRow}>
-                <Text variant="code" style={styles.flex}>{container.barcode ?? container.containerId.slice(0, 8)}</Text>
-                <StatusPill status={container.resolution ?? container.jobContainerStatus} size="sm" />
+              <View style={styles.where}>
+                <MapPin size={14} color={step.warn ? colors.dangerText : colors.textSecondary} style={{ marginTop: 2 }} />
+                <View style={styles.flex}>
+                  <Text variant="bodyMedium">{t(step.where, step.params)}</Text>
+                  {step.next ? (
+                    <Text variant="caption" color={step.warn ? 'dangerText' : 'textSecondary'}>
+                      {t('Next: {step}', { step: t(step.next, step.params) })}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
-            ))}
-            {active && onboard > 0 && canRecover && actions.has('UNLOAD_BY_SCAN') ? (
-              <Button title={t('Unload Cargo ({count})', { count: onboard })} onPress={() => setUnloading(item)} fullWidth icon={ScanLine} />
-            ) : null}
-            {canOperateJobs && shows('CONTINUE_DELIVERY') ? (
-              <Button
-                title={item.phase === 'AT_DROPOFF' ? 'Confirm Drop-off' : 'Continue Delivery'}
-                variant="secondary" icon={Truck} fullWidth
-                disabled={!actions.has('CONTINUE_DELIVERY')}
-                loading={busy === `${item.jobId}:deliver`}
-                onPress={() => { void run(`${item.jobId}:deliver`, () => deliverCancelledCargo(requestId, item.jobId),
-                  t('{robot} is delivering remaining cargo.', { robot: robotName(item) }), 'Could not continue delivery.'); }}
-              />
-            ) : null}
-            {canOperateJobs && shows('SEND_TO_RECOVERY') ? (
-              <Button title="Move to Recovery Point" variant="outline" icon={MapPin} fullWidth
-                disabled={!actions.has('SEND_TO_RECOVERY')} onPress={() => setChoosingPoint(item)} />
-            ) : null}
-            {canOperateJobs && shows('REQUEST_MANUAL_HANDOVER') ? (
-              <Button title="Request Manual Unload" variant="ghost" icon={Hand} fullWidth
-                disabled={!actions.has('REQUEST_MANUAL_HANDOVER')}
-                loading={busy === `${item.jobId}:handover`}
-                onPress={() => { void run(`${item.jobId}:handover`, () => requestManualCargoHandover(requestId, item.jobId),
-                  t('Manual unload requested for {robot}.', { robot: robotName(item) }), 'Could not request manual unload.'); }}
-              />
-            ) : null}
-            {active && onboard > 0 ? reasons.map(why => (
-              <Text key={why} variant="caption">{t(BLOCKED_ACTION_TEXT[why] ?? why)}</Text>
-            )) : null}
-            {item.handoverRequestedAt && active && onboard > 0 ? (
-              <Text variant="caption">{t('Manual unload requested for this robot.')}</Text>
-            ) : null}
-          </View>
+              {item.containers.length > 0 ? (
+                <View style={styles.containerList}>
+                  {item.containers.map((container, idx) => (
+                    <React.Fragment key={container.containerId}>
+                      {idx > 0 ? <View style={styles.containerDivider} /> : null}
+                      <View style={styles.containerRow}>
+                        <Text variant="code" fontWeight="600" style={[styles.flex, styles.tabularNums]}>
+                          {container.barcode ?? container.containerId.slice(0, 8)}
+                        </Text>
+                        <StatusPill status={container.resolution ?? container.jobContainerStatus} size="sm" />
+                      </View>
+                    </React.Fragment>
+                  ))}
+                </View>
+              ) : null}
+              {active && onboard > 0 && canRecover && actions.has('UNLOAD_BY_SCAN') ? (
+                <Button title={t('Unload Cargo ({count})', { count: onboard })} onPress={() => setUnloading(item)} fullWidth icon={ScanLine} />
+              ) : null}
+              {canOperateJobs && shows('CONTINUE_DELIVERY') ? (
+                <Button
+                  title={item.phase === 'AT_DROPOFF' ? 'Confirm Drop-off' : 'Continue Delivery'}
+                  variant="secondary" icon={Truck} fullWidth
+                  disabled={!actions.has('CONTINUE_DELIVERY')}
+                  loading={busy === `${item.jobId}:deliver`}
+                  onPress={() => { void run(`${item.jobId}:deliver`, () => deliverCancelledCargo(requestId, item.jobId),
+                    t('{robot} is delivering remaining cargo.', { robot: robotName(item) }), 'Could not continue delivery.'); }}
+                />
+              ) : null}
+              {canOperateJobs && shows('SEND_TO_RECOVERY') ? (
+                <Button title="Move to Recovery Point" variant="secondary" icon={MapPin} fullWidth
+                  disabled={!actions.has('SEND_TO_RECOVERY')} onPress={() => setChoosingPoint(item)} />
+              ) : null}
+              {canOperateJobs && shows('REQUEST_MANUAL_HANDOVER') ? (
+                <Button title="Request Manual Unload" variant="secondary" icon={Hand} fullWidth
+                  disabled={!actions.has('REQUEST_MANUAL_HANDOVER')}
+                  loading={busy === `${item.jobId}:handover`}
+                  onPress={() => { void run(`${item.jobId}:handover`, () => requestManualCargoHandover(requestId, item.jobId),
+                    t('Manual unload requested for {robot}.', { robot: robotName(item) }), 'Could not request manual unload.'); }}
+                />
+              ) : null}
+              {active && onboard > 0 ? reasons.map(why => (
+                <Text key={why} variant="caption" color="textSecondary">{t(BLOCKED_ACTION_TEXT[why] ?? why)}</Text>
+              )) : null}
+              {item.handoverRequestedAt && active && onboard > 0 ? (
+                <Text variant="caption" color="textSecondary">{t('Manual unload requested for this robot.')}</Text>
+              ) : null}
+            </View>
+          </React.Fragment>
         );
       })}
       {unloading ? (
@@ -176,16 +218,24 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, hasCan
           }}
         />
       ) : null}
-    </Card>
+    </View>
   );
 }
 
-function Tile({ label, value, color }: { label: string; value: number; color: string }) {
-  const { styles } = useThemedStyles(createStyles);
+function MetricCell({ label, value, warn = false, styles }: {
+  label: string;
+  value: number;
+  warn?: boolean;
+  styles: ReturnType<typeof createStyles>;
+}) {
   return (
-    <View style={styles.tile}>
-      <Text variant="headline" color={color}>{String(value)}</Text>
-      <Text variant="caption" numberOfLines={1}>{t(label)}</Text>
+    <View style={[styles.metricCell, warn && styles.metricCellWarn]}>
+      <Text variant="headline" fontWeight="700" color={warn ? 'warningText' : 'textPrimary'} style={styles.tabularNums}>
+        {String(value)}
+      </Text>
+      <Text variant="caption" color={warn ? 'warningText' : 'textSecondary'} numberOfLines={1}>
+        {t(label)}
+      </Text>
     </View>
   );
 }
@@ -476,6 +526,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
                       levelNo <= 1 && styles.disabled,
                       pressed && styles.pressed,
                     ]}
+                    hitSlop={6}
                     disabled={levelNo <= 1}
                     onPress={() => {
                       triggerHaptic('tap');
@@ -500,6 +551,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
                       levelNo >= 99 && styles.disabled,
                       pressed && styles.pressed,
                     ]}
+                    hitSlop={6}
                     disabled={levelNo >= 99}
                     onPress={() => {
                       triggerHaptic('tap');
@@ -541,16 +593,64 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
 
 const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =>
   StyleSheet.create({
-    body: { padding: 20, gap: 12 },
     flex: { flex: 1, minWidth: 0 },
     tabularNums: { fontVariant: ['tabular-nums'] },
+    cardSurface: {
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    cardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingTop: 14,
+      paddingBottom: 10,
+    },
+    cardBody: {
+      paddingHorizontal: 16,
+      paddingBottom: 14,
+      gap: 10,
+    },
+    metricsBar: {
+      flexDirection: 'row',
+      alignItems: 'stretch',
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    metricCell: {
+      flex: 1,
+      minWidth: 0,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 10,
+      paddingHorizontal: 4,
+      gap: 2,
+    },
+    metricCellWarn: { backgroundColor: colors.warningBg },
+    metricDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
     heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    tiles: { flexDirection: 'row', gap: 8 },
-    tile: { flex: 1, minWidth: 0, paddingVertical: 8, paddingHorizontal: 10, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
-    item: { gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
-    itemWarn: { borderWidth: 1, borderColor: colors.dangerText },
+    itemSection: { padding: 16, gap: 10 },
+    itemSectionWarn: { backgroundColor: colors.dangerBg },
     where: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-    containerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    containerList: {
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    containerDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.rowSeparator, marginLeft: 12 },
+    containerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
     sheetWrap: { flexShrink: 1 },
     sheetHeader: {
       paddingHorizontal: 20,

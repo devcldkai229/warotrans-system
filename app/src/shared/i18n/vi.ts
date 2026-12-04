@@ -1986,6 +1986,7 @@ export const vi: Record<string, string> = {
   "Stock sync": "Đồng bộ tồn kho",
   "{code} queued.": "Đã xếp hàng {code}.",
   "{count} container(s) from the previous request are no longer eligible.": "{count} container từ yêu cầu trước không còn đủ điều kiện vận chuyển.",
+  "Pick-up & Drop-off": "Điểm lấy & điểm giao",
   "Scan Container Labels": "Quét tem container",
   "Issue blank QR stickers": "Phát hành cuộn tem QR trống",
   "Print {count} Labels": "In {count} tem",

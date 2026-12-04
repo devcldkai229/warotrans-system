@@ -16,13 +16,10 @@ import {
   Box,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   CircleAlert,
   Clock,
   Map as MapIcon,
   MapPin,
-  Route,
   ScanLine,
   Search,
   X,
@@ -30,13 +27,15 @@ import {
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
-import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import {
   Button,
   CurvedArrowRight,
+  CurvedChevronDown,
   CurvedChevronRight,
+  CurvedChevronUp,
   EmptyState,
+  ScreenHeader,
   SegmentedControl,
   StatusPill,
   Text,
@@ -718,7 +717,7 @@ export function TransportComposerScreen() {
     : step === 'containers'
       ? 'Choose Containers'
       : step === 'places'
-        ? 'Pick-up & Delivery'
+        ? 'Pick-up & Drop-off'
         : 'Review Request';
   const stepIndex = step === 'containers' ? 0 : step === 'places' ? 1 : 2;
   const onAccentInk = colors.darkActionText;
@@ -736,7 +735,7 @@ export function TransportComposerScreen() {
   if (!data) {
     return (
       <View style={styles.screen}>
-        <SubScreenHeader title="New Transport Request" onBack={goBack} />
+        <ScreenHeader title="New Transport Request" canGoBack onBack={goBack} />
         {context.isError ? (
           <EmptyState
             title="Could Not Load"
@@ -866,7 +865,7 @@ export function TransportComposerScreen() {
 
   return (
     <View style={styles.screen}>
-      <SubScreenHeader label={headerEyebrow} title={title} onBack={back} />
+      <ScreenHeader title={title} subtitle={headerEyebrow} canGoBack onBack={back} />
 
       {receipt ? (
         <ReceiptView
@@ -915,7 +914,7 @@ export function TransportComposerScreen() {
                   >
                     {workflow ? t(WORKFLOW_KIND_TITLE[kind]) : t('Choose what to do')}
                   </Text>
-                  <ChevronDown size={16} color={colors.textPrimary} />
+                  <CurvedChevronDown size={15} color={colors.textPrimary} />
                 </Pressable>
 
                 {workflow ? (
@@ -1093,9 +1092,9 @@ export function TransportComposerScreen() {
                         )}
 
                         {isExpanded ? (
-                          <ChevronUp size={17} color={colors.textPrimary} />
+                          <CurvedChevronUp size={15} color={colors.textPrimary} />
                         ) : (
-                          <ChevronDown size={17} color={colors.textPrimary} />
+                          <CurvedChevronDown size={15} color={colors.textPrimary} />
                         )}
                       </Pressable>
 
@@ -1639,7 +1638,7 @@ export function TransportComposerScreen() {
 
                                     {sameEndpointConflict ? (
                                       <Text variant="caption" color="warningText">
-                                        Pick-up and delivery must differ
+                                        Pick-up and drop-off must differ
                                       </Text>
                                     ) : null}
                                   </View>
@@ -1810,7 +1809,7 @@ export function TransportComposerScreen() {
 
                                 {sameEndpointConflict ? (
                                   <Text variant="caption" color="warningText">
-                                    Pick-up and delivery must differ
+                                    Pick-up and drop-off must differ
                                   </Text>
                                 ) : null}
                               </View>

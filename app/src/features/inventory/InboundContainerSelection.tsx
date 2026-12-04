@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, Package, ScanLine, Search } from 'lucide-react-native';
+import { Check, Package, ScanLine, Search } from 'lucide-react-native';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { listContainers, type ContainerListItem } from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
@@ -9,7 +9,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, EmptyState, SharpPlus, Text, TextField } from '../../shared/ui';
+import { Button, CurvedChevronDown, CurvedChevronUp, EmptyState, SharpPlus, Text, TextField } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { contentsQuantity, type VoucherPreparation } from './voucherPreparation';
@@ -239,7 +239,7 @@ export function InboundContainerSelection({
                   <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
                     {group.items.length}
                   </Text>
-                  {expanded ? <ChevronUp size={18} color={colors.textPrimary} /> : <ChevronDown size={18} color={colors.textPrimary} />}
+                  {expanded ? <CurvedChevronUp size={15} color={colors.textPrimary} /> : <CurvedChevronDown size={15} color={colors.textPrimary} />}
                 </Pressable>
 
                 {expanded ? (
@@ -331,7 +331,7 @@ export function InboundContainerSelection({
               </View>
             );
           })}
-          <Button title="Create Containers" icon={SharpPlus} variant="outline" disabled={!editable} onPress={onCreateContainers} />
+          <Button title="Create Containers" icon={SharpPlus} variant="secondary" disabled={!editable} onPress={onCreateContainers} />
         </View>
       )}
 
@@ -465,9 +465,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  skeletonCheck: { width: 22, height: 22, borderRadius: 6, backgroundColor: colors.surfaceSubtle },
+  skeletonCheck: { width: 22, height: 22, borderRadius: 6, backgroundColor: colors.surfaceMuted },
   skeletonTextCol: { flex: 1, gap: 6 },
-  skeletonBar: { height: 12, borderRadius: 6, backgroundColor: colors.surfaceSubtle },
+  skeletonBar: { height: 12, borderRadius: 6, backgroundColor: colors.surfaceMuted },
   skeletonCode: { width: '48%' },
   skeletonMeta: { width: '72%' },
 });
