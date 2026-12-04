@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { Account, Capabilities } from '@/shared/api/contracts'
-import type { Permission } from '@/shared/auth/permissions'
+import type { RoleSet } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 /** `loading` while the stored session is being restored after a page load. */
 
@@ -9,10 +9,10 @@ export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
 export interface AuthValue {
   status: AuthStatus
   account: Account | null
-  /** What the server enforces for this session (GET /api/identity/me/capabilities). */
+  /** The session's role and robot scope (GET /api/identity/me/capabilities). */
   capabilities: Capabilities | null
-  /** Shorthand for "the server would allow this": hides actions that would be refused anyway. */
-  can: (permission: Permission) => boolean
+  /** Whether the session's role is in `roles`: hides actions the server would refuse for this role. */
+  isIn: (roles: RoleSet | readonly RoleSet[]) => boolean
   /** Rejects with an `ApiError` (wrong credentials, locked account) or a `ConsoleAccessError` (no console access). */
   signIn: (username: string, password: string) => Promise<void>
   signOut: () => Promise<void>

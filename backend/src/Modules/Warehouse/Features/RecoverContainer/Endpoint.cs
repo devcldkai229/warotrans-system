@@ -16,7 +16,7 @@ public static class RecoverContainerEndpoint
             RecoverContainerHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.ContainerRecover)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("container.recovered", "CONTAINER", "id")
         .WithName("RecoverContainer")
         .WithSummary("Say which shelf a Container that lost its place (IN_TRANSIT, HOLD) is really on")

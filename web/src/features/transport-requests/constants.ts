@@ -1,13 +1,13 @@
 import type { TransportRequestStatus } from '@/shared/api/contracts'
 
-/** Display order of the Request status groups. Only backend TransportRequestStatus values. */
+/** Display order of the Request status groups: the life of a request, start to end. Only backend TransportRequestStatus values. */
 export const REQUEST_STATUS_GROUPS: TransportRequestStatus[] = [
-  'CANCELLING',
-  'IN_PROGRESS',
-  'QUEUED',
   'SUBMITTED',
-  'PARTIALLY_COMPLETED',
+  'QUEUED',
+  'IN_PROGRESS',
+  'CANCELLING',
   'COMPLETED',
+  'PARTIALLY_COMPLETED',
   'FAILED',
   'CANCELLED',
   'REJECTED',

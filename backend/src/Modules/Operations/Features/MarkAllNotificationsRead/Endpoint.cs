@@ -16,7 +16,7 @@ public static class MarkAllNotificationsReadEndpoint
                 await handler.HandleAsync(cancellationToken);
                 return Results.NoContent();
             })
-            .RequirePermission(Permissions.NotificationRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("MarkAllNotificationsRead")
             .WithSummary("Mark every notification the signed-in person has not read yet as read");
 

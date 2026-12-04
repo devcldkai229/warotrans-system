@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/authContext'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type {
@@ -195,7 +195,7 @@ export function MapEditorPage() {
 
   const version = detailQuery.data
   // Only a DRAFT can be edited, and only by someone who may change maps (map.write); everyone else sees it read-only.
-  const canWrite = useAuth().can(PERMISSIONS.mapWrite)
+  const canWrite = useAuth().isIn(ROLES.admin)
   const isDraft = version?.status === 'DRAFT' && canWrite
   const endpoints = useMemo(() => (version?.endpoints ?? []).map(toEndpoint), [version])
   const edges = useMemo(() => (version?.edges ?? []).map(toEdge), [version])

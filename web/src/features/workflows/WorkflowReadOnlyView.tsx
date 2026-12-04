@@ -20,7 +20,7 @@ export function ReadOnlyInfo({ published, archived = false, canWrite }: { publis
     ? canWrite
       ? t('This workflow is published, so it is fixed: Jobs that ran on it can always be traced back to what it said. Everything is open to read below. To change it, create a new version; the new version starts as a draft.')
       : t('This workflow is published, so it is fixed. Everything is open to read below.')
-    : t('You can read this draft but not change it: changing workflows needs the workflow.write permission.')
+    : t('You can read this draft but not change it: only an administrator changes workflows.')
   return <InfoTip label={t('Why this workflow cannot be changed')}>{text}</InfoTip>
 }
 

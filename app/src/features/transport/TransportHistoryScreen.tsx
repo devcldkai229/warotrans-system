@@ -57,6 +57,8 @@ export interface TransportOrder {
   qty: number;
   containerCount: number;
   completedDetailCount: number;
+  /** Lines that failed while the request still runs (it stays IN_PROGRESS until it closes). */
+  failedLineCount: number;
   timeLabel: string;
   duration?: string;
   cancelReason?: string;
@@ -105,6 +107,7 @@ function mapRequestToOrder(item: TransportRequestListItem): TransportOrder {
     rawId: item.id,
     requestCode: item.requestCode,
     rawStatus: item.status,
+    failedLineCount: details.filter((d) => String(d.status) === 'FAILED').length,
     workflowName:
       item.workflowName ||
       (item.workflowCode ? item.workflowCode.replace(/_/g, ' ') : 'Transport Request'),
@@ -467,7 +470,12 @@ export function TransportHistoryScreen() {
                   <View style={styles.cardHeaderTop}>
                     <Text style={styles.orderId}>{order.id}</Text>
 
-                    <StatusPill status={order.rawStatus || order.statusText} size="sm" dot />
+                    <View style={styles.badgeRow}>
+                      {order.rawStatus === 'IN_PROGRESS' && order.failedLineCount > 0 ? (
+                        <StatusPill status="FAILED" label={translateText('⚠ Failed Line')} tone="danger" size="sm" />
+                      ) : null}
+                      <StatusPill status={order.rawStatus || order.statusText} size="sm" dot />
+                    </View>
                   </View>
 
                   {/* Row 2: Workflow Name */}
@@ -624,6 +632,11 @@ export function TransportHistoryScreen() {
 }
 
 const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
+    badgeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
   container: {
     flex: 1,
     backgroundColor: colors.background,

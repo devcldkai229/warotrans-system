@@ -34,7 +34,7 @@ public static class ListRobotsEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.RobotRead);
+            .RequireRoles(AppRoles.Everyone);
 
         return group;
     }

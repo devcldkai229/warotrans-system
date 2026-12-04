@@ -36,7 +36,7 @@ public static class GetTrafficGraphValidationEndpoint
                 })
             });
         })
-        .RequirePermission(Permissions.MapRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetTrafficGraphValidation")
         .WithSummary("Validate compiled traffic graph (clearance, reachability, corridors)")
         .WithDescription(

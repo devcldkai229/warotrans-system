@@ -10,7 +10,7 @@ internal static class ListAccountsEndpoint
     public static void MapListAccounts(this IEndpointRouteBuilder group) =>
         group.MapGet("/accounts", async (ListAccountsHandler handler, CancellationToken cancellationToken) =>
                 TypedResults.Ok(await handler.HandleAsync(cancellationToken)))
-            .RequirePermission(Permissions.UserManage)
+            .RequireRoles(AppRoles.Admin)
             .WithName("ListAccounts")
             .Produces<ListAccountsResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)

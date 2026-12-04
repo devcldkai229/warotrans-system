@@ -158,14 +158,13 @@ export interface Account {
 }
 
 /**
- * GET /api/identity/me/capabilities: what the server enforces for this token. Render from `permissions`, never from
- * the role name (BOTH-07). Empty while `mustChangePassword` is true.
+ * GET /api/identity/me/capabilities: the caller's role (what a role sees is what it may do) and, for a Technician,
+ * the robots it may act on (BOTH-07).
  */
 export interface Capabilities {
   accountId: string
   role: AccountRole
   mustChangePassword: boolean
-  permissions: string[]
   robotScope: { allRobots: boolean; robotIds: string[] }
 }
 

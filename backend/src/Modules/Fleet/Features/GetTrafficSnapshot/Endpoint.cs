@@ -18,7 +18,7 @@ public static class Endpoint
                 var snap = await coordinator.GetTrafficSnapshotAsync(ct).ConfigureAwait(false);
                 return Results.Ok(snap);
             })
-            .RequirePermission(Permissions.TrafficRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetTrafficSnapshot")
             .WithTags("Traffic");
 
@@ -41,14 +41,14 @@ public static class Endpoint
                     resourceCount = snap.Resources.Length
                 });
             })
-            .RequirePermission(Permissions.TrafficRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetTrafficDiagnostics")
             .WithTags("Traffic");
 
         group.MapGet("/traffic/ops-log", (
                 ITrafficOpsLog opsLog,
                 int? take) => Results.Ok(opsLog.Recent(take ?? 100)))
-            .RequirePermission(Permissions.TrafficRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetTrafficOpsLog")
             .WithTags("Traffic");
 

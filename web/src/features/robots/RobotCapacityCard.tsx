@@ -4,7 +4,7 @@ import { useAuth } from '@/features/auth/authContext'
 import { ApiError } from '@/shared/api/client'
 import type { Robot } from '@/shared/api/contracts'
 import { setRobotCapacity } from '@/shared/api/fleet'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { Button } from '@/shared/ui/Button'
 import { t } from '@/shared/i18n'
 
@@ -16,11 +16,10 @@ const toNumber = (value: string) => (value.trim() === '' ? null : Number(value))
  * that is missing reads "—".
  */
 function capacityText(robot: Robot): string {
-  const figures = [robot.maxPayloadKg, robot.maxContainers, robot.lengthM, robot.widthM]
+  const figures = [robot.maxContainers, robot.lengthM, robot.widthM]
   if (figures.every((value) => value == null)) return t('Capacity not set yet.')
   const show = (value: number | null | undefined) => (value == null ? '—' : String(value))
-  return t('Carries {load} kg, {containers} containers. Size {length} × {width} m.', {
-    load: show(robot.maxPayloadKg),
+  return t('Carries {containers} containers. Size {length} × {width} m.', {
     containers: show(robot.maxContainers),
     length: show(robot.lengthM),
     width: show(robot.widthM),
@@ -32,14 +31,13 @@ export function RobotCapacityCard({ robot }: { robot: Robot }) {
   const { capabilities } = useAuth()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [payload, setPayload] = useState(toText(robot.maxPayloadKg))
   const [containers, setContainers] = useState(toText(robot.maxContainers))
   const [length, setLength] = useState(toText(robot.lengthM))
   const [width, setWidth] = useState(toText(robot.widthM))
   const save = useMutation({
     mutationFn: () =>
       setRobotCapacity(robot.id, {
-        maxPayloadKg: toNumber(payload),
+        maxPayloadKg: robot.maxPayloadKg ?? null, // not shown; kept as it is
         maxContainers: toNumber(containers),
         lengthM: toNumber(length),
         widthM: toNumber(width),
@@ -50,7 +48,7 @@ export function RobotCapacityCard({ robot }: { robot: Robot }) {
     },
   })
 
-  if (!canActOnRobot(capabilities, PERMISSIONS.robotConfigure, robot.id)) return null
+  if (!canActOnRobot(capabilities, ROLES.adminOrTechnician, robot.id)) return null
   if (!open) {
     return (
       <div className="mb-4 flex items-center gap-3 text-sm text-ink-2">
@@ -72,7 +70,6 @@ export function RobotCapacityCard({ robot }: { robot: Robot }) {
   return (
     <section className="mb-4 flex flex-col gap-3 rounded-md border border-outline-soft p-4 text-sm">
       <div className="flex flex-wrap gap-3">
-        {input(t('Max load (kg)'), payload, setPayload)}
         {input(t('Max containers'), containers, setContainers)}
         {input(t('Length (m)'), length, setLength)}
         {input(t('Width (m)'), width, setWidth)}

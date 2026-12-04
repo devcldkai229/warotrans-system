@@ -1,6 +1,6 @@
 import { ApiError, getUserErrorMessage, setAccessToken } from '../../shared/api/client';
 import { getCapabilities, getCurrentAccount } from '../../shared/api/identityApi';
-import { initialsFor } from '../../shared/auth/permissions';
+import { initialsFor } from '../../shared/auth/roles';
 import { clearAllStoredAuth, getStoredAccessToken, getStoredUserSession } from '../../shared/api/secureStore';
 import type { UserSession } from '../../shared/types/contracts';
 
@@ -39,7 +39,6 @@ export async function restoreSession(isCurrent: () => boolean = () => true): Pro
       ...stored, id: account.id, username: account.username, fullName,
       role: account.role as UserSession['role'],
       avatarInitials: initialsFor(fullName),
-      permissions: capabilities.permissions,
       mustChangePassword: capabilities.mustChangePassword,
     } };
   } catch (error) {

@@ -62,7 +62,7 @@ public static class Endpoint
 
                 return Results.Ok(Read(dir, options.Value.SemanticCellSizeMeters));
             })
-            .RequirePermission(Permissions.TrafficRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetSemanticLayers")
             .WithSummary("Static costmap layers of the bound semantic bundle (keepout, speed) for the map overlay")
             .WithTags("Traffic");
@@ -84,7 +84,7 @@ public static class Endpoint
                     ? Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "The bundle has no map.yaml / map.pgm")
                     : Results.Ok(body);
             })
-            .RequirePermission(Permissions.TrafficRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetStaticCostmap")
             .WithSummary("The map's own Nav2 costmap: static layer + inflation (+ planner keep-out), no robot or traffic")
             .WithTags("Traffic");
@@ -104,7 +104,7 @@ public static class Endpoint
                     ? Results.NoContent()
                     : Results.Ok(new { live.RobotCode, live.Kind, live.ReceivedAt, costmap = live.Body });
             })
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotLiveCostmap")
             .WithSummary("The robot's latest Nav2 costmap image (global or local); 204 when it sends none")

@@ -17,10 +17,10 @@ public static class GetProductInventoryContextEndpoint
             var response = await handler.HandleAsync(productId, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.WarehouseRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetProductInventoryContext")
         .WithSummary("Get Product storage and inventory context")
         .WithDescription("Retrieves the storage locations, stock counts, and container status breakdown for a product.")
-        .RequireAuthorization(AuthorizationPolicies.StaffOrAdmin);
+        .RequireRoles(AppRoles.AdminOrStaff);
     }
 }

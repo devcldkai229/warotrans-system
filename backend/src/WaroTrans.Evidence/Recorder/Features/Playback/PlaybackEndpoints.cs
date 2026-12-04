@@ -40,10 +40,10 @@ internal static class PlaybackEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/recordings/{recordingId:guid}/spans", SpansAsync)
-            .RequirePermission(Permissions.EvidenceRead)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("GetRecordingSpans");
         api.MapPost("/media/{assetId:guid}/playback-grant", GrantAsync)
-            .RequirePermission(Permissions.EvidencePlayback)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("GrantPlayback");
     }
 

@@ -23,6 +23,18 @@ public sealed class FleetModuleApi(
     WaroTrans.Fleet.Features.Positioning.RobotPositioningService positioning,
     WaroTrans.Fleet.Features.Charging.RobotChargingService? charging = null) : IFleetModule
 {
+    public async Task<DateTimeOffset?> GetLastStopIssuedAtAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        await db.RobotCommands.AsNoTracking()
+            .Where(c => c.RobotId == robotId && c.Type == WaroTrans.Fleet.Enums.RobotCommandType.STOP)
+            .OrderByDescending(c => c.IssuedAt)
+            .Select(c => (DateTimeOffset?)c.IssuedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<bool> WasNavigationCancelSentAsync(Guid robotId, Guid navigateCommandId, CancellationToken cancellationToken = default) =>
+        await db.RobotCommands.AsNoTracking()
+            .AnyAsync(c => c.RobotId == robotId && c.Type == WaroTrans.Fleet.Enums.RobotCommandType.CANCEL
+                           && c.TargetCommandId == navigateCommandId, cancellationToken);
+
     public async Task<RobotChargingSnapshot> StartChargingAsync(Guid robotId, Guid? jobId, CancellationToken cancellationToken = default) =>
         ToSnapshot(await Charging().StartAsync(robotId, jobId, cancellationToken));
 
@@ -43,6 +55,9 @@ public sealed class FleetModuleApi(
 
     public Task<IReadOnlySet<Guid>> GetPositioningTargetsAsync(Guid mapVersionId, CancellationToken cancellationToken = default) =>
         positioning.LiveTargetsAsync(mapVersionId, cancellationToken);
+
+    public Task<Guid?> GetRecentPositioningTargetAsync(Guid robotId, TimeSpan within, CancellationToken cancellationToken = default) =>
+        positioning.RecentTargetAsync(robotId, within, cancellationToken);
 
     public Task<Guid> StartReturnToParkAsync(Guid robotId, Guid endpointId, double x, double y, double yaw, CancellationToken cancellationToken = default) =>
         positioning.StartReturnToParkAsync(robotId, endpointId, x, y, yaw, cancellationToken);
@@ -127,6 +142,9 @@ public sealed class FleetModuleApi(
         var now = DateTimeOffset.UtcNow;
         var robots = (await db.Robots.AsNoTracking()
                 .Where(r => r.IsEnabled && r.IsOnline && r.Status == WaroTrans.Fleet.Enums.RobotStatus.AVAILABLE && !r.MotionHeld)
+                // A robot that reports a fault (a broken drive) is no idle robot to send home or out of the way: it refuses
+                // every drive, and was sent again and again (Fault Injection Lab PR-01 on a real robot, 2026-12-04).
+                .Where(r => r.ErrorCode == null || r.ErrorCode == "")
                 .ToListAsync(cancellationToken))
             .Where(r => !r.HasActiveManualLease(now))
             .ToList();
@@ -369,6 +387,17 @@ public sealed class FleetModuleApi(
         return c is null ? null : (c.Status.ToString(), c.Outcome);
     }
 
+    public async Task StartRecoveryMaintenanceAsync(Guid robotId, string reason, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await robotControl.StartMaintenanceAsync(robotId, reason, cancellationToken);
+        }
+        catch (WaroTrans.BuildingBlocks.Exceptions.ConflictException ex) when (ex.Code == "robot_in_maintenance")
+        {
+        }
+    }
+
     public async Task<Guid?> ResumeRobotAsync(Guid robotId, CancellationToken cancellationToken = default)
     {
         try
@@ -431,5 +460,6 @@ public sealed class FleetModuleApi(
         r.HasActiveManualLease(DateTimeOffset.UtcNow),
         r.BatteryMeasuredAt,
         r.MaxContainers,
-        r.Capabilities?.Split(',', StringSplitOptions.RemoveEmptyEntries));
+        r.Capabilities?.Split(',', StringSplitOptions.RemoveEmptyEntries),
+        string.IsNullOrWhiteSpace(r.ErrorCode) ? null : r.ErrorCode);
 }

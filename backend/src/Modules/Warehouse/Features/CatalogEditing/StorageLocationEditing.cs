@@ -181,7 +181,7 @@ public static class StorageLocationEditingEndpoints
             StorageLocationEditingHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.GetAsync(id, cancellationToken)))
-        .RequirePermission(Permissions.WarehouseRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetStorageLocation")
         .WithSummary("Get a storage location with its stock")
         .WithDescription("The location, whether its Endpoint is on the published map, the containers it holds and its stock by product.");
@@ -192,7 +192,7 @@ public static class StorageLocationEditingEndpoints
             StorageLocationEditingHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.UpdateAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("UpdateStorageLocation")
         .WithSummary("Edit a storage location")
         .WithDescription(

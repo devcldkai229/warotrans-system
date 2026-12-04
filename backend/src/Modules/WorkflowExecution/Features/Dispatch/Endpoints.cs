@@ -25,7 +25,7 @@ public static class DispatchEndpoints
         group.MapGet("/jobs/{id:guid}/dispatch-candidates", async (
                 Guid id, JobExecutionEngine engine, CancellationToken cancellationToken) =>
             Results.Ok(await engine.EvaluateDispatchAsync(id, cancellationToken)))
-            .RequirePermission(Permissions.JobRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetJobDispatchCandidates")
             .WithSummary("Every robot on the Job's map: eligible or not, why, and its score (lower is better)")
             .WithTags("Jobs");
@@ -33,7 +33,7 @@ public static class DispatchEndpoints
         group.MapGet("/jobs/{id:guid}/dispatch-decisions", async (
                 Guid id, IFleetModule fleet, CancellationToken cancellationToken) =>
             Results.Ok(await fleet.GetDispatchDecisionsAsync(id, cancellationToken)))
-            .RequirePermission(Permissions.JobRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetJobDispatchDecisions")
             .WithSummary("Past dispatch decisions of a Job with the candidates each one saw")
             .WithTags("Jobs");
@@ -48,7 +48,7 @@ public static class DispatchEndpoints
             {
                 var body = request ?? new DispatchJobRequest(null, null);
                 var reason = body.OverrideReason?.Trim();
-                if (!string.IsNullOrEmpty(reason) && !currentUser.Can(Permissions.DispatchOverride))
+                if (!string.IsNullOrEmpty(reason) && !currentUser.IsAdmin)
                 {
                     throw new AppException("Overriding dispatch needs the dispatch.override permission.", StatusCodes.Status403Forbidden, "forbidden");
                 }
@@ -60,7 +60,7 @@ public static class DispatchEndpoints
                     new JobExecutionEngine.DispatchOverride(currentUser.AccountId, string.IsNullOrEmpty(reason) ? null : reason));
                 return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
             })
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job.dispatched", "JOB", "id")
             .WithName("DispatchJob")
             .WithSummary("Start a Job on the chosen (or best) robot, optionally overriding an unknown battery with a reason")

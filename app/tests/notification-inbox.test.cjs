@@ -60,10 +60,10 @@ test('REST presentation preserves real read state/time/entity instead of resetti
   assert.equal(toLiveNotification({ ...snapshot().items[0], kind: 'JOB_RECOVERY_REQUIRED' }).category, 'HAZARD');
 });
 
-test('notification links use verified entity IDs and current permissions; unknown/web-only routes are not guessed', () => {
+test('notification links use verified entity IDs and the role; unknown/web-only routes are not guessed', () => {
   const { notificationDestination } = modules(async () => {})('src/shared/realtime/notificationInbox.ts');
-  const session = { permissions: ['job.read', 'tr.read'] };
-  const issueSession = { permissions: ['job.read', 'tr.read', 'issue.read'] };
+  const session = { role: 'STAFF' };
+  const issueSession = { role: 'TECHNICIAN' };
   const item = { entityType: 'JOB', entityId: 'job-1', route: 'https://unexpected.example/' };
   assert.deepEqual(plain(notificationDestination(item, session)), { screen: 'job_detail', params: { jobId: 'job-1' } });
   assert.deepEqual(plain(notificationDestination({ ...item, entityType: 'REQUEST', entityId: 'request-1' }, session)),
@@ -76,12 +76,12 @@ test('notification links use verified entity IDs and current permissions; unknow
     plain(notificationDestination({ ...item, kind: 'JOB_RECOVERY_REQUIRED', entityType: 'RECOVERY', entityId: 'job-9' }, session)),
     { screen: 'payload_recovery', params: { jobId: 'job-9' } },
   );
-  for (const entityType of ['ROBOT', 'ISSUE', 'CONTAINER', 'NEW_KIND']) {
+  for (const entityType of ['ROBOT', 'CONTAINER', 'NEW_KIND']) {
     assert.equal(notificationDestination({ ...item, entityType }, session), null);
   }
-  assert.equal(notificationDestination(item, { permissions: [] }), null);
+  assert.equal(notificationDestination(item, null), null);
   assert.equal(
-    notificationDestination({ ...item, kind: 'JOB_RECOVERY_REQUIRED', entityType: 'RECOVERY', entityId: 'job-9' }, { permissions: [] }),
+    notificationDestination({ ...item, kind: 'JOB_RECOVERY_REQUIRED', entityType: 'RECOVERY', entityId: 'job-9' }, null),
     null,
   );
   assert.equal(notificationDestination({ ...item, entityId: null }, session), null);

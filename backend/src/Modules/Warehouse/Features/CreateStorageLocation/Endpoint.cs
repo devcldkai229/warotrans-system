@@ -17,7 +17,7 @@ public static class CreateStorageLocationEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Created($"/api/warehouse/storage-locations/{response.Id}", response);
         })
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("CreateStorageLocation")
         .WithSummary("Create a storage location")
         .WithDescription("A named place that points at one enabled Endpoint of the warehouse's published map. The code is unique per warehouse.");

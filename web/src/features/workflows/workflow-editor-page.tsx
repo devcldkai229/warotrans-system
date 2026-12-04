@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/authContext'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { useMemo, useState, type DragEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '@/shared/api/client'
@@ -343,7 +343,7 @@ export function WorkflowEditor({
   }
 
   // A published workflow is fixed, and only someone who may change workflows (workflow.write) edits a draft.
-  const canWrite = useAuth().can(PERMISSIONS.workflowWrite)
+  const canWrite = useAuth().isIn(ROLES.admin)
   const readOnly = status !== 'DRAFT' || !canWrite
 
   const saveMutation = useMutation({

@@ -288,8 +288,7 @@ public sealed partial class ContainerBatchPostgresTests : IAsyncLifetime
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
         builder.Services.AddSingleton<IAuditTrail, TestAudit>();
         builder.Services.AddAuthentication("BatchTest").AddScheme<AuthenticationSchemeOptions, BatchAuthentication>("BatchTest", _ => { });
-        builder.Services.AddAuthorization(options => options.AddPolicy(AuthorizationPolicies.StaffOrAdmin, policy => policy.RequireAuthenticatedUser().RequireRole("STAFF", "ADMIN")));
-        builder.Services.AddPermissionAuthorization();
+        builder.Services.AddAuthorization();
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
         RegisterTransport(builder.Services);
         builder.Services.AddProblemDetails();

@@ -1,5 +1,5 @@
 import { apiFetch, getAccessToken, getApiUrl } from './client'
-import type { Robot, RobotStateEventSource, RobotStatus } from './contracts'
+import type { AccountRole, Robot, RobotStateEventSource, RobotStatus } from './contracts'
 
 export interface ListRobotsParams {
   warehouseId?: string
@@ -373,7 +373,8 @@ export interface RobotCommandCatalogItem {
   code: 'STOP' | 'PAUSE' | 'RESUME' | 'MANUAL_DRIVE' | 'RESTART_STACK' | 'REBOOT' | 'SHUTDOWN' | 'LOCALIZE' | 'DOCK' | 'CHARGE'
   supported: boolean
   reason: string | null
-  permission: string
+  /** The roles that may send it. */
+  roles: AccountRole[]
   ackTimeoutSeconds: number | null
   resultTimeoutSeconds: number | null
   acknowledgement: 'ACK_AND_RESULT' | 'STATE_FROM_TELEMETRY' | 'LEASE' | 'NONE'

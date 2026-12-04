@@ -17,7 +17,7 @@ public static class DeleteRouteGraphCacheEndpoint
             await handler.HandleAsync(id, cancellationToken);
             return Results.NoContent();
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("DeleteRouteGraphCache")
         .WithSummary("Clear in-memory compiled route/traffic graph cache for a map")
         .WithDescription(

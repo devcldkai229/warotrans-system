@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/authContext'
-import { holdsPermission, PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import type { ContainerStatus } from '@/shared/api/contracts'
 import { formatIsoDateTime } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
@@ -13,8 +13,8 @@ import { t } from '@/shared/i18n'
 
 /** True when this session may edit the warehouse master data (the server checks again on every save). */
 export function useMayEditWarehouse(): boolean {
-  const { can } = useAuth()
-  return holdsPermission(can, PERMISSIONS.warehouseWrite)
+  const { isIn } = useAuth()
+  return isIn(ROLES.admin)
 }
 
 /** Label / value pairs in two columns. */

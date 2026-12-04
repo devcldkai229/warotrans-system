@@ -23,7 +23,7 @@ public static class CreateStockVoucherEndpoint
             "containerIds adds those Containers in the same call; confirm=true (with containerIds) confirms it too, so it " +
             "is born CONFIRMED. It becomes COMPLETED by itself once every Container is on a shelf (INBOUND) or issued at an " +
             "Outbound gate (OUTBOUND).")
-        .RequirePermission(Permissions.VoucherWrite);
+        .RequireRoles(AppRoles.AdminOrStaff);
 
         return group;
     }

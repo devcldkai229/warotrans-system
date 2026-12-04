@@ -18,7 +18,7 @@ public static class QueueTransportRequestEndpoint
             var response = await handler.HandleAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.TransportCreate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("transport_request.queued", "REQUEST", "id")
         .WithName("QueueTransportRequest")
         .WithSummary("Plan a submitted TransportRequest into Jobs and queue it")

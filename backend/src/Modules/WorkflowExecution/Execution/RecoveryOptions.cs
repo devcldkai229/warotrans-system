@@ -24,4 +24,22 @@ public sealed class RecoveryOptions
 
     /// <summary>How many times a recovery MOVE may be sent again before the case asks for a person (INTERVENTION_REQUIRED).</summary>
     public int MaxRecoveryMoveAttempts { get; set; } = 3;
+
+    /// <summary>No robot sent for this long (none fits, all busy or failed): the case goes to the Administrators (NO_ROBOT).</summary>
+    public int EscalateNoRobotAfterSeconds { get; set; } = 120;
+
+    /// <summary>No free queue / parking point for this long: the case goes to the Administrators (NO_POINT).</summary>
+    public int EscalateNoPointAfterSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// A Job PAUSED by its robot's fault with cargo on board opens a recovery case by itself after this long (0: never;
+    /// a person asks for it). A pause a person caused never opens one.
+    /// </summary>
+    public int AutoOpenOnRobotFaultPauseSeconds { get; set; } = 60;
+
+    /// <summary>When no robot can take all the cargo, the system plans several trips of the same request by itself up to this many; more need an Administrator.</summary>
+    public int AutoSplitMaxTrips { get; set; } = 2;
+
+    /// <summary>Several trips for one recovery at all (a continuation Job carries the rest). Off: an Administrator decides by hand.</summary>
+    public bool AllowSplitTransfer { get; set; } = true;
 }

@@ -4,7 +4,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/features/auth/authContext'
 import { evidenceApi, type EvidenceEvent, type RecordingSpans, type ReplayRecording, type ReplayRun } from '@/shared/api/evidence'
 import { getMapVersionDetail } from '@/shared/api/navigation'
-import { hasPermission, PERMISSIONS } from '@/shared/auth/permissions'
+import { hasRole, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
 import { formatDateTimeFull, humanize } from '@/shared/lib/format'
@@ -293,8 +293,8 @@ export function JournalReplayPage() {
     Boolean(selectedSpans?.assets.some((a) => a.status !== 'READY' && a.status !== 'FAILED')),
     Boolean(selectedCam?.rec),
   )
-  const canAnnotate = hasPermission(capabilities, PERMISSIONS.evidenceAnnotate)
-  const canExport = hasPermission(capabilities, PERMISSIONS.evidenceExport)
+  const canAnnotate = hasRole(capabilities, ROLES.adminOrTechnician)
+  const canExport = hasRole(capabilities, ROLES.adminOrTechnician)
   const duration = toMs - fromMs
   const atEnd = cursorMs >= toMs
 
@@ -321,7 +321,7 @@ export function JournalReplayPage() {
             {incidentCount > 0 ? <StatusBadge tone="amber">{t('{count} incidents', { count: incidentCount })}</StatusBadge> : null}
           </div>
           <span className="ml-auto" />
-          {hasPermission(capabilities, PERMISSIONS.incidentInvestigate) ? <InvestigateWithAiButton journalId={journalId} /> : null}
+          {hasRole(capabilities, ROLES.adminOrTechnician) ? <InvestigateWithAiButton journalId={journalId} /> : null}
           {canExport ? (
             <Button size="sm" variant="outline" onClick={() => void evidenceApi.exportPacket(journalId, manifest.requestCode)}>
               <Icon name="download" size={14} />

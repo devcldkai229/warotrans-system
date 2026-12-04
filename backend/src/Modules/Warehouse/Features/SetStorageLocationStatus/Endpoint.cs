@@ -16,7 +16,7 @@ public static class SetStorageLocationStatusEndpoint
             SetStorageLocationStatusHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("storage_location.status_changed", "STORAGE_LOCATION", "id")
         .WithName("SetStorageLocationStatus")
         .WithSummary("Activate or deactivate a storage location")

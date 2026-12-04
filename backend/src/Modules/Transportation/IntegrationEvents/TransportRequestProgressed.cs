@@ -5,8 +5,7 @@ namespace WaroTrans.Transportation.IntegrationEvents;
 
 /// <summary>
 /// A container of a TransportRequest changed status and the request was re-aggregated. Carries the counts because a
-/// request that is PARTIALLY_COMPLETED is not necessarily in trouble (one container delivered, the rest still moving):
-/// whether anything failed is what a listener needs. <see cref="ContainerId"/> / <see cref="DetailStatus"/> name the
+/// running request (IN_PROGRESS) may already have a failed line: whether anything failed is what a listener needs. <see cref="ContainerId"/> / <see cref="DetailStatus"/> name the
 /// Detail that moved, when one did (RTM-02).
 /// </summary>
 public sealed record TransportRequestProgressed(

@@ -40,7 +40,7 @@ public static class GetMapCostmapEndpoint
                         inflationRadius = c.InflationRadius,
                     });
             })
-            .RequirePermission(Permissions.MapRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetMapVersionCostmap")
             .WithSummary("The map version's own costmap (occupancy + Nav2 inflation); 204 without an occupancy image")
             .WithTags("Navigation");

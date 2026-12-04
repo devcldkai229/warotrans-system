@@ -34,6 +34,23 @@ public sealed class JobRecoveryCaseConfiguration : IEntityTypeConfiguration<JobR
                     v => v.ToList()))
             .IsRequired();
 
+        builder.Property(x => x.Priority).HasMaxLength(10).IsRequired().HasDefaultValue(RecoveryPriorities.Normal);
+        builder.Property(x => x.WaitingReason).HasMaxLength(200);
+        builder.Property(x => x.EscalationReason).HasMaxLength(500);
+        builder.Property(x => x.ExceptionKind).HasMaxLength(30);
+        builder.Property(x => x.Decision).HasMaxLength(30);
+        builder.Property(x => x.DecisionNote).HasMaxLength(500);
+        builder.Property(x => x.TripNo).HasDefaultValue(1);
+        builder.Property(x => x.TripContainerIds)
+            .HasColumnType("jsonb")
+            .HasConversion(
+                v => v == null ? null : JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                v => v == null ? null : JsonSerializer.Deserialize<List<Guid>>(v, (JsonSerializerOptions?)null),
+                new ValueComparer<List<Guid>?>(
+                    (a, b) => a == null ? b == null : b != null && a.SequenceEqual(b),
+                    v => v == null ? 0 : v.Aggregate(0, (h, g) => HashCode.Combine(h, g)),
+                    v => v == null ? null : v.ToList()));
+
         builder.HasIndex(x => x.JobId).IsUnique().HasFilter("resolved_at IS NULL").HasDatabaseName("ux_job_recovery_cases_open_job");
         builder.HasIndex(x => x.ToRobotId);
         builder.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);

@@ -18,7 +18,7 @@ public static class GetTrafficGraphDebugSvgEndpoint
             var svg = await handler.HandleAsync(id, cancellationToken);
             return Results.Text(svg, TrafficDebugSvgWriter.ContentType);
         })
-        .RequirePermission(Permissions.MapRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetTrafficGraphDebugSvg")
         .WithSummary("SVG overlay of compiled traffic graph for debugging")
         .WithDescription(

@@ -9,7 +9,7 @@ import {
   queueTransportRequest, rejectTransportRequest,
 } from '../../shared/api';
 import { useAuth } from '../auth/authContext';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { startQueuedJobs } from './startQueuedJobs';
@@ -114,7 +114,7 @@ export function TransportRequestDetailScreen() {
   const [sheet, setSheet] = useState<'cancel' | 'reject' | null>(null);
   const [busy, setBusy] = useState<'queue' | 'start' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const canStartJobs = sessionCan(session, PERMISSIONS.jobOperate);
+  const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
   // Jobs planned but not started yet (queued without "start right away", or a start that found no free robot).
   // Start puts the first planned trip in the robot queue; QUEUED trips already wait for a robot.
   const unstarted = (jobs.data?.items || []).filter(job => job.status === 'CREATED');

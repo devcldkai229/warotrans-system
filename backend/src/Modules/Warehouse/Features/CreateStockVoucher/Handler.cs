@@ -35,7 +35,7 @@ public sealed class CreateStockVoucherHandler(
 
         var accountId = currentUser.AccountId
             ?? throw new AppException("An authenticated account is required.", 401, "unauthenticated");
-        if (request.Confirm && !currentUser.Can(Permissions.VoucherWrite))
+        if (request.Confirm && !currentUser.IsIn(AppRoles.AdminOrStaff))
         {
             throw new AppException("Voucher confirmation is not allowed.", 403, "forbidden");
         }

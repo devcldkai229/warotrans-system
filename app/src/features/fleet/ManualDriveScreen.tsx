@@ -19,7 +19,7 @@ import {
   teleopRobot,
 } from '../../shared/api';
 import { onAccessTokenChange } from '../../shared/api/client';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { formatBattery } from '../../shared/formatBattery';
 import { t } from '../../shared/i18n';
@@ -57,10 +57,10 @@ export function ManualDriveScreen() {
   const { isConnected, robotTelemetry } = useRealtime();
   const client = useQueryClient();
 
-  const canDrivePermission = sessionCan(session, PERMISSIONS.robotManualDrive);
-  const canTakeOver = sessionCan(session, PERMISSIONS.robotManage);
-  const canStop = sessionCan(session, PERMISSIONS.robotStop);
-  const canResumeMotion = sessionCan(session, PERMISSIONS.robotConfigure);
+  const canDrivePermission = sessionIs(session, ROLES.adminOrTechnician);
+  const canTakeOver = sessionIs(session, ROLES.admin);
+  const canStop = sessionIs(session, ROLES.everyone);
+  const canResumeMotion = sessionIs(session, ROLES.adminOrTechnician);
 
   const [appActive, setAppActive] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',

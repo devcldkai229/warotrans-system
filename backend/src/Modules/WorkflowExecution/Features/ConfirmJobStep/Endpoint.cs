@@ -19,7 +19,7 @@ public static class ConfirmJobStepEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.JobOperate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("job_step.confirmed", "JOB_STEP", "id")
         .WithName("ConfirmJobStep")
         .WithSummary("Staff confirms a waiting HUMAN_INTERACTION step (PICKUP_CONFIRM / DROPOFF_CONFIRM)")

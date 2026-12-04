@@ -16,7 +16,7 @@ public static class GetStockVoucherEndpoint
             WarehouseDbContext db,
             CancellationToken cancellationToken) =>
             Results.Ok(await StockVoucherQueries.LoadDetailAsync(db, id, cancellationToken)))
-        .RequireAuthorization(AuthorizationPolicies.StaffOrAdmin)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .WithName("GetStockVoucher")
         .WithSummary("Get a stock voucher with its Containers and delivery progress")
         .WithDescription("Each line shows the Container's current status and shelf, and whether it is done for this voucher.");

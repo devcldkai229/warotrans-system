@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '@/features/auth/authContext'
 import type { Robot } from '@/shared/api/contracts'
 import { listIssues } from '@/shared/api/operations'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { formatRelativeTime } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
@@ -21,12 +21,12 @@ import { acknowledgeFault, findAcknowledgement } from './robotFault'
  * of and its limits).
  */
 export function RobotFaultCard({ robot }: { robot: Pick<Robot, 'id' | 'code' | 'errorCode'> }) {
-  const { account, can } = useAuth()
+  const { account, isIn } = useAuth()
   const queryClient = useQueryClient()
   const code = robot.errorCode?.trim() || null
-  const mayRead = can(PERMISSIONS.issueRead)
+  const mayRead = isIn(ROLES.everyone)
   // Recording one creates an Issue, hands it to the person and acknowledges it.
-  const mayAcknowledge = can(PERMISSIONS.issueCreate) && can(PERMISSIONS.issueManage)
+  const mayAcknowledge = isIn(ROLES.everyone) && isIn(ROLES.adminOrTechnician)
 
   const issues = useQuery({
     queryKey: ['issues', 'robot-fault', robot.id],

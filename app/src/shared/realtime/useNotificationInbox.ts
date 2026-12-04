@@ -4,14 +4,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../features/auth/authContext';
 import { ApiError, getAccessToken, getUserErrorMessage } from '../api/client';
 import { listNotifications } from '../api/notificationsApi';
-import { PERMISSIONS, sessionCan } from '../auth/permissions';
+import { ROLES, sessionIs } from '../auth/roles';
 import { notificationInboxKey, saveNotificationRead, subscribeInboxUpdates } from './notificationInbox';
 import { realtimeClient, toLiveNotification } from './realtimeClient';
 
 export function useNotificationInbox() {
   const { session } = useAuth();
   const client = useQueryClient();
-  const available = sessionCan(session, PERMISSIONS.notificationRead);
+  const available = sessionIs(session, ROLES.everyone);
   const accountId = session?.id || '';
   const role = session?.role || '';
   const queryKey = notificationInboxKey(accountId, role);

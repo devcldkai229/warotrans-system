@@ -18,7 +18,7 @@ public static class GetWorkflowRequestInputSchemaEndpoint
             var response = await handler.HandleAsync(id, cancellationToken, mapVersionId);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.WorkflowRead);
+            .RequireRoles(AppRoles.Everyone);
 
         return group;
     }

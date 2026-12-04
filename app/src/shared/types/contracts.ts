@@ -583,22 +583,44 @@ export interface JobDetailResponse {
   activeHandoverStopId?: string | null;
 }
 
-export type JobRecoveryStatus = 'OPEN' | 'TARGET_ASSIGNED' | 'TRANSFERRED' | 'RESUMED_SAME_ROBOT';
+export type JobRecoveryStatus = 'OPEN' | 'TARGET_ASSIGNED' | 'TRANSFERRED' | 'RESUMED_SAME_ROBOT' | 'CANCELLED'
+  | 'RESOLVED_MANUALLY' | 'DELIVERED_BY_HAND' | 'RETURNED_TO_STORAGE' | 'QUARANTINED';
 
 export type JobRecoveryAction =
   | 'UNLOAD'
   | 'RESOLVE_MANUALLY'
   | 'CLAIM'
   | 'RELEASE'
-  | 'ASSIGN'
-  | 'UNASSIGN'
+  | 'REPORT_DISCREPANCY'
+  | 'REPORT_RECOVERED'
+  | 'TAKE_OVER'
+  | 'MANUAL_DELIVERY'
   | 'CONFIRM'
   | 'ARM_BUTTON'
-  | 'RESUME_SAME_ROBOT';
+  | 'RESUME_SAME_ROBOT'
+  | 'ASSESS'
+  | 'VERIFY_LOCATION'
+  | 'SOURCE_CARRY';
 
 export interface RecoveryContainerResponse {
   containerId: string;
   barcode: string | null;
+  /** Who holds it now: ROBOT, STAFF or RECOVERY_STATION. */
+  holderType?: string;
+  holderId?: string | null;
+  /** Rides with this trip (a split recovery takes the rest on a later trip). */
+  inTrip?: boolean;
+}
+
+export interface RecoveryDiscrepancyResponse {
+  containerId: string;
+  barcode: string | null;
+  kind: 'MISSING' | 'DAMAGED';
+  note: string | null;
+  reportedBy: string;
+  reportedAt: UtcDateTime;
+  decision: string | null;
+  decidedAt: UtcDateTime | null;
 }
 
 export interface JobRecoveryResponse {
@@ -627,6 +649,34 @@ export interface JobRecoveryResponse {
   recoveryMode?: string | null;
   sourceSecuredAt?: UtcDateTime | null;
   sourceEndpointId?: string | null;
+  sourceSecuredBy?: string | null;
+  /** Step 1: the technician's finding (the robot cannot move), null until then. */
+  assessment?: {
+    result: string;
+    assessedBy: string | null;
+    assessedAt: UtcDateTime | null;
+    checklist: { item: string; ok: boolean; note?: string | null }[];
+    note: string | null;
+  } | null;
+  /** How the rescue robot was asked for: SYSTEM (the system chooses) or ROBOT (an administrator named it). */
+  rescue?: { mode: 'SYSTEM' | 'ROBOT'; robotId: string | null; endpointId: string | null; waiting: boolean } | null;
+  /** NORMAL waits behind work queued before it; HIGH goes first (an administrator sets it). */
+  priority?: 'NORMAL' | 'HIGH';
+  technicianId?: string | null;
+  /** The staff member taking over once they scan the cargo the current operator holds. */
+  pendingOperatorId?: string | null;
+  /** Why the system has not sent a rescue robot yet. */
+  waitingReason?: string | null;
+  waitingSince?: UtcDateTime | null;
+  /** What an administrator has to decide (NO_ROBOT, NO_POINT, DISCREPANCY, REQUEST_CANCELLED, CAPACITY, ESCALATED). */
+  exceptionKind?: string | null;
+  escalationReason?: string | null;
+  decision?: { decision: string; note: string | null; decidedBy: string | null; decidedAt: UtcDateTime | null } | null;
+  tripNo?: number;
+  discrepancies?: RecoveryDiscrepancyResponse[];
+  /** Containers the caller holds now. */
+  heldByMe?: number;
+  names?: Record<string, string>;
 }
 
 export type RecoveryPhase =
@@ -655,6 +705,11 @@ export interface RecoveryRobotCandidateResponse {
   maxContainers: number;
   eligible: boolean;
   reasons: string[];
+  /** Busy for now (its own Job): it can still be named, the recovery waits for it and it comes when done. */
+  waitable?: boolean;
+  /** The robot the system would choose now. */
+  suggested?: boolean;
+  status?: string | null;
 }
 
 export type HandoverStopAction = 'CLAIM' | 'BEGIN' | 'RELEASE' | 'EXTEND' | 'CONFIRM';
@@ -922,8 +977,6 @@ export interface UserSession {
   role: AccountRole;
   zone: string;
   avatarInitials: string;
-  /** Server-enforced permissions (GET /api/identity/me/capabilities); screens render from these, not from `role`. */
-  permissions?: string[];
   /** True while the account still holds a temporary password: only the change-password screen opens. */
   mustChangePassword?: boolean;
 }

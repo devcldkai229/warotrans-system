@@ -44,6 +44,22 @@ public sealed class RobotPositioningService(
     /// <summary>A YIELDING intent whose NAVIGATE has ended is closed after this long if no Job closed it.</summary>
     public static readonly TimeSpan YieldingSettleAfter = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The parking place this robot drives to on its own, or gave up for a Job less than <paramref name="within"/> ago
+    /// (not one it arrived at). Null when there is none.
+    /// </summary>
+    public async Task<Guid?> RecentTargetAsync(Guid robotId, TimeSpan within, CancellationToken cancellationToken)
+    {
+        var since = clock.GetUtcNow() - within;
+        return await db.RobotPositioningIntents.AsNoTracking()
+            .Where(i => i.RobotId == robotId && i.Status != PositioningIntentStatus.ARRIVED
+                        && (i.Status == PositioningIntentStatus.NAVIGATING || i.Status == PositioningIntentStatus.YIELDING
+                            || (i.EndedAt != null && i.EndedAt >= since)))
+            .OrderByDescending(i => i.CreatedAt)
+            .Select(i => (Guid?)i.TargetEndpointId)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlySet<Guid>> LiveRobotIdsAsync(CancellationToken cancellationToken) =>
         (await db.RobotPositioningIntents.AsNoTracking()
             .Where(i => i.Status == PositioningIntentStatus.NAVIGATING || i.Status == PositioningIntentStatus.YIELDING)

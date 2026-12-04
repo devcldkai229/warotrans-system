@@ -18,7 +18,7 @@ public static class DisableRobotEndpoint
             var response = await handler.HandleAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.RobotConfigure)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.disabled", "ROBOT", "id");
 

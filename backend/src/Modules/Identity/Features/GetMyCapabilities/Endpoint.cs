@@ -7,20 +7,19 @@ using WaroTrans.BuildingBlocks.Authorization;
 
 namespace WaroTrans.Identity.Features.GetMyCapabilities;
 
-/// <param name="Permissions">Exactly what the server enforces for this token (see RolePermissionMatrix).</param>
+/// <param name="Role">ADMIN, STAFF or TECHNICIAN: the only thing that decides what the caller may do.</param>
 /// <param name="RobotScope">Robots the caller may act on; <c>AllRobots</c> for everyone but a Technician.</param>
 internal sealed record CapabilitiesResponse(
     Guid AccountId,
     string Role,
     bool MustChangePassword,
-    IReadOnlyList<string> Permissions,
     RobotScopeResponse RobotScope);
 
 internal sealed record RobotScopeResponse(bool AllRobots, IReadOnlyList<Guid> RobotIds);
 
 /// <summary>
-/// The shared contract Web and App render from (BOTH-07): clients show or hide actions from this list instead of
-/// comparing role names. It is derived from the token, i.e. from what the server will actually enforce.
+/// The shared contract Web and App render from (BOTH-07): the caller's role (what each role sees is what it may do)
+/// and, for a Technician, the robots it may act on. Derived from the token, i.e. from what the server enforces.
 /// </summary>
 internal static class GetMyCapabilitiesEndpoint
 {
@@ -42,8 +41,6 @@ internal static class GetMyCapabilitiesEndpoint
                     accountId,
                     role,
                     mustChangePassword,
-                    // A temporary password opens nothing but "change password", so no permission is advertised.
-                    mustChangePassword ? [] : RolePermissionMatrix.PermissionsOf(role),
                     new RobotScopeResponse(scope.AllRobots, scope.RobotIds.Order().ToList())));
             })
             .RequireAuthorization()

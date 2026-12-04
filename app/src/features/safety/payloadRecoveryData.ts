@@ -43,9 +43,7 @@ export interface RecoveryScanProgress {
 export function waitsForTechnician(
   recovery: Pick<JobRecoveryResponse, 'status' | 'phase' | 'sourceSecuredAt' | 'availableActions'> | null | undefined,
 ): boolean {
-  if (!recovery || !recovery.phase || recovery.sourceSecuredAt || recovery.status !== 'OPEN') return false;
-  const assign = recovery.availableActions?.find(action => action.action === 'ASSIGN');
-  return !assign || assign.reason === 'recovery_source_not_secured';
+  return Boolean(recovery && recovery.phase && !recovery.sourceSecuredAt && recovery.status === 'OPEN');
 }
 
 const PHASE_LABELS: Record<string, string> = {
@@ -125,11 +123,15 @@ export function recordRecoveryScan(
   };
 }
 
+/**
+ * How far the scan of the containers that ride now has come: a split trip loads only its own containers (inTrip); the
+ * rest waits for a later trip.
+ */
 export function recoveryScanProgress(
   recovery: Pick<JobRecoveryResponse, 'containers'> | null | undefined,
   scanned: Record<string, string>,
 ): RecoveryScanProgress {
-  const containers = recovery?.containers ?? [];
+  const containers = (recovery?.containers ?? []).filter(item => item.inTrip !== false);
   const missingIds: string[] = [];
   const scans: HandoverStopScan[] = [];
   for (const item of containers) {
@@ -206,8 +208,64 @@ const RECOVERY_ACTION_REASONS: Record<string, string> = {
   recovery_source_not_secured: 'A technician has to assess and secure the failed robot first.',
   recovery_assessment_required: 'A technician has to judge the robot repaired first.',
   recovery_point_unsuitable: 'The failed robot stands at that point; choose another one.',
-  permission_denied: 'You do not have job.operate permission.',
+  forbidden: 'Not your role: the person in charge does this step.',
+  recovery_exception_open: 'Waiting for the administrator to decide.',
+  recovery_decision_required: 'An administrator has to decide first.',
+  recovery_operator_holds_cargo: 'You still hold cargo: hand it over first.',
+  recovery_technician_other: 'Another technician is in charge of this robot.',
+  recovery_cargo_still_on_robot: 'Take the cargo off the robot first.',
+  recovery_assessed: 'Already assessed.',
+  recovery_nothing_on_robot: 'Nothing left on the failed robot.',
+  recovery_cargo_off_robot: 'Cargo was already taken off: the rescue goes on.',
+  recovery_location_scan_required: 'Scan the shelf or point label first.',
+  recovery_location_mismatch: 'That label is not where this cargo goes.',
+  recovery_location_required: 'This container has no shelf of its own: scan the shelf you put it on.',
+  recovery_location_unknown: 'No shelf of this warehouse has that label.',
 };
+
+const WAITING_LABELS: Record<string, string> = {
+  queued_behind: 'Waiting its turn: robots first finish the work queued before it',
+  robots_busy: 'Robots are busy with their own work',
+  no_robot_eligible: 'No robot qualifies right now',
+  no_free_point: 'No free queue or parking point to bring the cargo to',
+  capacity: 'No robot can carry all of it at once',
+};
+
+/** Why the system has not sent a rescue robot yet, in words (the detail after the colon left out). */
+export function recoveryWaitingLabel(reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  const head = reason.split(':')[0];
+  return WAITING_LABELS[head] || reason;
+}
+
+const EXCEPTION_LABELS: Record<string, string> = {
+  NO_ROBOT: 'No robot could be sent',
+  NO_POINT: 'No free transfer point',
+  DISCREPANCY: 'A container is reported missing or damaged',
+  REQUEST_CANCELLED: 'The transport request was cancelled',
+  CAPACITY: 'No robot can carry all of it',
+  ESCALATED: 'Escalated to the administrators',
+  ROBOT_RECOVERED: 'The technician says the robot works again',
+};
+
+export function recoveryExceptionLabel(kind: string | null | undefined): string | null {
+  return kind ? EXCEPTION_LABELS[kind] || kind : null;
+}
+
+const DECISION_LABELS: Record<string, string> = {
+  WAIT_FOR_ROBOT: 'Keep the cargo at the recovery point and wait for a robot',
+  RETURN_TO_STORAGE: 'Take the cargo back to storage (scan below)',
+  MANUAL_DELIVERY: 'Deliver the cargo by hand and scan it at the destination',
+  CANCEL_REMAINING: 'Return what is left to storage (scan below); the rest of the transport is cancelled',
+  CONTINUE_WITHOUT: 'Go on without the reported containers',
+  QUARANTINE: 'Quarantine the cargo (scan below)',
+  APPROVE_SPLIT: 'Several trips: load only the containers of this trip',
+  RESUME_SAME_ROBOT: 'The robot carries its own cargo on: resume the job',
+};
+
+export function recoveryDecisionLabel(decision: string | null | undefined): string | null {
+  return decision ? DECISION_LABELS[decision] || decision : null;
+}
 
 export function recoveryActionReasonLabel(reason: string | null | undefined): string | null {
   if (!reason) return null;

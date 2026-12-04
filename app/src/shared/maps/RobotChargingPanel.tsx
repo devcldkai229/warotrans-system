@@ -3,7 +3,7 @@ import { Alert, Platform, StyleSheet, View } from 'react-native';
 import { useAuth } from '../../features/auth/authContext';
 import { ApiError, getUserErrorMessage } from '../api/client';
 import { confirmChargerPluggedIn, confirmChargerUnplugged } from '../api/fleetApi';
-import { PERMISSIONS, sessionCan } from '../auth/permissions';
+import { ROLES, sessionIs } from '../auth/roles';
 import { toast } from '../context/ToastContext';
 import { t } from '../i18n';
 import { Button, Text } from '../ui';
@@ -41,7 +41,7 @@ function confirm(title: string, message: string, onYes: () => void) {
 export function RobotChargingPanel({ robotId, robotCode, status, batteryPercent, chargingSince, chargeFullAt, onChanged }: Props) {
   const { session } = useAuth();
   const [busy, setBusy] = useState(false);
-  if (!sessionCan(session, PERMISSIONS.robotCommand) || status === 'MAINTENANCE') return null;
+  if (!sessionIs(session, ROLES.adminOrTechnician) || status === 'MAINTENANCE') return null;
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setBusy(true);

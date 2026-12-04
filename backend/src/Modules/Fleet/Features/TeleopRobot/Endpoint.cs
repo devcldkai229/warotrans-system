@@ -21,7 +21,7 @@ public static class TeleopRobotEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Accepted(value: response);
         })
-            .RequirePermission(Permissions.RobotManualDrive)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope();
 
         return group;

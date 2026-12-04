@@ -104,7 +104,7 @@ public static class ProductCategoryEditingEndpoints
             ProductCategoryEditingHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.UpdateAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("UpdateProductCategory")
         .WithSummary("Edit a product category")
         .WithDescription("Changes the name and description. The code cannot be changed.");
@@ -117,7 +117,7 @@ public static class ProductCategoryEditingEndpoints
             await handler.DeleteAsync(id, cancellationToken);
             return Results.NoContent();
         })
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("DeleteProductCategory")
         .WithSummary("Delete an empty product category")
         .WithDescription("Refused with product_category_in_use while any product belongs to the category.");

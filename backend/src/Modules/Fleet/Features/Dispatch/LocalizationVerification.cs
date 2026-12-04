@@ -272,7 +272,7 @@ public static class LocalizationCheckEndpoint
                     ct);
                 return Results.Ok(store.View(robot, checking));
             })
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotLocalizationCheck")
             .WithDescription("Whether the robot's pose is confirmed for new work under semantic traffic (after a Host or robot restart).");

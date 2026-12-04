@@ -3,7 +3,7 @@ import { pathsFor, toAdminRoute, toTechRoute } from '@/shared/routing/consolePat
 
 /**
  * Which portal an account works in. This picks the menu and the landing screen only: what each screen may do is
- * still decided by the permissions the server grants, and the server checks them on every request.
+ * still decided by the role, and the server checks it on every request.
  *
  * One portal per role: a Technician works only in the Technician portal (/tech), an Admin only in the admin console.
  */

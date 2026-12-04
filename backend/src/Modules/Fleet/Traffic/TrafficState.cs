@@ -988,14 +988,78 @@ public sealed class TrafficState
     /// </summary>
     private bool PassableSlot(RobotRuntime robot, string code)
     {
-        if (TrafficZones.Find(_semantic!.TrafficZones, code) is not { Kind: TrafficZoneKind.Slot } slot
-            || !_holders.TryGetValue(slot.ResourceId, out var holders))
+        if (TrafficZones.Find(_semantic!.TrafficZones, code) is not { } zone
+            || !_holders.TryGetValue(zone.ResourceId, out var holders))
         {
             return false;
         }
 
         var others = holders.Where(h => h != robot.RobotId).ToList();
-        return others.Count > 0 && others.All(StandsStill);
+        if (others.Count == 0 || !others.All(StandsStill))
+        {
+            return false;
+        }
+
+        // Any other zone only where every robot holding it stands in another zone, its body just reaching over the edge
+        // (lab V030 2026-12-01 H3: RBT-002 inspected at EP-QUALITY-INSPECTION 3 cm from LANE-UP and kept the corridor,
+        // the only way north, for its whole stay; RBT-001 turning at the EAST-N corner waited, was sent back, and the
+        // two then held LANE-UP together and waited for each other). The passing body keeps its clearance from them.
+        // Only driving through and out of it, clear of them all the way: never up to a robot sticking into a corridor (it
+        // could not leave by it, nor could this one get past).
+        // A slot: when every robot holding it is parked inside it. A robot standing in the zone next to it with its body
+        // reaching in (a failed NAVIGATE at a corner) is no parked robot: driving into the slot up to it left the passing
+        // robot right behind it, neither could turn or back off (lab V032 2026-12-04 H2: RBT-002 stood at the end of the
+        // wall in EAST-N, 15 cm into QUEUE-B; RBT-001 was let into QUEUE-B and stopped 0.14 m behind it, for good).
+        var allOutside = others.All(id => StandsOutside(id, zone));
+        if (zone.Kind == TrafficZoneKind.Slot && !others.Any(id => StandsOutside(id, zone)))
+        {
+            return true;
+        }
+
+        return allOutside && PassesThrough(robot, zone);
+    }
+
+    /// <summary>
+    /// The robot's plan drives through <paramref name="zone"/> and out of it again, its body (turning disc) at every sample
+    /// in the zone <see cref="SlotPassClearanceMeters"/> clear of the robots standing with a body in it.
+    /// </summary>
+    private bool PassesThrough(RobotRuntime robot, TrafficZone zone)
+    {
+        var poses = robot.ProposedPath;
+        if (poses.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        var policy = PolicyFor(robot);
+        var margin = Math.Max(0, _semantic!.BodyMarginMeters);
+        var samples = SemanticReservation.SamplePath(poses, 0.05, Math.Max(1.0, _semantic.HorizonMeters));
+        for (var i = 0; i < samples.Count; i++)
+        {
+            var yaw = i == 0 ? poses[0].Yaw
+                : i + 1 < samples.Count ? Math.Atan2(samples[i + 1].Y - samples[i].Y, samples[i + 1].X - samples[i].X)
+                : poses[^1].Yaw;
+            if (SemanticReservation.ObbZoneCodes(policy, samples[i].X, samples[i].Y, yaw, margin).Contains(zone.Code)
+                && (i == samples.Count - 1 || !ClearOfSlotHolders(robot, zone.Code, samples[i].X, samples[i].Y, policy.FootprintRadiusMeters)))
+            {
+                return false;
+            }
+        }
+
+        return samples.Count > 1;
+    }
+
+    /// <summary>The robot's centre (where it stands) lies in another zone than <paramref name="zone"/>.</summary>
+    private bool StandsOutside(Guid robotId, TrafficZone zone) =>
+        _robots.TryGetValue(robotId, out var r) && r.LocalizationOk && r.X is double x && r.Y is double y
+        && TrafficZones.ZoneAt(_semantic!.TrafficZones, x, y) is { } at
+        && !string.Equals(at.Code, zone.Code, StringComparison.Ordinal);
+
+    /// <summary>Another robot's grant passes by this zone (pass-by): the robot holding it where it stands waits for it.</summary>
+    private bool PassedByAnother(RobotRuntime robot, string code)
+    {
+        var pass = SemanticReservation.PassByResourceOf(code);
+        return _robots.Values.Any(o => o.RobotId != robot.RobotId && o.Authority is { } a && a.ResourceIds.Contains(pass));
     }
 
     /// <summary>
@@ -1012,7 +1076,7 @@ public sealed class TrafficState
     /// </summary>
     private bool ClearOfSlotHolders(RobotRuntime robot, string code, double x, double y, double radius)
     {
-        if (TrafficZones.Find(_semantic!.TrafficZones, code) is not { Kind: TrafficZoneKind.Slot } slot
+        if (TrafficZones.Find(_semantic!.TrafficZones, code) is not { } slot
             || !_holders.TryGetValue(slot.ResourceId, out var holders))
         {
             return false;
@@ -1065,7 +1129,9 @@ public sealed class TrafficState
         var id = TrafficZones.ResourceIdOf(code);
         if (robot.OccupiedResourceIds.Contains(id))
         {
-            return true;
+            // Held where it stands (its body reaches over the edge), but another robot is driving past it there without
+            // taking it (pass-by): this one may not drive in until that robot is past.
+            return !PassedByAnother(robot, code);
         }
 
         ImmutableArray<string> one = [id];
@@ -3564,6 +3630,31 @@ public sealed class TrafficState
     /// <summary>"Zones": a robot standing in a zone another robot also holds goes first only if its body is out of it within this.</summary>
     private const double SharedLeaveMeters = 0.35;
 
+    /// <summary>The body along the whole plan comes back into <paramref name="code"/> after it was once out of it.</summary>
+    private bool ReentersAfterLeaving(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses, string code)
+    {
+        var all = SemanticReservation.SamplePath(poses, 0.05, Math.Max(1.0, _semantic!.HorizonMeters));
+        var wasOut = false;
+        for (var i = 0; i < all.Count; i++)
+        {
+            var heading = i + 1 < all.Count
+                ? Math.Atan2(all[i + 1].Y - all[i].Y, all[i + 1].X - all[i].X)
+                : poses[^1].Yaw;
+            var inIt = SemanticReservation.ObbZoneCodes(policy, all[i].X, all[i].Y, i == 0 ? poses[0].Yaw : heading,
+                _semantic.BodyMarginMeters).Contains(code);
+            if (!inIt)
+            {
+                wasOut = true;
+            }
+            else if (wasOut)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private ImmutableArray<string> WithoutSeparatingShared(
         RobotRuntime robot, ImmutableArray<SemanticPlanPose> poses, ImmutableArray<string> resources)
     {
@@ -3575,6 +3666,11 @@ public sealed class TrafficState
         var start = BodyZonesNow(robot, poses[0].X, poses[0].Y, _semantic.BodyMarginMeters, poses[0].Yaw)
             .Select(TrafficZones.ResourceIdOf)
             .ToHashSet(StringComparer.Ordinal);
+        // And the zones it holds where it stood (seeded at its reported pose, up to 0.1 m from where Nav2 starts the plan):
+        // a zone the plan's start no longer touches is left at once (lab V030 2026-12-01 H3: RBT-001 backing off from
+        // the EAST-N corner still held LANE-UP from its last pose, RBT-002 held it too, and neither went first).
+        start.UnionWith(resources.Where(r => r.StartsWith("zone:", StringComparison.Ordinal) && robot.OccupiedResourceIds.Contains(r)
+                                             && TrafficZones.Find(_semantic.TrafficZones, r) is not null));
         var shared = new HashSet<string>(StringComparer.Ordinal);
         var others = new HashSet<Guid>();
         foreach (var rid in start)
@@ -3619,7 +3715,7 @@ public sealed class TrafficState
                 }
             }
 
-            if (!left)
+            if (!left || ReentersAfterLeaving(policy, poses, code))
             {
                 Log($"zones-separate-refused:{robot.RobotId}:{rid}");
                 return resources;

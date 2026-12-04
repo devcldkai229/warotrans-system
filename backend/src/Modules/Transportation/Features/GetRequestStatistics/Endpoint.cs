@@ -21,7 +21,7 @@ public static class GetRequestStatisticsEndpoint
             var range = StatisticsRange.Resolve(from, to, utcOffsetMinutes, clock.GetUtcNow());
             return Results.Ok(await handler.HandleAsync(range, cancellationToken));
         })
-        .RequirePermission(Permissions.StatisticsRead)
+        .RequireRoles(AppRoles.Admin)
         .WithName("GetRequestStatistics")
         .WithSummary("Transport request statistics for the admin dashboard")
         .WithDescription(

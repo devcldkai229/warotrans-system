@@ -93,7 +93,7 @@ public sealed class ListTransportRequestsHandler(
                         d.Status.ToString());
                 })
                 .ToList(),
-            TransportRequestActionPolicy.Evaluate(r, jobs.GetValueOrDefault(r.Id) ?? [], currentUser.Can),
+            TransportRequestActionPolicy.Evaluate(r, jobs.GetValueOrDefault(r.Id) ?? [], currentUser.IsIn),
             names.GetValueOrDefault(r.RequestedBy)))
             .ToList();
 

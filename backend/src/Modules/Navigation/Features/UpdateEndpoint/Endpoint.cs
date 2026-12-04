@@ -18,7 +18,7 @@ public static class UpdateEndpointEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("UpdateEndpoint")
         .WithSummary("Update an Endpoint on a draft map version")
         .WithDescription("Updates name, type, pose and tolerances of an Endpoint. Only allowed when its MapVersion is DRAFT. The Endpoint code is not changed.");

@@ -68,7 +68,9 @@ public sealed partial class JobExecutionEngine(
     WaroTrans.WorkflowExecution.Services.FreeEndpointSelector? freeEndpoints = null,
     IContainerHolds? containerHolds = null,
     WaroTrans.BuildingBlocks.Mqtt.LiveCostmapStore? liveCostmaps = null,
-    WaroTrans.WorkflowExecution.Services.DispatchPathService? dispatchPaths = null)
+    WaroTrans.WorkflowExecution.Services.DispatchPathService? dispatchPaths = null,
+    IAccountNameLookup? accounts = null,
+    WaroTrans.BuildingBlocks.Persistence.CodeSequences.IBusinessCodeGenerator? codes = null)
 {
     public const string AssignedRobotKey = "assignedRobotId";
 
@@ -90,6 +92,9 @@ public sealed partial class JobExecutionEngine(
     private static readonly TimeSpan ResumeTelemetryMaxAge = TimeSpan.FromSeconds(15);
 
     private readonly List<IIntegrationEvent> _pendingEvents = [];
+
+    /// <summary>Failed robots of a payload recovery that just ended: into maintenance once the change is committed.</summary>
+    private readonly List<(Guid RobotId, string Reason, Guid JobId, string JobNo)> _maintenanceAfterSave = [];
 
     // ------------------------------------------------------------------ start
 
@@ -876,9 +881,11 @@ public sealed partial class JobExecutionEngine(
     /// Holds the Job for a person. Cargo stays ONBOARD and the robot keeps what it occupies in traffic: nothing here
     /// releases a zone, because the robot may still be standing in it.
     /// </summary>
+    /// <param name="faultCode">What stopped the robot when that is not <paramref name="code"/> (a person asked after a fault).</param>
     private async Task OpenRecoveryAsync(Job job, string code, string? message, DateTimeOffset now, CancellationToken cancellationToken,
-        IDbContextTransaction? transaction = null)
+        IDbContextTransaction? transaction = null, string? faultCode = null)
     {
+        var fault = string.IsNullOrWhiteSpace(faultCode) ? code : faultCode;
         var workflowSteps = await db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowTask.WorkflowId == job.WorkflowId)
             .ToDictionaryAsync(s => s.Id, cancellationToken);
@@ -900,10 +907,11 @@ public sealed partial class JobExecutionEngine(
             Reason = code,
             ContainerIds = onBoard,
             CreatedAt = now,
-            FaultErrorCode = code.Length <= 100 ? code : code[..100]
+            FaultErrorCode = fault.Length <= 100 ? fault : fault[..100]
         };
         await RecordFaultSnapshotAsync(opened, robotId, cancellationToken);
         db.JobRecoveryCases.Add(opened);
+        RecordRecovery(job, opened, RecoveryEventKinds.Opened, detail: message ?? code);
         _pendingEvents.Add(new JobStatusChanged(job.Id, job.JobNo, job.Status.ToString(), robotId, code, job.MapVersionId));
         await SaveAndPublishAsync(cancellationToken, transaction);
         logger.LogWarning("Job {JobNo}: robot failed with {Count} container(s) on board; recovery required", job.JobNo, onBoard.Count);
@@ -1202,8 +1210,11 @@ public sealed partial class JobExecutionEngine(
     {
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
-        // The dispatcher acts on what the person who holds the case asked for: it does not hold the case itself.
+        // The dispatcher acts on the system's (or an Administrator's) request: it does not hold the case itself.
         if (plan is null) EnsureRecoveryOwner(recovery, access);
+        // Endpoints always say the role; a caller inside the system (no role) keeps the claim rule above.
+        if (plan is null && access is { Role: not null, ByAdmin: false })
+            throw new AppException("The system chooses the rescue robot; only an administrator may name one.", 403, "recovery_robot_by_system");
         if (access is not null || plan is not null) await EnsureRecoveryRequestsActiveAsync(job, cancellationToken);
         if (recovery.Status != JobRecoveryStatuses.Open)
         {
@@ -1248,6 +1259,8 @@ public sealed partial class JobExecutionEngine(
                 && waiting.Reasons.All(DispatchReasons.IsWaitable))
             {
                 RequestRescue(recovery, RescueModes.Robot, requestedRobotId, requestedEndpointId, access.Actor);
+                RecordRecovery(job, recovery, RecoveryEventKinds.RobotOverridden, access,
+                    $"{waiting.RobotCode}: waited for ({string.Join(", ", waiting.Reasons)})");
                 await SaveAndPublishAsync(cancellationToken, transaction);
                 logger.LogInformation("Job {JobNo}: recovery waits for robot {Robot} ({Reasons})", job.JobNo, waiting.RobotCode,
                     string.Join(", ", waiting.Reasons));
@@ -1270,7 +1283,7 @@ public sealed partial class JobExecutionEngine(
         var returningToPark = (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(robot.Id);
         EnsureRobotCanTakeJob(robot, job, busy, returningToPark);
         EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
-        await EnsureRecoveryRobotReadyAsync(job, robot, busy, strict: access is not null, cancellationToken);
+        await EnsureRecoveryRobotReadyAsync(job, robot, busy, strict: access is not null, cancellationToken, recovery.TripContainerIds);
         var pose = await navigation.GetEndpointPoseAsync(endpointId, cancellationToken);
         if (pose is not { IsEnabled: true } || pose.MapVersionId != job.MapVersionId)
         {
@@ -1332,6 +1345,18 @@ public sealed partial class JobExecutionEngine(
         recovery.RecoveryEndpointId = endpointId;
         recovery.MoveStepId = step.Id;
         if (recovery.Phase is not null) recovery.Phase = RecoveryPhases.TargetEnRoute;
+        // A robot is on its way: nothing waits any more, and a "no robot / no point" exception is over.
+        recovery.WaitingReason = null;
+        recovery.WaitingSince = null;
+        if (recovery.ExceptionKind is RecoveryExceptions.NoRobot or RecoveryExceptions.NoPoint or RecoveryExceptions.Capacity)
+        {
+            recovery.ExceptionKind = null;
+            recovery.EscalatedAt = null;
+        }
+        if (access is not null)
+            RecordRecovery(job, recovery, RecoveryEventKinds.RobotOverridden, access, $"{robot.Code} sent now");
+        RecordRecovery(job, recovery, RecoveryEventKinds.RescuerDispatched, access?.ByAdmin == true ? access : null,
+            $"{robot.Code} to the transfer point");
         recovery.Version++;
         await SaveAndPublishAsync(cancellationToken, transaction);
 
@@ -1348,8 +1373,9 @@ public sealed partial class JobExecutionEngine(
             recovery.RecoveryEndpointId = null;
             recovery.MoveStepId = null;
             if (recovery.Phase is not null) recovery.Phase = RecoveryPhases.SourceSecured;
-            // A person who named it hears the refusal and chooses again; the dispatcher tries another robot.
-            if (access is not null) ClearRescueRequest(recovery);
+            // The Administrator who named it hears the refusal; the system chooses again meanwhile.
+            if (access is not null) RequestRescue(recovery, RescueModes.System, null, null, null);
+            RecordRecovery(job, recovery, RecoveryEventKinds.RescuerFailed, detail: $"{robot.Code} could not be sent: {problem}");
             recovery.Version++;
             await SaveAndPublishAsync(cancellationToken);
             throw new ConflictException($"Robot {robot.Code} could not be sent: {problem}", "recovery_move_failed");
@@ -1369,7 +1395,8 @@ public sealed partial class JobExecutionEngine(
         return recovery;
     }
 
-    private static void RequestRescue(JobRecoveryCase recovery, string mode, Guid? robotId, Guid? endpointId, Guid actor)
+    /// <param name="actor">The person who asked; null: the system.</param>
+    private static void RequestRescue(JobRecoveryCase recovery, string mode, Guid? robotId, Guid? endpointId, Guid? actor)
     {
         recovery.RescueMode = mode;
         recovery.RescueRobotId = robotId;
@@ -1390,7 +1417,7 @@ public sealed partial class JobExecutionEngine(
             ?? (await RecoveryEndpointCandidatesAsync(job, recovery, forSource: false, cancellationToken)).FirstOrDefault(c => c.Unsuitable is null)?.EndpointId;
         var pose = point is { } id ? await navigation.GetEndpointPoseAsync(id, cancellationToken) : null;
         var busy = await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken);
-        var candidates = await EvaluateRecoveryDispatchAsync(job, busy, cancellationToken, pose?.X, pose?.Y);
+        var candidates = await EvaluateRecoveryDispatchAsync(job, busy, cancellationToken, pose?.X, pose?.Y, recovery.TripContainerIds);
         return (candidates.Where(c => c.RobotId != recovery.FromRobotId).ToList(), point);
     }
 
@@ -1415,11 +1442,11 @@ public sealed partial class JobExecutionEngine(
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
         EnsureRecoveryOwner(recovery, access);
-        // Still waiting for a robot (the system's choice, or a named busy robot): the request is withdrawn.
+        // Still waiting for a named busy robot: back to the system's choice.
         if (recovery.Status == JobRecoveryStatuses.Open && recovery.RescueMode is not null)
         {
-            ClearRescueRequest(recovery);
-            recovery.Version++;
+            RequestRescue(recovery, RescueModes.System, null, null, null);
+            RecordRecovery(job, recovery, RecoveryEventKinds.OverrideCleared, access);
             await SaveAndPublishAsync(cancellationToken, transaction);
             return recovery;
         }
@@ -1437,8 +1464,9 @@ public sealed partial class JobExecutionEngine(
         // to another point (lab 2026-11-29: RBT-001 went home, to the parking place the failed robot stood on).
         if (recovery.ToRobotId is { } calledBack)
             RescuersCalledBack[calledBack] = DateTimeOffset.UtcNow.AddSeconds(RescuerCalledBackHoldSeconds);
-        // A person decides again how the next robot is chosen.
-        ClearRescueRequest(recovery);
+        // The system chooses the next robot (an Administrator may name one again).
+        RequestRescue(recovery, RescueModes.System, null, null, null);
+        RecordRecovery(job, recovery, RecoveryEventKinds.RescuerRecalled, access);
         recovery.Status = JobRecoveryStatuses.Open;
         recovery.ToRobotId = null;
         recovery.RecoveryEndpointId = null;
@@ -1521,16 +1549,22 @@ public sealed partial class JobExecutionEngine(
             throw new ConflictException("The robot has not reached the recovery endpoint yet.", "recovery_robot_not_arrived");
         }
 
+        if (await HasOpenDiscrepancyAsync(recovery.Id, cancellationToken))
+            throw new ConflictException("A container is reported missing or damaged: wait for the administrator's decision.", "recovery_exception_open");
         var onBoard = job.JobContainers.Where(c => c.Status == JobContainerStatus.ONBOARD).Select(c => c.ContainerId).ToHashSet();
         if (!onBoard.SetEquals(recovery.ContainerIds) || (access is null && button is null && !onBoard.SetEquals(containerIds)))
         {
             throw new DomainValidationException("Name exactly the containers that were on the robot.", "recovery_containers_mismatch");
         }
 
+        // A split trip loads only its own containers; the rest goes on in a continuation Job of the same request.
+        var trip = recovery.TripContainerIds is { Count: > 0 } planned ? planned.ToHashSet() : onBoard;
         if (access is not null || button is not null)
-            await VerifyRecoveryTransferAsync(job, recovery, target, expectedRobotId, onBoard, scans, cancellationToken, verifiedScans: button is not null);
+            await VerifyRecoveryTransferAsync(job, recovery, target, expectedRobotId, trip, scans, cancellationToken, verifiedScans: button is not null);
 
         var now = DateTimeOffset.UtcNow;
+        if (!ReferenceEquals(trip, onBoard))
+            await SplitRemainderAsync(job, recovery, trip, await RecoveryCustodyAsync(recovery, cancellationToken), now, cancellationToken);
         await RecordLoadOnRecoveryRobotAsync(recovery, target, confirmedBy ?? button?.RobotId, now, cancellationToken);
         job.ContextValues = new Dictionary<string, JsonElement>(job.ContextValues)
         {
@@ -1547,6 +1581,8 @@ public sealed partial class JobExecutionEngine(
         recovery.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         recovery.ResolvedAt = now;
         recovery.Version++;
+        RecordRecovery(job, recovery, RecoveryEventKinds.Transferred, access, $"{recovery.ContainerIds.Count} container(s) on the rescue robot",
+            actor: confirmedBy);
         _pendingEvents.Add(new JobStatusChanged(job.Id, job.JobNo, job.Status.ToString(), target, job.FailureCode));
         await SaveAndPublishAsync(cancellationToken, transaction);
         return recovery;
@@ -2161,6 +2197,17 @@ public sealed partial class JobExecutionEngine(
     /// <summary>Arrival tolerance of a deadlock retreat: more than a bay's 0.25 m run-in, so it never docks.</summary>
     public const double RetreatArrivalToleranceMeters = 0.35;
 
+    /// <summary>
+    /// A back-off place within the retreat's arrival tolerance is "reached" without moving (the gateway only turns on the
+    /// spot): it counts as staying where the robot stands, which gives way only when that spot is already clear of the
+    /// other robot (<paramref name="awayWhereItStands"/>). Lab V030 2026-12-01 H3: RBT-001 parked 0.34 m from EP-QUEUE-A
+    /// (tolerance 0.35) "backed off" there 14 times, SUCCEEDED in 1 s each, never moved; the other robot was held
+    /// YIELDING after each one and both stood still for 50 s.
+    /// </summary>
+    public static bool RetreatPlaceGivesWay(double distanceToPlace, double placeTolerance, double awayWhereItStands) =>
+        distanceToPlace > Math.Max(placeTolerance, RetreatArrivalToleranceMeters) + 0.02
+        || awayWhereItStands >= WaitClearanceMeters;
+
     /// <summary>A wait-for cycle this old is broken: one of the two robots backs off.</summary>
     public const double DeadlockAfterSeconds = 2; // lab 2026-11-29: give way faster (was 5)
 
@@ -2489,7 +2536,34 @@ public sealed partial class JobExecutionEngine(
                 {
                     // The robot waited for stepped back and now holds for this one to pass, still in its way (sim 2026-12-01
                     // H3: 86 s). It backs off for real to a free queue / parking place; when there is none, this one does.
-                    var parted = await RetreatAsync(held.JobId, held.StepId, idleId, held.Target, working.RobotId, working.StepId,
+                    // Not again when it backed off within the cooldown and has not moved since: that back-off moved
+                    // nothing, so the next one will not either (lab V030 2026-12-01 H3: 14 in 50 s, each one holding
+                    // the other robot YIELDING).
+                    bool movedNothing;
+                    lock (DeadlockSince)
+                    {
+                        movedNothing = LastRetreat.TryGetValue(idleId, out var heldLast)
+                                       && (now - heldLast).TotalSeconds < DeadlockCooldownSeconds
+                                       && StillSince.TryGetValue(idleId, out var heldStill) && heldStill.Since <= heldLast;
+                    }
+
+                    // Held at the queue point of its own bay and that bay is free: it drives on into the bay, out of the
+                    // way, instead of holding there while the other robot backs off again and again (lab V032 2026-12-04).
+                    if (await HeldAtFreeBayQueueAsync(held, cancellationToken)
+                        && await EndRetreatHoldAsync(held.JobId, held.StepId, working.RobotId, cancellationToken))
+                    {
+                        logger.LogWarning("Deadlock: robot {Robot} held at the queue point of its free bay, in the way of robot {Other}: it drives on into the bay",
+                            idleId, working.RobotId);
+                        lock (DeadlockSince)
+                        {
+                            DeadlockSince.Remove(robotId);
+                        }
+
+                        retreats++;
+                        continue;
+                    }
+
+                    var parted = !movedNothing && await RetreatAsync(held.JobId, held.StepId, idleId, held.Target, working.RobotId, working.StepId,
                         working.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true);
                     var heldBacker = parted ? idleId : working.RobotId;
                     if (!parted && !working.Recovery)
@@ -3118,6 +3192,10 @@ public sealed partial class JobExecutionEngine(
             .ToList();
         static double Dist(double ax, double ay, double bx, double by) => Math.Sqrt(Math.Pow(ax - bx, 2) + Math.Pow(ay - by, 2));
         var winnerGoal = winnerGoalId is { } g ? await navigation.GetEndpointPoseAsync(g, cancellationToken) : null;
+        // The straight way there may not come closer to the other robot than it stands now (>= 0.6 m when farther). The
+        // way starts where the robot stands: 0.6 m flat refused every place to two robots 0.57 m apart, the very case a
+        // back-off is for (lab V030 2026-12-01 H5: "no free place to back off to" for both, PARKING-A/B free).
+        var startGap = Dist(winner.PoseX, winner.PoseY, robot.PoseX, robot.PoseY);
         // Away from the other robot, its goal and the straight line between them: not into the way it is about to go.
         double Away(double x, double y)
         {
@@ -3170,10 +3248,9 @@ public sealed partial class JobExecutionEngine(
         {
             var candidates = pool
             .Where(e => OffItsPath(e.X, e.Y) && reachable(e.X, e.Y) && !inTheWaitedZone(e.X, e.Y)
-                        // the parking place / wait point it stands on counts: it then gives way where it is
-                        && (Dist(e.X, e.Y, robot.PoseX, robot.PoseY) > 0.3 || Away(e.X, e.Y) >= WaitClearanceMeters)
+                        && RetreatPlaceGivesWay(Dist(e.X, e.Y, robot.PoseX, robot.PoseY), e.PositionTolerance, Away(robot.PoseX, robot.PoseY))
                         // not through the other robot: the straight way there passes >= 0.6 m from its body
-                        && SegmentDistance(winner.PoseX, winner.PoseY, robot.PoseX, robot.PoseY, e.X, e.Y) >= 0.6
+                        && SegmentDistance(winner.PoseX, winner.PoseY, robot.PoseX, robot.PoseY, e.X, e.Y) >= Math.Min(0.6, startGap - 0.02)
                         && others.All(o => Dist(e.X, e.Y, o.PoseX, o.PoseY) > Math.Max(0.30, e.PositionTolerance)))
             .ToList();
             // Best: clear of the other robot and of where it is going, least detour for this robot (staying put is
@@ -3216,6 +3293,20 @@ public sealed partial class JobExecutionEngine(
             if (job.Status != JobStatus.RUNNING || !(holding || (step.Status == JobStepStatus.EXECUTING && old is not null)))
             {
                 return false;
+            }
+
+            // Already driving back to this very place: sending it again only cancels and restarts the same drive (lab V030
+            // 2026-12-01 H3: 100 NAVIGATEs to EP-QUEUE-B, each cancelled 12 s later; the robot never got there).
+            if (step.Status == JobStepStatus.EXECUTING
+                && step.OutputValues.TryGetValue(AreaQueueZoneKey, out var leg) && leg.ValueKind == JsonValueKind.String
+                && leg.GetString() == DeadlockRetreatZone
+                && ((spot is null && step.OutputValues.TryGetValue(RetreatToKey, out var to) && to.ValueKind == JsonValueKind.String
+                     && to.GetGuid() == pose.Id)
+                    || (spot is { } again && step.OutputValues.TryGetValue(RetreatToPoseKey, out var sp) && sp.ValueKind == JsonValueKind.Object
+                        && Dist(sp.GetProperty("x").GetDouble(), sp.GetProperty("y").GetDouble(), again.X, again.Y) <= 0.15)))
+            {
+                logger.LogInformation("Deadlock: robot {Robot} (job {JobNo}) is already backing off to {Endpoint}", robot.Code, job.JobNo, pose.Code);
+                return true;
             }
 
             var superseded = SupersededCommandIds(step.OutputValues);
@@ -3839,6 +3930,15 @@ public sealed partial class JobExecutionEngine(
                         issued[AreaWaitSinceKey] = JsonSerializer.SerializeToElement(queueSince!.Value);
                         issued[AreaQueueZoneKey] = JsonSerializer.SerializeToElement(queueZone);
                         issued[AreaQueueLegKey] = JsonSerializer.SerializeToElement(goal.Code);
+                        // Who it waits for goes with it to the waiting place: the robot it waits for then does not see
+                        // "it waited first" and give way too (lab V032 2026-12-02 H7: J015 drove to PARKING-B to wait for
+                        // J016 heading into ROOM-B, the blocker was dropped here, J016 was told "J015 waits for ROOM-B
+                        // first" and drove to PARKING-A to wait: both crossed in the east yard and locked for 3 minutes).
+                        if (step.OutputValues.TryGetValue(GoalBlockerKey, out var waitsForRobot))
+                        {
+                            issued[GoalBlockerKey] = waitsForRobot;
+                        }
+
                         if (queueZone == DeadlockRetreatZone)
                         {
                             // Who it gave way to: at the retreat point it waits for that robot's MOVE to end.
@@ -4446,6 +4546,27 @@ public sealed partial class JobExecutionEngine(
         // step's OnFailure says; containers stay as they are. POST /jobs/{id}/resume continues after a reconcile.
         // Safety waits (traffic quarantine, obstacle blocked ≥60s): PAUSE for resume — not a permanent failure.
         var pauseForSafety = step.ErrorCode is TrafficRobotUnavailable or NavigationBlocked;
+        // A person pressed STOP (the robot holds motion): its NAVIGATE came back CANCELED. Not a fault of the robot: the
+        // Job pauses as stopped by a person and whoever operates it resumes it after the robot is released (lab V032
+        // 2026-12-02: staff STOP from the phone left the Job "failed by its robot", only an Administrator could resume).
+        // The CANCELED result comes back before the robot reports its hold (telemetry), so a STOP issued just before counts
+        // too (lab V032 2026-12-02 M4: STOP published, CANCELED 0.1 s later, MotionHeld still false).
+        var stoppedByPerson = false;
+        if (step.ErrorCode == "NAVIGATION_CANCELED"
+            && job.ContextValues.TryGetValue(AssignedRobotKey, out var heldEl) && heldEl.ValueKind == JsonValueKind.String)
+        {
+            var heldId = heldEl.GetGuid();
+            stoppedByPerson = await fleet.GetRobotAsync(heldId, cancellationToken) is { MotionHeld: true }
+                              || await fleet.GetLastStopIssuedAtAsync(heldId, cancellationToken) is { } stopAt
+                              && now - stopAt is { TotalSeconds: >= -5 and <= 30 }
+                              // A CANCEL of the live NAVIGATE: the system replaces or stops its own MOVE before it cancels
+                              // the old NAVIGATE (that result no longer reaches here), so this one a person sent (lab
+                              // V032 2026-12-04: an Administrator's cancel to free a jam opened a payload recovery and put
+                              // a healthy robot in maintenance).
+                              || step.OutputValues.TryGetValue(RobotCommandIdKey, out var liveEl)
+                              && liveEl.ValueKind == JsonValueKind.String
+                              && await fleet.WasNavigationCancelSentAsync(heldId, liveEl.GetGuid(), cancellationToken);
+        }
         // The robot dropped off the network: the work has not failed. With nothing on board the trip goes to another
         // robot (RequeueTripsOfLostRobotsAsync) whatever the step's OnFailure says; with cargo, recovery below.
         var robotLost = step.ErrorCode is { } lostCode && RobotLostCodes.Contains(lostCode)
@@ -4457,15 +4578,17 @@ public sealed partial class JobExecutionEngine(
                             && job.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD);
         job.Status = lostWithCargo ? JobStatus.PAUSED
             : robotLost ? JobStatus.REASSIGNING
-            : pauseForSafety ? JobStatus.PAUSED
+            : pauseForSafety || stoppedByPerson ? JobStatus.PAUSED
             : workflowStep.OnFailure switch
             {
                 StepFailurePolicy.PAUSE_FOR_OPERATOR => JobStatus.PAUSED,
                 StepFailurePolicy.REQUEST_REASSIGN => JobStatus.REASSIGNING,
                 _ => JobStatus.FAILED
             };
-        job.FailureCode = step.ErrorCode;
-        job.FailureMessage = $"{workflowStep.StepKey}: {step.ErrorMessage}";
+        job.FailureCode = stoppedByPerson ? RobotStoppedByOperatorCode : step.ErrorCode;
+        job.FailureMessage = stoppedByPerson
+            ? $"{workflowStep.StepKey}: the robot was stopped by a person (STOP); release it, then resume the Job"
+            : $"{workflowStep.StepKey}: {step.ErrorMessage}";
 
         // WFX-04: cargo on a failed robot has not failed, it is somewhere and someone has to fetch it. Marking it FAILED
         // or handing the Job to another robot would both misstate who holds it.
@@ -4637,6 +4760,39 @@ public sealed partial class JobExecutionEngine(
                 case HumanStepOverdue e: await events.PublishAsync(e, cancellationToken); break;
                 case JobRobotAssignmentChanged e: await events.PublishAsync(e, cancellationToken); break;
                 case DispatchReservationDropped e: await events.PublishAsync(e, cancellationToken); break;
+                case RecoveryCaseChanged e: await events.PublishAsync(e, cancellationToken); break;
+            }
+        }
+
+        // Only once committed: Fleet checks the robot no longer holds a Job (another connection).
+        if (_maintenanceAfterSave.Count > 0 && db.Database.CurrentTransaction is null)
+        {
+            var due = _maintenanceAfterSave.ToList();
+            _maintenanceAfterSave.Clear();
+            foreach (var (robotId, reason, failedJobId, failedJobNo) in due)
+            {
+                try
+                {
+                    await fleet.StartRecoveryMaintenanceAsync(robotId, reason, CancellationToken.None);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // It stays held (STOP) so it does not drive, but a person must know it is not in maintenance.
+                    logger.LogWarning(ex, "Robot {RobotId} not put in maintenance after its payload recovery", robotId);
+                    if (issueReporter is null) continue;
+                    try
+                    {
+                        await issueReporter.ReportAsync(new SystemIssueDraft(
+                            $"recovery-maintenance:{robotId:N}:{failedJobId:N}", failedJobId, failedJobNo, null, robotId, null,
+                            $"The robot that failed in job {failedJobNo} could not be put in maintenance ({(ex as AppException)?.Code ?? ex.Message}). "
+                            + "It is held (STOP). Technician: start its maintenance by hand before anyone resumes it.",
+                            High: true), CancellationToken.None);
+                    }
+                    catch (Exception report) when (report is not OperationCanceledException)
+                    {
+                        logger.LogError(report, "Robot {RobotId}: maintenance failure not reported", robotId);
+                    }
+                }
             }
         }
     }
@@ -4988,6 +5144,9 @@ public sealed partial class JobExecutionEngine(
     /// <summary>FailureCode of a Job an operator paused (WFX-03); Resume also releases the robot's motion hold.</summary>
     public const string OperatorPausedCode = "operator_paused";
 
+    /// <summary>A person stopped the robot (STOP) while it drove the Job: paused, not a fault of the robot.</summary>
+    public const string RobotStoppedByOperatorCode = "robot_stopped_by_operator";
+
     /// <summary>Pause reason written by an emergency stop from the console (EmergencyStopService).</summary>
     public const string EmergencyStopReasonPrefix = "Emergency stop:";
 
@@ -5082,6 +5241,16 @@ public sealed partial class JobExecutionEngine(
             && !(job.FailureMessage?.StartsWith(EmergencyStopReasonPrefix, StringComparison.Ordinal) ?? false);
 
         var openRecovery = await db.JobRecoveryCases.FirstOrDefaultAsync(c => c.JobId == job.Id && c.ResolvedAt == null, cancellationToken);
+        // A recovery whose cargo is still with a robot, a person or a recovery point cannot be wiped by a cancel: an
+        // Administrator decides what becomes of it, staff carry it out, and only then does the Job end (2026-12-03).
+        if (openRecovery is not null && onboard > 0)
+        {
+            throw new ConflictException(
+                $"Job {job.JobNo} has a payload recovery with {onboard} container(s) not yet accounted for. Decide what becomes of them first "
+                + "(return to storage, deliver by hand, quarantine); the Job ends once each has a place.",
+                "recovery_cargo_unreconciled");
+        }
+
         if (openRecovery is not null)
         {
             await EndRecoveryMoveAsync(job, openRecovery, cancellationToken);
@@ -5218,6 +5387,17 @@ public sealed partial class JobExecutionEngine(
 
             // TRN-03: no new work after a cancel. Resuming this Job (deliver anyway) must only deliver what is on board.
             SkipNotPickedUp(job, workflowSteps.ToDictionary(x => x.Key, x => x.Value.StepKey), $"Transport request cancelled: {reason}", now);
+            // Mid-recovery: what becomes of the cargo (deliver what is still allowed, back to storage, hold, quarantine) is an
+            // Administrator's decision; staff carry it out.
+            if (await db.JobRecoveryCases.FirstOrDefaultAsync(c => c.JobId == job.Id && c.ResolvedAt == null, cancellationToken) is { } recovery)
+            {
+                recovery.ExceptionKind = RecoveryExceptions.RequestCancelled;
+                recovery.EscalatedAt = now;
+                recovery.EscalationReason = $"The transport request was cancelled during the recovery: {reason}";
+                if (recovery.EscalationReason.Length > 500) recovery.EscalationReason = recovery.EscalationReason[..500];
+                recovery.Version++;
+                RecordRecovery(job, recovery, RecoveryEventKinds.ExceptionRaised, detail: recovery.EscalationReason);
+            }
             job.FailureCode = CargoOnboardCancelCode;
             job.FailureMessage =
                 $"The transport request was cancelled while {onboard.Count} container(s) were on the robot. "

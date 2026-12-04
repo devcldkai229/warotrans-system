@@ -5,8 +5,22 @@ using WaroTrans.Warehouse.Persistence;
 
 namespace WaroTrans.Warehouse.Services;
 
-public sealed class WarehouseModuleApi(WarehouseDbContext dbContext) : IWarehouseModule
+public sealed class WarehouseModuleApi(WarehouseDbContext dbContext, ContainerMovementRecorder? recorder = null) : IWarehouseModule
 {
+    public Task<StorageLocationSnapshot?> FindStorageLocationByCodeAsync(Guid warehouseId, string code, CancellationToken cancellationToken = default)
+    {
+        var wanted = code.Trim().ToUpper();
+        return dbContext.StorageLocations.AsNoTracking()
+            .Where(s => s.WarehouseId == warehouseId && s.IsActive && s.Code.ToUpper() == wanted)
+            .Select(s => new StorageLocationSnapshot(s.Id, s.WarehouseId, s.EndpointId, s.Code, s.Name, s.IsActive))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task ReturnContainerToStorageAsync(
+        Guid containerId, Guid storageLocationId, short levelNo, string? note, Guid? actorAccountId,
+        CancellationToken cancellationToken = default) =>
+        (recorder ?? throw new NotSupportedException()).RecoverAsync(containerId, storageLocationId, levelNo, note, actorAccountId, cancellationToken);
+
     public Task<WarehouseSnapshot?> GetWarehouseAsync(Guid warehouseId, CancellationToken cancellationToken = default) =>
         dbContext.Warehouses
             .AsNoTracking()

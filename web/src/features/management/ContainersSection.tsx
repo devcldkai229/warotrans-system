@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/authContext'
 import type { ContainerStatus, StorageLocationView } from '@/shared/api/contracts'
-import { hasPermission, PERMISSIONS } from '@/shared/auth/permissions'
+import { hasRole, ROLES } from '@/shared/auth/roles'
 import { cx } from '@/shared/lib/cx'
 import { formatIsoDateTime, humanize } from '@/shared/lib/format'
 import { pageCountOf } from '@/shared/lib/pagination'
@@ -43,8 +43,8 @@ const PAGE_SIZE = 50
  */
 export function ContainersSection({ locations, onChanged }: { locations: StorageLocationView[]; onChanged: () => void }) {
   const { capabilities } = useAuth()
-  const mayRecover = hasPermission(capabilities, PERMISSIONS.containerRecover)
-  const mayCreate = hasPermission(capabilities, PERMISSIONS.containerCreate)
+  const mayRecover = hasRole(capabilities, ROLES.adminOrStaff)
+  const mayCreate = hasRole(capabilities, ROLES.adminOrStaff)
   // Pre-printed labels: codes are reserved now; each becomes a container when the phone scans it with a product.
   const printBlankLabels = async () => {
     const answer = window.prompt(t('How many blank labels? (1-200)'), '24')

@@ -6,8 +6,8 @@ import { ApiError } from '@/shared/api/client'
 import { getRobot, getRobotPoseHistory } from '@/shared/api/fleet'
 import { pathOnMap, trailSegments } from '@/features/robots/history/pathModel'
 import { useAuth } from '@/features/auth/authContext'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import {
   claimJobStep,
   confirmHandoverBatch,
@@ -109,6 +109,7 @@ const BATCH_OUTCOME_TEXT: Record<HandoverBatchOutcome, string> = {
 /** APP-OPS-02: confirms the handovers of this stop at once. Each container shows its own result. */
 function HandoverBatchPanel({ job, labels }: { job: JobDetailDto; labels: Labels }) {
   const queryClient = useQueryClient()
+  const { isIn } = useAuth()
   const [results, setResults] = useState<HandoverBatchResult[] | null>(null)
   const open = job.tasks.flatMap((task) =>
     task.steps
@@ -130,6 +131,7 @@ function HandoverBatchPanel({ job, labels }: { job: JobDetailDto; labels: Labels
     },
   })
 
+  if (!isIn(ROLES.adminOrStaff)) return null // handovers are Staff (or Admin) work: a Technician would get 403
   if (job.status !== 'RUNNING' && !results) return null
   if (sameKind.length < 2 && !results) return null
 
@@ -179,9 +181,9 @@ function StepRow({
   onBoard: string[]
 }) {
   const queryClient = useQueryClient()
-  const { account, can } = useAuth()
+  const { account, isIn } = useAuth()
   const accountId = account?.id ?? null
-  const canTakeOver = can('job.takeover')
+  const canTakeOver = isIn(ROLES.admin)
   const [open, setOpen] = useState(defaultOpen)
   const tone = STEP_STATUS_TONE[step.status]
   const waiting = step.status === 'WAITING'
@@ -539,9 +541,9 @@ export function JobDetailPage() {
     refetchInterval: job && ACTIVE_JOB_STATUSES.includes(job.status) ? 5000 : false,
   })
   // The map shows the lanes and zones of the map version, and, while the Job is live, who holds what (as on Monitor).
-  const { can } = useAuth()
+  const { isIn } = useAuth()
   const robotsOnMap = useMemo(() => (robot ? [{ id: robot.id, code: robot.code }] : []), [robot])
-  const traffic = useTrafficOverlay(robotsOnMap, can(PERMISSIONS.trafficRead) && job !== null && ACTIVE_JOB_STATUSES.includes(job.status))
+  const traffic = useTrafficOverlay(robotsOnMap, isIn(ROLES.everyone) && job !== null && ACTIVE_JOB_STATUSES.includes(job.status))
 
   const requestId = job?.transportRequestIds[0] ?? null
   const requestQuery = useQuery({
@@ -555,7 +557,7 @@ export function JobDetailPage() {
   const issuesQuery = useQuery({
     queryKey: ['issues', 'job', jobId],
     queryFn: () => listIssues({ jobId: jobId!, take: 100 }),
-    enabled: jobId !== null && can(PERMISSIONS.issueRead),
+    enabled: jobId !== null && isIn(ROLES.everyone),
     refetchInterval: job && ACTIVE_JOB_STATUSES.includes(job.status) ? 10_000 : false,
   })
   const jobIssues = issuesQuery.data?.items ?? []
@@ -681,8 +683,9 @@ export function JobDetailPage() {
       : []
   const movements: MapMovement[] =
     origin && destination ? [{ from: origin, to: destination, label: containerLabels[0] }] : []
-  // Only the person-confirm of a waiting step is offered here; the backend refuses it in any other state.
-  const canConfirm = job.status === 'RUNNING'
+  // Only the person-confirm of a waiting step is offered here; the backend refuses it in any other state. Handovers are
+  // floor work (Staff, or an Admin standing in): a Technician gets no confirm buttons (the server answers 403).
+  const canConfirm = job.status === 'RUNNING' && isIn(ROLES.adminOrStaff)
   const counts = issueCounts(jobIssues)
   const onBoard = job.containers.filter((c) => c.status === 'ONBOARD').map((c) => c.containerId)
 
@@ -718,17 +721,17 @@ export function JobDetailPage() {
                   </StatusBadge>
                 </a>
               ) : null}
-              <Can permission={PERMISSIONS.issueCreate}>
+              <ForRoles roles={ROLES.everyone}>
                 <Button variant="outline" size="sm" onClick={() => setReportOpen(true)}>
                   <Icon name="alert" size={14} /> {t('Report an issue')}
                 </Button>
-              </Can>
+              </ForRoles>
               {requestId ? (
-                <Can permission={PERMISSIONS.evidenceRead}>
+                <ForRoles roles={ROLES.adminOrTechnician}>
                   <Link to={paths.journalOfRequest(requestId)} className={buttonClass({ variant: 'outline', size: 'sm' })}>
                     {t('Open the transport journal')}
                   </Link>
-                </Can>
+                </ForRoles>
               ) : null}
             </div>
           </div>

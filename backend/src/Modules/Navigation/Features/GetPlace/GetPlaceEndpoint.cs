@@ -36,7 +36,7 @@ public static class GetPlaceEndpoint
                     ? Results.Ok(group)
                     : throw new NotFoundException($"No endpoint or endpoint group '{id}'.", "place_not_found");
             })
-            .RequirePermission(Permissions.MapRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetPlace")
             .WithDescription("An Endpoint or EndpointGroup id: its code, name and map version (any status).");
     }

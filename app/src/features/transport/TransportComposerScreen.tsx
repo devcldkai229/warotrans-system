@@ -19,7 +19,7 @@ import {
 } from '../../shared/api';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { MapViewport } from '../../shared/maps/MapViewport';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { parseStaffInputs } from './dispatchData';
@@ -89,7 +89,7 @@ export function TransportComposerScreen() {
   const [outboundGate, setOutboundGate] = useState<ComposerPlace | null>(null);
   const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const lock = useRef(false);
-  const canStartJobs = sessionCan(session, PERMISSIONS.jobOperate);
+  const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
 
   const workflow = data?.workflows.find(item => item.id === workflowId);
   const kind = workflowKindOf(workflow?.code);

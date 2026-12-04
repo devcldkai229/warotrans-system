@@ -166,8 +166,13 @@ public sealed class ProcessRobotCommandResultHandler(
                 var maxAge = TimeSpan.FromSeconds(Math.Max(0.5, trafficOptions.Value.PoseMaxAgeSec));
                 var poseFresh = robot is { LocalizationStatus: LocalizationStatus.LOCALIZED, LastTelemetryAt: { } at }
                                 && utcNow - at <= maxAge;
+                // A STEP_BACK is a short guarded move: whatever its outcome (it refuses to move without a grant or with
+                // something behind it), a fresh localized pose says where the body is. Quarantined, it kept a grant it
+                // never drove into (lab V032 2026-12-04: RBT-001's step back waited for ZONE-QUEUE-B, got it after it
+                // gave up, and held it while RBT-002 stood waiting for it).
                 var cleanStop = message.Outcome == RobotCommandOutcomes.Succeeded
-                                || (message.Outcome == RobotCommandOutcomes.Canceled && poseFresh);
+                                || (message.Outcome == RobotCommandOutcomes.Canceled && poseFresh)
+                                || (command.Type == RobotCommandType.STEP_BACK && poseFresh);
                 await segmentedTraffic.CompleteRouteAsync(
                     command.RobotId,
                     cleanStop,

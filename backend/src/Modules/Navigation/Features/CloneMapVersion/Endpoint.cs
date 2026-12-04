@@ -19,7 +19,7 @@ public static class CloneMapVersionEndpoint
             var response = await handler.HandleAsync(id, request ?? new CloneMapVersionRequest(null), cancellationToken);
             return Results.Created($"/api/navigation/maps/{response.Id}", response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.cloned", "MAP", null)
         .WithName("CloneMapVersion")
         .WithSummary("Copy a map version into a new editable DRAFT")

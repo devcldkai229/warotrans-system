@@ -99,8 +99,23 @@ public sealed partial class JobExecutionEngine
                               && occupantView.Phase is not (TrafficRobotPhase.Idle or TrafficRobotPhase.HoldingService or TrafficRobotPhase.Quarantined);
         // The robot in the bay wants out along this plan: a place this close to it is in its way (sim V022: R2 went back
         // and forth between EP-QUEUE-A and EP-INSPECTION, both on R1's way out of bay A, 142 times).
-        var occupantPath = occupantLeaving && !occupantView!.ProposedPath.IsDefaultOrEmpty ? occupantView.ProposedPath : [];
-        bool OnItsWay(double x, double y) => occupantPath.Any(p => Dist(p.X, p.Y, x, y) < OccupantWayClearanceMeters);
+        var waitedFor = busy.Value.Robot is { } waitedId ? await fleet.GetRobotAsync(waitedId, cancellationToken) : null;
+        // A robot still ON ITS WAY into the bay drives the rest of its plan too: a waiting place on that rest blocks it
+        // (lab V032 2026-12-04 H2: RBT-002 was sent to EP-QUEUE-B, the single slot RBT-001 was driving through into
+        // ROOM-B; both stood in that slot, each waited for the other until a person moved one by hand).
+        var occupantHeadingIn = occupantView is not null && waitedFor is not null && !occupantLeaving
+                                && busy.Value.Reason.Contains("is on its way into", StringComparison.Ordinal)
+                                && !occupantView.ProposedPath.IsDefaultOrEmpty;
+        IReadOnlyList<SemanticPlanPose> occupantPath = occupantLeaving && !occupantView!.ProposedPath.IsDefaultOrEmpty ? occupantView.ProposedPath
+            : occupantHeadingIn ? RestOfPath(occupantView!.ProposedPath, waitedFor!.PoseX, waitedFor.PoseY)
+            : [];
+        // Nor a place whose straight way passes the robot it waits for: going there crossed that robot (lab V032
+        // 2026-12-02 H7: RBT-002 at (3.4, -0.9) was sent to PARKING-A to wait, past RBT-001 at (3.6, -0.5), and the two
+        // locked in the east yard). As for a back-off: not closer than 0.6 m, or than it stands now when nearer.
+        var waitedGap = waitedFor is null ? double.MaxValue : Dist(waitedFor.PoseX, waitedFor.PoseY, robot.PoseX, robot.PoseY);
+        bool PastIt(double x, double y) => waitedFor is not null
+            && SegmentDistance(waitedFor.PoseX, waitedFor.PoseY, robot.PoseX, robot.PoseY, x, y) < Math.Min(0.6, waitedGap - 0.02);
+        bool OnItsWay(double x, double y) => occupantPath.Any(p => Dist(p.X, p.Y, x, y) < OccupantWayClearanceMeters) || PastIt(x, y);
         var inTheWay = (occupantLeaving && occupantView!.BlockingOwner == robot.Id) || OnItsWay(robot.PoseX, robot.PoseY);
 
         // Swap: the robot in the bay this one wants waits (engine zone wait) for the zone THIS one stands in. Each stood
@@ -295,6 +310,66 @@ public sealed partial class JobExecutionEngine
         return null;
     }
 
+    /// <summary>
+    /// The held robot (backed off, holding) stands at a queue point of the bay its own goal is in, and that bay is free:
+    /// driving on takes it into the bay, which is also out of the other robot's way. Holding there instead made the other
+    /// robot back off, come again and back off for good (lab V032 2026-12-04 H1: RBT-002 held at EP-QUEUE-A of a free
+    /// INBOUND, RBT-001's way to SHELF-A-1 ran past it, RBT-001 went back and forth to EP-QUEUE-B).
+    /// </summary>
+    private async Task<bool> HeldAtFreeBayQueueAsync(OpenMove held, CancellationToken cancellationToken)
+    {
+        var mapDir = trafficOptions?.Value.SemanticMapDirectory?.Trim() ?? "";
+        if (held.Target is not { } goalId || !Directory.Exists(mapDir))
+        {
+            return false;
+        }
+
+        var job = await db.Jobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == held.JobId, cancellationToken);
+        var loaded = job is null ? null : SemanticReservation.TryLoadFromDirectory(mapDir, job.MapVersionId, "");
+        if (job is null || loaded is null)
+        {
+            return false;
+        }
+
+        var policy = trafficOptions!.Value.ApplySemanticOverrides(loaded);
+        var goal = await navigation.GetEndpointPoseAsync(goalId, cancellationToken);
+        var robot = await fleet.GetRobotAsync(held.RobotId, cancellationToken);
+        if (!policy.UsesZoneChain || goal is null || robot is null
+            || TrafficZones.ZoneAt(policy.TrafficZones, goal.X, goal.Y) is not { Kind: TrafficZoneKind.Bay } bay
+            || bay.QueueEndpointCodes.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        var atItsQueue = (await navigation.GetEndpointsOnMapAsync(job.MapVersionId, cancellationToken))
+            .Any(e => e.IsEnabled && bay.QueueEndpointCodes.Contains(e.Code)
+                      && Dist(robot.PoseX, robot.PoseY, e.X, e.Y) <= Math.Max(QueueOccupiedRadiusMeters, e.PositionTolerance));
+        return atItsQueue && await ZoneBusyByAsync(job, robot, bay, ZoneQueuePrefix + bay.Code, null, cancellationToken) is null;
+    }
+
+    /// <summary>The part of a plan still ahead of a robot standing at (x, y): from the plan point nearest to it on.</summary>
+    public static IReadOnlyList<SemanticPlanPose> RestOfPath(IReadOnlyList<SemanticPlanPose> path, double x, double y)
+    {
+        if (path.Count == 0)
+        {
+            return [];
+        }
+
+        var nearest = 0;
+        var best = double.MaxValue;
+        for (var i = 0; i < path.Count; i++)
+        {
+            var d = Dist(path[i].X, path[i].Y, x, y);
+            if (d < best)
+            {
+                best = d;
+                nearest = i;
+            }
+        }
+
+        return path.Skip(nearest).ToList();
+    }
+
     /// <summary>A place a robot may wait at by its type: parking or queue (no code list, so a new map needs no setting).</summary>
     private static bool IsParkOrQueue(EndpointPoseWithType e) =>
         e.EndpointType is Navigation.Enums.EndpointType.PARK or Navigation.Enums.EndpointType.QUEUE;
@@ -312,6 +387,13 @@ public sealed partial class JobExecutionEngine
         if (segmentedTraffic is not null)
         {
             var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
+            // The bay's own queue points may lie inside its ring (V032: EP-QUEUE-A in ZONE-INBOUND). A robot waiting on
+            // one is outside the bay's work area, never "in" it. Home sim 2026-12-04: R2 waited at EP-QUEUE-A for ROOM-A,
+            // R1 in ROOM-A waited for INBOUND "because R2 stands in it", and both waited for good.
+            var bayQueues = bay.QueueEndpointCodes.IsDefaultOrEmpty
+                ? []
+                : (await navigation.GetEndpointsOnMapAsync(job.MapVersionId, cancellationToken))
+                    .Where(e => e.IsEnabled && bay.QueueEndpointCodes.Contains(e.Code)).ToList();
             foreach (var other in snapshot.Robots.Where(r => r.RobotId != robot.Id))
             {
                 if (other.OccupiedResourceIds.Contains(bay.ResourceId))
@@ -319,7 +401,8 @@ public sealed partial class JobExecutionEngine
                     return ($"{bay.Code} is held by another robot", other.RobotId);
                 }
 
-                if (other.X is double ox && other.Y is double oy && SemanticReservation.PointInRing(ox, oy, bay.Ring))
+                if (other.X is double ox && other.Y is double oy && SemanticReservation.PointInRing(ox, oy, bay.Ring)
+                    && !bayQueues.Any(q => Dist(ox, oy, q.X, q.Y) <= Math.Max(QueueOccupiedRadiusMeters, q.PositionTolerance)))
                 {
                     return ($"another robot stands in {bay.Code}", other.RobotId);
                 }

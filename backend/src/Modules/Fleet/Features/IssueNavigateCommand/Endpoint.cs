@@ -22,7 +22,7 @@ public static class IssueNavigateCommandEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Accepted($"/api/fleet/robots/{id}/commands/{response.CommandId}", response);
         })
-            .RequirePermission(Permissions.RobotCommand)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.navigate_commanded", "ROBOT", "id");
 

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { CancellationProgressPanel } from './CancellationProgressPanel'
 import type { TransportRequestTripView, TransportRequestView } from '@/shared/api/contracts'
 import { Link } from 'react-router-dom'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import { cx } from '@/shared/lib/cx'
 import { usePaths } from '@/shared/routing/usePaths'
 import { buttonClass } from '@/shared/ui/buttonClass'
@@ -144,11 +144,11 @@ export function RequestDetailPanel({ request, selectedJobNo, onSelectJob, onClos
 
       {request.failureMessage ? <FailureNote>{request.failureMessage}</FailureNote> : null}
 
-      <Can permission={PERMISSIONS.evidenceRead}>
+      <ForRoles roles={ROLES.adminOrTechnician}>
         <Link to={paths.journalOfRequest(request.id)} className={buttonClass({ variant: 'outline', size: 'sm' }, 'mt-4 self-start')}>
           {t('Open the transport journal')}
         </Link>
-      </Can>
+      </ForRoles>
 
       {actions ? <div className="mt-4 flex flex-col gap-2">{actions}</div> : null}
 

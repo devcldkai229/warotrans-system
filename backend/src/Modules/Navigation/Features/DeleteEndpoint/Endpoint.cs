@@ -18,7 +18,7 @@ public static class DeleteEndpointEndpoint
             await handler.HandleAsync(id, cancellationToken);
             return Results.NoContent();
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.endpoint_deleted", "ENDPOINT", "id")
         .WithName("DeleteEndpoint")
         .WithSummary("Delete an Endpoint from a draft map version")

@@ -12,7 +12,7 @@ import {
   releaseJobReservation,
   type JobDetailDto,
 } from '@/shared/api/jobs'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { cx } from '@/shared/lib/cx'
 import { formatBattery, formatClock } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
@@ -36,12 +36,12 @@ import {
  * The decision is shown as it was made (its own figures), the robots as they are now only while the Job has none.
  */
 export function DispatchPanel({ job }: { job: JobDetailDto }) {
-  const { can } = useAuth()
+  const { isIn } = useAuth()
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(null)
   const canStart = (job.availableActions ?? []).some((a) => a.action === 'START' && a.allowed)
-  const mayOperate = can(PERMISSIONS.jobOperate)
-  const mayOverride = can(PERMISSIONS.dispatchOverride)
+  const mayOperate = isIn(ROLES.adminOrStaff)
+  const mayOverride = isIn(ROLES.admin)
   const waitsForRobot = job.status === 'QUEUED' && !!job.reservedRobotId
   const reassign = (job.availableActions ?? []).find((a) => a.action === 'REASSIGN')
   const mayReassign = !!reassign?.allowed

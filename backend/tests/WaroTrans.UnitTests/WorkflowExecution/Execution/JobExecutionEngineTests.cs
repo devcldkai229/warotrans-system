@@ -33,7 +33,7 @@ namespace WaroTrans.UnitTests.WorkflowExecution.Execution;
 /// Job engine end-to-end on InMemory DB with fake Fleet / Navigation / Transportation:
 /// C1 Aâ†’D, C2 Aâ†’E (shared pickup A) using the INTERNAL_RELOCATION template.
 /// </summary>
-public sealed class JobExecutionEngineTests
+public sealed partial class JobExecutionEngineTests
 {
     private static readonly Guid A = Guid.NewGuid(), D = Guid.NewGuid(), E = Guid.NewGuid();
     private static readonly Guid C1 = Guid.NewGuid(), C2 = Guid.NewGuid();
@@ -53,7 +53,8 @@ public sealed class JobExecutionEngineTests
     /// </summary>
     private JobExecutionEngine Engine(RecoveryOptions? configuration = null) =>
         new(_db, _fleet, _navigation, _requests, new StepInputResolver(), _events, NullLogger<JobExecutionEngine>.Instance,
-            warehouse: _warehouse, recoveryOptions: Options.Create(configuration ?? new RecoveryOptions { RequireSourceSecured = false }));
+            warehouse: _warehouse, recoveryOptions: Options.Create(configuration ?? new RecoveryOptions { RequireSourceSecured = false }),
+            accounts: _accounts);
 
     private RobotCommandLifecycleJobStepHandler ResultHandler() =>
         new(_db, Engine(), _events, NullLogger<RobotCommandLifecycleJobStepHandler>.Instance);
@@ -1431,7 +1432,22 @@ public sealed class JobExecutionEngineTests
             Task.FromResult<IReadOnlyList<ContainerSnapshot>>(containerIds.Where(Containers.ContainsKey).Select(id => Containers[id]).ToList());
 
         public Task<WarehouseSnapshot?> GetWarehouseAsync(Guid warehouseId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<StorageLocationSnapshot>> GetStorageLocationsAsync(IReadOnlyCollection<Guid> storageLocationIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Dictionary<Guid, StorageLocationSnapshot> Shelves { get; } = [];
+        public List<(Guid ContainerId, Guid LocationId, short Level)> Returned { get; } = [];
+
+        public Task<IReadOnlyList<StorageLocationSnapshot>> GetStorageLocationsAsync(IReadOnlyCollection<Guid> storageLocationIds, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<StorageLocationSnapshot>>(storageLocationIds.Where(Shelves.ContainsKey).Select(id => Shelves[id]).ToList());
+
+        public Task<StorageLocationSnapshot?> FindStorageLocationByCodeAsync(Guid warehouseId, string code, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Shelves.Values.FirstOrDefault(s => s.WarehouseId == warehouseId && s.IsActive
+                                                              && string.Equals(s.Code, code.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+        public Task ReturnContainerToStorageAsync(Guid containerId, Guid storageLocationId, short levelNo, string? note, Guid? actorAccountId,
+            CancellationToken cancellationToken = default)
+        {
+            Returned.Add((containerId, storageLocationId, levelNo));
+            return Task.CompletedTask;
+        }
         public Task<IReadOnlyList<StorageLocationSnapshot>> GetStorageLocationsByEndpointsAsync(Guid warehouseId, IReadOnlyCollection<Guid> endpointIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ContainerVoucherSnapshot>> GetConfirmedVoucherLinesAsync(IReadOnlyCollection<Guid> containerIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
@@ -2603,20 +2619,20 @@ public sealed class JobExecutionEngineTests
         Assert.Equal(other, _fleet.Commands[^1].RobotId);
     }
 
+    /// <summary>2026-12-03: a cancel cannot wipe a recovery whose cargo is not accounted for (the Administrator decides first).</summary>
     [Fact]
-    public async Task Cancelling_during_recovery_closes_the_case_and_calls_back_the_second_robot()
+    public async Task Cancelling_during_recovery_is_refused_while_its_cargo_is_not_accounted_for()
     {
         var jobId = await JobOnTheWayWithCargoAsync();
         await RobotOfflineAsync();
         var second = _fleet.AddRobot(_mapVersionId);
         await Engine().AssignRecoveryRobotAsync(jobId, second, RecoveryEndpoint());
-        var sent = _fleet.Commands[^1];
 
-        await Engine().CancelJobAsync(jobId, "unloaded by hand");
+        var refused = await Assert.ThrowsAsync<ConflictException>(() => Engine().CancelJobAsync(jobId, "unloaded by hand"));
 
-        Assert.Contains((second, sent.CommandId), _fleet.Cancels);
-        Assert.Equal(JobRecoveryStatuses.Cancelled, (await _db.JobRecoveryCases.SingleAsync(c => c.JobId == jobId)).Status);
-        Assert.False(await _db.JobRobotAssignments.AnyAsync(a => a.JobId == jobId && a.EndedAt == null));
+        Assert.Equal("recovery_cargo_unreconciled", refused.Code);
+        Assert.Null((await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId)).ResolvedAt);
+        Assert.Equal(JobStatus.RECOVERY_REQUIRED, (await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId)).Status);
     }
 
 
@@ -2647,6 +2663,17 @@ public sealed class JobExecutionEngineTests
         var open = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId && c.ResolvedAt == null);
         return new RecoveryCaseAccess(open.Id, open.Version, _staff);
     }
+
+    private static readonly Guid AdminId = Guid.NewGuid();
+
+    private async Task<RecoveryCaseAccess> AdminAccessAsync(Guid jobId)
+    {
+        var open = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId && c.ResolvedAt == null);
+        return new RecoveryCaseAccess(open.Id, open.Version, AdminId, "ADMIN");
+    }
+
+    private async Task DecideAsync(Guid jobId, string decision) =>
+        await Engine().DecideRecoveryAsync(jobId, await AdminAccessAsync(jobId), decision, "decided in the test");
 
     [Fact]
     public async Task The_only_flow_unload_carry_the_robot_away_localized_then_a_second_robot_takes_the_cargo()
@@ -2860,25 +2887,42 @@ public sealed class JobExecutionEngineTests
             await AccessAsync(jobId), "THROW_AWAY", [new HandoverStopScan(C1, _warehouse.Containers[C1].Barcode)], null, null));
         Assert.Equal("recovery_disposition_invalid", unknown.Code);
 
+        // Taking cargo off the request is the Administrator's decision (2026-12-03): refused until decided.
+        var undecided = await Assert.ThrowsAsync<ConflictException>(async () => await Engine().ResolveRecoveryManuallyAsync(jobId,
+            await AccessAsync(jobId), RecoveryDispositions.ReturnToStorage, [new HandoverStopScan(C1, _warehouse.Containers[C1].Barcode)], null, null));
+        Assert.Equal("recovery_decision_required", undecided.Code);
+        await DecideAsync(jobId, RecoveryDecisions.ReturnToStorage);
+
+        // Back to storage means on a shelf, confirmed by its label (2026-12-03): the wrong label is refused.
+        var shelf = Guid.NewGuid();
+        _warehouse.Shelves[shelf] = new StorageLocationSnapshot(shelf, Guid.NewGuid(), A, "SH-A-1", "Shelf A-1", true);
+        var wrongShelf = await Assert.ThrowsAsync<DomainValidationException>(async () => await Engine().ResolveRecoveryManuallyAsync(jobId,
+            await AccessAsync(jobId), RecoveryDispositions.ReturnToStorage, [new HandoverStopScan(C1, _warehouse.Containers[C1].Barcode)],
+            null, null, default, shelf, 2, "SH-B-9"));
+        Assert.Equal("recovery_location_mismatch", wrongShelf.Code);
+
         // One back to storage: the case stays open for the other one.
         await Engine().ResolveRecoveryManuallyAsync(jobId, await AccessAsync(jobId), RecoveryDispositions.ReturnToStorage,
-            [new HandoverStopScan(C1, _warehouse.Containers[C1].Barcode)], null, "shelf A");
+            [new HandoverStopScan(C1, _warehouse.Containers[C1].Barcode)], null, "shelf A", default, shelf, 2, "sh-a-1");
+        Assert.Equal((C1, shelf, (short)2), Assert.Single(_warehouse.Returned)); // stored on that shelf at once
         var still = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
         Assert.Null(still.ResolvedAt);
         Assert.Equal([C2], still.ContainerIds);
         Assert.Equal(JobContainerStatus.FAILED, (await _db.JobContainers.SingleAsync(c => c.JobId == jobId && c.ContainerId == C1)).Status);
 
         // The last one quarantined: the case closes and the Job ends (nothing was delivered: FAILED).
+        await DecideAsync(jobId, RecoveryDecisions.Quarantine);
         await Engine().ResolveRecoveryManuallyAsync(jobId, await AccessAsync(jobId), RecoveryDispositions.QuarantineCargo,
             [new HandoverStopScan(C2, _warehouse.Containers[C2].Barcode)], "CONTAINER_DAMAGED", "dented");
         var closed = await _db.JobRecoveryCases.AsNoTracking().SingleAsync(c => c.JobId == jobId);
-        Assert.Equal(JobRecoveryStatuses.ResolvedManually, closed.Status);
+        Assert.Equal(JobRecoveryStatuses.ResolvedManually, closed.Status); // one back on a shelf, one quarantined: a mix
         Assert.NotNull(closed.ResolvedAt);
         var job = await _db.Jobs.SingleAsync(j => j.Id == jobId);
         Assert.Equal(JobStatus.FAILED, job.Status);
         Assert.Null(await _db.JobRobotAssignments.FirstOrDefaultAsync(a => a.JobId == jobId && a.EndedAt == null));
         var records = await _db.CargoTransferRecords.Where(r => r.JobId == jobId).ToListAsync();
-        Assert.Equal(2, records.Count(r => r.ToCustodyType == CustodyTypes.WarehouseHold));
+        Assert.Equal(1, records.Count(r => r.ToCustodyType == CustodyTypes.Stored && r.ToCustodyId == shelf));
+        Assert.Equal(1, records.Count(r => r.ToCustodyType == CustodyTypes.WarehouseHold)); // the quarantined one
     }
 
     // ------------------------------------------------------------------ one robot per area (queue point)
@@ -3970,6 +4014,17 @@ public sealed class JobExecutionEngineTests
             return Task.FromResult<Guid?>(Guid.NewGuid());
         }
 
+        public List<Guid> Maintenance { get; } = [];
+        public bool MaintenanceRefused { get; set; }
+
+        public Task StartRecoveryMaintenanceAsync(Guid robotId, string reason, CancellationToken cancellationToken = default)
+        {
+            if (MaintenanceRefused)
+                throw new ConflictException("The robot still runs a command.", "robot_busy");
+            Maintenance.Add(robotId);
+            return Task.CompletedTask;
+        }
+
         public Task<Guid?> ResumeRobotAsync(Guid robotId, CancellationToken cancellationToken = default)
         {
             Resumes.Add(robotId);
@@ -4014,8 +4069,11 @@ public sealed class JobExecutionEngineTests
         public Task<EndpointPoseSnapshot?> GetEndpointPoseAsync(Guid endpointId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Poses.GetValueOrDefault(endpointId));
 
+        /// <summary>Null unless a test sets it (most tests run without a map snapshot).</summary>
+        public MapVersionSnapshot? Map { get; set; }
+
         public Task<MapVersionSnapshot?> GetMapVersionAsync(Guid mapVersionId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<MapVersionSnapshot?>(null);
+            Task.FromResult(Map?.Id == mapVersionId ? Map : null);
 
         public Task<IReadOnlyList<EndpointSnapshot>> GetEndpointsAsync(IReadOnlyCollection<Guid> endpointIds, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<EndpointSnapshot>>([]);

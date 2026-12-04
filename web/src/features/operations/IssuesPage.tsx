@@ -17,7 +17,7 @@ import {
   type IssueType,
 } from '@/shared/api/operations'
 import { CONTAINER_PROBLEMS, holdText, outcomeOptions, outcomeResult, problemLabel } from './containerProblems'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { cx } from '@/shared/lib/cx'
 import { rangeWindow, presetRange } from '@/shared/lib/dateRange'
 import { appToday, formatIsoDateTime } from '@/shared/lib/format'
@@ -313,7 +313,7 @@ export function IssuesPage() {
 function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const paths = usePaths()
   const queryClient = useQueryClient()
-  const { account, can } = useAuth()
+  const { account, isIn } = useAuth()
   const [resolution, setResolution] = useState('')
   const [outcome, setOutcome] = useState<ContainerOutcome | ''>('')
   const [quantity, setQuantity] = useState('')
@@ -344,7 +344,7 @@ function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
   if (issue.isLoading) return <p className="text-sm text-muted">{t('Loading…')}</p>
   if (!issue.data) return <p className="text-sm text-muted">{t('This issue is not available to you.')}</p>
   const current = issue.data
-  const mayManage = can(PERMISSIONS.issueManage)
+  const mayManage = isIn(ROLES.adminOrTechnician)
   const hold = current.containerHold ?? null
   // This issue holds the container: resolving it says what becomes of it.
   const holdsContainer = hold !== null && hold.holdIssueId === current.id

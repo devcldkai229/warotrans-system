@@ -14,7 +14,7 @@ public static class TransportCancellationEndpoints
         endpoints.MapGet("/transport-requests/{id:guid}/cancel-preview", async (
                 Guid id, TransportCancellationService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.PreviewAsync(id, cancellationToken)))
-            .RequirePermission(Permissions.TransportRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("PreviewTransportRequestCancel")
             .WithSummary("What cancelling this request would do now")
             .WithDescription("Counts delivered / on a robot / not picked up, per Job and robot, and which details can be cancelled alone. Read only; the cancel checks everything again.");
@@ -22,7 +22,7 @@ public static class TransportCancellationEndpoints
         endpoints.MapGet("/transport-requests/{id:guid}/cancellation", async (
                 Guid id, TransportCancellationService service, CancellationToken cancellationToken) =>
             await service.GetAsync(id, cancellationToken) is { } cancellation ? Results.Ok(cancellation) : Results.NoContent())
-            .RequirePermission(Permissions.TransportRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetTransportRequestCancellation")
             .WithSummary("The request's latest cancellation and where it stands")
             .WithDescription("204 when the request was never cancelled. Status REQUESTED, STOPPING, RECOVERING, FINALIZED, or WAITING_ROBOT / MANUAL_INTERVENTION; one item per Job with its robot and containers.");
@@ -30,7 +30,7 @@ public static class TransportCancellationEndpoints
         endpoints.MapPost("/transport-requests/{id:guid}/cancellation/jobs/{jobId:guid}/handover", async (
                 Guid id, Guid jobId, CancelHandoverBody body, TransportCancellationService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.HandOverAsync(id, jobId, body, cancellationToken)))
-            .RequirePermission(Permissions.ContainerRecover)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("transport_cancellation.handover", "REQUEST", "id")
             .WithName("HandOverCancelledCargo")
             .WithSummary("A container was taken off a stopped robot by hand and put on a shelf")
@@ -39,7 +39,7 @@ public static class TransportCancellationEndpoints
         endpoints.MapPost("/transport-requests/{id:guid}/cancellation/jobs/{jobId:guid}/deliver", async (
                 Guid id, Guid jobId, TransportCancellationService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.DeliverAsync(id, jobId, cancellationToken)))
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("transport_cancellation.deliver", "REQUEST", "id")
             .WithName("DeliverCancelledCargo")
             .WithSummary("Deliver the cargo on a stopped robot anyway")
@@ -48,7 +48,7 @@ public static class TransportCancellationEndpoints
         endpoints.MapGet("/transport-requests/{id:guid}/cancellation/jobs/{jobId:guid}/recovery-points", async (
                 Guid id, Guid jobId, TransportCancellationService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.RecoveryPointsAsync(id, jobId, cancellationToken)))
-            .RequirePermission(Permissions.TransportRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ListCancellationRecoveryPoints")
             .WithSummary("Wait / queue points this Job's robot could take its cancelled cargo to")
             .WithDescription("Free ones first, nearest first. Wait = Queue = Recovery Point.");
@@ -56,7 +56,7 @@ public static class TransportCancellationEndpoints
         endpoints.MapPost("/transport-requests/{id:guid}/cancellation/jobs/{jobId:guid}/recovery", async (
                 Guid id, Guid jobId, SendToRecoveryBody? body, TransportCancellationService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.SendToRecoveryAsync(id, jobId, body?.EndpointId, cancellationToken)))
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("transport_cancellation.send_to_recovery", "REQUEST", "id")
             .WithName("SendCancelledCargoToRecovery")
             .WithSummary("The stopped robot takes its cargo to a recovery point and holds still there")
@@ -65,7 +65,7 @@ public static class TransportCancellationEndpoints
         endpoints.MapPost("/transport-requests/{id:guid}/cancellation/jobs/{jobId:guid}/manual-handover", async (
                 Guid id, Guid jobId, ManualHandoverBody? body, TransportCancellationService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.RequestManualHandoverAsync(id, jobId, body?.Note, cancellationToken)))
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("transport_cancellation.request_manual_handover", "REQUEST", "id")
             .WithName("RequestManualCargoHandover")
             .WithSummary("Ask a person to come and unload the stopped robot where it stands")

@@ -5,7 +5,7 @@ import { SectionHead } from '@/features/management/SectionHead'
 import { useAuth } from '@/features/auth/authContext'
 import { listRobots } from '@/shared/api/fleet'
 import { listTickets, TICKET_STATUSES, TICKET_TYPES, type TicketStatus, type TicketType } from '@/shared/api/tickets'
-import { hasPermission, PERMISSIONS } from '@/shared/auth/permissions'
+import { hasRole, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
 import { formatIsoDateTime, formatRelativeTime } from '@/shared/lib/format'
@@ -63,7 +63,7 @@ export function TicketsPage() {
   })
   const items = tickets.data?.items ?? []
   const total = tickets.data?.total ?? 0
-  const mayCreate = capabilities ? hasPermission(capabilities, PERMISSIONS.robotMaintenance) : false
+  const mayCreate = capabilities ? hasRole(capabilities, ROLES.adminOrTechnician) : false
 
   return (
     <div className="flex h-full overflow-hidden">

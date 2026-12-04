@@ -1,0 +1,579 @@
+{
+    "edges": [
+        {
+            "id": "3cc54540-79b6-4f29-a392-bec2c03beec4",
+            "code": "EDGE-LANE-INOUT-1---7",
+            "name": "LANE-INOUT-1",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                    [
+                        3.494,
+                        1.245
+                    ],
+                    [
+                        3.499,
+                        2.299
+                    ]
+                ]
+            },
+            "direction": "ONE_WAY",
+            "is_active": true,
+            "max_speed": null,
+            "width_meters": 0.65,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85"
+        },
+        {
+            "id": "cb2854f7-edac-4a28-b334-efbfb1dbdad9",
+            "code": "EDGE-LANE-INOUT-2---7",
+            "name": "LANE-INOUT-2",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                    [
+                        2.836,
+                        2.294
+                    ],
+                    [
+                        2.84,
+                        1.252
+                    ]
+                ]
+            },
+            "direction": "ONE_WAY",
+            "is_active": true,
+            "max_speed": null,
+            "width_meters": 0.65,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85"
+        },
+        {
+            "id": "17f92084-6bbb-4b39-a152-a40a30db612b",
+            "code": "EDGE-LANE-SHELF-A-1---9",
+            "name": "LANE-SHELF-A-1",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                    [
+                        2.992,
+                        -0.261
+                    ],
+                    [
+                        1.923,
+                        -0.264
+                    ]
+                ]
+            },
+            "direction": "ONE_WAY",
+            "is_active": true,
+            "max_speed": null,
+            "width_meters": 0.6,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85"
+        },
+        {
+            "id": "6c7c4853-4a6c-4019-991f-441e7a6d176b",
+            "code": "EDGE-LANE-SHELF-A-2---8",
+            "name": "LANE-SHELF-A-2",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                    [
+                        1.926,
+                        -0.97
+                    ],
+                    [
+                        3.427,
+                        -0.974
+                    ]
+                ]
+            },
+            "direction": "ONE_WAY",
+            "is_active": true,
+            "max_speed": null,
+            "width_meters": 0.6,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85"
+        },
+        {
+            "id": "8a954a54-d858-49d1-9e99-b127e1f4f99a",
+            "code": "EDGE-LANE-SHELF-B-1---5",
+            "name": "LANE-SHELF-B-1",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                    [
+                        2.705,
+                        1.1
+                    ],
+                    [
+                        1.917,
+                        1.102
+                    ]
+                ]
+            },
+            "direction": "ONE_WAY",
+            "is_active": true,
+            "max_speed": null,
+            "width_meters": 0.65,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85"
+        },
+        {
+            "id": "7f75ae5e-3eab-41ab-b63c-23bfad73aa9c",
+            "code": "EDGE-LANE-SHELF-B-2---5",
+            "name": "LANE-SHELF-B-2",
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [
+                    [
+                        1.916,
+                        0.439
+                    ],
+                    [
+                        2.702,
+                        0.435
+                    ]
+                ]
+            },
+            "direction": "ONE_WAY",
+            "is_active": true,
+            "max_speed": null,
+            "width_meters": 0.65,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85"
+        }
+    ],
+    "zones": [
+        {
+            "id": "f73a8e07-2459-414d-a312-82a99bccdcbb",
+            "code": "ZONE-KEEP-OUT---3",
+            "name": "Keep-out - 3",
+            "policy": null,
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            2.085,
+                            -0.573
+                        ],
+                        [
+                            3.137,
+                            -0.568
+                        ],
+                        [
+                            3.137,
+                            -0.657
+                        ],
+                        [
+                            2.09,
+                            -0.657
+                        ],
+                        [
+                            2.085,
+                            -0.573
+                        ]
+                    ]
+                ]
+            },
+            "is_active": true,
+            "max_speed": null,
+            "zone_type": "KEEP_OUT",
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "policy_schema_version": 1
+        },
+        {
+            "id": "de2c132f-805b-40ff-b2b8-200a9768fcab",
+            "code": "ZONE-SINGLE-OCCUPANCY---2",
+            "name": "Single-occupancy - 2",
+            "policy": null,
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            1.096,
+                            1.447
+                        ],
+                        [
+                            1.918,
+                            1.442
+                        ],
+                        [
+                            1.931,
+                            0.086
+                        ],
+                        [
+                            1.091,
+                            0.086
+                        ],
+                        [
+                            1.096,
+                            1.447
+                        ]
+                    ]
+                ]
+            },
+            "is_active": true,
+            "max_speed": null,
+            "zone_type": "SINGLE_OCCUPANCY",
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "policy_schema_version": 1
+        },
+        {
+            "id": "5fd4462a-a24a-42bd-9255-9ca2dda51c6d",
+            "code": "ZONE-SINGLE-OCCUPANCY---4",
+            "name": "Single-occupancy - 4",
+            "policy": null,
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            1.082,
+                            0.043
+                        ],
+                        [
+                            1.082,
+                            -1.315
+                        ],
+                        [
+                            2.031,
+                            -1.315
+                        ],
+                        [
+                            2.031,
+                            0.064
+                        ],
+                        [
+                            1.082,
+                            0.043
+                        ]
+                    ]
+                ]
+            },
+            "is_active": true,
+            "max_speed": null,
+            "zone_type": "SINGLE_OCCUPANCY",
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "policy_schema_version": 1
+        },
+        {
+            "id": "228e9f67-f985-4a66-816d-f86f1c0bb9a6",
+            "code": "ZONE-SINGLE-OCCUPANCY---5",
+            "name": "Single-occupancy - 5",
+            "policy": null,
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            2.712,
+                            1.248
+                        ],
+                        [
+                            3.505,
+                            1.237
+                        ],
+                        [
+                            3.505,
+                            0.215
+                        ],
+                        [
+                            2.712,
+                            0.223
+                        ],
+                        [
+                            2.712,
+                            1.248
+                        ]
+                    ]
+                ]
+            },
+            "is_active": true,
+            "max_speed": null,
+            "zone_type": "SINGLE_OCCUPANCY",
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "policy_schema_version": 1
+        },
+        {
+            "id": "7b88d5d3-74d5-4a45-ac2c-e5295964cebc",
+            "code": "ZONE-SPEED-ZONE---1",
+            "name": "Speed zone - 1",
+            "policy": null,
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            2.099,
+                            2.896
+                        ],
+                        [
+                            2.094,
+                            2.154
+                        ],
+                        [
+                            3.822,
+                            2.14
+                        ],
+                        [
+                            3.822,
+                            2.878
+                        ],
+                        [
+                            2.099,
+                            2.896
+                        ]
+                    ]
+                ]
+            },
+            "is_active": true,
+            "max_speed": 0.4,
+            "zone_type": "SPEED",
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "policy_schema_version": 1
+        }
+    ],
+    "format": "warotrans-map-snapshot/1",
+    "endpoints": [
+        {
+            "x": 4.18,
+            "y": -0.268,
+            "id": "74b64943-50ba-4443-924b-5f8a614b3aac",
+            "yaw": 1.5707963267948966,
+            "code": "EP-CHARGE",
+            "name": "CHARGE",
+            "is_enabled": true,
+            "endpoint_type": "CHARGER",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "b1db3b11-20d4-4735-a78c-3aef5f4bdd13",
+            "storage_location_code": null
+        },
+        {
+            "x": 1.609,
+            "y": 2.369,
+            "id": "de762f39-74cb-43e3-a6dc-9b449065df6c",
+            "yaw": 0,
+            "code": "EP-INBOUND",
+            "name": "INBOUND",
+            "is_enabled": true,
+            "endpoint_type": "WAYPOINT",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.08,
+            "source_endpoint_id": "081d4eb3-3470-4acf-833a-d18b036c5045",
+            "storage_location_code": null
+        },
+        {
+            "x": 4.105,
+            "y": 2.39,
+            "id": "f49c8c3f-6e0f-43a2-9ecc-ef568b7d433b",
+            "yaw": 3.141592653589793,
+            "code": "EP-OUTBOUND",
+            "name": "OUTBOUND",
+            "is_enabled": true,
+            "endpoint_type": "WAYPOINT",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.08,
+            "source_endpoint_id": "ac3815d9-6f7f-40fc-b78b-b35ad9fe3ac8",
+            "storage_location_code": null
+        },
+        {
+            "x": 4.114,
+            "y": 0.293,
+            "id": "3dc42044-a957-459b-af3e-04561dcbb0a5",
+            "yaw": 1.5707963267948966,
+            "code": "EP-PARKING-A",
+            "name": "PARKING A",
+            "is_enabled": true,
+            "endpoint_type": "PARK",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "f5d11088-3bee-47f5-b531-52a56f704b18",
+            "storage_location_code": null
+        },
+        {
+            "x": 4.074,
+            "y": -0.825,
+            "id": "c729b316-f791-4635-9b8b-4ce12f68aef7",
+            "yaw": 1.5707963267948966,
+            "code": "EP-PARKING-B",
+            "name": "PARKING B",
+            "is_enabled": true,
+            "endpoint_type": "PARK",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "bacbca03-d583-4e20-9049-bee55806aab2",
+            "storage_location_code": null
+        },
+        {
+            "x": 4.272,
+            "y": 1.317,
+            "id": "d81eb315-c97b-4d9d-b8a3-e010330c5a46",
+            "yaw": 0,
+            "code": "EP-QUALITY-INSPECTION",
+            "name": "QUALITY INSPECTION",
+            "is_enabled": true,
+            "endpoint_type": "WAYPOINT",
+            "yaw_tolerance": 3.141592653589793,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "fa35db59-9b38-4973-9bdb-5d46a5bf48e4",
+            "storage_location_code": null
+        },
+        {
+            "x": 2.111,
+            "y": 1.792,
+            "id": "aa4d6404-b869-4eec-b8f9-f94c97a720af",
+            "yaw": 3.14159265,
+            "code": "EP-QUEUE-A",
+            "name": "QUEUE A",
+            "is_enabled": true,
+            "endpoint_type": "QUEUE",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "8650c407-a7e0-45c9-b8ad-9085ccea6b45",
+            "storage_location_code": null
+        },
+        {
+            "x": 3.508,
+            "y": -0.321,
+            "id": "1deccccf-ca52-41f3-9413-ed5f1d8f220e",
+            "yaw": 1.5707963267948966,
+            "code": "EP-QUEUE-B",
+            "name": "QUEUE B",
+            "is_enabled": true,
+            "endpoint_type": "QUEUE",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "7b37dd41-1c83-4478-81d3-19f89a3be234",
+            "storage_location_code": null
+        },
+        {
+            "x": 1.532,
+            "y": -0.413,
+            "id": "73d681d7-f686-4c5f-9971-8a0f3e78ee33",
+            "yaw": 3.141592653589793,
+            "code": "EP-SHELF-A-1",
+            "name": "SHELF-A-1",
+            "is_enabled": true,
+            "endpoint_type": "WAYPOINT",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "2dbcf775-ff39-48db-94c6-7acfd6eb01a4",
+            "storage_location_code": null
+        },
+        {
+            "x": 1.532,
+            "y": -0.912,
+            "id": "59275d59-b1ed-46cc-ba91-f1fc6ea763f7",
+            "yaw": 0,
+            "code": "EP-SHELF-A-2",
+            "name": "SHELF-A-2",
+            "is_enabled": true,
+            "endpoint_type": "WAYPOINT",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "bc52e536-2a40-4496-8a36-37f2a6455187",
+            "storage_location_code": null
+        },
+        {
+            "x": 1.568,
+            "y": 1.031,
+            "id": "f7180d16-9ea0-4511-bb3b-61df0a521615",
+            "yaw": 3.141592653589793,
+            "code": "EP-SHELF-B-1",
+            "name": "SHELF-B-1",
+            "is_enabled": true,
+            "endpoint_type": "WAYPOINT",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "dfc7b1af-6e6e-44ad-a194-2acaf2ea0870",
+            "storage_location_code": null
+        },
+        {
+            "x": 1.538,
+            "y": 0.523,
+            "id": "c2e745c0-77ed-43a5-8a26-6357f148827b",
+            "yaw": 0,
+            "code": "EP-SHELF-B-2",
+            "name": "SHELF-B-2",
+            "is_enabled": true,
+            "endpoint_type": "WAYPOINT",
+            "yaw_tolerance": 0.08726646259971647,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "position_tolerance": 0.05,
+            "source_endpoint_id": "b6938221-713f-46d7-bf88-cd1822ed98f2",
+            "storage_location_code": null
+        }
+    ],
+    "exportedAt": "2026-12-02T03:34:54.023244+00:00",
+    "mapVersion": {
+        "id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+        "code": "MAP-ONE-V032",
+        "name": "Copy of Copy of Copy of Copy of MAP-262611-V2",
+        "negate": false,
+        "status": "DRAFT",
+        "map_uri": "/map-assets/55c88958-d994-48d3-ae5d-11991476673f/a281043b-8ee8-400e-9b45-a0684f7ed329/map.pgm",
+        "frame_id": "map",
+        "origin_x": 0.990905,
+        "origin_y": -1.506084,
+        "created_at": "2026-12-02T03:27:40.171303+00:00",
+        "origin_yaw": 0,
+        "resolution": 0.05,
+        "version_no": 32,
+        "content_hash": "6cf0f9e383bbf3eae10fbd1281e945c8ab9dfc36f253bf2760028321f8d9fec6",
+        "map_yaml_uri": "/map-assets/55c88958-d994-48d3-ae5d-11991476673f/a281043b-8ee8-400e-9b45-a0684f7ed329/map.yaml",
+        "published_at": null,
+        "warehouse_id": "55c88958-d994-48d3-ae5d-11991476673f",
+        "free_threshold": 0.25,
+        "preview_image_uri": "/map-assets/55c88958-d994-48d3-ae5d-11991476673f/a281043b-8ee8-400e-9b45-a0684f7ed329/map-preview.png",
+        "image_width_pixels": 73,
+        "occupied_threshold": 0.65,
+        "image_height_pixels": 89,
+        "source_map_version_id": "893cd25c-387a-411f-8c96-729ca83837f3"
+    },
+    "endpointGroups": [
+        {
+            "id": "64909c51-a44e-493b-96c1-355aa99c7f17",
+            "code": "PARKING",
+            "name": "PARKING",
+            "is_active": true,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "selection_policy": "NEAREST"
+        },
+        {
+            "id": "b63e3fa8-f3a9-492b-a7c8-b1ac8685e100",
+            "code": "QUEUE",
+            "name": "QUEUE",
+            "is_active": true,
+            "map_version_id": "2b2b869b-c05c-46cd-bd6a-9985ae4f5b85",
+            "selection_policy": "NEAREST"
+        }
+    ],
+    "endpointGroupMembers": [
+        {
+            "endpoint_id": "3dc42044-a957-459b-af3e-04561dcbb0a5",
+            "endpoint_group_id": "64909c51-a44e-493b-96c1-355aa99c7f17"
+        },
+        {
+            "endpoint_id": "c729b316-f791-4635-9b8b-4ce12f68aef7",
+            "endpoint_group_id": "64909c51-a44e-493b-96c1-355aa99c7f17"
+        },
+        {
+            "endpoint_id": "1deccccf-ca52-41f3-9413-ed5f1d8f220e",
+            "endpoint_group_id": "b63e3fa8-f3a9-492b-a7c8-b1ac8685e100"
+        },
+        {
+            "endpoint_id": "aa4d6404-b869-4eec-b8f9-f94c97a720af",
+            "endpoint_group_id": "b63e3fa8-f3a9-492b-a7c8-b1ac8685e100"
+        }
+    ]
+}

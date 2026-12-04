@@ -5,7 +5,7 @@ import { usePaths } from '@/shared/routing/usePaths'
 import { useAuth } from '@/features/auth/authContext'
 import type { Robot } from '@/shared/api/contracts'
 import { getRobotHistory } from '@/shared/api/fleet'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
 import { formatDateTimeWithYear } from '@/shared/lib/format'
@@ -40,7 +40,7 @@ const PAGE_SIZE = 20
 export function RobotHistoryCard({ robot }: { robot: Pick<Robot, 'id' | 'code'> }) {
   const paths = usePaths()
   const { capabilities } = useAuth()
-  const allowed = canActOnRobot(capabilities, PERMISSIONS.robotRead, robot.id)
+  const allowed = canActOnRobot(capabilities, ROLES.everyone, robot.id)
   const [filters, setFilters] = useState<HistoryFilters>(NO_FILTERS)
   // The page is kept here, not in the address: the card also sits in the Fleet robot panel, whose address is its own.
   const [page, setPage] = useState(1)

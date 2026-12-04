@@ -19,7 +19,7 @@ public static class ChangeRobotMapEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.RobotManage)
+            .RequireRoles(AppRoles.Admin)
             .Audited("robot.map_changed", "ROBOT", "id");
 
         return group;

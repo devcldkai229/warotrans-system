@@ -33,11 +33,12 @@ public static class JobActionPolicy
         _ => "unknown_action"
     };
 
-    public static string PermissionOf(string action) => action switch
+    /// <summary>The roles that may take the action: anyone may pause, only an Administrator cancels.</summary>
+    public static string[] RolesOf(string action) => action switch
     {
-        Pause => Permissions.JobPause,
-        Cancel => Permissions.JobCancel,
-        _ => Permissions.JobOperate
+        Pause => AppRoles.Everyone,
+        Cancel => [AppRoles.Admin],
+        _ => AppRoles.AdminOrStaff
     };
 
     public static string? ResumeOwnershipReason(Job job, Guid? actor, bool isAdministrator) =>
@@ -54,10 +55,12 @@ public static class JobActionPolicy
     private static readonly HashSet<string> NotRobotFaultCodes = new(StringComparer.Ordinal)
     {
         JobExecutionEngine.OperatorPausedCode,
+        JobExecutionEngine.RobotStoppedByOperatorCode,
         JobExecutionEngine.CargoOnboardCancelCode,
         JobExecutionEngine.PayloadTransferredCode,
         JobExecutionEngine.PayloadResolvedManuallyCode,
         JobExecutionEngine.ContainerReportedFailedCode,
+        JobExecutionEngine.RobotRecoveredCode,
     };
 
     public static bool StoppedByRobotFault(Job job) =>
@@ -78,7 +81,7 @@ public static class JobActionPolicy
 
     public static IReadOnlyList<ActionAvailability> Evaluate(
         JobStatus status,
-        Func<string, bool> can,
+        Func<string[], bool> isIn,
         string? pauseDenial = null,
         string? resumeDenial = null,
         string? reassignDenial = null) =>
@@ -91,5 +94,5 @@ public static class JobActionPolicy
                 Reassign => reassignDenial,
                 _ => null
             },
-            can(PermissionOf(action)))).ToList();
+            isIn(RolesOf(action)))).ToList();
 }

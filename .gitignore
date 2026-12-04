@@ -79,8 +79,23 @@ samples/**/*.token
 # Local design notes, never pushed (2026-11-22)
 /WaroTrans_AWS_Deployment_Architecture_Terraform.md
 
-# WaroTrans.AI design and local work, kept in the monorepo folder but never pushed (2026-11-23)
-/backend/src/Warotrans.AI/
+# WaroTrans.AI: pushed with the release (2026-12-04); its secrets and local environment stay out
+/backend/src/Warotrans.AI/.env
+/backend/src/Warotrans.AI/.venv/
+/backend/src/Warotrans.AI/.pytest_cache/
+/backend/src/Warotrans.AI/.ruff_cache/
+/backend/src/Warotrans.AI/.mypy_cache/
+/backend/src/Warotrans.AI/evals/reports/
+/backend/src/Warotrans.AI/docs/lab-reports/
+__pycache__/
+*.pyc
+*.egg-info/
 
 # Personal learning notes (domain, system to motor), kept local, never pushed (2026-11-23)
 /docs/learning/
+
+# Release branch (v1, 2026-12-04): documentation stays out of the release
+/docs/
+
+# Database dumps and archives (backups taken before lab changes) never leave this laptop
+infrastructure/snapshots/

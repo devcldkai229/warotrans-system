@@ -21,7 +21,7 @@ public static class IssueEndpoints
                 var created = await issues.CreateHazardAsync(request, cancellationToken);
                 return TypedResults.Created($"/api/operations/issues/{created.Id}", created);
             })
-            .RequirePermission(Permissions.IssueCreate)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ReportWarehouseHazard")
             .WithSummary("Report a hazard at an active location on a published warehouse map");
 
@@ -36,7 +36,7 @@ public static class IssueEndpoints
                 var created = await issues.CreateAsync(request, cancellationToken);
                 return TypedResults.Created($"/api/operations/issues/{created.Id}", created);
             })
-            .RequirePermission(Permissions.IssueCreate)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("CreateIssue")
             .WithSummary("Report an issue (container, transport, job, robot, storage)");
 
@@ -59,13 +59,13 @@ public static class IssueEndpoints
                     new ListIssuesQuery(status, issueType, severity, assigneeId, jobId, robotId, mine ?? false, skip ?? 0, take ?? 30,
                         reportedFrom, reportedTo, problemCode),
                     cancellationToken)))
-            .RequirePermission(Permissions.IssueRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ListIssues")
             .WithDescription("Admins see every issue; Technicians theirs and those of their robots; Staff the ones they reported or are assigned to.");
 
         group.MapGet("/issues/{id:guid}", async (Guid id, IssueService issues, CancellationToken cancellationToken) =>
                 Results.Ok(await issues.GetAsync(id, cancellationToken)))
-            .RequirePermission(Permissions.IssueRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetIssue");
 
         group.MapPost("/issues/{id:guid}/assign", async (
@@ -74,7 +74,7 @@ public static class IssueEndpoints
                 IssueService issues,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await issues.AssignAsync(id, request, cancellationToken)))
-            .RequirePermission(Permissions.IssueManage)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("AssignIssue");
 
         group.MapPost("/issues/{id:guid}/transition", async (
@@ -88,7 +88,7 @@ public static class IssueEndpoints
                 if (!validation.IsValid) return validation.ToValidationProblem();
                 return Results.Ok(await issues.TransitionAsync(id, request, cancellationToken));
             })
-            .RequirePermission(Permissions.IssueManage)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("TransitionIssue")
             .WithDescription("OPEN → ACKNOWLEDGED → IN_PROGRESS → RESOLVED (needs a resolution) → CLOSED; RESOLVED may be reopened to IN_PROGRESS. `expectedVersion` guards concurrent edits (409 issue_version_conflict).");
 
@@ -103,7 +103,7 @@ public static class IssueEndpoints
                 if (!validation.IsValid) return validation.ToValidationProblem();
                 return Results.Ok(await issues.AddEvidenceAsync(id, request, cancellationToken));
             })
-            .RequirePermission(Permissions.IssueCreate)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("AddIssueEvidence")
             .WithDescription("Evidence is metadata (kind, URI, MIME type, note); the file itself is stored elsewhere.");
 
@@ -115,20 +115,20 @@ public static class IssueEndpoints
                 if (!validation.IsValid) return validation.ToValidationProblem();
                 return Results.Ok(await issues.ResolveOwnHandoverAsync(id, request, cancellationToken));
             })
-            .RequirePermission(Permissions.IssueCreate)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ResolveOwnHandoverIssue");
 
         group.MapPost("/issues/{id:guid}/jira", async (
                 Guid id, ExportIssueToJiraRequest request, JiraExportService jira, CancellationToken cancellationToken) =>
                 Results.Ok(await jira.ExportAsync(id, request, cancellationToken)))
-            .RequirePermission(Permissions.IssueManage)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("ExportIssueToJira")
             .WithDescription("Creates the issue's Jira ticket once (a second call returns it). 503 jira_not_configured when the Host has no Jira settings.");
 
         group.MapPost("/issues/{id:guid}/evidence/photos", async (
                 Guid id, Guid photoId, int expectedVersion, HttpRequest request, IssueService issues, CancellationToken cancellationToken) =>
                 Results.Ok(await issues.UploadPhotoAsync(id, photoId, expectedVersion, request, cancellationToken)))
-            .RequirePermission(Permissions.IssueCreate)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("UploadIssuePhoto");
 
         group.MapGet("/issues/{id:guid}/evidence/photos/{photoId:guid}", async (
@@ -139,7 +139,7 @@ public static class IssueEndpoints
                 response.Headers.XContentTypeOptions = "nosniff";
                 return Results.File(photo.Bytes, photo.MimeType);
             })
-            .RequirePermission(Permissions.IssueRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ReadIssuePhoto");
 
         return group;

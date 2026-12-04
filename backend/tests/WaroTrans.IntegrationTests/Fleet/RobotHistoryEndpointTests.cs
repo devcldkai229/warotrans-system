@@ -191,7 +191,8 @@ public sealed class RobotHistoryEndpointTests(WaroTransWebApplicationFactory fac
         var items = online.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("code").GetString()!);
         Assert.True(items["STOP"].GetProperty("supported").GetBoolean());
         Assert.Equal("ACK_AND_RESULT", items["STOP"].GetProperty("acknowledgement").GetString());
-        Assert.Equal("robot.stop", items["STOP"].GetProperty("permission").GetString());
+        Assert.Equal(["ADMIN", "STAFF", "TECHNICIAN"], items["STOP"].GetProperty("roles").EnumerateArray().Select(r => r.GetString()!).ToArray());
+        Assert.Equal(["ADMIN", "TECHNICIAN"], items["RESUME"].GetProperty("roles").EnumerateArray().Select(r => r.GetString()!).ToArray());
         Assert.False(items["REBOOT"].GetProperty("supported").GetBoolean());
         foreach (var code in new[] { "LOCALIZE", "DOCK", "CHARGE" })
         {

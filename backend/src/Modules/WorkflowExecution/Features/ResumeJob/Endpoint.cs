@@ -19,7 +19,7 @@ public static class ResumeJobEndpoint
             var response = await handler.HandleAsync(id, request ?? new ResumeJobRequest(null), cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.JobOperate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("job.resumed", "JOB", "id")
         .WithName("ResumeJob")
         .WithSummary("Continue a PAUSED / REASSIGNING Job from the step that stopped it")

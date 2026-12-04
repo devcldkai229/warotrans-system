@@ -130,14 +130,14 @@ public static class RobotActivityEndpoints
     {
         group.MapGet("/robots/activity", async (RobotActivityQueries queries, CancellationToken cancellationToken) =>
                 Results.Ok(new { items = await queries.ListAsync(cancellationToken) }))
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ListRobotActivity")
             .WithSummary("The Job each robot in scope holds now; an idle robot is not listed")
             .WithTags("Jobs");
 
         group.MapGet("/robots/{id:guid}/activity", async (Guid id, RobotActivityQueries queries, CancellationToken cancellationToken) =>
                 Results.Ok(new { activity = await queries.GetAsync(id, cancellationToken) }))
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotActivity")
             .WithSummary("The Job this robot holds now; activity is null when it is idle")
@@ -166,7 +166,7 @@ public static class RobotActivityEndpoints
                     .ToListAsync(cancellationToken);
                 return Results.Ok(new { items, total = await rows.CountAsync(cancellationToken), skip = first, take = size });
             })
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotJobHistory")
             .WithSummary("Every Job this robot held, newest first, also ones that never issued a command")

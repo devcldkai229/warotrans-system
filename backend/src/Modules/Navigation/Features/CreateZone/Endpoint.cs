@@ -18,7 +18,7 @@ public static class CreateZoneEndpoint
             var response = await handler.HandleAsync(mapVersionId, request, cancellationToken);
             return Results.Created($"/api/navigation/zones/{response.Id}", response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("CreateZone")
         .WithSummary("Create a zone on a draft map version")
         .WithDescription("Creates a traffic Zone with GeoJSON Polygon geometry in world meters. DRAFT maps only.");

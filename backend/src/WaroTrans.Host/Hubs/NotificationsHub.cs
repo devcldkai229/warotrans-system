@@ -33,12 +33,12 @@ public sealed class NotificationsHub(
 
         var groups = new List<string> { RealtimeGroups.User(accountId) };
 
-        if (RolePermissionMatrix.UserHas(user, Permissions.JobRead))
+        if (user.IsIn(AppRoles.Everyone))
         {
             groups.Add(RealtimeGroups.Jobs);
         }
 
-        if (RolePermissionMatrix.UserHas(user, Permissions.NotificationRead))
+        if (user.IsIn(AppRoles.Everyone))
         {
             groups.AddRange(AppRoles.All.Where(user.IsInRole).Select(RealtimeGroups.Role));
             if (user.IsInRole(AppRoles.Staff)
@@ -46,7 +46,7 @@ public sealed class NotificationsHub(
                 groups.Add(RealtimeGroups.StaffWarehouse(warehouse));
         }
 
-        if (RolePermissionMatrix.UserHas(user, Permissions.RobotRead))
+        if (user.IsIn(AppRoles.Everyone))
         {
             var scope = await robotAccessScope.GetForAsync(user, Context.ConnectionAborted);
             if (scope.AllRobots)
@@ -56,7 +56,7 @@ public sealed class NotificationsHub(
             else
             {
                 groups.AddRange(scope.RobotIds.Select(RealtimeGroups.Robot));
-                if (user.IsInRole(AppRoles.Technician) && RolePermissionMatrix.UserHas(user, Permissions.NotificationRead))
+                if (user.IsInRole(AppRoles.Technician))
                     groups.AddRange((await robotLookup.GetWarehousesAsync(scope.RobotIds, Context.ConnectionAborted))
                         .Select(RealtimeGroups.TechnicianWarehouse));
             }

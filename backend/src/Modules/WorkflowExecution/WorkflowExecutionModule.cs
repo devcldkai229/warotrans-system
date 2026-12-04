@@ -82,6 +82,7 @@ public static class WorkflowExecutionModule
         services.AddScoped<IHandoverIssueVerifier, HandoverIssueVerifier>();
         services.Configure<Execution.RecoveryOptions>(configuration.GetSection(Execution.RecoveryOptions.SectionName));
         services.AddHostedService<Services.RobotOfflineJobHostedService>();
+        services.AddHostedService<Services.RecoveryCoordinatorHostedService>();
         services.Configure<Services.NavigationBlockedAutoResumeOptions>(
             configuration.GetSection(Services.NavigationBlockedAutoResumeOptions.SectionName));
         services.AddHostedService<Services.NavigationBlockedAutoResumeHostedService>();
@@ -104,6 +105,7 @@ public static class WorkflowExecutionModule
         services.AddSingleton<StockHandoverDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<StockHandoverDispatcher>());
         services.AddScoped<JobQueries>();
+        services.AddScoped<Features.JobRecovery.RecoveryReader>();
         services.AddScoped<StaffWarehouseScope>();
         services.AddScoped<IStaffOperatingWarehouse>(sp => sp.GetRequiredService<StaffWarehouseScope>());
         services.AddScoped<ITransportRequestJobControl, Services.TransportRequestJobControl>();
@@ -160,6 +162,7 @@ public static class WorkflowExecutionModule
         Features.HumanTasks.HumanTaskEndpoints.Map(group);
         Features.HandoverStops.HandoverStopEndpoints.Map(group);
         Features.JobRecovery.JobRecoveryEndpoints.Map(group);
+        Features.JobRecovery.RecoveryQueryEndpoints.Map(group);
         Features.JobQueue.JobQueueEndpoints.Map(group);
         Features.RobotCare.RobotCareEndpoints.Map(group);
         

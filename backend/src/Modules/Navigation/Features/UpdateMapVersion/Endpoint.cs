@@ -19,7 +19,7 @@ public static class UpdateMapVersionEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.updated", "MAP", "id")
         .WithName("UpdateMapVersion")
         .WithSummary("Update a draft map version")

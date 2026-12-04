@@ -14,7 +14,7 @@ public static class GetJobEndpoint
             Guid id,
             JobQueries queries,
             CancellationToken cancellationToken) => Results.Ok(await queries.GetDetailAsync(id, cancellationToken)))
-        .RequirePermission(Permissions.JobRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetJob")
         .WithSummary("Job runtime detail: tasks, steps (status, resolved inputs, outputs), containers, progress");
 

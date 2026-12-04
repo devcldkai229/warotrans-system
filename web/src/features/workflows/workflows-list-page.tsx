@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useAuth } from '@/features/auth/authContext'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import type { WorkflowListItem, WorkflowStatus } from '@/shared/api/types'
@@ -37,7 +37,7 @@ function WorkflowCard({
   versioning?: boolean
 }) {
   const navigate = useNavigate()
-  const canWrite = useAuth().can(PERMISSIONS.workflowWrite)
+  const canWrite = useAuth().isIn(ROLES.admin)
   const href = `/configure/workflows/${workflow.id}`
   const tone = WORKFLOW_STATUS_TONE[workflow.status]
   const tint =
@@ -118,20 +118,20 @@ function WorkflowCard({
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
       >
-        <Can permission={PERMISSIONS.workflowWrite}>
+        <ForRoles roles={ROLES.admin}>
           <Button variant="dangerGhost" size="sm" disabled={deleting} onClick={onDelete}>
             <Icon name="trash" size={14} /> {deleting ? t('Deleting…') : t('Delete')}
           </Button>
-        </Can>
+        </ForRoles>
         <Button variant="surface" size="sm" onClick={() => navigate(href)}>
           {workflow.status !== 'DRAFT' || !canWrite ? t('View') : t('Edit')}
         </Button>
         {workflow.status === 'ARCHIVED' && onNewVersion ? (
-          <Can permission={PERMISSIONS.workflowWrite}>
+          <ForRoles roles={ROLES.admin}>
             <Button variant="primary" size="sm" disabled={versioning} onClick={onNewVersion}>
               {versioning ? t('Creating…') : t('New version from this one')}
             </Button>
-          </Can>
+          </ForRoles>
         ) : null}
         {workflow.status === 'DRAFT' ? (
           <Button variant="primary" size="sm" onClick={() => navigate(href)}>{t('Open to publish')}</Button>
@@ -194,10 +194,10 @@ export function WorkflowsListPage() {
           <div className="flex flex-wrap gap-2">
             <Button variant="surface" disabled={isFetching} onClick={() => refetch()}>
               <Icon name="refresh" size={15} />{' '}{t('Refresh')}</Button>
-            <Can permission={PERMISSIONS.workflowWrite}>
+            <ForRoles roles={ROLES.admin}>
               <Button variant="primary" onClick={() => navigate('/configure/workflows/new')}>
                 <Icon name="plus" size={15} />{' '}{t('New workflow')}</Button>
-            </Can>
+            </ForRoles>
           </div>
         </header>
 
@@ -241,14 +241,14 @@ export function WorkflowsListPage() {
             <Icon name="workflow" size={28} className="text-muted" />
             <h2 className="mt-4 text-xl font-book text-ink">{t('No workflows yet')}</h2>
             <p className="mt-2 max-w-md text-sm text-ink-2">{t('Create a draft template, bind step inputs from metadata, then publish when it is ready for TransportRequests.')}</p>
-            <Can permission={PERMISSIONS.workflowWrite}>
+            <ForRoles roles={ROLES.admin}>
               <Button
                 className="mt-6"
                 variant="primary"
                 onClick={() => navigate('/configure/workflows/new')}
               >
                 <Icon name="plus" size={15} />{' '}{t('Create first workflow')}</Button>
-            </Can>
+            </ForRoles>
           </div>
         )}
 
@@ -256,12 +256,12 @@ export function WorkflowsListPage() {
           <section className="mt-10">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-xl font-book">{t('All templates')}</h2>
-              <Can permission={PERMISSIONS.workflowWrite}>
+              <ForRoles roles={ROLES.admin}>
                 <Link
                   to="/configure/workflows/new"
                   className="text-sm text-ink-2 transition-colors hover:text-ink"
                 >{t('+ Add another')}</Link>
-              </Can>
+              </ForRoles>
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
               {groups.current.map((workflow) => (

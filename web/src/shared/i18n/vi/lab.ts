@@ -23,4 +23,20 @@ export const vi_lab: Record<string, string> = {
   'Review & push to Jira…': 'Xem lại và đẩy lên Jira…',
   'Push to Jira': 'Đẩy lên Jira',
   'Investigating…': 'Đang điều tra…',
+  'Test benches only, no sign-in. Every fault can be undone: stop it, or it ends by itself after its time.':
+    'Chỉ dùng trên máy thử, không cần đăng nhập. Mọi lỗi đều gỡ được: bấm dừng, hoặc tự hết khi hết thời gian.',
+  'The Fault Injection Lab is off on this backend (Lab:Enabled). The home simulation stack turns it on.':
+    'Backend này đang tắt Fault Injection Lab (Lab:Enabled). Bộ giả lập ở nhà tự bật nó.',
+  'Robot breakdown': 'Robot hỏng',
+  'Break all robots': 'Làm hỏng tất cả robot',
+  'Repair all robots': 'Sửa tất cả robot',
+  'The robot stops dead, reports ROBOT_DRIVE_FAULT and its running move fails; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair: it drives again. Real robots react too (their gateway runs with LAB_ENABLED=true): the motors are held, the robot can still be pushed by hand. It lasts an hour at most.':
+    'Robot đứng im, báo lỗi ROBOT_DRIVE_FAULT và lệnh di chuyển đang chạy bị hỏng; hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot đã hoạt động lại). Sửa: robot chạy lại được. Robot thật cũng phản ứng (gateway chạy với LAB_ENABLED=true): động cơ bị giữ, vẫn đẩy tay được. Kéo dài tối đa 1 giờ.',
+  'Broken since': 'Hỏng từ lúc',
+  'Repair': 'Sửa',
+  'Break down': 'Làm hỏng',
+  'No robot yet.': 'Chưa có robot nào.',
+  'Any fault': 'Lỗi bất kỳ',
+  'Every robot (one fault each)': 'Tất cả robot (mỗi robot một lỗi)',
+  'Stop every active fault': 'Dừng mọi lỗi đang chạy',
 }

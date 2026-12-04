@@ -51,7 +51,7 @@ import { HandoverActionsCard } from './HandoverActionsCard';
 import { HandoverStopCard } from './HandoverStopCard';
 import { isWaitingForHandoverOffer, shouldUseLegacyStepHandover } from './handoverData';
 import { JobIssuesCard } from './JobIssuesCard';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { IncidentCategory, IssueReportingModal, type IssueSubmitInput } from '../monitoring/IssueReportingModal';
 import {
   getJobAction,
@@ -144,10 +144,10 @@ export function JobDetailScreen() {
     return () => { isMounted = false; clearInterval(poll); jobReader.invalidate(); };
   }, [jobId, refreshJob]);
 
-  const canOperate = sessionCan(session, PERMISSIONS.jobOperate);
-  const canReadIssues = sessionCan(session, PERMISSIONS.issueRead);
-  const canCreateIssues = sessionCan(session, PERMISSIONS.issueCreate);
-  const canManageIssues = sessionCan(session, PERMISSIONS.issueManage);
+  const canOperate = sessionIs(session, ROLES.adminOrStaff);
+  const canReadIssues = sessionIs(session, ROLES.everyone);
+  const canCreateIssues = sessionIs(session, ROLES.everyone);
+  const canManageIssues = sessionIs(session, ROLES.adminOrTechnician);
   const stopsQuery = useQuery({
     queryKey: ['handover-stops', session?.id],
     queryFn: ({ signal }) => listHandoverStops({ signal }),
@@ -280,7 +280,7 @@ export function JobDetailScreen() {
   const startAction = getJobAction(job, 'START');
   const resumeAction = getJobAction(job, 'RESUME');
   const canStart = canOperate && isJobActionAllowed(job, 'START', true);
-  const canPause = mobileCapabilities.pauseJob && sessionCan(session, PERMISSIONS.jobPause) && isJobActionAllowed(job, 'PAUSE', job.status === 'RUNNING');
+  const canPause = mobileCapabilities.pauseJob && sessionIs(session, ROLES.everyone) && isJobActionAllowed(job, 'PAUSE', job.status === 'RUNNING');
   const canResume = canOperate && isJobActionAllowed(job, 'RESUME', true);
   // The robot failed: only an Administrator lets the Job go on; Staff report the fault instead (server rule).
   const robotFault = resumeAction?.reason === 'resume_robot_fault_admin_only';
@@ -316,7 +316,7 @@ export function JobDetailScreen() {
       throw new Error(getUserErrorMessage(error, 'Job could not be paused.'));
     }
   };
-  const canOperateRecovery = sessionCan(session, PERMISSIONS.jobOperate);
+  const canOperateRecovery = sessionIs(session, ROLES.adminOrStaff);
   /** The robot cannot go on with its cargo: open a payload recovery (a technician assesses it first), then go there. */
   const handleRequestRecovery = async () => {
     if (!job || isRequestingRecovery) return;
@@ -812,7 +812,7 @@ export function JobDetailScreen() {
             containerLabel={id => job.containers.find(container => container.containerId === id)?.code || id}
             accountId={session?.id}
             canOperate={canOperate}
-            canTakeOver={sessionCan(session, PERMISSIONS.jobTakeover)}
+            canTakeOver={sessionIs(session, ROLES.admin)}
             onUpdated={detail => {
               if (activeJobId.current !== job.id) return;
               jobReader.invalidate();
@@ -913,7 +913,7 @@ export function JobDetailScreen() {
               />
             ) : job.status === 'RECOVERY_REQUIRED' ? (
               <Button
-                title="Initiate Cargo Rescue"
+                title={t('Open Payload Recovery')}
                 variant="danger"
                 size="lg"
                 fullWidth

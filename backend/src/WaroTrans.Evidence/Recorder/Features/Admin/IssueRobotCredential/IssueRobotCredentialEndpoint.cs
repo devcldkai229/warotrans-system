@@ -52,7 +52,7 @@ internal static partial class IssueRobotCredentialEndpoint
                 await db.SaveChangesAsync(ct);
                 return Results.Ok(new RobotCredentialResponse(robotCode, token, $"{RobotAuthenticationHandler.SchemeName} {robotCode}.{token}", now));
             })
-            .RequirePermission(Permissions.EvidenceAdmin)
+            .RequireRoles(AppRoles.Admin)
             .WithName("IssueRobotCredential")
             .WithSummary("Issue a robot's recording credential (shown once) and revoke its previous ones.");
 

@@ -88,17 +88,17 @@ internal static class TechnicianEndpoints
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/journals", SearchAsync).RequirePermission(Permissions.EvidenceRead).WithName("SearchEvidenceJournals");
-        api.MapGet("/journals/{id:guid}/replay", ReplayAsync).RequirePermission(Permissions.EvidenceRead).WithName("GetJournalReplay");
-        api.MapGet("/runs/{id:guid}/trajectory", TrajectoryAsync).RequirePermission(Permissions.EvidenceRead).WithName("GetRunTrajectory");
-        api.MapGet("/runs/{id:guid}/plans", PlansAsync).RequirePermission(Permissions.EvidenceRead).WithName("GetRunPlans");
-        api.MapGet("/journals/{id:guid}/events", EventsAsync).RequirePermission(Permissions.EvidenceRead).WithName("GetJournalEvents");
-        api.MapGet("/journals/{id:guid}/annotations", AnnotationsAsync).RequirePermission(Permissions.EvidenceRead).WithName("GetJournalAnnotations");
-        api.MapPost("/journals/{id:guid}/annotations", AddAnnotationAsync).RequirePermission(Permissions.EvidenceAnnotate).WithName("AddJournalAnnotation");
-        api.MapPut("/journals/{id:guid}/annotations/{annotationId:guid}", EditAnnotationAsync).RequirePermission(Permissions.EvidenceAnnotate).WithName("EditJournalAnnotation");
-        api.MapDelete("/journals/{id:guid}/annotations/{annotationId:guid}", DeleteAnnotationAsync).RequirePermission(Permissions.EvidenceAnnotate).WithName("DeleteJournalAnnotation");
-        api.MapGet("/journals/{id:guid}/audit", AuditAsync).RequirePermission(Permissions.EvidenceAdmin).WithName("GetJournalAccessAudit");
-        api.MapPost("/journals/{id:guid}/export", ExportAsync).RequirePermission(Permissions.EvidenceExport).WithName("ExportJournal");
+        api.MapGet("/journals", SearchAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("SearchEvidenceJournals");
+        api.MapGet("/journals/{id:guid}/replay", ReplayAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("GetJournalReplay");
+        api.MapGet("/runs/{id:guid}/trajectory", TrajectoryAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("GetRunTrajectory");
+        api.MapGet("/runs/{id:guid}/plans", PlansAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("GetRunPlans");
+        api.MapGet("/journals/{id:guid}/events", EventsAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("GetJournalEvents");
+        api.MapGet("/journals/{id:guid}/annotations", AnnotationsAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("GetJournalAnnotations");
+        api.MapPost("/journals/{id:guid}/annotations", AddAnnotationAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("AddJournalAnnotation");
+        api.MapPut("/journals/{id:guid}/annotations/{annotationId:guid}", EditAnnotationAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("EditJournalAnnotation");
+        api.MapDelete("/journals/{id:guid}/annotations/{annotationId:guid}", DeleteAnnotationAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("DeleteJournalAnnotation");
+        api.MapGet("/journals/{id:guid}/audit", AuditAsync).RequireRoles(AppRoles.Admin).WithName("GetJournalAccessAudit");
+        api.MapPost("/journals/{id:guid}/export", ExportAsync).RequireRoles(AppRoles.AdminOrTechnician).WithName("ExportJournal");
     }
 
     // ------------------------------------------------------------------ helpers
@@ -442,7 +442,7 @@ internal static class TechnicianEndpoints
         }
 
         var isAuthor = annotation.AuthorUserId.ToString() == user.FindFirstValue(AppClaimTypes.Subject);
-        if (!isAuthor && !RolePermissionMatrix.UserHas(user, Permissions.EvidenceAdmin))
+        if (!isAuthor && !user.IsIn(AppRoles.Admin))
         {
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only the author or an admin removes a note.");
         }

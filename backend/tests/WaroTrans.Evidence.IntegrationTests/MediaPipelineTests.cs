@@ -196,7 +196,7 @@ public sealed class MediaPipelineTests(RecorderFactory factory) : IAsyncLifetime
 
         factory.Core.Answer("/api/identity/me/capabilities", new
         {
-            accountId = Guid.NewGuid(), role = "TECHNICIAN", permissions = Array.Empty<string>(),
+            accountId = Guid.NewGuid(), role = "TECHNICIAN",
             robotScope = new { allRobots = false, robotIds = new[] { Guid.NewGuid() } }
         });
         using var technician = factory.UserClient("TECHNICIAN");

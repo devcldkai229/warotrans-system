@@ -16,7 +16,7 @@ public static class SetProductStatusEndpoint
             SetProductStatusHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("product.status_changed", "PRODUCT", "id")
         .WithName("SetProductStatus")
         .WithSummary("Activate or deactivate a product")

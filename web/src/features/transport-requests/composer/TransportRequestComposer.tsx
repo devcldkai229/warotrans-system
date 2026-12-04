@@ -14,7 +14,7 @@ import { buildComposerMapPreview } from './mapPreview'
 import { submitTransportRequest } from './submitTransportRequest'
 import { queueAndStart } from '../runOnRobot'
 import { useAuth } from '@/features/auth/authContext'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { mapsForWarehouse, useTransportRequestComposerData } from './useTransportRequestComposerData'
 import type { ComposerPrefill } from './voucherPrefill'
 import {
@@ -57,7 +57,7 @@ export function TransportRequestComposer({
   prefill,
 }: TransportRequestComposerProps) {
   const queryClient = useQueryClient()
-  const mayOperate = useAuth().can(PERMISSIONS.jobOperate)
+  const mayOperate = useAuth().isIn(ROLES.adminOrStaff)
   const [draft, setDraft] = useState<TransportRequestDraft>(() => prefill?.draft ?? emptyDraft())
   const data = useTransportRequestComposerData({
     warehouseId: draft.warehouseId,

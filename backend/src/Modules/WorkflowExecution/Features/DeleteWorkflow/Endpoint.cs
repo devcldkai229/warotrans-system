@@ -18,7 +18,7 @@ public static class DeleteWorkflowEndpoint
             await handler.HandleAsync(id, cancellationToken);
             return Results.NoContent();
         })
-        .RequirePermission(Permissions.WorkflowWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("workflow.deleted", "WORKFLOW", "id")
         .WithName("DeleteWorkflow")
         .WithSummary("Delete a Workflow version")

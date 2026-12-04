@@ -143,7 +143,7 @@ export const vi_workflows: Record<string, string> = {
   'Constant · {value}': 'Hằng số · {value}',
   'This workflow is published, so it is fixed: Jobs that ran on it can always be traced back to what it said. Everything is open to read below. To change it, create a new version; the new version starts as a draft.': 'Quy trình này đã xuất bản nên không sửa được: các Job đã chạy theo nó luôn truy lại được đúng nội dung của nó. Bên dưới bạn xem được mọi chi tiết. Muốn thay đổi, hãy tạo phiên bản mới; phiên bản mới bắt đầu ở dạng nháp.',
   'This workflow is published, so it is fixed. Everything is open to read below.': 'Quy trình này đã xuất bản nên không sửa được. Bên dưới bạn xem được mọi chi tiết.',
-  'You can read this draft but not change it: changing workflows needs the workflow.write permission.': 'Bạn xem được bản nháp này nhưng không sửa được: sửa quy trình cần quyền workflow.write.',
+  'You can read this draft but not change it: only an administrator changes workflows.': 'Bạn xem được bản nháp này nhưng không sửa được: chỉ quản trị viên được sửa quy trình.',
   'This workflow has no variables.': 'Quy trình này không có biến nào.',
   'Collapse all': 'Thu gọn tất cả',
   'Expand all': 'Mở rộng tất cả',

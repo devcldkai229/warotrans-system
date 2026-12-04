@@ -1,10 +1,10 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
-import { mayUseConsole } from '@/shared/auth/permissions'
+import { mayUseConsole } from '@/shared/auth/roles'
 import { useAuth } from './authContext'
 import { t } from '@/shared/i18n'
 /**
 
- * Route guard. UX only: the backend enforces permissions on every request.
+ * Route guard. UX only: the backend checks the role on every request.
  * The web console is for Admins and Technicians (console.access); Staff accounts use the mobile app.
  * A temporary password must be changed before anything else opens.
  */

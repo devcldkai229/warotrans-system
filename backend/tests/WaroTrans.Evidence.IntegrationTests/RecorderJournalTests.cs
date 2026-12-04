@@ -218,7 +218,7 @@ public sealed class RecorderJournalTests(RecorderFactory factory) : IAsyncLifeti
         var technician = Guid.NewGuid();
         factory.Core.Answer("/api/identity/me/capabilities", new
         {
-            accountId = technician, role = "TECHNICIAN", permissions = Array.Empty<string>(),
+            accountId = technician, role = "TECHNICIAN",
             robotScope = new { allRobots = false, robotIds = new[] { _robot2 } }
         });
         using (var outOfScope = factory.UserClient("TECHNICIAN", technician))
@@ -229,7 +229,7 @@ public sealed class RecorderJournalTests(RecorderFactory factory) : IAsyncLifeti
         var other = Guid.NewGuid();
         factory.Core.Answer("/api/identity/me/capabilities", new
         {
-            accountId = other, role = "TECHNICIAN", permissions = Array.Empty<string>(),
+            accountId = other, role = "TECHNICIAN",
             robotScope = new { allRobots = false, robotIds = new[] { _robot1 } }
         });
         using (var inScope = factory.UserClient("TECHNICIAN", other))

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { refreshSession, setAccessToken, setSessionExpiredHandler } from '@/shared/api/client'
 import type { Account, Capabilities, Session } from '@/shared/api/contracts'
-import { hasPermission, mayUseConsole, PERMISSIONS, type Permission } from '@/shared/auth/permissions'
+import { hasRole, mayUseConsole, type RoleSet } from '@/shared/auth/roles'
 import { changeOwnPassword, getCapabilities, login, logout } from './api'
 import { AuthContext, ConsoleAccessError, type AuthStatus, type AuthValue } from './authContext'
 import { MOCK_ACCOUNT } from './mock'
@@ -13,7 +13,6 @@ const MOCK_CAPABILITIES: Capabilities = {
   accountId: MOCK_ACCOUNT.id,
   role: 'ADMIN',
   mustChangePassword: false,
-  permissions: Object.values(PERMISSIONS),
   robotScope: { allRobots: true, robotIds: [] },
 }
 
@@ -25,7 +24,7 @@ interface AuthState {
 
 const ANONYMOUS: AuthState = { status: 'anonymous', account: null, capabilities: null }
 
-/** Ends a session that may not use the console. UX only: the API enforces permissions on every request. */
+/** Ends a session that may not use the console. UX only: the API checks the role on every request. */
 async function rejectSession(): Promise<void> {
   try {
     await logout()
@@ -95,15 +94,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     const session = await changeOwnPassword(currentPassword, newPassword)
-    // The new token no longer carries the "must change password" mark; capabilities now list real permissions.
+    // The new token no longer carries the "must change password" mark; capabilities are complete again.
     setState(await admit(session))
   }, [])
 
-  const can = useCallback((permission: Permission) => hasPermission(state.capabilities, permission), [state.capabilities])
+  const isIn = useCallback((roles: RoleSet | readonly RoleSet[]) => hasRole(state.capabilities, roles), [state.capabilities])
 
   const value = useMemo<AuthValue>(
-    () => ({ ...state, can, signIn, signOut, changePassword }),
-    [state, can, signIn, signOut, changePassword],
+    () => ({ ...state, isIn, signIn, signOut, changePassword }),
+    [state, isIn, signIn, signOut, changePassword],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

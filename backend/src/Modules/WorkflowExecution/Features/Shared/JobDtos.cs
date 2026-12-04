@@ -247,7 +247,7 @@ public sealed class JobQueries(
                         })
                         .ToList()))
                 .ToList(),
-            JobActionPolicy.Evaluate(job.Status, currentUser.Can, pauseDenial, resumeDenial, reassignDenial),
+            JobActionPolicy.Evaluate(job.Status, currentUser.IsIn, pauseDenial, resumeDenial, reassignDenial),
             job.Priority,
             job.DeadlineAt,
             job.QueuedAt,

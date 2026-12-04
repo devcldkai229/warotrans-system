@@ -18,7 +18,7 @@ public static class CreateWorkflowVersionEndpoint
             var response = await handler.HandleAsync(id, cancellationToken);
             return Results.Created($"/api/workflow-execution/workflows/{response.Id}", response);
         })
-            .RequirePermission(Permissions.WorkflowWrite)
+            .RequireRoles(AppRoles.Admin)
             .Audited("workflow.version_created", "WORKFLOW");
 
         return group;

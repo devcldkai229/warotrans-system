@@ -18,7 +18,7 @@ public static class PreviewOutboundPickEndpoint
             await validator.ValidateAndThrowAsync(request, ct);
             return Results.Ok(await handler.HandleAsync(request, ct));
         })
-        .RequirePermission(Permissions.TransportCreate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .WithName("PreviewOutboundPick")
         .WithSummary("Preview the oldest available Containers of a Product for an outbound Transport Request");
 }

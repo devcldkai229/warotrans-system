@@ -22,7 +22,7 @@ public static class IssueCancelCommandEndpoint
                 cancellationToken);
             return Results.Accepted($"/api/fleet/robots/{id}/commands/{response.CommandId}", response);
         })
-            .RequirePermission(Permissions.RobotStop)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .Audited("robot.stop_requested", "ROBOT", "id");
 

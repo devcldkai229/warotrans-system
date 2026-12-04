@@ -22,7 +22,7 @@ public static class CreateContainerEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Created($"/api/warehouse/containers/{response.Id}", response);
         })
-        .RequirePermission(Permissions.ContainerCreate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("container.created", "CONTAINER", null)
         .Produces<CreateContainerResponse>(StatusCodes.Status201Created)
         .Produces<CreateContainerBatchResponse>(StatusCodes.Status200OK)

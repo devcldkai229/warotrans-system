@@ -457,7 +457,7 @@ public sealed class RobotCareService(
                 continue;
             }
 
-            if (!blocker.IsOnline || !blocker.IsEnabled || blocker.MotionHeld || blocker.InManualMode
+            if (!blocker.IsOnline || !blocker.IsEnabled || blocker.MotionHeld || blocker.InManualMode || blocker.ErrorCode is not null
                 || blocker.LocalizationStatus != LocalizationStatus.LOCALIZED
                 || blocker.LastTelemetryAt is not { } seen || (now - seen).TotalSeconds > FreshPoseSeconds
                 || await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == blockerId && a.EndedAt == null, cancellationToken))

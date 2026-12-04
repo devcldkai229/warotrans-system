@@ -29,7 +29,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 
 import { useRealtime } from '../../shared/realtime';
 import { getJobDetail, localizeRobot } from '../../shared/api';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { mapJobDetailToAppJobItem } from '../jobs/jobData';
 import { useAuth } from '../auth/authContext';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
@@ -125,10 +125,10 @@ export function JobLiveMapScreen() {
         )}
 
         <WarehouseMapLayer map={activeMap} robots={fleetRobots}
-          onLocalizeRobot={sessionCan(session, PERMISSIONS.robotLocalize)
+          onLocalizeRobot={sessionIs(session, ROLES.everyone)
             ? async (robotId, endpointId) => { await localizeRobot(robotId, endpointId); setToastFeedback('Localize command accepted.'); void fleet.refetch(); }
             : undefined}
-          onManualDrive={sessionCan(session, PERMISSIONS.robotManualDrive)
+          onManualDrive={sessionIs(session, ROLES.adminOrTechnician)
             ? (robotId) => navigate('manual_drive', { robotId })
             : undefined}
           jobContext={liveJob && (!liveJob.mapVersionId || liveJob.mapVersionId === activeMap?.id)

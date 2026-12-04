@@ -8,7 +8,7 @@ import {
   logoutSession,
   type SessionResponse,
 } from '../../shared/api/identityApi';
-import { initialsFor } from '../../shared/auth/permissions';
+import { initialsFor } from '../../shared/auth/roles';
 import { setAccessToken, onSessionExpired } from '../../shared/api/client';
 import {
   clearAllStoredAuth,
@@ -93,7 +93,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       id: res.account.id, username: res.account.username, fullName,
       role: res.account.role as UserSession['role'], zone,
       avatarInitials: initialsFor(fullName),
-      permissions: capabilities.permissions,
       mustChangePassword: capabilities.mustChangePassword,
     };
     await saveStoredUserSession(nextSession);

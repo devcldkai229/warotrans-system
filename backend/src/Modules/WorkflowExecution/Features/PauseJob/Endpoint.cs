@@ -36,7 +36,7 @@ public static class PauseJobEndpoint
                 PauseJobHandler handler,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await handler.HandleAsync(id, request ?? new PauseJobRequest(null), cancellationToken)))
-            .RequirePermission(Permissions.JobPause)
+            .RequireRoles(AppRoles.Everyone)
             .Audited("job.paused", "JOB", "id")
             .WithName("PauseJob")
             .WithSummary("Operator pause: stop the robot (STOP mode PAUSE) and hold the Job; resume sends a new move")

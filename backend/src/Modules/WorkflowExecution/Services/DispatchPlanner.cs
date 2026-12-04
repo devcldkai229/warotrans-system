@@ -55,7 +55,8 @@ public sealed class DispatchPlanner(
         IReadOnlySet<Guid> RequestIds,
         Guid? EndpointId,
         IReadOnlyList<DispatchCandidate> Candidates,
-        string? BlockingReason);
+        string? BlockingReason,
+        bool HighPriority = false);
 
     /// <summary>What the dispatcher decided to start: this work on this robot, with the decision to store.</summary>
     public sealed record Pick(WorkItem Item, Guid RobotId, JobExecutionEngine.PlannedDispatch Plan);
@@ -195,9 +196,10 @@ public sealed class DispatchPlanner(
 
         // Step 4: the rest, matched together with the free robots for the least total score.
         var pool = items.Where(i => i.ReservedRobotId is null && !taken.Contains(i.JobId)).ToList();
-        var headJob = pool.FirstOrDefault(i => !i.Recovery);
+        // A HIGH recovery goes before everything; a NORMAL one waits its turn in the queue like any Job.
+        var headJob = pool.FirstOrDefault(i => !i.HighPriority);
         var window = pool
-            .Where(i => i.Recovery || headJob is null || i.QueueScore >= headJob.QueueScore - options.Value.SwapWindowMinutes)
+            .Where(i => i.HighPriority || headJob is null || i.QueueScore >= headJob.QueueScore - options.Value.SwapWindowMinutes)
             .Take(Math.Max(1, options.Value.BatchMaxJobs))
             .ToList();
         var free = robots.Where(r => !assigned.ContainsKey(r) && window.Any(i => Cost(i, r) is not null))
@@ -277,7 +279,11 @@ public sealed class DispatchPlanner(
             .Where(c => c.ResolvedAt == null && c.Status == JobRecoveryStatuses.Open && c.RescueMode != null
                         && c.Job.Status == JobStatus.RECOVERY_REQUIRED
                         && (!secured || c.Phase == null || c.SourceSecuredAt != null))
-            .Select(c => new { c.JobId, c.Job.JobNo, c.RescueMode, c.RescueRobotId, c.RescueRequestedBy, c.RescueRequestedAt, c.CreatedAt })
+            .Select(c => new
+            {
+                c.JobId, c.Job.JobNo, c.RescueMode, c.RescueRobotId, c.RescueRequestedBy, c.RescueRequestedAt, c.CreatedAt,
+                c.Priority, JobPriority = c.Job.Priority, c.Job.DeadlineAt
+            })
             .ToListAsync(cancellationToken);
 
         var items = new List<WorkItem>();
@@ -286,10 +292,21 @@ public sealed class DispatchPlanner(
             try
             {
                 var (candidates, endpoint) = await engine.EvaluateRescueAsync(c.JobId, cancellationToken);
-                if (endpoint is null) continue; // no free point to bring the cargo to: it waits
+                if (endpoint is null)
+                {
+                    // No free point to bring the cargo to: it waits, and the Administrators hear of it if it lasts.
+                    await engine.NoteRecoveryWaitingAsync(c.JobId, RecoveryWaiting.NoFreePoint, cancellationToken);
+                    continue;
+                }
+
+                // HIGH: before every queued Job. NORMAL: in the queue by when it was asked for, so the robot first does the
+                // work queued before it (and the next trip of its own request).
+                var high = c.Priority == RecoveryPriorities.High;
+                var since = c.RescueRequestedAt ?? c.CreatedAt;
+                var score = high ? double.MaxValue : JobQueuePolicy.Score(c.JobPriority, c.DeadlineAt, since, now, options.Value);
                 items.Add(new WorkItem(c.JobId, c.JobNo, true, c.RescueMode == RescueModes.Robot ? c.RescueRobotId : null,
-                    c.RescueRequestedBy, c.RescueRequestedAt, double.MaxValue, c.RescueRequestedAt ?? c.CreatedAt, "",
-                    new HashSet<Guid>(), endpoint, candidates, null));
+                    c.RescueRequestedBy, c.RescueRequestedAt, score, since, "",
+                    new HashSet<Guid>(), endpoint, candidates, null, high));
             }
             catch (AppException ex)
             {
@@ -324,7 +341,13 @@ public sealed class DispatchPlanner(
             }
         }
 
-        return items;
+        // HIGH recoveries first, then everything by queue score (older first on a tie).
+        return items
+            .OrderByDescending(i => i.HighPriority)
+            .ThenByDescending(i => i.QueueScore)
+            .ThenBy(i => i.Since)
+            .ThenBy(i => i.JobNo, StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <summary>For each robot, the requests of the last Job with cargo it finished (its next trip of the same request comes first).</summary>
@@ -507,6 +530,7 @@ public sealed class DispatchPlanner(
                 .ToListAsync(cancellationToken))
             .ToHashSet();
         var givenTo = plan.Picks.Where(p => running.Contains(p.Item.JobId)).ToDictionary(p => p.RobotId, p => p.Item.JobNo);
+        await NoteWaitingRecoveriesAsync(plan, refused, cancellationToken);
         foreach (var item in plan.Items.Where(i => !i.Recovery && !running.Contains(i.JobId)))
         {
             string reason;
@@ -536,6 +560,54 @@ public sealed class DispatchPlanner(
             job.BlockingReason = reason;
             await db.SaveChangesAsync(cancellationToken);
             db.ChangeTracker.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Every recovery that got no robot this round says why (and since when): busy robots finishing earlier work is normal
+    /// waiting; no robot that qualifies, or none large enough, goes to the Administrators if it lasts.
+    /// </summary>
+    private async Task NoteWaitingRecoveriesAsync(
+        DispatchPlan plan, IReadOnlyDictionary<Guid, List<(Guid RobotId, string Code)>> refused, CancellationToken cancellationToken)
+    {
+        var picked = plan.Picks.Where(p => !(refused.TryGetValue(p.Item.JobId, out var no) && no.Any(r => r.RobotId == p.RobotId)))
+            .Select(p => p.Item.JobId).ToHashSet();
+        var givenTo = plan.Picks.ToDictionary(p => p.RobotId, p => p.Item.JobNo);
+        foreach (var item in plan.Items.Where(i => i.Recovery && !picked.Contains(i.JobId)))
+        {
+            string reason;
+            var eligible = item.Candidates.Where(c => c.Eligible).ToList();
+            if (eligible.Count > 0)
+            {
+                reason = RecoveryWaiting.Queued + ": " + string.Join("; ", eligible.Select(c =>
+                    givenTo.TryGetValue(c.RobotId, out var other) ? $"{c.RobotCode} → {other}" : $"{c.RobotCode} → earlier work"));
+            }
+            else if (item.Candidates.Any(c => c.Reasons.Contains(DispatchReasons.ContainerLimitExceeded)
+                                              && c.Reasons.All(r => r == DispatchReasons.ContainerLimitExceeded || DispatchReasons.IsWaitable(r)))
+                     && !item.Candidates.Any(c => c.Reasons.All(DispatchReasons.IsWaitable)))
+            {
+                reason = RecoveryWaiting.Capacity + ": no robot carries all of it";
+            }
+            else if (item.Candidates.Any(c => c.Reasons.Count > 0 && c.Reasons.All(DispatchReasons.IsWaitable)))
+            {
+                reason = RecoveryWaiting.Busy + ": " + string.Join("; ", item.Candidates.Where(c => c.Reasons.All(DispatchReasons.IsWaitable))
+                    .Take(5).Select(c => $"{c.RobotCode} {string.Join(", ", c.Reasons)}"));
+            }
+            else
+            {
+                reason = RecoveryWaiting.NoRobot + ": " + (item.Candidates.Count == 0
+                    ? "no robot on this map"
+                    : string.Join("; ", item.Candidates.Take(5).Select(c => $"{c.RobotCode} {string.Join(", ", c.Reasons)}")));
+            }
+
+            try
+            {
+                await engine.NoteRecoveryWaitingAsync(item.JobId, reason, cancellationToken);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
         }
     }
 }

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/features/auth/authContext'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { FleetMapTools } from '@/features/robots/FleetMapTools'
 import { FleetMapTopBar } from '@/features/robots/FleetMapTopBar'
 import { useCostmapOverlay } from '@/features/robots/useCostmapOverlay'
 import { useTrafficOverlay } from '@/features/robots/useTrafficOverlay'
-import { Can } from '@/features/auth/RequirePermission'
+import { ForRoles } from '@/features/auth/RequireRoles'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '@/shared/api/client'
@@ -68,7 +68,13 @@ function RequestCard({
     >
       <header className="flex items-center justify-between gap-2">
         <span className="font-mono text-xs font-medium">{request.requestCode}</span>
-        <StatusBadge tone={REQUEST_STATUS_TONE[request.status]}>{request.status}</StatusBadge>
+        <span className="flex items-center gap-1.5">
+          {/* Still running with a failed line: shown here, the request status stays IN_PROGRESS until it closes. */}
+          {request.status === 'IN_PROGRESS' && (request.details ?? []).some((d) => d.status === 'FAILED') ? (
+            <StatusBadge tone="red">{t('⚠ Failed line')}</StatusBadge>
+          ) : null}
+          <StatusBadge tone={REQUEST_STATUS_TONE[request.status]}>{request.status}</StatusBadge>
+        </span>
       </header>
       <dl className="mt-3 flex flex-col gap-1 text-xs">
         {facts.map((fact) => (
@@ -141,7 +147,7 @@ function RunControls({ request, jobs }: { request: TransportRequestView; jobs: J
 
   const busy = run.isPending || start.isPending || resume.isPending
   // Starting, resuming and replaying a Job is job.operate (Staff and Admin); a Technician only looks.
-  const mayOperate = useAuth().can(PERMISSIONS.jobOperate)
+  const mayOperate = useAuth().isIn(ROLES.adminOrStaff)
   return (
     <>
       {request.status === 'SUBMITTED' && jobs.length === 0 && mayOperate ? (
@@ -353,7 +359,7 @@ export function TransportRequestsPage() {
   )
 
   // Where each running robot is about to drive (its live plan), as on the Fleet and Job pages.
-  const mayReadTraffic = useAuth().can(PERMISSIONS.trafficRead)
+  const mayReadTraffic = useAuth().isIn(ROLES.everyone)
   const robotRefs = useMemo(
     () => (robotsQuery.data?.items ?? []).map((robot) => ({ id: robot.id, code: robot.code })),
     [robotsQuery.data],
@@ -466,10 +472,10 @@ export function TransportRequestsPage() {
           <header className="flex items-center gap-3 px-5 pt-5">
             <h1 className="text-xl font-book whitespace-nowrap">{t('Transport requests')}</h1>
             <span className="text-sm text-muted">{listQuery.data?.total ?? requests.length}</span>
-            <Can permission={PERMISSIONS.transportCreate}>
+            <ForRoles roles={ROLES.adminOrStaff}>
               <Button variant="primary" size="sm" className="ml-auto" onClick={startCompose}>
                 <Icon name="plus" size={14} /> {t('New request')}</Button>
-            </Can>
+            </ForRoles>
           </header>
 
           <div className="mt-3 mb-3 flex h-9 items-center gap-1.5 px-4">

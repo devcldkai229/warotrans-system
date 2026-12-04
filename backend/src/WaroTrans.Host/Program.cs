@@ -65,15 +65,8 @@ builder.Services.AddWaroTransJwtAuthentication(builder.Configuration, context =>
                && path.Value!.EndsWith(StreamRobotCameraEndpoint.PathSuffix, StringComparison.Ordinal));
 });
 
-builder.Services.AddPermissionAuthorization();
 builder.Services.AddAuthorization(options =>
 {
-    // Legacy role policies, kept for code that has not moved to RequirePermission(...) yet.
-    options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
-        policy.RequireAuthenticatedUser().RequireRole("ADMIN"));
-    options.AddPolicy(AuthorizationPolicies.StaffOrAdmin, policy =>
-        policy.RequireAuthenticatedUser().RequireRole("ADMIN", "STAFF"));
-
     // Secure by default: an endpoint without its own requirement still needs a signed-in user.
     // Public endpoints opt out with AllowAnonymous().
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
@@ -100,6 +93,7 @@ builder.Services.AddScoped<IIntegrationEventHandler<JobStepStatusChanged>, Signa
 builder.Services.AddScoped<IIntegrationEventHandler<NotificationCreated>, SignalRNotificationForwarder>();
 builder.Services.AddScoped<WaroTrans.Host.Realtime.NotificationContext>();
 builder.Services.AddScoped<IIntegrationEventHandler<JobStatusChanged>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<WaroTrans.WorkflowExecution.Contracts.RecoveryCaseChanged>, WaroTrans.Host.Realtime.RecoveryNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<RobotConnectivityChanged>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<RobotCommandLifecycleChanged>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<RobotBatteryLow>, AdminNotificationProducer>();
@@ -169,7 +163,7 @@ app.UseWhen(
             return;
         }
 
-        if (!RolePermissionMatrix.UserHas(context.User, Permissions.MapRead))
+        if (!context.User.IsIn(AppRoles.Everyone))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;

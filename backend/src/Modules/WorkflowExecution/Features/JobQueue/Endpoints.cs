@@ -16,7 +16,7 @@ public static class JobQueueEndpoints
     {
         group.MapGet("/job-queue", async (JobQueueProcessor queue, TimeProvider clock, CancellationToken cancellationToken) =>
                 Results.Ok(new { items = await queue.ListAsync(clock.GetUtcNow(), cancellationToken) }))
-            .RequirePermission(Permissions.JobRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetJobQueue")
             .WithSummary("Queued Jobs in the order they will go, and why each has not gone yet")
             .WithTags("Jobs");
@@ -26,7 +26,7 @@ public static class JobQueueEndpoints
                 await engine.EnqueueAsync(id, cancellationToken);
                 return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
             })
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job.enqueued", "JOB", "id")
             .WithName("EnqueueJob")
             .WithSummary("Start this Job as soon as a robot is free")
@@ -41,7 +41,7 @@ public static class JobQueueEndpoints
                     isAdministrator: currentUser.Role == WaroTrans.BuildingBlocks.Authorization.AppRoles.Admin);
                 return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
             })
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job.reassigned", "JOB", "id")
             .WithName("ReassignJob")
             .WithSummary("A paused Job with nothing on board goes to another robot: the system chooses (no robotId), or the named one (waited for while busy)")
@@ -52,7 +52,7 @@ public static class JobQueueEndpoints
                 await engine.ReleaseReservationAsync(id, cancellationToken);
                 return Results.Ok(await queries.GetDetailAsync(id, cancellationToken));
             })
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job.reservation_released", "JOB", "id")
             .WithName("ReleaseJobReservation")
             .WithSummary("The queued Job stops waiting for the robot a person named; the system chooses its robot again")

@@ -54,13 +54,9 @@ public sealed class AdminNotificationProducer(
         SafelyAsync(async () =>
         {
             var reason = string.IsNullOrWhiteSpace(e.FailureCode) ? null : $" Reason: {e.FailureCode}.";
-            NotificationAudience? recoveryAudience = null;
-            if (e.Status == "RECOVERY_REQUIRED" && e.MapVersionId is { } mapId
-                && await StaffSeesAsync(e.JobId, cancellationToken)
-                && await navigation.GetMapVersionAsync(mapId, cancellationToken) is { } map
-                && map.WarehouseId == await staffWarehouse.GetOperatingWarehouseIdAsync(cancellationToken))
-                recoveryAudience = new NotificationAudience([AppRoles.Admin, AppRoles.Staff, AppRoles.Technician],
-                    RobotId: e.RobotId, WarehouseId: map.WarehouseId);
+            // Payload recovery: staff and technicians hear each step meant for them (RecoveryNotificationProducer); this
+            // alert is the Administrators' overview only, so nobody gets the same news twice (2026-12-03).
+            NotificationAudience? recoveryAudience = e.Status == "RECOVERY_REQUIRED" ? NotificationAudience.Admins : null;
             NotificationDraft? draft = e.Status switch
             {
                 "FAILED" => new(NotificationType.ALERT, "JOB_FAILED", $"Job {e.JobNo} failed",
@@ -383,8 +379,8 @@ public sealed class AdminNotificationProducer(
                         cancellationToken);
                     break;
 
-                // PARTIALLY_COMPLETED also covers "one container delivered, the rest still moving"; only a failure is news.
-                case TransportRequestStatus.PARTIALLY_COMPLETED when e.FailedDetails > 0:
+                // Still running or closed in part: only a failed container is news.
+                case TransportRequestStatus.PARTIALLY_COMPLETED or TransportRequestStatus.IN_PROGRESS when e.FailedDetails > 0:
                     await notifications.PublishAsync(
                         new NotificationDraft(
                             NotificationType.WARNING,

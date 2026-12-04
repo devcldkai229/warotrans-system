@@ -254,9 +254,15 @@ export type RecoveryPhase =
 /** One flow only (lab 2026-11-29): the robot cannot move. */
 export type RecoveryAssessmentResult = 'MANUAL_RECOVERY_REQUIRED'
 
+/**
+ * What a role may do on a recovery (2026-12-03): Staff the cargo, Technician the failed robot, Administrator the people,
+ * priority, robot override and decisions. The system chooses the rescue robot and the transfer point.
+ */
 export type RecoveryAction =
-  | 'CLAIM' | 'RELEASE' | 'ASSIGN' | 'UNASSIGN' | 'CONFIRM' | 'ARM_BUTTON' | 'UNLOAD' | 'RESOLVE_MANUALLY'
+  | 'CLAIM' | 'RELEASE' | 'UNLOAD' | 'REPORT_DISCREPANCY' | 'CONFIRM' | 'ARM_BUTTON' | 'RESOLVE_MANUALLY' | 'MANUAL_DELIVERY' | 'TAKE_OVER'
   | 'ASSESS' | 'VERIFY_LOCATION' | 'SOURCE_CARRY'
+  | 'REPORT_RECOVERED'
+  | 'SET_PRIORITY' | 'ASSIGN_TECHNICIAN' | 'ASSIGN_OPERATOR' | 'ESCALATE' | 'OVERRIDE_ROBOT' | 'CLEAR_OVERRIDE' | 'RECALL' | 'DECIDE'
 
 export interface RecoveryChecklistItem {
   item: string
@@ -270,6 +276,25 @@ export interface RecoveryContainer {
   /** Who holds it now: ROBOT (the failed one, or the second after the transfer), STAFF or RECOVERY_STATION. */
   holderType: 'ROBOT' | 'STAFF' | 'RECOVERY_STATION' | string
   holderId: string | null
+  /** Rides with this trip (a split recovery takes the rest on a later trip). */
+  inTrip?: boolean
+}
+
+export type RecoveryPriority = 'NORMAL' | 'HIGH'
+export type RecoveryExceptionKind = 'NO_ROBOT' | 'NO_POINT' | 'DISCREPANCY' | 'REQUEST_CANCELLED' | 'CAPACITY' | 'ESCALATED' | 'ROBOT_RECOVERED'
+export type RecoveryDecision =
+  | 'WAIT_FOR_ROBOT' | 'RETURN_TO_STORAGE' | 'MANUAL_DELIVERY' | 'CANCEL_REMAINING' | 'CONTINUE_WITHOUT' | 'QUARANTINE' | 'APPROVE_SPLIT'
+  | 'RESUME_SAME_ROBOT'
+
+export interface RecoveryDiscrepancy {
+  containerId: string
+  barcode: string | null
+  kind: 'MISSING' | 'DAMAGED'
+  note: string | null
+  reportedBy: string
+  reportedAt: string
+  decision: RecoveryDecision | null
+  decidedAt: string | null
 }
 
 /** GET /jobs/{id}/recovery: the latest payload recovery case of a Job (WAROTRANS_PAYLOAD_RECOVERY_DESIGN.md). */
@@ -277,6 +302,7 @@ export interface JobRecovery {
   id: string
   jobId: string
   status: 'OPEN' | 'TARGET_ASSIGNED' | 'TRANSFERRED' | 'RESUMED_SAME_ROBOT' | 'CANCELLED' | 'RESOLVED_MANUALLY'
+    | 'DELIVERED_BY_HAND' | 'RETURNED_TO_STORAGE' | 'QUARANTINED'
   reason: string
   fromRobotId: string | null
   toRobotId: string | null
@@ -327,6 +353,85 @@ export interface JobRecovery {
     requestedAt: string | null
     waiting: boolean
   } | null
+  /** NORMAL waits behind work queued before it; HIGH goes first (an Administrator sets it). */
+  priority?: RecoveryPriority
+  technicianId?: string | null
+  /** The staff member taking over once they scan the cargo the current operator holds. */
+  pendingOperatorId?: string | null
+  /** Why the system has not sent a rescue robot yet, and since when. */
+  waitingReason?: string | null
+  waitingSince?: string | null
+  escalatedAt?: string | null
+  escalationReason?: string | null
+  exceptionKind?: RecoveryExceptionKind | null
+  decision?: { decision: RecoveryDecision; note: string | null; decidedBy: string | null; decidedAt: string | null } | null
+  tripNo?: number
+  parentCaseId?: string | null
+  discrepancies?: RecoveryDiscrepancy[]
+  /** Containers the caller holds now. */
+  heldByMe?: number
+  /** Display names of the people the case mentions. */
+  names?: Record<string, string>
+}
+
+/** GET /recovery/cases: one row of the administrators' overview. */
+export interface RecoveryCaseRow {
+  caseId: string
+  jobId: string
+  jobNo: string
+  status: JobRecovery['status']
+  phase: RecoveryPhase | null
+  step: string
+  priority: RecoveryPriority
+  tripNo: number
+  failedRobot: string | null
+  rescueRobot: string | null
+  transferPoint: string | null
+  technicianId: string | null
+  operatorId: string | null
+  pendingOperatorId: string | null
+  cargoByHolder: Record<string, number>
+  containers: number
+  waitingReason: string | null
+  waitingSince: string | null
+  exceptionKind: RecoveryExceptionKind | null
+  escalationReason: string | null
+  escalatedAt: string | null
+  decision: RecoveryDecision | null
+  needsIntervention: boolean
+  createdAt: string
+  resolvedAt: string | null
+  names: Record<string, string>
+}
+
+export interface RecoveryHistoryLine {
+  at: string
+  source: 'CASE' | 'CUSTODY'
+  kind: string
+  actorId: string | null
+  actorName: string | null
+  actorRole: string | null
+  detail: string | null
+}
+
+export interface RecoveryScheduleLine {
+  rank: number
+  jobId: string
+  jobNo: string
+  recovery: boolean
+  high: boolean
+  queueScore: number
+  since: string
+  robot: string | null
+  why: string | null
+  candidates: { robot: string; eligible: boolean; reasons: string[]; score: number | null }[]
+}
+
+export interface RecoveryPerson {
+  id: string
+  name: string
+  role: 'STAFF' | 'TECHNICIAN'
+  robotIds: string[]
 }
 
 export interface RecoveryRobotCandidate {
@@ -396,22 +501,57 @@ export function verifyRecoveryLocation(jobId: string, ref: CaseRef, where: { end
   return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/verify-location`, { ...ref, ...where })
 }
 
-/** Staff carried the failed robot (cargo already off) to this parking / recovery point: it localizes there. */
+/** The technician carried the failed robot (cargo already off) to this parking / queue point: it localizes there, then the system asks for a rescue robot. */
 export function carryRecoverySource(jobId: string, ref: CaseRef, endpointId: string, note?: string) {
   return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/source-carried`, { ...ref, endpointId, note: note ?? null })
 }
 
-/**
- * Ask for the second robot. robotId null: the system chooses (and sends one as soon as one is free); a named busy robot
- * is waited for. endpointId null: the best free queue / parking point.
- */
-export function assignRecoveryRobot(jobId: string, ref: CaseRef, robotId: string | null, endpointId: string | null) {
-  return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/assign`, { ...ref, robotId, endpointId })
-}
+/** Technician: the failed robot works again with its cargo on it; an administrator decides whether it carries on. */
+export const reportRecoveryRobotRecovered = (jobId: string, ref: CaseRef, note?: string) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/robot-recovered`, { ...ref, note: note ?? null })
 
-export function unassignRecoveryRobot(jobId: string, ref: CaseRef) {
-  return post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/unassign`, ref)
-}
+// ---- Administrator: people, priority, robot override, decisions (never a floor step)
+
+export const setRecoveryPriority = (jobId: string, ref: CaseRef, priority: RecoveryPriority, reason?: string) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/priority`, { ...ref, priority, reason: reason ?? null })
+
+/** accountId null: any technician the robot is assigned to. */
+export const assignRecoveryTechnician = (jobId: string, ref: CaseRef, accountId: string | null) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/technician`, { ...ref, accountId })
+
+/** The new operator takes over only once they scan the cargo the current one holds. */
+export const assignRecoveryOperator = (jobId: string, ref: CaseRef, accountId: string) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/operator`, { ...ref, accountId })
+
+export const escalateRecovery = (jobId: string, ref: CaseRef, reason: string, high: boolean) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/escalate`, { ...ref, reason, high })
+
+/** Name the rescue robot; still checked like any choice (a busy one is waited for, one that does not qualify is refused). */
+export const overrideRecoveryRobot = (jobId: string, ref: CaseRef, robotId: string) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/rescue-robot`, { ...ref, robotId })
+
+export const clearRecoveryRobotOverride = (jobId: string, ref: CaseRef) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/rescue-robot/clear`, ref)
+
+/** Call back the robot on its way; the system chooses the next one. */
+export const recallRecoveryRobot = (jobId: string, ref: CaseRef) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/recall`, ref)
+
+export const decideRecovery = (jobId: string, ref: CaseRef, decision: RecoveryDecision, note?: string) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/decision`, { ...ref, decision, note: note ?? null })
+
+export const listRecoveryCases = (state: 'open' | 'closed' | 'all' = 'open') =>
+  apiRequest<{ items: RecoveryCaseRow[] }>(`/api/workflow-execution/recovery/cases?state=${state}`)
+
+export const getRecoveryHistory = (caseId: string) =>
+  apiRequest<{ caseId: string; jobId: string; items: RecoveryHistoryLine[]; discrepancies: RecoveryDiscrepancy[] }>(
+    `/api/workflow-execution/recovery/cases/${caseId}/history`)
+
+export const getRecoverySchedule = () =>
+  apiRequest<{ items: RecoveryScheduleLine[] }>('/api/workflow-execution/recovery/schedule')
+
+export const listRecoveryPeople = (role: 'STAFF' | 'TECHNICIAN') =>
+  apiRequest<{ items: RecoveryPerson[] }>(`/api/workflow-execution/recovery/people?role=${role}`)
 
 export function unloadRecoveryCargo(
   jobId: string, ref: CaseRef, scans: RecoveryScan[], holder: 'STAFF' | 'RECOVERY_STATION', endpointId?: string, note?: string,

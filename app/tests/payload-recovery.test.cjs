@@ -79,17 +79,9 @@ const rawJob = (overrides = {}) => ({
   ...overrides,
 });
 
-test('getJobRecovery and listRecoveryCandidates read server contracts and reject invalid payloads', async () => {
+test('getJobRecovery reads the server contract and rejects invalid payloads; staff never pick the rescue robot', async () => {
   const api = loadExecutionApi(async (url) => {
     if (url.endsWith('/recovery')) return { recovery: makeRecovery() };
-    if (url.endsWith('/candidates')) {
-      return {
-        items: [
-          { robotId: 'rbt-2', robotCode: 'RBT-002', maxContainers: 2, eligible: true, reasons: [] },
-          { robotId: 'rbt-3', robotCode: 'RBT-003', maxContainers: 1, eligible: false, reasons: ['container_limit_exceeded'] },
-        ],
-      };
-    }
     throw new Error(`unexpected ${url}`);
   });
 
@@ -102,18 +94,14 @@ test('getJobRecovery and listRecoveryCandidates read server contracts and reject
   const nullApi = loadExecutionApi(async () => ({ recovery: null }));
   assert.equal(await nullApi.getJobRecovery('job-1'), null);
 
-  const candidates = await api.listRecoveryCandidates('job-1');
-  assert.equal(candidates.length, 2);
-  assert.equal(candidates[0].eligible, true);
-  assert.deepEqual(plain(candidates[1].reasons), ['container_limit_exceeded']);
+  // 2026-12-03: the system chooses the rescue robot; the app has no way to name or call one back.
+  assert.equal(api.listRecoveryCandidates, undefined);
+  assert.equal(api.assignRecoveryRobot, undefined);
+  assert.equal(api.unassignRecoveryRobot, undefined);
 
   await assert.rejects(
     () => loadExecutionApi(async () => ({ recovery: makeRecovery({ jobId: 'other' }) })).getJobRecovery('job-1'),
     error => error.status === 502 && error.code === 'recovery_invalid',
-  );
-  await assert.rejects(
-    () => loadExecutionApi(async () => ({ items: 'bad' })).listRecoveryCandidates('job-1'),
-    error => error.status === 502 && error.code === 'recovery_candidates_invalid',
   );
 });
 
@@ -121,7 +109,8 @@ test('recovery mutations send caseId/version, bind caller token, and validate sc
   const calls = [];
   const api = loadExecutionApi(async (url, init = {}, token) => {
     calls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null, token });
-    if (url.endsWith('/claim') || url.endsWith('/release') || url.endsWith('/assign') || url.endsWith('/unassign')) {
+    if (url.endsWith('/claim') || url.endsWith('/release') || url.endsWith('/discrepancy') || url.endsWith('/operator-handover/confirm')
+      || url.endsWith('/manual-delivery')) {
       return { recovery: makeRecovery({ claimedBy: 'staff-a', version: 2 }) };
     }
     if (url.endsWith('/transfer-confirm')) {
@@ -132,8 +121,8 @@ test('recovery mutations send caseId/version, bind caller token, and validate sc
 
   await api.claimJobRecovery('job-1', ' case-1 ', 1);
   await api.releaseJobRecovery('job-1', 'case-1', 2);
-  await api.assignRecoveryRobot('job-1', 'case-1', 2, ' rbt-2 ', ' ep-5 ');
-  await api.unassignRecoveryRobot('job-1', 'case-1', 3);
+  await api.reportRecoveryDiscrepancy('job-1', 'case-1', 2, [{ containerId: 'ctn-2', kind: 'MISSING', note: 'not on the trolley' }]);
+  await api.confirmRecoveryOperatorHandover('job-1', 'case-1', 3, [{ containerId: 'ctn-1', barcode: 'CTN-0001' }]);
   const pausedAfterTransfer = await api.confirmRecoveryTransfer(
     'job-1',
     'case-1',
@@ -150,8 +139,18 @@ test('recovery mutations send caseId/version, bind caller token, and validate sc
   assert.deepEqual(calls, [
     { url: '/api/workflow-execution/jobs/job-1/recovery/claim', method: 'POST', body: { caseId: 'case-1', version: 1 }, token: 'staff-token' },
     { url: '/api/workflow-execution/jobs/job-1/recovery/release', method: 'POST', body: { caseId: 'case-1', version: 2 }, token: 'staff-token' },
-    { url: '/api/workflow-execution/jobs/job-1/recovery/assign', method: 'POST', body: { caseId: 'case-1', version: 2, robotId: 'rbt-2', endpointId: 'ep-5' }, token: 'staff-token' },
-    { url: '/api/workflow-execution/jobs/job-1/recovery/unassign', method: 'POST', body: { caseId: 'case-1', version: 3 }, token: 'staff-token' },
+    {
+      url: '/api/workflow-execution/jobs/job-1/recovery/discrepancy',
+      method: 'POST',
+      body: { caseId: 'case-1', version: 2, items: [{ containerId: 'ctn-2', kind: 'MISSING', note: 'not on the trolley' }] },
+      token: 'staff-token',
+    },
+    {
+      url: '/api/workflow-execution/jobs/job-1/recovery/operator-handover/confirm',
+      method: 'POST',
+      body: { caseId: 'case-1', version: 3, scans: [{ containerId: 'ctn-1', barcode: 'CTN-0001' }], note: null },
+      token: 'staff-token',
+    },
     {
       url: '/api/workflow-execution/jobs/job-1/recovery/transfer-confirm',
       method: 'POST',
@@ -175,7 +174,7 @@ test('recovery mutations send caseId/version, bind caller token, and validate sc
     error => error.code === 'recovery_note_too_long',
   );
   await assert.rejects(
-    () => api.assignRecoveryRobot('job-1', 'case-1', -1, 'rbt-2', 'ep-1'),
+    () => api.confirmRecoveryManualDelivery('job-1', 'case-1', -1, [{ containerId: 'ctn-1', barcode: 'CTN-0001' }]),
     error => error.code === 'recovery_case_changed',
   );
 

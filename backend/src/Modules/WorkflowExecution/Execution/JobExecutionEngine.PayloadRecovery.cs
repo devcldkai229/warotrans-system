@@ -96,7 +96,10 @@ public sealed partial class JobExecutionEngine
 
         var text = string.IsNullOrWhiteSpace(reason) ? "Payload recovery requested." : reason.Trim();
         if (text.Length > 500) text = text[..500];
-        await OpenRecoveryAsync(job, "recovery_requested", text, DateTimeOffset.UtcNow, cancellationToken, transaction);
+        // What stopped the robot (ROBOT_DRIVE_FAULT …) stays the case's fault code; "recovery_requested" only when a person
+        // stopped it or nothing is known (the case showed "recovery_requested" for a broken drive, 2026-12-04).
+        var robotFault = JobActionPolicy.StoppedByRobotFault(job) ? job.FailureCode : null;
+        await OpenRecoveryAsync(job, "recovery_requested", text, DateTimeOffset.UtcNow, cancellationToken, transaction, robotFault);
         return await db.JobRecoveryCases.SingleAsync(c => c.JobId == jobId && c.ResolvedAt == null, cancellationToken);
     }
 
@@ -113,6 +116,7 @@ public sealed partial class JobExecutionEngine
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
         EnsureRecoveryVersion(recovery, access);
+        EnsureTechnicianInCharge(recovery, access);
         if (recovery.Status != JobRecoveryStatuses.Open)
             throw new ConflictException("A robot is already on its way for this cargo; call it back to assess again.", "recovery_target_assigned");
 
@@ -135,6 +139,8 @@ public sealed partial class JobExecutionEngine
         if (recovery.SourceSecuredAt is null)
             recovery.Phase = RecoveryPhases.Assessed;
         recovery.Version++;
+        RecordRecovery(job, recovery, RecoveryEventKinds.Assessed, access,
+            verdict + (items.Count(i => !i.Ok) is var broken and > 0 ? $": {broken} part(s) not OK" : ""));
         await SaveAndPublishAsync(cancellationToken, transaction);
         logger.LogInformation("Job {JobNo}: recovery assessed {Result} by {Actor}", job.JobNo, verdict, access.Actor);
 
@@ -171,6 +177,7 @@ public sealed partial class JobExecutionEngine
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
         EnsureRecoveryVersion(recovery, access);
+        EnsureTechnicianInCharge(recovery, access);
         if (endpointId is { } id)
         {
             var pose = await navigation.GetEndpointPoseAsync(id, cancellationToken);
@@ -188,8 +195,21 @@ public sealed partial class JobExecutionEngine
         recovery.LocationVerifiedBy = access.Actor;
         recovery.LocationVerifiedAt = DateTimeOffset.UtcNow;
         recovery.Version++;
+        RecordRecovery(job, recovery, RecoveryEventKinds.LocationVerified, access, $"({x:0.00}, {y:0.00})");
         await SaveAndPublishAsync(cancellationToken, transaction);
         return recovery;
+    }
+
+    /// <summary>
+    /// The robot side is the technician's in charge (any technician of the robot while nobody is named); the first one to
+    /// act becomes the one in charge.
+    /// </summary>
+    private static void EnsureTechnicianInCharge(JobRecoveryCase recovery, RecoveryCaseAccess access)
+    {
+        if (recovery.TechnicianId is { } named && named != access.Actor)
+            throw new ConflictException("Another technician is in charge of this robot's recovery.", "recovery_technician_other");
+        if (access.Role == WaroTrans.BuildingBlocks.Authorization.AppRoles.Technician)
+            recovery.TechnicianId ??= access.Actor;
     }
 
     /// <summary>
@@ -206,6 +226,7 @@ public sealed partial class JobExecutionEngine
         if (recovery.SourceSecuredAt is not null && recovery.SourceEndpointId == endpointId)
             return recovery; // pressed twice (lab 2026-11-29: the robot localized twice)
         EnsureRecoveryVersion(recovery, access);
+        EnsureTechnicianInCharge(recovery, access);
         if (recovery.AssessmentResult is null)
             throw new ConflictException("A technician has to confirm the robot cannot move first.", "recovery_assessment_required");
         if (recovery.Status != JobRecoveryStatuses.Open)
@@ -239,8 +260,17 @@ public sealed partial class JobExecutionEngine
 
         Guid? command = null;
         if (robot.IsOnline)
+        {
             command = await LocalizeAfterStopAsync(robotId, endpointId)
                 ?? throw new ConflictException($"Robot {robot.Code} could not set its place at {chosen.Code}; try again.", "recovery_localize_failed");
+            // The robot must take the new place: a refused LOCALIZE left its body (and the traffic it holds) where it broke
+            // down, in the middle of the lane, while the case went on as if it stood at the parking point (home sim
+            // 2026-12-04: LOCALIZE REJECTED UNSUPPORTED_COMMAND, the case still SOURCE_SECURED).
+            if (await LocalizeRefusedAsync(command.Value, cancellationToken) is { } refused)
+                throw new ConflictException(
+                    $"Robot {robot.Code} refused to set its place at {chosen.Code} ({refused}). Check it is stopped and try again.",
+                    "recovery_localize_refused");
+        }
 
         var now = DateTimeOffset.UtcNow;
         var endpointPose = await navigation.GetEndpointPoseAsync(endpointId, cancellationToken);
@@ -258,10 +288,32 @@ public sealed partial class JobExecutionEngine
         var joined = string.Join("\n", new[] { recovery.AssessmentNote, text }.Where(n => !string.IsNullOrEmpty(n)));
         recovery.AssessmentNote = joined.Length <= 1000 ? joined : joined[..1000];
         recovery.Version++;
+        RecordRecovery(job, recovery, RecoveryEventKinds.SourceSecured, access, text);
+        // The failed robot is out of the way and its cargo is off: the system asks for the rescue robot by itself.
+        RequestRescueBySystem(job, recovery, "the failed robot is secured");
         await SaveAndPublishAsync(cancellationToken, transaction);
         logger.LogInformation("Job {JobNo}: failed robot {Robot} carried by hand to {Endpoint}; LOCALIZE {Command}",
             job.JobNo, robot.Code, chosen.Code, command);
         await WithdrawTrafficAsync(robotId, $"recovery_carried:{job.JobNo}");
+        // Traffic still held what the robot covered where it broke down: rebuilt at the place it was carried to, so the zones
+        // it left are free (lab V032 2026-12-02 PR-REL: carried from ROOM-B to EP-QUEUE-A, it kept ZONE-ROOM-B and the
+        // rescue robot waited 12 minutes to cross the room).
+        if (segmentedTraffic is not null && endpointPose is not null)
+        {
+            try
+            {
+                var rebuilt = await segmentedTraffic.ReconcileRobotAsync(robotId, endpointPose.X, endpointPose.Y, true,
+                    System.Collections.Immutable.ImmutableArray<int>.Empty, robotReportsIdle: true, CancellationToken.None);
+                if (!rebuilt.Ok)
+                    logger.LogWarning("Job {JobNo}: traffic of carried robot {Robot} not rebuilt at {Endpoint}: {Reason}",
+                        job.JobNo, robot.Code, chosen.Code, rebuilt.Reason);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Job {JobNo}: traffic of carried robot {Robot} not rebuilt", job.JobNo, robot.Code);
+            }
+        }
+
         return recovery;
     }
 
@@ -296,6 +348,41 @@ public sealed partial class JobExecutionEngine
     }
 
     private const int LocalizeAfterStopWaitSeconds = 8;
+
+    /// <summary>How long the carry waits for the robot's answer to its LOCALIZE (it answers within a second).</summary>
+    private const double LocalizeAnswerWaitSeconds = 5;
+
+    /// <summary>
+    /// The robot's answer to the LOCALIZE: the status when it refused or failed it; null when it took it, or did not
+    /// answer in time (the place is recorded; its next telemetry shows where it believes it stands).
+    /// </summary>
+    private async Task<string?> LocalizeRefusedAsync(Guid command, CancellationToken cancellationToken)
+    {
+        var until = DateTimeOffset.UtcNow.AddSeconds(LocalizeAnswerWaitSeconds);
+        while (true)
+        {
+            var state = await fleet.GetCommandStatusAsync(command, cancellationToken);
+            switch (state?.Status)
+            {
+                case "REJECTED" or "FAILED" or "CANCELED" or "TIMEOUT" or "ABORTED":
+                    return state.Value.Outcome is { Length: > 0 } outcome ? $"{state.Value.Status}: {outcome}" : state.Value.Status;
+                case "COMPLETED" when state.Value.Outcome is { Length: > 0 } done && done != "SUCCEEDED":
+                    return $"COMPLETED: {done}";
+                case "COMPLETED":
+                    return null;
+            }
+
+            if (state is null || DateTimeOffset.UtcNow >= until)
+            {
+                if (state is not null)
+                    logger.LogWarning("LOCALIZE {Command} of a carried robot not answered in {Seconds} s ({Status})",
+                        command, LocalizeAnswerWaitSeconds, state.Value.Status);
+                return null;
+            }
+
+            await Task.Delay(200, cancellationToken);
+        }
+    }
 
     private async Task<bool> HoldingStillAsync(WaroTrans.Fleet.Contracts.RobotSnapshot? robot, CancellationToken cancellationToken)
     {
@@ -377,6 +464,7 @@ public sealed partial class JobExecutionEngine
         }
 
         recovery.Version++;
+        RecordRecovery(job, recovery, RecoveryEventKinds.Unloaded, access, $"{ids.Count} container(s) to {holderType}");
         await SaveAndPublishAsync(cancellationToken, transaction);
         logger.LogInformation("Job {JobNo}: {Count} container(s) unloaded from the failed robot to {Holder}", job.JobNo, ids.Count, holderType);
         return recovery;
@@ -389,9 +477,12 @@ public sealed partial class JobExecutionEngine
     /// resolution says where it ends up (a shelf, scrapped …). With nothing left the case closes RESOLVED_MANUALLY and the
     /// Job ends (COMPLETED when something was delivered before, else FAILED). Others may still go to the second robot.
     /// </summary>
+    /// <param name="storageLocationId">RETURN_TO_STORAGE: the shelf the containers go back to; null: each one's own source shelf.</param>
+    /// <param name="locationCode">RETURN_TO_STORAGE: the shelf label staff scanned there (must be that shelf).</param>
     public async Task<JobRecoveryCase> ResolveRecoveryManuallyAsync(
         Guid jobId, RecoveryCaseAccess access, string disposition, IReadOnlyList<HandoverStopScan> scans, string? problemCode,
-        string? note, CancellationToken cancellationToken = default)
+        string? note, CancellationToken cancellationToken = default, Guid? storageLocationId = null, short? levelNo = null,
+        string? locationCode = null)
     {
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
@@ -399,6 +490,17 @@ public sealed partial class JobExecutionEngine
         var kind = (disposition ?? string.Empty).Trim().ToUpperInvariant();
         if (kind is not (RecoveryDispositions.ReturnToStorage or RecoveryDispositions.QuarantineCargo))
             throw new DomainValidationException("Choose RETURN_TO_STORAGE or QUARANTINE_CARGO.", "recovery_disposition_invalid");
+        // Taking cargo off the request is an Administrator's decision; staff carry it out (2026-12-03).
+        var allowed = recovery.Decision switch
+        {
+            RecoveryDecisions.Quarantine => RecoveryDispositions.QuarantineCargo,
+            RecoveryDecisions.ReturnToStorage or RecoveryDecisions.CancelRemaining => RecoveryDispositions.ReturnToStorage,
+            _ => null
+        };
+        if (allowed is null)
+            throw new ConflictException("An administrator has to decide to take this cargo off the request first.", "recovery_decision_required");
+        if (allowed != kind)
+            throw new ConflictException($"The administrator decided {recovery.Decision}: use {allowed}.", "recovery_decision_mismatch");
         if (recovery.Status == JobRecoveryStatuses.TargetAssigned)
             throw new ConflictException("Call the second robot back before taking the cargo off by hand.", "recovery_target_assigned");
 
@@ -411,8 +513,12 @@ public sealed partial class JobExecutionEngine
         if (ids.Count == 0 || !ids.IsSubsetOf(onBoard))
             throw new DomainValidationException("Scan only containers of this recovery that are still on the Job.", "recovery_containers_mismatch");
         await VerifyContainerScansAsync(ids, scans, cancellationToken);
+        // Back to storage means on a shelf now: the shelf each container goes to, confirmed by its scanned label.
+        var shelves = kind == RecoveryDispositions.ReturnToStorage
+            ? await ReturnShelvesAsync(job, ids, storageLocationId, levelNo, locationCode, cancellationToken)
+            : new Dictionary<Guid, (Guid Location, short Level)>();
         var code = kind == RecoveryDispositions.ReturnToStorage
-            ? ContainerProblemCodes.Other
+            ? ReturnedToStorageCode
             : ContainerProblemFor(problemCode, atInspection: false);
         var reason = (kind == RecoveryDispositions.ReturnToStorage
                 ? "Payload recovery: taken off by hand, to be returned to storage."
@@ -434,7 +540,9 @@ public sealed partial class JobExecutionEngine
                 db.CargoTransferRecords.Add(new CargoTransferRecord
                 {
                     Id = Guid.NewGuid(), RecoveryCaseId = recovery.Id, JobId = job.Id, ContainerId = containerId,
-                    FromCustodyType = from.Item1, FromCustodyId = from.Item2, ToCustodyType = CustodyTypes.WarehouseHold,
+                    FromCustodyType = from.Item1, FromCustodyId = from.Item2,
+                    ToCustodyType = kind == RecoveryDispositions.ReturnToStorage ? CustodyTypes.Stored : CustodyTypes.WarehouseHold,
+                    ToCustodyId = shelves.TryGetValue(containerId, out var shelf) ? shelf.Location : null,
                     ConfirmedBy = access.Actor, ConfirmedAt = now, IdempotencyKey = key, Note = kind
                 });
             }
@@ -442,9 +550,11 @@ public sealed partial class JobExecutionEngine
 
         var left = job.JobContainers.Where(c => c.Status == JobContainerStatus.ONBOARD).Select(c => c.ContainerId).ToList();
         recovery.ContainerIds = left;
+        RecordRecovery(job, recovery, RecoveryEventKinds.ResolvedManually, access, $"{ids.Count} container(s): {kind}");
         if (left.Count == 0)
         {
-            recovery.Status = JobRecoveryStatuses.ResolvedManually;
+            RecordRecovery(job, recovery, RecoveryEventKinds.Closed, access, kind);
+            recovery.Status = ClosedByHandStatus(recovery);
             recovery.ConfirmedBy = access.Actor;
             recovery.ConfirmedAt = now;
             recovery.Note = kind;
@@ -474,8 +584,103 @@ public sealed partial class JobExecutionEngine
 
         var heldAt = recovery.SourceEndpointId ?? recovery.RecoveryEndpointId;
         foreach (var failure in failures)
+        {
+            var containerId = failure.Container.ContainerId;
+            if (shelves.TryGetValue(containerId, out var shelf) && warehouse is not null)
+            {
+                try
+                {
+                    // On its shelf now: STORED there and counted in stock (no issue: nothing is wrong with it).
+                    await warehouse.ReturnContainerToStorageAsync(containerId, shelf.Location, shelf.Level,
+                        $"Payload recovery of {job.JobNo}: returned to storage by hand", access.Actor, CancellationToken.None);
+                    continue;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Recorded on the Job but not in stock: an issue asks someone to put it right.
+                    logger.LogError(ex, "Job {JobNo}: container {ContainerId} returned by hand but not stored", job.JobNo, containerId);
+                }
+            }
+
             await ReportRecoveryContainerAsync(job, failure, kind, heldAt, access.Actor, cancellationToken);
+        }
+
         return recovery;
+    }
+
+    /// <summary>A container taken back to storage by hand in a payload recovery (it left the Job, nothing is wrong with it).</summary>
+    public const string ReturnedToStorageCode = "RETURNED_TO_STORAGE";
+
+    /// <summary>
+    /// The shelf the containers went back on. The scanned shelf label is the truth: whatever active shelf of the Job's
+    /// warehouse carries it (its own source shelf, another free one, or any shelf for cargo that came from a gate). When a
+    /// shelf is named as well, the label must be that shelf. Level: the one given, else the source level on that same
+    /// shelf, else 1.
+    /// </summary>
+    private async Task<Dictionary<Guid, (Guid Location, short Level)>> ReturnShelvesAsync(
+        Job job, IReadOnlyCollection<Guid> ids, Guid? storageLocationId, short? levelNo, string? locationCode,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(locationCode))
+            throw new DomainValidationException("Scan the label of the shelf you put the cargo back on.", "recovery_location_scan_required");
+        if (levelNo is < 1)
+            throw new DomainValidationException("Shelf level starts at 1.", "container_level_invalid");
+        if (warehouse is null)
+            throw new AppException("Shelves cannot be checked now.", 503, "warehouse_unavailable");
+        if (storageLocationId is null)
+        {
+            var map = await navigation.GetMapVersionAsync(job.MapVersionId, cancellationToken);
+            var scannedShelf = map is null ? null : await warehouse.FindStorageLocationByCodeAsync(map.WarehouseId, locationCode, cancellationToken);
+            if (scannedShelf is null)
+                throw new DomainValidationException($"No shelf of this warehouse has the label '{locationCode.Trim()}'.", "recovery_location_unknown");
+            return ids.ToDictionary(id => id, id => (scannedShelf.Id, levelNo
+                ?? (ContextGuid(job, id, "source.storageLocationId") == scannedShelf.Id ? (short?)ContextInt(job, id, "source.levelNo") : null)
+                ?? (short)1));
+        }
+
+        var shelves = new Dictionary<Guid, (Guid, short)>();
+        foreach (var id in ids)
+        {
+            var location = storageLocationId ?? ContextGuid(job, id, "source.storageLocationId")
+                ?? throw new DomainValidationException("This container has no shelf of its own: choose the shelf.", "recovery_location_required");
+            var level = levelNo ?? (short)(ContextInt(job, id, "source.levelNo") ?? 1);
+            shelves[id] = (location, level);
+        }
+
+        if (warehouse is null)
+            throw new AppException("Shelves cannot be checked now.", 503, "warehouse_unavailable");
+        var locations = await warehouse.GetStorageLocationsAsync(shelves.Values.Select(s => s.Item1).Distinct().ToList(), cancellationToken);
+        foreach (var (id, (location, _)) in shelves)
+        {
+            var shelf = locations.FirstOrDefault(l => l.Id == location);
+            if (shelf is null || !shelf.IsActive)
+                throw new DomainValidationException("That shelf does not exist or is not in use.", "storage_location_not_found");
+            if (!string.Equals(shelf.Code, locationCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new DomainValidationException(
+                    $"The scanned label is not shelf {shelf.Code}, where this cargo goes back. Put it there and scan that label.",
+                    "recovery_location_mismatch");
+        }
+
+        return shelves;
+    }
+
+    /// <summary>A value of the task that serves this container on its own (source / destination of its request line).</summary>
+    private static Guid? ContextGuid(Job job, Guid containerId, string key) =>
+        ContextOf(job, containerId, key) is { ValueKind: JsonValueKind.String } value && Guid.TryParse(value.GetString(), out var id) ? id : null;
+
+    private static int? ContextInt(Job job, Guid containerId, string key) =>
+        ContextOf(job, containerId, key) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var n) ? n : null;
+
+    private static JsonElement? ContextOf(Job job, Guid containerId, string key)
+    {
+        foreach (var task in job.JobTasks)
+        {
+            if (task.ContextValues.TryGetValue("containerId", out var own) && own.ValueKind == JsonValueKind.String
+                && own.GetString() == containerId.ToString() && task.ContextValues.TryGetValue(key, out var value))
+                return value;
+        }
+
+        return null;
     }
 
     /// <summary>The Job ended because its cargo was taken off by hand in a payload recovery.</summary>
@@ -673,6 +878,7 @@ public sealed partial class JobExecutionEngine
                 case JobStepStatus.COMPLETED when recovery.Phase == RecoveryPhases.TargetEnRoute:
                     recovery.Phase = RecoveryPhases.AwaitingTransfer;
                     recovery.Version++;
+                    RecordRecovery(job, recovery, RecoveryEventKinds.RescuerArrived, detail: "at the transfer point: load it (scan)");
                     changed = true;
                     break;
                 case JobStepStatus.FAILED or JobStepStatus.CANCELLED
@@ -689,12 +895,14 @@ public sealed partial class JobExecutionEngine
                     recovery.Phase = recovery.SourceSecuredAt is not null ? RecoveryPhases.SourceSecured : RecoveryPhases.Assessed;
                     if (recovery.RescueMode == RescueModes.Robot)
                     {
-                        ClearRescueRequest(recovery);
+                        // Named by an Administrator: they are told; the system chooses the next robot meanwhile.
+                        RequestRescue(recovery, RescueModes.System, null, null, null);
                         if (failedRobot is { } named && await fleet.GetRobotAsync(named, cancellationToken) is { } namedRobot)
                             _pendingEvents.Add(new DispatchReservationDropped(job.Id, job.JobNo, named, namedRobot.Code,
                                 $"recovery_move_{step.Status.ToString().ToLowerInvariant()}", Recovery: true));
                     }
 
+                    RecordRecovery(job, recovery, RecoveryEventKinds.RescuerFailed, detail: $"the rescue robot did not get there ({step.Status})");
                     recovery.Version++;
                     changed = true;
                     logger.LogWarning("Job {JobNo}: recovery MOVE {Step} {Status}; the robot is chosen again", job.JobNo, step.Id, step.Status);
@@ -702,6 +910,10 @@ public sealed partial class JobExecutionEngine
                 case JobStepStatus.FAILED or JobStepStatus.CANCELLED
                     when recovery.Phase is RecoveryPhases.TargetEnRoute:
                     recovery.Phase = RecoveryPhases.InterventionRequired;
+                    recovery.ExceptionKind ??= RecoveryExceptions.Escalated;
+                    recovery.EscalatedAt ??= DateTimeOffset.UtcNow;
+                    recovery.EscalationReason ??= "The rescue robot did not reach the transfer point.";
+                    RecordRecovery(job, recovery, RecoveryEventKinds.Escalated, detail: recovery.EscalationReason);
                     recovery.Version++;
                     changed = true;
                     logger.LogWarning("Job {JobNo}: recovery MOVE {Step} {Status}; a person has to decide", job.JobNo, step.Id, step.Status);

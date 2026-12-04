@@ -33,16 +33,16 @@ public static class TransportRequestActionPolicy
         _ => "unknown_action"
     };
 
-    public static string PermissionOf(string action) => action switch
+    /// <summary>The floor queues and cancels its requests; rejecting one is an Administrator's decision.</summary>
+    public static string[] RolesOf(string action) => action switch
     {
-        Cancel => Permissions.TransportCancel,
-        Reject => Permissions.TransportReject,
-        _ => Permissions.TransportCreate
+        Reject => [AppRoles.Admin],
+        _ => AppRoles.AdminOrStaff
     };
 
     public static IReadOnlyList<ActionAvailability> Evaluate(
         TransportRequest request,
         IReadOnlyList<RequestJobState> jobs,
-        Func<string, bool> can) =>
-        All.Select(action => ActionAvailability.Of(action, StateReason(action, request, jobs), can(PermissionOf(action)))).ToList();
+        Func<string[], bool> isIn) =>
+        All.Select(action => ActionAvailability.Of(action, StateReason(action, request, jobs), isIn(RolesOf(action)))).ToList();
 }

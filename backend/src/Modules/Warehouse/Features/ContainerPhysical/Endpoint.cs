@@ -25,7 +25,7 @@ public static class ContainerPhysicalEndpoint
                     ?? throw new NotFoundException($"Container '{id}' was not found.", "container_not_found");
                 return Results.Ok(values);
             })
-            .RequirePermission(Permissions.WarehouseRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetContainerPhysical")
             .WithSummary("Weight and size of a Container; empty when not measured");
 
@@ -46,7 +46,7 @@ public static class ContainerPhysicalEndpoint
                 await db.SaveChangesAsync(cancellationToken);
                 return Results.Ok(request);
             })
-            .RequirePermission(Permissions.ContainerCreate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("container.physical_set", "CONTAINER", "id")
             .WithName("SetContainerPhysical")
             .WithSummary("Set the measured weight and size of a Container");

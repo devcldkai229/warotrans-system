@@ -547,7 +547,7 @@ public sealed partial class IssueService(
     {
         var allowed = IssueLifecycle.NextOf(issue.Status);
         var user = httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal();
-        if (!RolePermissionMatrix.UserHas(user, Permissions.IssueManage))
+        if (!user.IsIn(AppRoles.AdminOrTechnician))
             allowed = CanResolveOwnHandover(issue) ? allowed.Where(status => status == IssueStatus.RESOLVED).ToList() : [];
         else if (HandoverProblemCodes.Blocking.Contains(issue.ProblemCode) && issue.Status != IssueStatus.RESOLVED)
             allowed = allowed.Where(status => status != IssueStatus.CLOSED).ToList();
@@ -601,7 +601,7 @@ public sealed partial class IssueService(
         var scope = await robotAccessScope.GetCurrentAsync(cancellationToken);
         var me = currentUser.AccountId ?? Guid.Empty;
 
-        if (RolePermissionMatrix.UserHas(user, Permissions.IssueManage) && scope.AllRobots)
+        if (user.IsIn(AppRoles.AdminOrTechnician) && scope.AllRobots)
         {
             return f.Empty;
         }
@@ -613,7 +613,7 @@ public sealed partial class IssueService(
             var ordinary = mine & f.Eq(i => i.Hazard, null);
             return warehouse is { } id ? ordinary | f.Eq(i => i.Hazard!.WarehouseId, id) : ordinary;
         }
-        if (!RolePermissionMatrix.UserHas(user, Permissions.IssueManage))
+        if (!user.IsIn(AppRoles.AdminOrTechnician))
         {
             return mine;
         }

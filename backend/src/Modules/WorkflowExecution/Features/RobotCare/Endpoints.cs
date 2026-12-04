@@ -41,7 +41,7 @@ public static class RobotCareEndpoints
         group.MapPost("/robots/{id:guid}/emergency-stop", async (
                 Guid id, EmergencyStopRequest? request, EmergencyStopService stops, ICurrentUser currentUser, CancellationToken cancellationToken) =>
                 Results.Ok(await stops.StopAsync(id, request?.Reason, currentUser.AccountId ?? Guid.Empty, cancellationToken)))
-            .RequirePermission(Permissions.RobotStop)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .Audited("robot.emergency_stop", "ROBOT", "id")
             .WithName("EmergencyStopRobot")
@@ -55,7 +55,7 @@ public static class RobotCareEndpoints
                 var job = await care.ReturnToParkAsync(id, request?.EndpointId, currentUser.AccountId, cancellationToken);
                 return Results.Ok(await queries.GetDetailAsync(job.Id, cancellationToken));
             })
-            .RequirePermission(Permissions.RobotCommand)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.return_to_park", "ROBOT", "id")
             .WithName("ReturnRobotToPark")
@@ -68,7 +68,7 @@ public static class RobotCareEndpoints
                 var job = await care.GoToChargerAsync(id, request?.EndpointId, currentUser.AccountId, cancellationToken);
                 return Results.Ok(await queries.GetDetailAsync(job.Id, cancellationToken));
             })
-            .RequirePermission(Permissions.RobotCommand)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.go_to_charger", "ROBOT", "id")
             .WithName("SendRobotToCharger")
@@ -81,7 +81,7 @@ public static class RobotCareEndpoints
                 var waiting = charging.Status == "CHARGING" ? null : await care.WaitingForPlugAsync(id, cancellationToken);
                 return Results.Ok(new RobotChargingView(charging, waiting?.JobNo));
             })
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotCharging")
             .WithTags("Robots");
@@ -89,7 +89,7 @@ public static class RobotCareEndpoints
         group.MapPost("/robots/{id:guid}/charging/plugged-in", async (
                 Guid id, RobotCareService care, ICurrentUser currentUser, CancellationToken cancellationToken) =>
                 Results.Ok(await care.PluggedInAsync(id, currentUser.AccountId, cancellationToken)))
-            .RequirePermission(Permissions.RobotCommand)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .WithName("ConfirmChargerPluggedIn")
             .WithSummary("A person plugged the charger in: the robot is CHARGING (its charging Job, if any, completes)")
@@ -98,7 +98,7 @@ public static class RobotCareEndpoints
         group.MapPost("/robots/{id:guid}/charging/unplugged", async (
                 Guid id, ChargerUnpluggedRequest? request, IFleetModule fleet, CancellationToken cancellationToken) =>
                 Results.Ok(await fleet.EndChargingAsync(id, request?.Force ?? false, cancellationToken)))
-            .RequirePermission(Permissions.RobotCommand)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .WithName("ConfirmChargerUnplugged")
             .WithSummary("A person unplugged the charger: the robot is AVAILABLE again")
@@ -110,7 +110,7 @@ public static class RobotCareEndpoints
                 var (runId, jobs) = await care.StartMaintenanceRunAsync(request.RobotIds ?? [], request.EndpointId, cancellationToken);
                 return Results.Ok(new { runId, jobIds = jobs });
             })
-            .RequirePermission(Permissions.RobotMaintenance)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .Audited("maintenance_run.started", "MAINTENANCE_RUN", null)
             .WithName("StartMaintenanceRun")
             .WithSummary("One Job per robot, run one robot at a time")

@@ -8,8 +8,8 @@ import { t } from '@/shared/i18n'
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
-import { RequirePermission as Guard } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { RequireRoles as Guard } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { PeriodReportPage } from '@/features/dashboard/PeriodReportPage'
 import { JobDetailPage } from '@/features/jobs/JobDetailPage'
@@ -27,6 +27,7 @@ import { RobotManualPage } from '@/features/robots/manual/RobotManualPage'
 import { RobotTechnicalPage } from '@/features/robots/technical/RobotTechnicalPage'
 import { TicketsPage } from '@/features/tickets/TicketsPage'
 import { RecoveryInboxPage } from '@/features/jobs/RecoveryInboxPage'
+import { RecoveryAdminPage } from '@/features/recovery-admin/RecoveryAdminPage'
 import { JournalListPage } from '@/features/journals/JournalListPage'
 import { IncidentCasePage } from '@/features/ai-investigation/pages/IncidentCasePage'
 import { IncidentInboxPage } from '@/features/ai-investigation/pages/IncidentInboxPage'
@@ -53,6 +54,8 @@ function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/change-password" element={<ChangePasswordPage />} />
+        {/* Fault Injection Lab: its own page, no sign-in (the Host serves /api/lab only with Lab:Enabled). */}
+        {LAB_ENABLED && <Route path="/lab" element={<LabPage />} />}
 
         <Route element={<RequireAuth />}>
           {/* Technician portal: robot screens only, same look as the admin console. TECHNICIAN only: one portal per role. */}
@@ -60,74 +63,78 @@ function App() {
             <Route element={<PortalScope portal="tech" />}>
               <Route element={<AppShell nav={TECH_NAV} home="/tech/fleet" portalLabel={t('Technician')} />}>
                 <Route index element={<Navigate to="/tech/fleet" replace />} />
-                <Route path="fleet" element={<Guard permission={PERMISSIONS.robotRead}><FleetPage /></Guard>} />
-                <Route path="fleet/:robotCode" element={<Guard permission={PERMISSIONS.robotRead}><FleetPage /></Guard>} />
-                <Route path="fleet/:robotCode/technical" element={<Guard permission={PERMISSIONS.robotRead}><RobotTechnicalPage /></Guard>} />
-                <Route path="jobs/:jobId" element={<Guard permission={PERMISSIONS.jobRead}><JobDetailPage /></Guard>} />
-                <Route path="recovery" element={<Guard permission={PERMISSIONS.jobRead}><RecoveryInboxPage /></Guard>} />
-                <Route path="tickets" element={<Guard permission={PERMISSIONS.robotRead}><TicketsPage /></Guard>} />
-                <Route path="tickets/:ticketId" element={<Guard permission={PERMISSIONS.robotRead}><TicketsPage /></Guard>} />
-                <Route path="issues" element={<Guard permission={PERMISSIONS.issueRead}><IssuesPage /></Guard>} />
-                <Route path="issues/:issueId" element={<Guard permission={PERMISSIONS.issueRead}><IssuesPage /></Guard>} />
-                <Route path="robot-history" element={<Guard permission={PERMISSIONS.robotRead}><RobotHistoryPage /></Guard>} />
-                <Route path="journals" element={<Guard permission={PERMISSIONS.evidenceRead}><JournalListPage /></Guard>} />
-                <Route path="journals/by-request/:transportRequestId" element={<Guard permission={PERMISSIONS.evidenceRead}><JournalByRequestRedirect /></Guard>} />
-                <Route path="journals/:journalId" element={<Guard permission={PERMISSIONS.evidenceRead}><JournalReplayPage /></Guard>} />
-                {AI_ENABLED && <Route path="incidents" element={<Guard permission={PERMISSIONS.evidenceRead}><IncidentInboxPage /></Guard>} />}
-                {LAB_ENABLED && <Route path="lab" element={<Guard permission={PERMISSIONS.labOperate}><LabPage /></Guard>} />}
-                {AI_ENABLED && <Route path="incidents/:caseId" element={<Guard permission={PERMISSIONS.evidenceRead}><IncidentCasePage /></Guard>} />}
-                <Route path="audit" element={<Guard permission={PERMISSIONS.auditRead}><AuditLogPage /></Guard>} />
-                <Route path="notifications" element={<Guard permission={PERMISSIONS.notificationRead}><NotificationsPage /></Guard>} />
+                <Route path="fleet" element={<Guard roles={ROLES.everyone}><FleetPage /></Guard>} />
+                <Route path="fleet/:robotCode" element={<Guard roles={ROLES.everyone}><FleetPage /></Guard>} />
+                <Route path="fleet/:robotCode/technical" element={<Guard roles={ROLES.everyone}><RobotTechnicalPage /></Guard>} />
+                <Route path="jobs/:jobId" element={<Guard roles={ROLES.everyone}><JobDetailPage /></Guard>} />
+                <Route path="recovery" element={<Guard roles={ROLES.everyone}><RecoveryInboxPage /></Guard>} />
+                <Route path="tickets" element={<Guard roles={ROLES.everyone}><TicketsPage /></Guard>} />
+                <Route path="tickets/:ticketId" element={<Guard roles={ROLES.everyone}><TicketsPage /></Guard>} />
+                <Route path="issues" element={<Guard roles={ROLES.everyone}><IssuesPage /></Guard>} />
+                <Route path="issues/:issueId" element={<Guard roles={ROLES.everyone}><IssuesPage /></Guard>} />
+                <Route path="robot-history" element={<Guard roles={ROLES.everyone}><RobotHistoryPage /></Guard>} />
+                <Route path="journals" element={<Guard roles={ROLES.adminOrTechnician}><JournalListPage /></Guard>} />
+                <Route path="journals/by-request/:transportRequestId" element={<Guard roles={ROLES.adminOrTechnician}><JournalByRequestRedirect /></Guard>} />
+                <Route path="journals/:journalId" element={<Guard roles={ROLES.adminOrTechnician}><JournalReplayPage /></Guard>} />
+                {AI_ENABLED && <Route path="incidents" element={<Guard roles={ROLES.adminOrTechnician}><IncidentInboxPage /></Guard>} />}
+                {LAB_ENABLED && <Route path="lab" element={<Navigate to="/lab" replace />} />}
+                {AI_ENABLED && <Route path="incidents/:caseId" element={<Guard roles={ROLES.adminOrTechnician}><IncidentCasePage /></Guard>} />}
+                <Route path="audit" element={<Guard roles={ROLES.adminOrTechnician}><AuditLogPage /></Guard>} />
+                <Route path="notifications" element={<Guard roles={ROLES.everyone}><NotificationsPage /></Guard>} />
                 <Route path="*" element={<Navigate to="/tech/fleet" replace />} />
               </Route>
               {/* Full-screen manual control of one robot (map + joystick console). */}
-              <Route path="fleet/:robotCode/manual" element={<Guard permission={PERMISSIONS.robotManualDrive}><RobotManualPage /></Guard>} />
+              <Route path="fleet/:robotCode/manual" element={<Guard roles={ROLES.adminOrTechnician}><RobotManualPage /></Guard>} />
             </Route>
           </Route>
 
           <Route element={<RequirePortal portal="admin" />}>
             <Route element={<AppShell />}>
-              <Route path="/monitor/fleet" element={<Guard permission={PERMISSIONS.robotRead}><FleetPage /></Guard>} />
-              <Route path="/monitor/fleet/:robotCode" element={<Guard permission={PERMISSIONS.robotRead}><FleetPage /></Guard>} />
-              <Route path="/monitor/fleet/:robotCode/technical" element={<Guard permission={PERMISSIONS.robotRead}><RobotTechnicalPage /></Guard>} />
-              <Route path="/monitor/requests" element={<Guard permission={PERMISSIONS.transportRead}><TransportRequestsPage /></Guard>} />
-              <Route path="/monitor/jobs" element={<Guard permission={PERMISSIONS.jobRead}><JobsPage /></Guard>} />
-              <Route path="/monitor/jobs/:jobId" element={<Guard permission={PERMISSIONS.jobRead}><JobDetailPage /></Guard>} />
-              <Route path="/monitor/journals" element={<Guard permission={PERMISSIONS.evidenceRead}><JournalListPage /></Guard>} />
-              <Route path="/monitor/journals/by-request/:transportRequestId" element={<Guard permission={PERMISSIONS.evidenceRead}><JournalByRequestRedirect /></Guard>} />
-              <Route path="/monitor/journals/:journalId" element={<Guard permission={PERMISSIONS.evidenceRead}><JournalReplayPage /></Guard>} />
+              <Route path="/monitor/fleet" element={<Guard roles={ROLES.everyone}><FleetPage /></Guard>} />
+              <Route path="/monitor/fleet/:robotCode" element={<Guard roles={ROLES.everyone}><FleetPage /></Guard>} />
+              <Route path="/monitor/fleet/:robotCode/technical" element={<Guard roles={ROLES.everyone}><RobotTechnicalPage /></Guard>} />
+              <Route path="/monitor/requests" element={<Guard roles={ROLES.everyone}><TransportRequestsPage /></Guard>} />
+              <Route path="/monitor/jobs" element={<Guard roles={ROLES.everyone}><JobsPage /></Guard>} />
+              <Route path="/monitor/jobs/:jobId" element={<Guard roles={ROLES.everyone}><JobDetailPage /></Guard>} />
+              <Route path="/monitor/journals" element={<Guard roles={ROLES.adminOrTechnician}><JournalListPage /></Guard>} />
+              <Route path="/monitor/journals/by-request/:transportRequestId" element={<Guard roles={ROLES.adminOrTechnician}><JournalByRequestRedirect /></Guard>} />
+              <Route path="/monitor/journals/:journalId" element={<Guard roles={ROLES.adminOrTechnician}><JournalReplayPage /></Guard>} />
               <Route path="/monitor/live" element={<Navigate to="/monitor/requests" replace />} />
-              <Route path="/dashboard" element={<Guard permission={PERMISSIONS.statisticsRead}><DashboardPage /></Guard>} />
-              <Route path="/configure/facility" element={<Guard permission={PERMISSIONS.mapRead}><FacilityPage /></Guard>} />
+              <Route path="/dashboard" element={<Guard roles={ROLES.admin}><DashboardPage /></Guard>} />
+              <Route path="/configure/facility" element={<Guard roles={ROLES.everyone}><FacilityPage /></Guard>} />
               {/* Build a map: drive a robot while it maps; the result is a draft map version. */}
-              <Route path="/configure/facility/mapping/:sessionId" element={<Guard permission={PERMISSIONS.mapRead}><MappingPage /></Guard>} />
-              <Route path="/configure/workflows" element={<Guard permission={PERMISSIONS.workflowRead}><WorkflowsListPage /></Guard>} />
-              <Route path="/configure/workflows/new" element={<Guard permission={PERMISSIONS.workflowWrite}><WorkflowEditorPage /></Guard>} />
-              <Route path="/configure/workflows/:id" element={<Guard permission={PERMISSIONS.workflowRead}><WorkflowEditorPage /></Guard>} />
-              <Route path="/management" element={<Guard permission={[PERMISSIONS.userManage, PERMISSIONS.warehouseRead]}><ManagementPage /></Guard>} />
-              <Route path="/operations/issues" element={<Guard permission={PERMISSIONS.issueRead}><IssuesPage /></Guard>} />
-              <Route path="/operations/tickets" element={<Guard permission={PERMISSIONS.robotRead}><TicketsPage /></Guard>} />
-              <Route path="/operations/recovery" element={<Guard permission={PERMISSIONS.jobRead}><RecoveryInboxPage /></Guard>} />
-              <Route path="/operations/tickets/:ticketId" element={<Guard permission={PERMISSIONS.robotRead}><TicketsPage /></Guard>} />
-              <Route path="/operations/issues/:issueId" element={<Guard permission={PERMISSIONS.issueRead}><IssuesPage /></Guard>} />
-              <Route path="/operations/robot-history" element={<Guard permission={PERMISSIONS.robotRead}><RobotHistoryPage /></Guard>} />
-              <Route path="/operations/audit" element={<Guard permission={PERMISSIONS.auditRead}><AuditLogPage /></Guard>} />
-              <Route path="/operations/notifications" element={<Guard permission={PERMISSIONS.notificationRead}><NotificationsPage /></Guard>} />
+              <Route path="/configure/facility/mapping/:sessionId" element={<Guard roles={ROLES.everyone}><MappingPage /></Guard>} />
+              <Route path="/configure/workflows" element={<Guard roles={ROLES.everyone}><WorkflowsListPage /></Guard>} />
+              <Route path="/configure/workflows/new" element={<Guard roles={ROLES.admin}><WorkflowEditorPage /></Guard>} />
+              <Route path="/configure/workflows/:id" element={<Guard roles={ROLES.everyone}><WorkflowEditorPage /></Guard>} />
+              <Route path="/management" element={<Guard roles={[ROLES.admin, ROLES.everyone]}><ManagementPage /></Guard>} />
+              <Route path="/operations/issues" element={<Guard roles={ROLES.everyone}><IssuesPage /></Guard>} />
+              <Route path="/operations/tickets" element={<Guard roles={ROLES.everyone}><TicketsPage /></Guard>} />
+              {/* Administrators: monitor, assign, schedule, decide, investigate, trace (payload recovery, 2026-12-03). */}
+              <Route path="/operations/recovery" element={<Guard roles={ROLES.admin}><RecoveryAdminPage /></Guard>} />
+              <Route path="/operations/recovery/:tab" element={<Guard roles={ROLES.admin}><RecoveryAdminPage /></Guard>} />
+              {AI_ENABLED && <Route path="/operations/incidents" element={<Guard roles={ROLES.admin}><IncidentInboxPage /></Guard>} />}
+              {AI_ENABLED && <Route path="/operations/incidents/:caseId" element={<Guard roles={ROLES.admin}><IncidentCasePage /></Guard>} />}
+              <Route path="/operations/tickets/:ticketId" element={<Guard roles={ROLES.everyone}><TicketsPage /></Guard>} />
+              <Route path="/operations/issues/:issueId" element={<Guard roles={ROLES.everyone}><IssuesPage /></Guard>} />
+              <Route path="/operations/robot-history" element={<Guard roles={ROLES.everyone}><RobotHistoryPage /></Guard>} />
+              <Route path="/operations/audit" element={<Guard roles={ROLES.adminOrTechnician}><AuditLogPage /></Guard>} />
+              <Route path="/operations/notifications" element={<Guard roles={ROLES.everyone}><NotificationsPage /></Guard>} />
             </Route>
 
             {/* The period report to print or save as PDF (FE-20): a plain page, no app shell. */}
-            <Route path="/dashboard/report" element={<Guard permission={PERMISSIONS.statisticsRead}><PeriodReportPage /></Guard>} />
+            <Route path="/dashboard/report" element={<Guard roles={ROLES.admin}><PeriodReportPage /></Guard>} />
             {/* Full-screen editor: has its own header instead of the app shell. */}
-            <Route path="/configure/facility/maps/:mapId/edit" element={<Guard permission={PERMISSIONS.mapRead}><MapEditorPage /></Guard>} />
+            <Route path="/configure/facility/maps/:mapId/edit" element={<Guard roles={ROLES.everyone}><MapEditorPage /></Guard>} />
             {/* Full-screen manual control of one robot (map + joystick console). */}
-            <Route path="/monitor/fleet/:robotCode/manual" element={<Guard permission={PERMISSIONS.robotManualDrive}><RobotManualPage /></Guard>} />
+            <Route path="/monitor/fleet/:robotCode/manual" element={<Guard roles={ROLES.adminOrTechnician}><RobotManualPage /></Guard>} />
           </Route>
         </Route>
 
         <Route path="/notifications" element={<Navigate to="/operations/notifications" replace />} />
         <Route path="/admin" element={<Navigate to="/management?tab=accounts" replace />} />
         <Route path="/admin/accounts" element={<Navigate to="/management?tab=accounts" replace />} />
-        <Route path="/admin/roles" element={<Navigate to="/management?tab=roles" replace />} />
+        <Route path="/admin/roles" element={<Navigate to="/management?tab=accounts" replace />} />
         <Route path="/data" element={<Navigate to="/management?tab=warehouses" replace />} />
         <Route path="/data/warehouses" element={<Navigate to="/management?tab=warehouses" replace />} />
         <Route path="/data/products" element={<Navigate to="/management?tab=products" replace />} />

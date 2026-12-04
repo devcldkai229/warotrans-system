@@ -82,3 +82,27 @@ public sealed record JobRobotAssignmentChanged(
     public Guid EventId { get; } = Guid.NewGuid();
     public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
 }
+
+/// <summary>
+/// A payload recovery moved on, or needs someone: who is next (technician, operator, pending operator, the
+/// Administrators) follows from <paramref name="Kind"/> (RecoveryEventKinds). Consumed by notifications and live pages.
+/// </summary>
+public sealed record RecoveryCaseChanged(
+    Guid JobId,
+    string JobNo,
+    Guid CaseId,
+    string Kind,
+    string? Phase,
+    Guid? FailedRobotId,
+    Guid? RescueRobotId,
+    Guid? TechnicianId,
+    Guid? OperatorId,
+    Guid? PendingOperatorId,
+    Guid? MapVersionId,
+    string? Detail,
+    /// <summary>Where the cargo goes onto the rescue robot (the queue / parking point the system chose); null: not chosen yet.</summary>
+    Guid? TransferEndpointId = null) : IIntegrationEvent
+{
+    public Guid EventId { get; } = Guid.NewGuid();
+    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
+}

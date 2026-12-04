@@ -24,7 +24,7 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../../features/auth/authContext';
 import type { EndpointDto } from '../api/navigationApi';
 import { getUserErrorMessage } from '../api/client';
-import { PERMISSIONS, sessionCan } from '../auth/permissions';
+import { ROLES, sessionIs } from '../auth/roles';
 import { t } from '../i18n';
 import { usePlaceDirectory } from '../places/usePlaceDirectory';
 import { ThemeColors } from '../theme/colors';
@@ -135,12 +135,12 @@ export function EndpointFloatingSheet({
       areas: places.areasOf(endpoint.id),
       jobContext,
       permissions: {
-        canReadWarehouse: sessionCan(session, PERMISSIONS.warehouseRead),
-        canCreateTransport: sessionCan(session, PERMISSIONS.transportCreate),
+        canReadWarehouse: sessionIs(session, ROLES.everyone),
+        canCreateTransport: sessionIs(session, ROLES.adminOrStaff),
         canReadVouchers:
           ['STAFF', 'ADMIN'].includes(session?.role ?? '')
-          && sessionCan(session, PERMISSIONS.warehouseRead),
-        canLocalize: Boolean(onLocalizeRobot) && sessionCan(session, PERMISSIONS.robotLocalize),
+          && sessionIs(session, ROLES.everyone),
+        canLocalize: Boolean(onLocalizeRobot) && sessionIs(session, ROLES.everyone),
         isTechnicalRole,
       },
     });

@@ -17,7 +17,7 @@ public static class PublishMapVersionEndpoint
             Guid id,
             MapPublishCheck check,
             CancellationToken cancellationToken) => Results.Ok(await check.CheckAsync(id, cancellationToken)))
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("CheckMapVersionPublish")
         .WithDescription("What publishing this map version would break or change: workflows naming places it lacks (BLOCK), Jobs running on the current map (BLOCK, not overridable), requests and Jobs that will move to it, robots on the old map.");
 
@@ -30,7 +30,7 @@ public static class PublishMapVersionEndpoint
             var response = await handler.HandleAsync(id, cancellationToken, request?.Force ?? false, request?.Reason);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.published", "MAP", "id")
         .WithName("PublishMapVersion")
         .WithSummary("Publish a draft map version")

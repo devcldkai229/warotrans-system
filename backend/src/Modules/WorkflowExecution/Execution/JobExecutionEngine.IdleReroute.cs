@@ -24,6 +24,86 @@ public sealed partial class JobExecutionEngine
     /// </summary>
     public static readonly ConcurrentDictionary<Guid, (Guid Place, DateTimeOffset Until)> IdleRerouted = new();
 
+    /// <summary>
+    /// When the idle robot was last sent to its place (robot → (place, at)). Sent again only after
+    /// <see cref="IdleRerouteResendSeconds"/>: every breaker round (0.5 s) cancelled and re-sent the same drive, so the
+    /// robot never moved and the robot with work waited 75 s (lab V030 2026-12-01 H3).
+    /// </summary>
+    private static readonly ConcurrentDictionary<Guid, (Guid Place, DateTimeOffset At)> IdleRerouteSent = new();
+
+    private const double IdleRerouteResendSeconds = 20;
+
+    /// <summary>An idle robot sent to give way that has not moved this long since is not going there (its way is refused).</summary>
+    public const double IdleRerouteGiveUpSeconds = 8;
+
+    /// <summary>How long a give-way place the idle robot could not drive to is left out for it.</summary>
+    private const double IdleRerouteFailedForSeconds = 60;
+
+    /// <summary>
+    /// A give-way place keeps this far (centre to the working robot's path) from the way the working robot is about to
+    /// drive: both bodies (~0.21 m each) and a margin.
+    /// </summary>
+    public const double IdleRerouteClearOfPathMeters = 0.45;
+
+    /// <summary>Give-way places an idle robot could not drive to ((robot, place) → until).</summary>
+    private static readonly ConcurrentDictionary<(Guid Robot, Guid Place), DateTimeOffset> IdleRerouteFailed = new();
+
+    private static bool PlaceFailed(Guid robotId, Guid placeId, DateTimeOffset now) =>
+        IdleRerouteFailed.TryGetValue((robotId, placeId), out var until) && until > now;
+
+    /// <summary>The part of a path from the point nearest (x, y) on.</summary>
+    public static IReadOnlyList<(double X, double Y)> PathAhead(IReadOnlyList<(double X, double Y)> path, double x, double y)
+    {
+        if (path.Count == 0)
+        {
+            return [];
+        }
+
+        var nearest = 0;
+        var best = double.MaxValue;
+        for (var i = 0; i < path.Count; i++)
+        {
+            var d = (path[i].X - x) * (path[i].X - x) + (path[i].Y - y) * (path[i].Y - y);
+            if (d < best)
+            {
+                best = d;
+                nearest = i;
+            }
+        }
+
+        return path.Skip(nearest).ToList();
+    }
+
+    /// <summary>(x, y) keeps <see cref="IdleRerouteClearOfPathMeters"/> from every segment of the path ahead (none: clear).</summary>
+    public static bool IdleRerouteClearOfPath(IReadOnlyList<(double X, double Y)> ahead, double x, double y)
+    {
+        if (ahead.Count == 0)
+        {
+            return true;
+        }
+
+        if (ahead.Count == 1)
+        {
+            return Math.Sqrt(Math.Pow(ahead[0].X - x, 2) + Math.Pow(ahead[0].Y - y, 2)) >= IdleRerouteClearOfPathMeters;
+        }
+
+        for (var i = 1; i < ahead.Count; i++)
+        {
+            var (ax, ay) = ahead[i - 1];
+            var (bx, by) = ahead[i];
+            var vx = bx - ax;
+            var vy = by - ay;
+            var len = vx * vx + vy * vy;
+            var t = len <= 0 ? 0 : Math.Clamp(((x - ax) * vx + (y - ay) * vy) / len, 0, 1);
+            if (Math.Sqrt(Math.Pow(ax + t * vx - x, 2) + Math.Pow(ay + t * vy - y, 2)) < IdleRerouteClearOfPathMeters)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>How long a rescue robot called back from a payload recovery stays where it is before going home.</summary>
     public const double RescuerCalledBackHoldSeconds = 120;
 
@@ -50,35 +130,75 @@ public sealed partial class JobExecutionEngine
         }
 
         var idle = await fleet.GetRobotAsync(idleId, cancellationToken);
-        if (idle is null)
+        // A robot reporting a fault (broken drive) refuses every drive: the working robot finds another way instead.
+        if (idle is null || idle.ErrorCode is not null)
         {
             return false;
         }
 
         var now = DateTimeOffset.UtcNow;
+        // Sent there and not moved since: the way there is refused (lab V032 2026-12-04: RBT-002 sent to EP-QUEUE-B, the
+        // very zone RBT-001 waited for, was refused DEADLOCK_RISK and stood 65 s while the breaker kept "sending" it).
+        // That place is dropped for a while and the caller falls back (another place, or the working robot backs off).
+        if (IdleRerouteSent.TryGetValue(idleId, out var tried)
+            && (now - tried.At).TotalSeconds >= IdleRerouteGiveUpSeconds
+            && StillForSeconds(idleId, now) >= (now - tried.At).TotalSeconds - 1)
+        {
+            IdleRerouteFailed[(idleId, tried.Place)] = now.AddSeconds(IdleRerouteFailedForSeconds);
+            IdleRerouteSent.TryRemove(idleId, out _);
+            IdleRerouted.TryRemove(idleId, out _);
+            logger.LogWarning("Deadlock: idle robot {Robot} did not move to its give-way place in {Seconds:F0} s: another way out",
+                idle.Code, (now - tried.At).TotalSeconds);
+        }
+
         var reachable = await RetreatReachableAsync(idle, working.RobotId, cancellationToken);
+        var waited = await InTheWaitedZoneAsync(idle, working.RobotId, cancellationToken);
         var taken = await fleet.GetPositioningTargetsAsync(idle.CurrentMapVersionId, cancellationToken);
+        var own = await fleet.GetRecentPositioningTargetAsync(idleId, TimeSpan.FromSeconds(IdleRerouteHoldSeconds), cancellationToken);
         var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
         var endpoints = await navigation.GetEndpointsOnMapAsync(idle.CurrentMapVersionId, cancellationToken);
+        var worker = await fleet.GetRobotAsync(working.RobotId, cancellationToken);
+        var ahead = worker is null ? [] : PathAhead(await ProposedPathAsync(working.RobotId, cancellationToken), worker.PoseX, worker.PoseY);
         // Keep the place chosen a moment ago while its old way home is still being cancelled.
-        var kept = IdleRerouted.TryGetValue(idleId, out var earlier) && earlier.Until > now
+        var kept = IdleRerouted.TryGetValue(idleId, out var earlier) && earlier.Until > now && !PlaceFailed(idleId, earlier.Place, now)
             ? endpoints.FirstOrDefault(e => e.Id == earlier.Place)
             : null;
         var place = kept ?? endpoints
             .Where(e => e.IsEnabled && e.EndpointType is EndpointType.PARK or EndpointType.QUEUE)
-            .Where(e => !taken.Contains(e.Id))
+            // Its own parking place (the one it was driving to) stays a choice: it is "taken" by this robot itself.
+            .Where(e => !taken.Contains(e.Id) || e.Id == own)
             .Where(e => e.Id != working.Target)
+            .Where(e => !PlaceFailed(idleId, e.Id, now))
             .Where(e => !snapshot.Robots.Any(r => r.RobotId != idleId && r.X is double rx && r.Y is double ry
                                                   && Dist(rx, ry, e.X, e.Y) <= IdleRerouteOccupiedMeters))
-            .Where(e => Dist(idle.PoseX, idle.PoseY, e.X, e.Y) > IdleRerouteOccupiedMeters)
-            .OrderBy(e => Dist(idle.PoseX, idle.PoseY, e.X, e.Y))
+            .Where(e => e.Id == own || Dist(idle.PoseX, idle.PoseY, e.X, e.Y) > IdleRerouteOccupiedMeters)
+            // Out of the working robot's way: not touching a zone it waits for, not on the way it is about to drive.
+            .Where(e => !waited(e.X, e.Y) && IdleRerouteClearOfPath(ahead, e.X, e.Y))
+            // The place it was going to first (a few centimetres more, lab V032 2026-12-04: 0.33 m from PARKING-B), then
+            // the nearest.
+            .OrderBy(e => e.Id == own ? 0 : 1)
+            .ThenBy(e => Dist(idle.PoseX, idle.PoseY, e.X, e.Y))
             .FirstOrDefault(e => reachable(e.X, e.Y));
         if (place is null)
         {
             return false;
         }
 
+        // Still driving to that very place on its own and moving: let it finish (cancelling it to send it there again only
+        // stops it in the way).
+        if (place.Id == own && taken.Contains(place.Id) && StillForSeconds(idleId, now) < IdleRerouteGiveUpSeconds / 2
+            && (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(idleId))
+        {
+            return true;
+        }
+
         IdleRerouted[idleId] = (place.Id, now.AddSeconds(IdleRerouteHoldSeconds));
+        if (IdleRerouteSent.TryGetValue(idleId, out var sent) && sent.Place == place.Id
+            && (now - sent.At).TotalSeconds < IdleRerouteResendSeconds)
+        {
+            return true; // already on its way there
+        }
+
         var yielded = await fleet.YieldPositioningAsync(idleId, working.JobId, cancellationToken);
         if (!yielded.IsReady)
         {
@@ -88,6 +208,7 @@ public sealed partial class JobExecutionEngine
         try
         {
             await fleet.StartReturnToParkAsync(idleId, place.Id, place.X, place.Y, place.Yaw ?? 0, cancellationToken);
+            IdleRerouteSent[idleId] = (place.Id, now);
             logger.LogInformation(
                 "Deadlock: idle robot {Robot} gives way to the robot with work: sent to {Place}, a way that crosses none of its zones",
                 idle.Code, place.Code);

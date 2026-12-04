@@ -6,7 +6,7 @@ import {
   pickPreBeginHeartbeatTargets,
 } from '../../features/jobs/handoverHeartbeat';
 import { heartbeatHandoverStop, listHandoverStops } from '../api/executionApi';
-import { PERMISSIONS, sessionCan } from '../auth/permissions';
+import { ROLES, sessionIs } from '../auth/roles';
 
 export function useHandoverStopHeartbeat(
   appActive: boolean,
@@ -15,7 +15,7 @@ export function useHandoverStopHeartbeat(
 ) {
   const { session } = useAuth();
   const client = useQueryClient();
-  const canOperate = sessionCan(session, PERMISSIONS.jobOperate);
+  const canOperate = sessionIs(session, ROLES.adminOrStaff);
   const enabled = Boolean(session?.id && accessToken && canOperate && appActive);
 
   const myStopsQuery = useQuery({

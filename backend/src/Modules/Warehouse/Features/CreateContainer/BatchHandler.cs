@@ -31,9 +31,9 @@ public sealed class CreateContainerBatchHandler(
         if (request.Groups is null) throw new DomainValidationException("Groups is required.", "container_request_shape_invalid");
         if (!user.IsAuthenticated || user.AccountId is not { } actor || actor == Guid.Empty)
             throw new AppException("An authenticated account is required.", 401, "unauthenticated");
-        if (!user.Can(Permissions.ContainerCreate)) throw new AppException("Container creation is not allowed.", 403, "forbidden");
+        if (!user.IsIn(AppRoles.AdminOrStaff)) throw new AppException("Container creation is not allowed.", 403, "forbidden");
 
-        if (request.StockVoucherId.HasValue && !user.Can(Permissions.VoucherWrite))
+        if (request.StockVoucherId.HasValue && !user.IsIn(AppRoles.AdminOrStaff))
             throw new AppException("Voucher writing is not allowed.", 403, "forbidden");
 
         var rows = Expand(request);

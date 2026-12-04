@@ -26,7 +26,7 @@ import {
 } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { Button } from '../../shared/components/Button';
 import { Input } from '../../shared/components/Input';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
@@ -321,7 +321,7 @@ export function InventoryLookupScreen() {
           </View>
 
           {(verifiedContainer.status === 'IN_TRANSIT' || verifiedContainer.status === 'HOLD')
-            && sessionCan(session, PERMISSIONS.containerRecover) ? (
+            && sessionIs(session, ROLES.adminOrStaff) ? (
             <View style={{ marginTop: 8, gap: 6 }}>
               <Text style={styles.verifiedLabel}>This container lost its place. Which shelf is it on now? (level 1)</Text>
               {(recoverLocations.data?.items ?? []).filter(location => location.isActive).map(location => (

@@ -48,7 +48,8 @@ public sealed class LabInjectionService(
     ILogger<LabInjectionService> logger,
     ISegmentedTrafficCoordinator? traffic = null)
 {
-    public const int MaxTtlSeconds = 900;
+    /// <summary>The longest any scenario may last (each scenario has its own limit, see LabScenario.MaxTtlSeconds).</summary>
+    public const int MaxTtlSeconds = LabCatalog.BreakdownMaxTtlSeconds;
     private readonly ConcurrentDictionary<Guid, LabInjectionView> _injections = new();
 
     public IReadOnlyList<LabInjectionView> List() =>
@@ -60,9 +61,9 @@ public sealed class LabInjectionService(
         var scenario = LabCatalog.Find(request.ScenarioId)
                        ?? throw new DomainValidationException($"Unknown lab scenario '{request.ScenarioId}'.", "lab_scenario_unknown");
         var ttl = request.TtlSeconds ?? scenario.DefaultTtlSeconds;
-        if (ttl is < 1 or > MaxTtlSeconds)
+        if (ttl < 1 || ttl > scenario.MaxTtlSeconds)
         {
-            throw new DomainValidationException($"ttlSeconds must be 1..{MaxTtlSeconds}.", "lab_ttl_invalid");
+            throw new DomainValidationException($"ttlSeconds must be 1..{scenario.MaxTtlSeconds}.", "lab_ttl_invalid");
         }
 
         var parameters = new Dictionary<string, string>(scenario.DefaultParameters, StringComparer.Ordinal);

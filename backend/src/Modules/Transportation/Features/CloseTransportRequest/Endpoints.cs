@@ -26,7 +26,7 @@ public static class CloseTransportRequestEndpoints
 
                 return Results.Ok(await handler.CancelAsync(id, body, cancellationToken));
             })
-            .RequirePermission(Permissions.TransportCancel)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("transport_request.cancelled", "REQUEST", "id")
             .WithName("CancelTransportRequest")
             .WithSummary("Cancel a TransportRequest and its Jobs")
@@ -38,7 +38,7 @@ public static class CloseTransportRequestEndpoints
                 CloseTransportRequestHandler handler,
                 CancellationToken cancellationToken) =>
             Results.Ok(await handler.RejectAsync(id, body ?? new CloseTransportRequestRequest(null), cancellationToken)))
-            .RequirePermission(Permissions.TransportReject)
+            .RequireRoles(AppRoles.Admin)
             .Audited("transport_request.rejected", "REQUEST", "id")
             .WithName("RejectTransportRequest")
             .WithSummary("Reject a TransportRequest before any of its Jobs ran")

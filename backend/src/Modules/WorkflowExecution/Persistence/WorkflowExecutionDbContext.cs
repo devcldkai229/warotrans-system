@@ -18,6 +18,8 @@ public sealed class WorkflowExecutionDbContext(DbContextOptions<WorkflowExecutio
     public DbSet<JobRobotAssignment> JobRobotAssignments => Set<JobRobotAssignment>();
     public DbSet<JobRecoveryCase> JobRecoveryCases => Set<JobRecoveryCase>();
     public DbSet<CargoTransferRecord> CargoTransferRecords => Set<CargoTransferRecord>();
+    public DbSet<RecoveryCaseEvent> RecoveryCaseEvents => Set<RecoveryCaseEvent>();
+    public DbSet<RecoveryDiscrepancy> RecoveryDiscrepancies => Set<RecoveryDiscrepancy>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

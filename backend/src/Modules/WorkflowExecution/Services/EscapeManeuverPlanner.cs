@@ -168,6 +168,16 @@ public static class EscapeManeuverPlanner
             }
         }
 
+        // Where it ends it must still be able to turn in place: its next NAVIGATE starts with a turn towards its path.
+        // Lab V030 2026-12-02 H1: RBT-001 backed 0.35, turned +0.4 and backed on 0.30 m with its tail 5 cm off the east
+        // wall ("room=0.67", no outline point on the wall); Nav2 then refused every turn (OBSTACLE_IN_FOOTPRINT, failed
+        // to make progress) and the Job paused. A circle around the turning centre (the body's reach + a margin) and
+        // a ring half way in may touch no wall and no keep-out cell.
+        if (!CanTurnAt(grid, me, final.X, final.Y, blocked))
+        {
+            return null;
+        }
+
         var finalBody = me with { X = final.X, Y = final.Y, Yaw = final.Yaw };
         var separation = BodyGap(finalBody, other);
         var pathClear = PathClearance(finalBody, other, otherPath);
@@ -211,6 +221,45 @@ public static class EscapeManeuverPlanner
         }
 
         return Math.Max(0, best - other.HalfWidth);
+    }
+
+    /// <summary>Clearance beyond the body's reach that a turn in place needs (costmap padding, localization).</summary>
+    public const double TurnRoomMarginMeters = 0.05;
+
+    /// <summary>
+    /// Whether a robot standing at (x, y) can turn in place: no wall (lethal or unknown) and no keep-out cell within
+    /// the body's reach from the turning centre plus <see cref="TurnRoomMarginMeters"/>.
+    /// </summary>
+    public static bool CanTurnAt(RouteCostEvaluator.CostGrid? grid, EscapeBody me, double x, double y,
+        Func<double, double, bool>? blocked = null)
+    {
+        var reach = Math.Sqrt(Math.Pow(me.HalfLength + Math.Abs(me.CenterOffset), 2) + me.HalfWidth * me.HalfWidth)
+                    + TurnRoomMarginMeters;
+        foreach (var r in new[] { reach, reach * 0.5 })
+        {
+            for (var i = 0; i < 32; i++)
+            {
+                var a = 2 * Math.PI * i / 32;
+                var (px, py) = (x + r * Math.Cos(a), y + r * Math.Sin(a));
+                if (blocked is not null && blocked(px, py))
+                {
+                    return false;
+                }
+
+                if (grid is null)
+                {
+                    continue;
+                }
+
+                var (c, row) = grid.Cell(px, py);
+                if (!grid.Inside(c, row) || grid.At(c, row) >= WallCost)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The smallest distance between two body rectangles (0 when they touch or overlap).</summary>

@@ -15,7 +15,7 @@ public static class AddStockVoucherLinesEndpoint
             AddStockVoucherLinesHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.VoucherWrite)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .WithName("AddStockVoucherLines")
         .WithSummary("Add Containers to a DRAFT stock voucher")
         .WithDescription("Add selected Container IDs to a draft. OUTBOUND requires staging at a currently published Outbound gate. Replaying IDs already on the draft is a no-op.");

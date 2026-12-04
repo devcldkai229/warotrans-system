@@ -11,7 +11,7 @@ import { BrandMark } from '../../shared/components/BrandMark';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { AccountSheet } from './AccountSheet';
 import { NotificationSheet } from './NotificationSheet';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { useRealtime } from '../../shared/realtime';
 import { useAuth } from '../../features/auth/authContext';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -133,7 +133,7 @@ export function AppHeader({
         onClose={() => setIsAccountOpen(false)}
         onLogout={onLogout}
         onOpenManualDrive={
-          sessionCan(session, PERMISSIONS.robotManualDrive)
+          sessionIs(session, ROLES.adminOrTechnician)
             ? () => navigate('manual_drive')
             : undefined
         }

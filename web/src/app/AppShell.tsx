@@ -4,7 +4,7 @@ import { cx } from '@/shared/lib/cx'
 import { IconButton } from '@/shared/ui/Button'
 import { Icon } from '@/shared/ui/Icon'
 import { initialsOf, roleLabel, useAuth } from '@/features/auth/authContext'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { ADMIN_NAV, type NavGroup } from './nav'
 import { NotificationBell } from '@/features/notifications/NotificationBell'
 import { useTheme } from '@/shared/theme/theme'
@@ -26,18 +26,18 @@ interface AppShellProps {
 
 export function AppShell({ nav: menu = ADMIN_NAV, home = '/monitor/fleet', portalLabel }: AppShellProps = {}) {
   const { pathname } = useLocation()
-  const { account, signOut, can } = useAuth()
+  const { account, signOut, isIn } = useAuth()
   const { theme, toggle: toggleTheme } = useTheme()
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   if (!account) return null
 
   const nav = menu.flatMap((group) => {
-    if (group.requires && !can(group.requires)) return []
-    const items = group.items?.filter((item) => can(item.requires))
+    if (group.requires && !isIn(group.requires)) return []
+    const items = group.items?.filter((item) => isIn(item.requires))
     if (group.items && !items?.length) return []
     return [{ ...group, items }]
   })
-  const mayManage = can(PERMISSIONS.userManage) || can(PERMISSIONS.warehouseWrite)
+  const mayManage = isIn(ROLES.admin)
 
   return (
     <div className="flex h-svh min-w-[1100px] flex-col bg-surface">
@@ -94,7 +94,7 @@ export function AppShell({ nav: menu = ADMIN_NAV, home = '/monitor/fleet', porta
           >
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
           </IconButton>
-          {can(PERMISSIONS.notificationRead) ? <NotificationBell /> : null}
+          {isIn(ROLES.everyone) ? <NotificationBell /> : null}
 
           <div className="relative">
             <button

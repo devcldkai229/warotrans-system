@@ -48,7 +48,7 @@ public sealed class TechnicianApiTests(RecorderFactory factory) : IAsyncLifetime
     private void TechnicianScope(params Guid[] robots) =>
         factory.Core.Answer("/api/identity/me/capabilities", new
         {
-            accountId = Guid.NewGuid(), role = "TECHNICIAN", permissions = Array.Empty<string>(),
+            accountId = Guid.NewGuid(), role = "TECHNICIAN",
             robotScope = new { allRobots = false, robotIds = robots }
         });
 

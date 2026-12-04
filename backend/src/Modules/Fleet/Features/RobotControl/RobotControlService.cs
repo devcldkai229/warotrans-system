@@ -256,7 +256,7 @@ public sealed partial class RobotControlService(
                 "manual_lease_held");
         }
 
-        if (heldByOther && (!UserHas(Permissions.RobotManage) || string.IsNullOrWhiteSpace(request.Reason)))
+        if (heldByOther && (!IsAdmin() || string.IsNullOrWhiteSpace(request.Reason)))
         {
             throw new AppException("Only an administrator may take over a lease, and must give a reason.", 403, "manual_takeover_forbidden");
         }
@@ -332,13 +332,13 @@ public sealed partial class RobotControlService(
             return;
         }
 
-        if (robot.ManualLeaseHolderId != me && !UserHas(Permissions.RobotManage))
+        if (robot.ManualLeaseHolderId != me && !IsAdmin())
         {
             throw new AppException("Only the lease holder or an administrator can release it.", 403, "manual_lease_not_yours");
         }
 
         if ((leaseId is not null && leaseId != robot.ManualLeaseId)
-            || (robot.ManualLeaseId is not null && leaseId is null && !UserHas(Permissions.RobotManage)))
+            || (robot.ManualLeaseId is not null && leaseId is null && !IsAdmin()))
             throw new ConflictException("This manual-drive lease has changed or expired.", "manual_lease_changed");
 
         var released = await db.Robots.Where(r => r.Id == robotId && r.ManualLeaseId == robot.ManualLeaseId
@@ -460,6 +460,15 @@ public sealed partial class RobotControlService(
             throw new DomainValidationException(
                 $"The robot cannot return to service: {string.Join(", ", failed)} not confirmed.",
                 "maintenance_checklist_failed");
+        }
+
+        // It still reports a fault (a broken drive; Fault Injection Lab PR-01 still on): back in service it would refuse
+        // every drive it is sent (2026-12-04).
+        if (robot.IsOnline && !string.IsNullOrWhiteSpace(robot.ErrorCode))
+        {
+            throw new ConflictException(
+                $"Robot {robot.Code} still reports {robot.ErrorCode}: repair it before it returns to service.",
+                "robot_faulted");
         }
 
         var now = clock.GetUtcNow();
@@ -719,8 +728,7 @@ public sealed partial class RobotControlService(
         return robot;
     }
 
-    private bool UserHas(string permission) =>
-        RolePermissionMatrix.UserHas(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal(), permission);
+    private bool IsAdmin() => (httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal()).IsIn(AppRoles.Admin);
 
     private static string? Trim(string? value, int max) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim() is var t && t.Length > max ? t[..max] : value.Trim();

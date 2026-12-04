@@ -13,7 +13,7 @@ public static class ListProductCategoriesEndpoint
             ListProductCategoriesHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(cancellationToken)))
-        .RequirePermission(Permissions.WarehouseRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListProductCategories")
         .WithSummary("List product categories")
         .WithDescription("All categories ordered by code.");

@@ -21,66 +21,72 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
     : IntegrationTestBase(factory)
 {
     /// <param name="Scoped">The route names a robot, so a Technician must have that robot in scope.</param>
-    private sealed record FleetRoute(string Method, string Pattern, string Permission, bool Scoped);
+    private sealed record FleetRoute(string Method, string Pattern, string[] Roles, bool Scoped)
+    {
+        public string RoleSet => string.Join('+', Roles.Order(StringComparer.Ordinal));
+    }
+
+    private static readonly string[] AdminOnly = [AppRoles.Admin];
 
     private static readonly FleetRoute[] FleetRoutes =
     [
-        new("POST", "/api/fleet/robots", Permissions.RobotManage, false),
-        new("GET", "/api/fleet/robots", Permissions.RobotRead, false),
-        new("GET", "/api/fleet/robots/{id:guid}", Permissions.RobotRead, true),
-        new("PUT", "/api/fleet/robots/{id:guid}/map", Permissions.RobotManage, false),
-        new("POST", "/api/fleet/robots/{id:guid}/enable", Permissions.RobotConfigure, true),
-        new("POST", "/api/fleet/robots/{id:guid}/disable", Permissions.RobotConfigure, true),
-        new("POST", "/api/fleet/robots/{id:guid}/put-in-service", Permissions.RobotConfigure, true),
-        new("POST", "/api/fleet/robots/{id:guid}/teleop", Permissions.RobotManualDrive, true),
-        new("POST", "/api/fleet/robots/{id:guid}/commands/navigate", Permissions.RobotCommand, true),
-        new("POST", "/api/fleet/robots/{id:guid}/commands/cancel", Permissions.RobotStop, true),
-        new("POST", "/api/fleet/robots/{id:guid}/commands/stop", Permissions.RobotStop, true),
-        new("POST", "/api/fleet/robots/{id:guid}/commands/resume", Permissions.RobotConfigure, true),
-        new("POST", "/api/fleet/robots/{id:guid}/commands/step-back", Permissions.RobotConfigure, true),
-        new("POST", "/api/fleet/robots/{id:guid}/commands/localize", Permissions.RobotLocalize, true),
-        new("POST", "/api/fleet/robots/{id:guid}/commands/auto-localize", Permissions.RobotLocalize, true),
-        new("GET", "/api/fleet/robots/{id:guid}/auto-localize", Permissions.RobotRead, true),
-        new("GET", "/api/fleet/robots/{id:guid}/costmap", Permissions.RobotRead, true),
-        new("GET", "/api/fleet/robots/{id:guid}/stop-state", Permissions.RobotRead, true),
-        new("GET", "/api/fleet/robots/{id:guid}/manual/lease", Permissions.RobotRead, true),
-        new("POST", "/api/fleet/robots/{id:guid}/manual/lease", Permissions.RobotManualDrive, true),
-        new("DELETE", "/api/fleet/robots/{id:guid}/manual/lease", Permissions.RobotManualDrive, true),
-        new("GET", "/api/fleet/robots/{id:guid}/maintenance", Permissions.RobotRead, true),
-        new("POST", "/api/fleet/robots/{id:guid}/maintenance/start", Permissions.RobotMaintenance, true),
-        new("POST", "/api/fleet/robots/{id:guid}/maintenance/complete", Permissions.RobotMaintenance, true),
-        new("POST", "/api/fleet/robots/{id:guid}/system-actions", Permissions.RobotPower, true),
+        new("POST", "/api/fleet/robots", AdminOnly, false),
+        new("GET", "/api/fleet/robots", AppRoles.Everyone, false),
+        new("GET", "/api/fleet/robots/{id:guid}", AppRoles.Everyone, true),
+        new("PUT", "/api/fleet/robots/{id:guid}/map", AdminOnly, false),
+        new("POST", "/api/fleet/robots/{id:guid}/enable", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/disable", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/put-in-service", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/teleop", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/navigate", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/cancel", AppRoles.Everyone, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/stop", AppRoles.Everyone, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/resume", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/step-back", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/localize", AppRoles.Everyone, true),
+        new("POST", "/api/fleet/robots/{id:guid}/commands/auto-localize", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/auto-localize", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/localization-check", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/costmap", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/stop-state", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/manual/lease", AppRoles.Everyone, true),
+        new("POST", "/api/fleet/robots/{id:guid}/manual/lease", AppRoles.AdminOrTechnician, true),
+        new("DELETE", "/api/fleet/robots/{id:guid}/manual/lease", AppRoles.AdminOrTechnician, true),
+        new("GET", "/api/fleet/robots/{id:guid}/maintenance", AppRoles.Everyone, true),
+        new("POST", "/api/fleet/robots/{id:guid}/maintenance/start", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/maintenance/complete", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/robots/{id:guid}/system-actions", AppRoles.AdminOrTechnician, true),
         // Technical tickets: by ticket id the service checks the robot scope itself (a ticket of another robot is "not found").
-        new("GET", "/api/fleet/tickets", Permissions.RobotRead, false),
-        new("GET", "/api/fleet/tickets/{id:guid}", Permissions.RobotRead, false),
-        new("POST", "/api/fleet/robots/{id:guid}/tickets", Permissions.RobotMaintenance, true),
-        new("PATCH", "/api/fleet/tickets/{id:guid}", Permissions.RobotMaintenance, false),
-        new("POST", "/api/fleet/tickets/{id:guid}/actions", Permissions.RobotMaintenance, false),
-        new("POST", "/api/fleet/tickets/{id:guid}/complete", Permissions.RobotMaintenance, false),
-        new("POST", "/api/fleet/tickets/{id:guid}/cancel", Permissions.RobotMaintenance, false),
-        new("GET", "/api/fleet/robots/{id:guid}/health", Permissions.RobotDiagnostics, true),
-        new("PUT", "/api/fleet/robots/{id:guid}/capacity", Permissions.RobotConfigure, true),
-        new("GET", "/api/fleet/robots/{id:guid}/state-history", Permissions.RobotRead, true),
-        new("GET", "/api/fleet/robots/{id:guid}/pose-history", Permissions.RobotRead, true),
-        new("GET", "/api/fleet/robots/{id:guid}/commands/catalog", Permissions.RobotRead, true),
-        new("GET", "/api/fleet/robots/{id:guid}/camera/stream", Permissions.RobotRead, true),
-        new("GET", "/api/fleet/statistics/robots", Permissions.StatisticsRead, false),
-        new("GET", "/api/fleet/statistics/availability", Permissions.StatisticsRead, false),
-        new("GET", "/api/fleet/traffic/snapshot", Permissions.TrafficRead, false),
-        new("GET", "/api/fleet/traffic/diagnostics", Permissions.TrafficRead, false),
-        new("GET", "/api/fleet/traffic/ops-log", Permissions.TrafficRead, false),
+        new("GET", "/api/fleet/tickets", AppRoles.Everyone, false),
+        new("GET", "/api/fleet/tickets/{id:guid}", AppRoles.Everyone, false),
+        new("POST", "/api/fleet/robots/{id:guid}/tickets", AppRoles.AdminOrTechnician, true),
+        new("PATCH", "/api/fleet/tickets/{id:guid}", AppRoles.AdminOrTechnician, false),
+        new("POST", "/api/fleet/tickets/{id:guid}/actions", AppRoles.AdminOrTechnician, false),
+        new("POST", "/api/fleet/tickets/{id:guid}/complete", AppRoles.AdminOrTechnician, false),
+        new("POST", "/api/fleet/tickets/{id:guid}/cancel", AppRoles.AdminOrTechnician, false),
+        new("GET", "/api/fleet/robots/{id:guid}/health", AppRoles.AdminOrTechnician, true),
+        new("PUT", "/api/fleet/robots/{id:guid}/capacity", AppRoles.AdminOrTechnician, true),
+        new("GET", "/api/fleet/robots/{id:guid}/state-history", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/pose-history", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/commands/catalog", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/camera/stream", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/statistics/robots", AdminOnly, false),
+        new("GET", "/api/fleet/statistics/availability", AdminOnly, false),
+        new("GET", "/api/fleet/traffic/snapshot", AppRoles.Everyone, false),
+        new("GET", "/api/fleet/traffic/diagnostics", AppRoles.Everyone, false),
+        new("GET", "/api/fleet/traffic/ops-log", AppRoles.Everyone, false),
         // Map building from the web (PR #100): sessions are not robot routes, so not robot-scoped.
-        new("GET", "/api/fleet/mapping/robots", Permissions.MapWrite, false),
-        new("GET", "/api/fleet/mapping/sessions", Permissions.MapRead, false),
-        new("POST", "/api/fleet/mapping/sessions", Permissions.MapWrite, false),
-        new("GET", "/api/fleet/mapping/sessions/{id:guid}", Permissions.MapRead, false),
-        new("GET", "/api/fleet/mapping/sessions/{id:guid}/preview", Permissions.MapRead, false),
-        new("POST", "/api/fleet/mapping/sessions/{id:guid}/finish", Permissions.MapWrite, false),
-        new("POST", "/api/fleet/mapping/sessions/{id:guid}/cancel", Permissions.MapWrite, false),
-        new("GET", "/api/fleet/traffic/semantic-layers", Permissions.TrafficRead, false),
-        new("GET", "/api/fleet/traffic/static-costmap", Permissions.TrafficRead, false),
-        new("POST", "/api/fleet/traffic/robots/{robotId:guid}/reconcile", Permissions.TrafficManage, true),
-        new("POST", "/api/fleet/traffic/robots/{robotId:guid}/release-after-clearance", Permissions.TrafficManage, true),
+        new("GET", "/api/fleet/mapping/robots", AdminOnly, false),
+        new("GET", "/api/fleet/mapping/sessions", AppRoles.Everyone, false),
+        new("POST", "/api/fleet/mapping/sessions", AdminOnly, false),
+        new("GET", "/api/fleet/mapping/sessions/{id:guid}", AppRoles.Everyone, false),
+        new("GET", "/api/fleet/mapping/sessions/{id:guid}/preview", AppRoles.Everyone, false),
+        new("POST", "/api/fleet/mapping/sessions/{id:guid}/finish", AdminOnly, false),
+        new("POST", "/api/fleet/mapping/sessions/{id:guid}/cancel", AdminOnly, false),
+        new("GET", "/api/fleet/traffic/semantic-layers", AppRoles.Everyone, false),
+        new("GET", "/api/fleet/traffic/static-costmap", AppRoles.Everyone, false),
+        new("POST", "/api/fleet/traffic/robots/{robotId:guid}/reconcile", AppRoles.AdminOrTechnician, true),
+        new("POST", "/api/fleet/traffic/robots/{robotId:guid}/release-after-clearance", AppRoles.AdminOrTechnician, true),
     ];
 
     private async Task<Guid> SeedRobotAsync(string code, bool online = false)
@@ -101,12 +107,13 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
 
     private static string Declared(RouteEndpoint endpoint) =>
         endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
-            .Select(a => a.Policy)
-            .FirstOrDefault(p => p?.StartsWith(PermissionPolicies.Prefix, StringComparison.Ordinal) == true)
-            ?[PermissionPolicies.Prefix.Length..] ?? "(none)";
+            .Select(a => a.Roles)
+            .FirstOrDefault(r => !string.IsNullOrEmpty(r)) is { } roles
+            ? string.Join('+', roles.Split(',').Order(StringComparer.Ordinal))
+            : "(none)";
 
     [Fact]
-    public void The_table_lists_every_Fleet_route_with_the_permission_it_declares()
+    public void The_table_lists_every_Fleet_route_with_the_roles_it_declares()
     {
         var actual = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => ("/" + e.RoutePattern.RawText?.TrimStart('/')).StartsWith("/api/fleet/", StringComparison.Ordinal))
@@ -116,7 +123,7 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
                 .Select(m => $"{m} /{e.RoutePattern.RawText?.TrimStart('/')} {Declared(e)}"))
             .ToList();
 
-        var expected = FleetRoutes.Select(r => $"{r.Method} {r.Pattern} {r.Permission}").ToHashSet(StringComparer.Ordinal);
+        var expected = FleetRoutes.Select(r => $"{r.Method} {r.Pattern} {r.RoleSet}").ToHashSet(StringComparer.Ordinal);
         var unlisted = actual.Where(a => !expected.Contains(a)).ToList();
         var stale = expected.Where(e => !actual.Contains(e)).ToList();
 
@@ -127,7 +134,7 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
     [Theory]
     [InlineData(AccountRole.STAFF, "role_check_staff")]
     [InlineData(AccountRole.TECHNICIAN, "role_check_tech")]
-    public async Task A_role_without_the_permission_is_refused_on_every_Fleet_route(AccountRole role, string username)
+    public async Task A_role_not_listed_is_refused_on_every_Fleet_route(AccountRole role, string username)
     {
         var robotId = await SeedRobotAsync("RBT-AUTHZ");
         await Factory.CreateAccountAsync(username, role);
@@ -135,7 +142,7 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
         var token = (await client.LoginAsync(username)).AccessToken;
 
         var wrong = new List<string>();
-        foreach (var route in FleetRoutes.Where(r => !RolePermissionMatrix.RoleHas(role.ToString(), r.Permission)))
+        foreach (var route in FleetRoutes.Where(r => !r.Roles.Contains(role.ToString())))
         {
             var response = await client.SendWithTokenAsync(new HttpMethod(route.Method), Url(route, robotId), token, new { });
             if (response.StatusCode != HttpStatusCode.Forbidden)
@@ -157,7 +164,7 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
 
         var wrong = new List<string>();
         foreach (var route in FleetRoutes.Where(r => r.Scoped
-                     && RolePermissionMatrix.RoleHas(nameof(AccountRole.TECHNICIAN), r.Permission)))
+                     && r.Roles.Contains(nameof(AccountRole.TECHNICIAN))))
         {
             var response = await client.SendWithTokenAsync(new HttpMethod(route.Method), Url(route, foreign), token, new { });
             var code = response.StatusCode == HttpStatusCode.Forbidden ? await response.ReadErrorCodeAsync() : null;

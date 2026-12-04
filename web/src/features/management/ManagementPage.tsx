@@ -6,7 +6,7 @@ import { listWarehouses } from '@/shared/api/warehouses'
 import { cx } from '@/shared/lib/cx'
 import { useNotificationsHub } from '@/shared/realtime/useNotificationsHub'
 import { useAuth } from '@/features/auth/authContext'
-import { PERMISSIONS, type Permission } from '@/shared/auth/permissions'
+import { ROLES, type RoleSet } from '@/shared/auth/roles'
 import { listAccounts } from '@/features/accounts/api'
 import { ACCOUNT_ROLES } from '@/features/accounts/constants'
 import { AccountsSection } from './AccountsSection'
@@ -15,7 +15,6 @@ import { ContainersSection } from './ContainersSection'
 import { InventorySection } from './InventorySection'
 import { LocationsSection } from './LocationsSection'
 import { ProductsSection } from './ProductsSection'
-import { RolesSection } from './RolesSection'
 import { VOUCHERS_KEY, useStockVouchers } from './stockVouchers'
 import { VouchersSection } from './VouchersSection'
 import { WarehousesSection } from './WarehousesSection'
@@ -33,7 +32,6 @@ import { t } from '@/shared/i18n'
 type TabId =
 
   | 'accounts'
-  | 'roles'
   | 'warehouses'
   | 'products'
   | 'categories'
@@ -42,18 +40,17 @@ type TabId =
   | 'vouchers'
   | 'locations'
 
-const MENU: { label: string; requires: Permission; items: { id: TabId; label: string }[] }[] = [
+const MENU: { label: string; requires: RoleSet; items: { id: TabId; label: string }[] }[] = [
   {
     label: t('Access'),
-    requires: PERMISSIONS.userManage,
+    requires: ROLES.admin,
     items: [
       { id: 'accounts', label: t('Accounts') },
-      { id: 'roles', label: t('Roles') },
     ],
   },
   {
     label: t('Warehouse data'),
-    requires: PERMISSIONS.warehouseRead,
+    requires: ROLES.everyone,
     items: [
       { id: 'warehouses', label: t('Warehouses') },
       { id: 'products', label: t('Products') },
@@ -68,7 +65,6 @@ const MENU: { label: string; requires: Permission; items: { id: TabId; label: st
 
 const TAB_IDS: TabId[] = [
   'accounts',
-  'roles',
   'warehouses',
   'products',
   'categories',
@@ -83,11 +79,11 @@ const TAB_IDS: TabId[] = [
  * the page. Every list follows its database table (see mock.ts and each section).
  */
 export function ManagementPage() {
-  const { can } = useAuth()
-  const canUsers = can(PERMISSIONS.userManage)
-  const canWarehouse = can(PERMISSIONS.warehouseRead)
-  // Only the sections this session's permissions open (WEB-MGMT-01): the server refuses the rest anyway.
-  const menu = MENU.filter((group) => can(group.requires))
+  const { isIn } = useAuth()
+  const canUsers = isIn(ROLES.admin)
+  const canWarehouse = isIn(ROLES.everyone)
+  // Only the sections this session's role opens (WEB-MGMT-01): the server refuses the rest anyway.
+  const menu = MENU.filter((group) => isIn(group.requires))
   const allowedTabs = menu.flatMap((group) => group.items.map((item) => item.id))
   const [searchParams, setSearchParams] = useSearchParams()
   const requested = searchParams.get('tab') as TabId | null
@@ -274,7 +270,6 @@ export function ManagementPage() {
           <section className="min-w-0">
             {allowedTabs.length === 0 ? <p className="text-sm text-muted">{t('Your role does not include any of these sections.')}</p> : null}
             {tab === 'accounts' && canUsers ? <AccountsSection accounts={accounts} setAccounts={setAccounts} loadState={loadState} /> : null}
-            {tab === 'roles' && canUsers ? <RolesSection accounts={accounts} /> : null}
             {tab === 'warehouses' ? <WarehousesSection /> : null}
             {tab === 'products' ? (
               <ProductsSection products={products} setProducts={setProducts} categories={categories} loadState={catalogState} />

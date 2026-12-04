@@ -93,7 +93,7 @@ public static class SetStaffVisibilityEndpoint
                 SetStaffVisibilityHandler handler,
                 CancellationToken cancellationToken) =>
                 Results.Ok(await handler.HandleAsync(id, request.StaffVisible, cancellationToken)))
-            .RequirePermission(Permissions.WorkflowWrite)
+            .RequireRoles(AppRoles.Admin)
             .WithName("SetWorkflowStaffVisibility")
             .WithSummary("Show or hide a workflow (every version of its code) and its Jobs from Staff accounts");
 

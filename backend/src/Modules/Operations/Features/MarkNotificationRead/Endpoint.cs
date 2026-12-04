@@ -17,7 +17,7 @@ public static class MarkNotificationReadEndpoint
                 await handler.HandleAsync(id, cancellationToken);
                 return Results.NoContent();
             })
-            .RequirePermission(Permissions.NotificationRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("MarkNotificationRead")
             .WithSummary("Mark one notification as read for the signed-in person only");
 

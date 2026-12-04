@@ -453,7 +453,50 @@ public sealed class TransportCancellationService(
             }
         }
 
+        await ReportOverdueAsync(cancellationToken);
         return ids.Count;
+    }
+
+    /// <summary>
+    /// A request does not stay CANCELLING for ever unnoticed: a cancellation not finished after OverdueMinutes (cargo still
+    /// on a robot or in someone's hands) becomes one high issue for the Administrators.
+    /// </summary>
+    private async Task ReportOverdueAsync(CancellationToken cancellationToken)
+    {
+        if (issues is null || Options.OverdueMinutes <= 0) return;
+        var before = (clock ?? TimeProvider.System).GetUtcNow().AddMinutes(-Options.OverdueMinutes);
+        var overdue = await db.TransportCancellations.AsNoTracking()
+            .Where(c => c.Status != CancellationStatuses.Finalized && c.RequestedAt < before)
+            .Include(c => c.Items)
+            .ToListAsync(cancellationToken);
+        foreach (var operation in overdue)
+        {
+            var item = operation.Items.FirstOrDefault();
+            if (item is null) continue;
+            var request = await db.TransportRequests.AsNoTracking().Where(r => r.Id == operation.TransportRequestId)
+                .Select(r => r.RequestCode).FirstOrDefaultAsync(cancellationToken);
+            var open = operation.Items.Sum(i => i.Containers.Count(c => c.Resolution == ContainerResolutions.Unrecovered));
+            try
+            {
+                await issues.ReportAsync(
+                    new SystemIssueDraft(
+                        $"cancel-overdue:{operation.Id:N}",
+                        item.JobId,
+                        item.JobNo,
+                        null,
+                        item.RobotId,
+                        null,
+                        $"Request {request} has been cancelling for over {Options.OverdueMinutes} minutes: {open} container(s) are still on a robot "
+                        + "or in someone's hands. Decide whether they are delivered or unloaded (scan) back to storage.",
+                        High: true,
+                        TransportRequestId: operation.TransportRequestId),
+                    cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Overdue cancellation {CancellationId} not reported", operation.Id);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ cargo on a robot

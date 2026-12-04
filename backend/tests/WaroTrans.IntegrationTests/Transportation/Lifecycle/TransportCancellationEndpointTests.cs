@@ -254,6 +254,49 @@ public sealed class TransportCancellationEndpointTests(WaroTransWebApplicationFa
         Assert.Null(cancellation.GetProperty("finalizedAt").GetString());
     }
 
+    /// <summary>Mục 7: a cancel nobody finishes (cargo still on a robot) goes to the Administrators once, as a high issue.</summary>
+    [Fact]
+    public async Task A_cancel_left_unfinished_for_too_long_is_reported_once()
+    {
+        var (seed, requestId, trips) = await RequestAsync(containers: 1, queue: true);
+        var robot = await SeedRobotAsync(seed);
+        await StartAsync(trips.Single(), robot.Id);
+        await PutCargoOnRobotAsync(trips.Single());
+        await using (var scope = Services.CreateAsyncScope())
+        {
+            var fleet = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
+            var row = await fleet.Robots.SingleAsync(r => r.Id == robot.Id);
+            row.IsOnline = false;
+            await fleet.SaveChangesAsync();
+        }
+
+        (await Client.PostAsJsonAsync($"{Route}/{requestId}/cancel", new { reason = "robot lost" })).EnsureSuccessStatusCode();
+        await using (var scope = Services.CreateAsyncScope())
+        {
+            var transport = scope.ServiceProvider.GetRequiredService<TransportationDbContext>();
+            var cancel = await transport.TransportCancellations.SingleAsync(c => c.TransportRequestId == requestId);
+            cancel.RequestedAt = DateTimeOffset.UtcNow.AddMinutes(-30);
+            await transport.SaveChangesAsync();
+        }
+
+        for (var i = 0; i < 2; i++)
+        {
+            await using var scope = Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<WaroTrans.Transportation.Features.Cancellation.TransportCancellationService>()
+                .RefreshActiveAsync(CancellationToken.None);
+        }
+
+        var code = (await Client.GetFromJsonAsync<JsonElement>($"{Route}/{requestId}")).GetProperty("requestCode").GetString()!;
+        var issues = await Client.GetFromJsonAsync<JsonElement>("/api/operations/issues?take=200");
+        var list = issues.ValueKind == JsonValueKind.Array ? issues : issues.GetProperty("items");
+        var overdue = list.EnumerateArray()
+            .Where(i => i.TryGetProperty("description", out var d)
+                        && d.GetString()?.Contains($"Request {code} has been cancelling") == true)
+            .ToList();
+        Assert.Single(overdue);
+        Assert.Equal("HIGH", overdue[0].GetProperty("severity").GetString());
+    }
+
     [Fact]
     public async Task A_held_robot_offers_its_next_steps_and_a_manual_handover_is_asked_for_once()
     {

@@ -39,6 +39,22 @@ public sealed class NavigationBlockedAutoResumeHostedService(
     ILogger<NavigationBlockedAutoResumeHostedService> logger) : BackgroundService
 {
     private const string NavigationBlocked = "NAVIGATION_BLOCKED";
+
+    /// <summary>
+    /// Nav2 gave up at once (planner "no path" on a loaded Pi, its behaviour tree timing out on its own servers): the
+    /// robot stands at its stop and the same goal goes through a few seconds later (lab V032 2026-12-02 H7: RBT-002 at
+    /// EP-SHELF-B-1 to EP-OUTBOUND aborted in 0.3 s, load 14 on the Pi). Resumed like a block, but at most this often.
+    /// </summary>
+    private const string NavigationFailed = "NAVIGATION_FAILED";
+
+    private const int MaxFailedResumes = 3;
+
+    /// <summary>
+    /// Traffic could not track the robot for a moment (POSE_UNCERTAIN: localization dipped while people stood around it):
+    /// resumed once the robot is LOCALIZED again, at most <see cref="MaxFailedResumes"/> times (lab V032 2026-12-02 PR-REL:
+    /// the rescuer's own trip stayed PAUSED although its robot was localized again a second later).
+    /// </summary>
+    private const string TrafficRobotUnavailable = "traffic_robot_unavailable";
     private readonly ConcurrentDictionary<Guid, int> _resumesPerStep = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -75,16 +91,19 @@ public sealed class NavigationBlockedAutoResumeHostedService(
         var now = clock.GetUtcNow();
         var due = now.AddSeconds(-Math.Max(0, options.Value.DelaySeconds));
         var paused = await db.JobSteps.AsNoTracking()
-            .Where(s => s.StepType == StepType.MOVE && s.Status == JobStepStatus.FAILED && s.ErrorCode == NavigationBlocked
-                        && s.JobTask.Job.Status == JobStatus.PAUSED && s.JobTask.Job.FailureCode == NavigationBlocked
+            .Where(s => s.StepType == StepType.MOVE && s.Status == JobStepStatus.FAILED
+                        && (s.ErrorCode == NavigationBlocked || s.ErrorCode == NavigationFailed || s.ErrorCode == TrafficRobotUnavailable)
+                        && s.JobTask.Job.Status == JobStatus.PAUSED && s.JobTask.Job.FailureCode == s.ErrorCode
                         && s.JobTask.Job.OperatorPausedBy == null
                         && s.CompletedAt != null && s.CompletedAt <= due)
-            .Select(s => new { StepId = s.Id, JobId = s.JobTask.JobId, s.JobTask.Job.JobNo })
+            .Select(s => new { StepId = s.Id, JobId = s.JobTask.JobId, s.JobTask.Job.JobNo, s.ErrorCode })
             .ToListAsync(cancellationToken);
         foreach (var p in paused)
         {
             var done = _resumesPerStep.GetValueOrDefault(p.StepId);
-            if (done >= options.Value.MaxResumes)
+            var max = p.ErrorCode is NavigationFailed or TrafficRobotUnavailable
+                ? Math.Min(MaxFailedResumes, options.Value.MaxResumes) : options.Value.MaxResumes;
+            if (done >= max)
             {
                 continue;
             }
@@ -106,8 +125,8 @@ public sealed class NavigationBlockedAutoResumeHostedService(
             {
                 await scope.ServiceProvider.GetRequiredService<JobExecutionEngine>()
                     .ResumeAsync(p.JobId, robot.Id, cancellationToken, actor: null, isAdministrator: true);
-                logger.LogWarning("Job {JobNo}: NAVIGATION_BLOCKED, resumed on its own on {Robot} ({Done}/{Max})",
-                    p.JobNo, robot.Code, done + 1, options.Value.MaxResumes);
+                logger.LogWarning("Job {JobNo}: {Error}, resumed on its own on {Robot} ({Done}/{Max})",
+                    p.JobNo, p.ErrorCode, robot.Code, done + 1, max);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

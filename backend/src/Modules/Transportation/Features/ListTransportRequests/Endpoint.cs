@@ -47,7 +47,7 @@ public static class ListTransportRequestsEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.TransportRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListTransportRequests")
         .WithSummary("List TransportRequests")
         .WithDescription("Returns TransportRequests with enriched container and endpoint labels. Does not create Jobs. `ids` (repeat the parameter, at most 100) narrows the list to those requests, e.g. to turn the ids on a Job list into request codes.");

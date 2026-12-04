@@ -6,7 +6,7 @@ import { useAuth } from '../auth/authContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
 import { createProduct, listProductCategories, listProducts, type ProductItem } from '../../shared/api/warehouseApi';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
@@ -57,9 +57,9 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
     };
   }, []);
 
-  const canRead = sessionCan(session, PERMISSIONS.warehouseRead);
+  const canRead = sessionIs(session, ROLES.everyone);
   const canResolve = canRead && (session?.role === 'STAFF' || session?.role === 'ADMIN');
-  const canCreateProduct = sessionCan(session, PERMISSIONS.productCreate);
+  const canCreateProduct = sessionIs(session, ROLES.adminOrStaff);
   const categories = useQuery({
     queryKey: ['receiving-product-categories', session?.id],
     queryFn: ({ signal }) => listProductCategories(signal),

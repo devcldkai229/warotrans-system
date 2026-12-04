@@ -43,7 +43,7 @@ public static class RobotCapacityEndpoint
                 await db.SaveChangesAsync(cancellationToken);
                 return Results.Ok(RobotResponse.From(robot));
             })
-            .RequirePermission(Permissions.RobotConfigure)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.capacity_set", "ROBOT", "id")
             .WithName("SetRobotCapacity")
