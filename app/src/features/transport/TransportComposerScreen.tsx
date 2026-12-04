@@ -20,7 +20,6 @@ import {
   ChevronUp,
   CircleAlert,
   Clock,
-  List,
   Map as MapIcon,
   MapPin,
   Route,
@@ -2064,70 +2063,124 @@ function PlacePickerSheet({
   return (
     <BottomSheet onClose={onClose} accessibilityLabel={title}>
       <View style={styles.placeSheet}>
-        <Text variant="title">{title}</Text>
-        <SegmentedControl
-          value={mode}
-          onChange={setMode}
-          accessibilityLabel="Place picker mode"
-          options={[
-            { label: 'List', value: 'list' },
-            { label: 'Map', value: 'map' },
-          ]}
-        />
+        <View style={styles.placeSheetHeader}>
+          <Text variant="title" numberOfLines={1} style={{ flex: 1 }}>
+            {title}
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('tap');
+              onClose();
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={t('Close')}
+            style={({ pressed }) => [styles.sheetCloseBtn, pressed && styles.sheetCloseBtnPressed]}
+          >
+            <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
+          </Pressable>
+        </View>
+        <View style={styles.placeSheetControls}>
+          <SegmentedControl
+            value={mode}
+            onChange={(next) => {
+              triggerHaptic('tap');
+              setMode(next);
+            }}
+            accessibilityLabel="Place picker mode"
+            options={[
+              { label: 'List', value: 'list' },
+              { label: 'Map', value: 'map' },
+            ]}
+          />
+        </View>
 
         {mode === 'list' ? (
           <View style={styles.placeListMode}>
-            <TextField
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search shelf or station"
-              leftIcon={<Search size={16} color={colors.textMuted} />}
-              showClearButton
-              autoCorrect={false}
-            />
-            {!query && suggested.length && places.length > suggested.length ? (
-              <View style={styles.bulkRow}>
-                <View style={styles.bulkBtnSlot}>
-                  <Button
-                    title="Suggested"
-                    size="sm"
-                    fullWidth
-                    variant={all ? 'ghost' : 'secondary'}
-                    icon={List}
-                    onPress={() => setAll(false)}
-                  />
+            <View style={styles.placeSheetControls}>
+              <TextField
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search shelf or station"
+                fieldStyle={styles.placeSearchField}
+                inputStyle={styles.placeSearchInput}
+                leftIcon={<Search size={16} color={colors.textMuted} />}
+                showClearButton
+                autoCorrect={false}
+              />
+              {!query && suggested.length && places.length > suggested.length ? (
+                <View style={styles.placeFilterChips}>
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setAll(false);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: !all }}
+                    style={({ pressed }) => [
+                      styles.placeChip,
+                      !all && styles.placeChipActive,
+                      pressed && styles.placeChipPressed,
+                    ]}
+                  >
+                    <Text
+                      variant="caption"
+                      fontWeight={!all ? '600' : '500'}
+                      color={!all ? colors.darkActionText : colors.textSecondary}
+                    >
+                      Suggested
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setAll(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: all }}
+                    style={({ pressed }) => [
+                      styles.placeChip,
+                      all && styles.placeChipActive,
+                      pressed && styles.placeChipPressed,
+                    ]}
+                  >
+                    <Text
+                      variant="caption"
+                      fontWeight={all ? '600' : '500'}
+                      color={all ? colors.darkActionText : colors.textSecondary}
+                    >
+                      All Places
+                    </Text>
+                  </Pressable>
                 </View>
-                <View style={styles.bulkBtnSlot}>
-                  <Button
-                    title="All Places"
-                    size="sm"
-                    fullWidth
-                    variant={all ? 'secondary' : 'ghost'}
-                    onPress={() => setAll(true)}
-                  />
-                </View>
-              </View>
-            ) : null}
+              ) : null}
+            </View>
+
+            <View style={styles.placeListDivider} />
 
             <FlatList
               data={list}
               keyExtractor={(place) => place.key}
               style={styles.placeList}
+              contentContainerStyle={styles.placeListContent}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              ItemSeparatorComponent={() => <View style={styles.placeRowDivider} />}
               ListEmptyComponent={<EmptyState compact title="No Place Found" />}
-              renderItem={({ item: place, index }) => {
+              renderItem={({ item: place }) => {
                 const isSelected = Boolean(
                   selectedEndpointId && place.endpointId === selectedEndpointId,
                 );
                 return (
                   <Pressable
-                    onPress={() => onPick(place)}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      onPick(place);
+                    }}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isSelected }}
                     style={({ pressed }) => [
                       styles.placeOption,
-                      index > 0 && styles.placeOptionBorder,
                       isSelected && styles.placeOptionSelected,
                       pressed && !isSelected && styles.surfacePressed,
                     ]}
@@ -2847,35 +2900,102 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     placeSheet: {
       flex: 1,
+      minHeight: 0,
+      gap: 10,
+    },
+    placeSheetHeader: {
       paddingHorizontal: 20,
-      paddingBottom: 16,
+      paddingTop: 2,
+      paddingBottom: 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
       gap: 12,
+    },
+    sheetCloseBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sheetCloseBtnPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
+    },
+    placeSheetControls: {
+      paddingHorizontal: 20,
+      gap: 10,
+    },
+    placeSearchField: {
+      minHeight: 42,
+      backgroundColor: colors.surfaceSubtle,
+      borderColor: 'transparent',
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+    },
+    placeSearchInput: {
+      paddingVertical: 8,
+    },
+    placeFilterChips: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    placeChip: {
+      minHeight: 32,
+      paddingHorizontal: 13,
+      paddingVertical: 5,
+      borderRadius: radii.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceSubtle,
+      justifyContent: 'center',
+    },
+    placeChipActive: {
+      backgroundColor: colors.darkAction,
+      borderColor: colors.darkAction,
+    },
+    placeChipPressed: {
+      opacity: 0.76,
     },
     placeListMode: {
       flex: 1,
+      minHeight: 0,
       gap: 10,
+    },
+    placeListDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
     },
     placeList: {
       flex: 1,
+    },
+    placeListContent: {
+      paddingBottom: 12,
     },
     placeOption: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      minHeight: 52,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      borderRadius: radii.md,
+      minHeight: 54,
+      paddingHorizontal: 20,
+      paddingVertical: 11,
+      backgroundColor: colors.surface,
     },
-    placeOptionBorder: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.rowSeparator,
+    placeRowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 50,
     },
     placeOptionSelected: {
       backgroundColor: colors.surfaceSubtle,
     },
     mapPick: {
       flex: 1,
+      paddingHorizontal: 20,
+      paddingBottom: 6,
       gap: 8,
     },
     mapFrame: {

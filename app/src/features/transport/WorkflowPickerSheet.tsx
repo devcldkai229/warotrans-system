@@ -6,6 +6,7 @@ import {
   ArrowUpFromLine,
   Check,
   Package,
+  X,
   type LucideIcon,
 } from 'lucide-react-native';
 import type { WorkflowListItem } from '../../shared/api';
@@ -66,7 +67,23 @@ export function WorkflowPickerSheet({
   return (
     <BottomSheet autoHeight onClose={onClose} accessibilityLabel="Choose workflow">
       <View style={styles.sheet}>
-        <Text variant="title">Transport Type</Text>
+        <View style={styles.headerRow}>
+          <Text variant="title" numberOfLines={1} style={styles.headerTitle}>
+            Transport Type
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('tap');
+              onClose();
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={t('Close')}
+            style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
+          >
+            <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
+          </Pressable>
+        </View>
 
         {loading && !workflows.length ? (
           <View style={styles.groupedSurface}>
@@ -171,8 +188,30 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   StyleSheet.create({
     sheet: {
       paddingHorizontal: 20,
-      paddingBottom: 24,
+      paddingTop: 2,
+      paddingBottom: 8,
       gap: 14,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    headerTitle: {
+      flex: 1,
+    },
+    closeBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeBtnPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
     },
     groupedSurface: {
       borderRadius: radii.lg,

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, XCircle } from 'lucide-react-native';
+import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, X, XCircle } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { Scanner } from '../../shared/scan/Scanner';
 import { resolveScan, type ContainerTask, type ScanTarget } from '../../shared/scan/scanRouter';
@@ -106,7 +105,6 @@ function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOp
 /** Quality inspection: the result goes to the job's INSPECTION_CONFIRM step; a failure needs a reason. */
 export function InspectionSheet({ task, container, onClose, onDone }: { task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDone: () => void }) {
   const { styles, colors } = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const [result, setResult] = useState<'PASSED' | 'FAILED' | null>(null);
   const [note, setNote] = useState('');
   const [defects, setDefects] = useState<string[]>([]);
@@ -159,15 +157,32 @@ export function InspectionSheet({ task, container, onClose, onDone }: { task: Pi
     && (result === 'PASSED' || (defects.length > 0 && (!needsCustomNote || Boolean(note.trim()))));
 
   return (
-    <BottomSheet onClose={onClose} accessibilityLabel="Inspection" autoHeight>
-      <ScrollView style={styles.inspectScroll} contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-        <View style={{ gap: 2 }}>
-          <Text variant="title">Inspection</Text>
-          <Text variant="caption" color="textSecondary" style={styles.inspectCode}>
+    <BottomSheet onClose={pending ? () => {} : onClose} accessibilityLabel="Inspection" autoHeight>
+      <View style={styles.inspectHeader}>
+        <View style={styles.inspectHeaderMeta}>
+          <Text variant="title" numberOfLines={1}>
+            Inspection
+          </Text>
+          <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.inspectCode}>
             {container.barcode} · {task.jobNo}
           </Text>
         </View>
-
+        <Pressable
+          onPress={() => {
+            triggerHaptic('tap');
+            onClose();
+          }}
+          disabled={pending}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={t('Close')}
+          style={({ pressed }) => [styles.inspectCloseBtn, pressed && styles.inspectCloseBtnPressed]}
+        >
+          <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
+        </Pressable>
+      </View>
+      <View style={styles.inspectHeaderDivider} />
+      <ScrollView style={styles.inspectScroll} contentContainerStyle={styles.inspectBody} keyboardShouldPersistTaps="handled">
         <View style={styles.choiceRow}>
           <Pressable
             style={[styles.choice, result === 'PASSED' && styles.choicePass]}
@@ -230,7 +245,7 @@ export function InspectionSheet({ task, container, onClose, onDone }: { task: Pi
           </View>
         ) : null}
       </ScrollView>
-      <View style={[styles.inspectFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      <View style={styles.inspectFooter}>
         {error ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{error}</Text> : null}
         <Button title="Save Inspection" size="lg" fullWidth loading={pending} disabled={!canSubmit} onPress={() => { void submit(); }} />
       </View>
@@ -246,6 +261,27 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   headIcon: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
   detailActionRow: { flexDirection: 'row', alignItems: 'center' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  inspectHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 2,
+    paddingBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  inspectHeaderMeta: { flex: 1, minWidth: 0, gap: 2 },
+  inspectHeaderDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  inspectCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inspectCloseBtnPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
+  inspectBody: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 16, gap: 14 },
   inspectCode: { fontVariant: ['tabular-nums'] },
   choiceRow: { flexDirection: 'row', gap: 10 },
   choice: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
@@ -253,6 +289,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   choiceFail: { backgroundColor: colors.dangerBg, borderColor: colors.danger },
   defectSection: { gap: 10 },
   inspectScroll: { flexGrow: 0, flexShrink: 1 },
-  inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surfaceSubtle },
 });

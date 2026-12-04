@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { t } from '../i18n';
 import { radii } from '../theme/radii';
@@ -36,7 +35,6 @@ export function ReasonSheet({
   onClose,
 }: ReasonSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,87 +54,95 @@ export function ReasonSheet({
 
   return (
     <BottomSheet onClose={busy ? () => {} : onClose} accessibilityLabel={title} autoHeight>
-      <View style={[styles.body, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+      <View style={styles.sheetWrap}>
         <View style={styles.headerRow}>
-          <Text variant="headline" style={{ flex: 1 }}>
+          <Text variant="title" numberOfLines={1} style={styles.headerTitle}>
             {title}
           </Text>
           <Pressable
-            onPress={onClose}
+            onPress={() => {
+              triggerHaptic('tap');
+              onClose();
+            }}
             disabled={busy}
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Close"
-            style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
+            style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed, busy && styles.disabled]}
           >
-            <X size={18} color={colors.foregroundStrong} />
+            <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
           </Pressable>
         </View>
 
-        {message ? (
-          <Text variant="caption" color={colors.textSecondary}>
-            {message}
-          </Text>
-        ) : null}
+        <View style={styles.headerDivider} />
 
-        {quickReasons?.length ? (
-          <View style={styles.chipsRow}>
-            {quickReasons.map((item) => {
-              const label = t(item);
-              const selected = reason.trim() === label;
-              return (
-                <Pressable
-                  key={item}
-                  disabled={busy}
-                  onPress={() => {
-                    triggerHaptic('tap');
-                    setReason(label);
-                    if (error) setError(null);
-                  }}
-                  style={({ pressed }) => [
-                    styles.chip,
-                    selected && styles.chipSelected,
-                    pressed && { opacity: 0.78 },
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                >
-                  <Text
-                    variant="caption"
-                    fontWeight={selected ? '700' : '600'}
-                    color={selected ? 'primaryText' : 'textPrimary'}
+        <View style={styles.body}>
+          {message ? (
+            <Text variant="caption" color={colors.textSecondary}>
+              {message}
+            </Text>
+          ) : null}
+
+          {quickReasons?.length ? (
+            <View style={styles.chipsRow}>
+              {quickReasons.map((item) => {
+                const label = t(item);
+                const selected = reason.trim() === label;
+                return (
+                  <Pressable
+                    key={item}
+                    disabled={busy}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setReason(label);
+                      if (error) setError(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      selected && styles.chipSelected,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
                   >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : null}
+                    <Text
+                      variant="caption"
+                      fontWeight={selected ? '600' : '500'}
+                      color={selected ? colors.darkActionText : colors.textPrimary}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
 
-        <TextField
-          label={required ? 'Reason' : 'Reason (Optional)'}
-          value={reason}
-          onChangeText={(next) => {
-            setReason(next);
-            if (error) setError(null);
-          }}
-          placeholder="Enter a short reason…"
-          multiline
-          maxLength={500}
-          editable={!busy}
-        />
+          <TextField
+            label={required ? 'Reason' : 'Reason (Optional)'}
+            value={reason}
+            onChangeText={(next) => {
+              setReason(next);
+              if (error) setError(null);
+            }}
+            placeholder="Enter a short reason…"
+            multiline
+            maxLength={500}
+            editable={!busy}
+          />
 
-        {error ? <Text variant="body" color={colors.dangerText}>{error}</Text> : null}
+          {error ? <Text variant="body" color={colors.dangerText}>{error}</Text> : null}
 
-        <Button
-          title={confirmTitle}
-          variant={danger ? 'danger' : 'primary'}
-          size="lg"
-          onPress={submit}
-          loading={busy}
-          disabled={required && !reason.trim()}
-          fullWidth
-        />
+          <Button
+            title={confirmTitle}
+            variant={danger ? 'danger' : 'primary'}
+            size="lg"
+            onPress={submit}
+            loading={busy}
+            disabled={required && !reason.trim()}
+            fullWidth
+          />
+        </View>
       </View>
     </BottomSheet>
   );
@@ -144,23 +150,42 @@ export function ReasonSheet({
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    body: {
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      gap: 12,
+    sheetWrap: {
+      flexShrink: 1,
     },
     headerRow: {
+      paddingHorizontal: 20,
+      paddingTop: 2,
+      paddingBottom: 12,
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'space-between',
       gap: 12,
     },
+    headerTitle: {
+      flex: 1,
+    },
+    headerDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+    },
     closeBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: radii.pill,
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.surfaceSubtle,
+      backgroundColor: colors.surfaceMuted,
+    },
+    closeBtnPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
+    },
+    body: {
+      paddingHorizontal: 20,
+      paddingTop: 14,
+      paddingBottom: 4,
+      gap: 14,
     },
     chipsRow: {
       flexDirection: 'row',
@@ -168,17 +193,23 @@ const createStyles = (colors: ThemeColors) =>
       gap: 8,
     },
     chip: {
-      minHeight: 40,
+      minHeight: 36,
       paddingHorizontal: 13,
-      paddingVertical: 8,
+      paddingVertical: 7,
       borderRadius: radii.pill,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
       backgroundColor: colors.surfaceSubtle,
       justifyContent: 'center',
     },
     chipSelected: {
-      borderColor: colors.primaryBorder,
-      backgroundColor: colors.primaryLight,
+      borderColor: colors.darkAction,
+      backgroundColor: colors.darkAction,
+    },
+    pressed: {
+      opacity: 0.76,
+    },
+    disabled: {
+      opacity: 0.45,
     },
   });
