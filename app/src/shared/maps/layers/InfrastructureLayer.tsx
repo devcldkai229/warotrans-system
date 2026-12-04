@@ -188,7 +188,7 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         points={toPoints(side)}
                         fill="none"
                         stroke={edgeColor}
-                        strokeOpacity={isDark ? 0.68 : 0.34}
+                        strokeOpacity={isDark ? 0.74 : 0.50}
                         strokeWidth={1.05 * hair}
                       />
                     ))}
@@ -197,7 +197,7 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         points={toPoints(glyphs.divider)}
                         fill="none"
                         stroke={edgeColor}
-                        strokeOpacity={isDark ? 0.58 : 0.42}
+                        strokeOpacity={isDark ? 0.62 : 0.52}
                         strokeWidth={0.95 * hair}
                         strokeDasharray={`${4 * hair} ${3.5 * hair}`}
                       />
@@ -206,7 +206,7 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         points={toPoints(stage)}
                         fill="none"
                         stroke={edgeColor}
-                        strokeOpacity={isDark ? 0.24 : 0.16}
+                        strokeOpacity={isDark ? 0.28 : 0.22}
                         strokeWidth={0.85 * hair}
                       />
                     )}
@@ -215,7 +215,7 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                         key={index}
                         d={LANE_ARROW_PATH}
                         fill={arrowColor}
-                        fillOpacity={isDark ? 0.92 : 0.72}
+                        fillOpacity={isDark ? 0.94 : 0.82}
                         transform={`translate(${c.x} ${c.y}) rotate(${c.angle}) scale(${arrowScale})`}
                       />
                     ))}

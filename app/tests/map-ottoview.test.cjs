@@ -534,13 +534,13 @@ test('dark-mode OTTO map style helpers provide calm desaturated steel lanes and 
   assert.equal(ZONE_COLOR.JUNCTION, '#5c6bc0');
 
   assert.equal(laneBandColor(false), LANE_BLUE);
-  assert.equal(laneBandColor(true), '#2082e8');
+  assert.equal(laneBandColor(true), '#2b90ff');
   assert.equal(laneEdgeColor(false), LANE_BLUE);
-  assert.equal(laneEdgeColor(true), '#56b8ff');
+  assert.equal(laneEdgeColor(true), '#6cc6ff');
   assert.equal(laneArrowColor(false), '#1d4ed8');
-  assert.equal(laneArrowColor(true), '#e0f2fe');
-  assert.equal(laneBandOpacity(false), 0.13);
-  assert.equal(laneBandOpacity(true), 0.24);
+  assert.equal(laneArrowColor(true), '#eaf6ff');
+  assert.equal(laneBandOpacity(false), 0.20);
+  assert.equal(laneBandOpacity(true), 0.28);
 
   assert.equal(zoneStrokeColor('KEEP_OUT', false), ZONE_COLOR.KEEP_OUT);
   assert.equal(zoneStrokeColor('KEEP_OUT', true), '#ff5c54');

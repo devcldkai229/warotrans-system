@@ -48,19 +48,19 @@ export const JOB_HIGHLIGHT_COLOR = {
 } as const;
 
 export function laneBandColor(isDark: boolean): string {
-  return isDark ? '#2082e8' : LANE_BLUE;
+  return isDark ? '#2b90ff' : LANE_BLUE;
 }
 
 export function laneEdgeColor(isDark: boolean): string {
-  return isDark ? '#56b8ff' : LANE_BLUE;
+  return isDark ? '#6cc6ff' : LANE_BLUE;
 }
 
 export function laneArrowColor(isDark: boolean): string {
-  return isDark ? '#e0f2fe' : '#1d4ed8';
+  return isDark ? '#eaf6ff' : '#1d4ed8';
 }
 
 export function laneBandOpacity(isDark: boolean): number {
-  return isDark ? 0.24 : 0.13;
+  return isDark ? 0.28 : 0.20;
 }
 
 export function trailColor(isDark: boolean): string {
