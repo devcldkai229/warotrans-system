@@ -159,13 +159,13 @@ export function TransportRequestDetailScreen() {
           contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) }]}
           refreshControl={<RefreshControl refreshing={request.isRefetching || jobs.isRefetching} onRefresh={refresh} tintColor={colors.primary} />}
         >
-          {request.isError ? <Card><Text variant="body" color={colors.dangerText}>Request could not be refreshed. Showing the last loaded data.</Text><Button title="Retry" variant="outline" onPress={refresh} /></Card> : null}
+          {request.isError ? <Card><Text variant="body" color={colors.dangerText}>Could not refresh request. Showing cached data.</Text><Button title="Retry" variant="outline" onPress={refresh} /></Card> : null}
 
           {/* BOTH-04: the buttons follow the server's availableActions for this user, as on the web console. */}
           {isActionAllowed(data, 'QUEUE') || (canStartJobs && unstarted.length > 0) || isActionAllowed(data, 'CANCEL') || isActionAllowed(data, 'REJECT') ? (
             <Card gap={10}>
               {isActionAllowed(data, 'QUEUE') ? <Button title="Queue Request" onPress={queue} loading={busy === 'queue'} disabled={!!busy} fullWidth /> : null}
-              {canStartJobs && unstarted.length > 0 ? <Button title={unstarted.length > 1 ? `Start ${unstarted.length} Jobs On Robots` : 'Start On Robot'}
+              {canStartJobs && unstarted.length > 0 ? <Button title={unstarted.length > 1 ? t('Dispatch {count} Jobs', { count: unstarted.length }) : 'Dispatch Robot'}
                 onPress={startOnRobot} loading={busy === 'start'} disabled={!!busy} fullWidth /> : null}
               {isActionAllowed(data, 'CANCEL') ? <Button title="Cancel Request" variant="outline" onPress={() => setSheet('cancel')} disabled={!!busy} fullWidth /> : null}
               {isActionAllowed(data, 'REJECT') ? <Button title="Reject Request" variant="outline" onPress={() => setSheet('reject')} disabled={!!busy} fullWidth /> : null}
@@ -178,24 +178,23 @@ export function TransportRequestDetailScreen() {
           <Card gap={12}>
             <StatusPill status={data.status} dot />
             <Text variant="headline" selectable>{data.requestCode}</Text>
-            <Text variant="bodyMedium">{workflow.data?.name || 'Workflow Name Unavailable'}</Text>
-            {!workflow.data ? <Text variant="code">Workflow ID: {data.workflowId}</Text> : null}
+            {workflow.data?.name ? <Text variant="bodyMedium">{workflow.data.name}</Text> : null}
             <View style={styles.summaryRow}>
-              <View style={styles.summaryCell}><Text variant="title">{progress.total}</Text><Text variant="caption">Containers To Move</Text></View>
-              <View style={styles.summaryCell}><Text variant="title">{progress.completed}/{progress.total}</Text><Text variant="caption">Movements Completed</Text></View>
+              <View style={styles.summaryCell}><Text variant="title">{progress.total}</Text><Text variant="caption">Containers</Text></View>
+              <View style={styles.summaryCell}><Text variant="title">{progress.completed}/{progress.total}</Text><Text variant="caption">Completed</Text></View>
             </View>
             <ProgressMeter value={progress.percent} accessibilityLabel="Transport request movement completion" />
-            <Text variant="caption">Submitted: {transportDate(data.submittedAt)}</Text>
-            {data.queuedAt ? <Text variant="caption">Queued: {transportDate(data.queuedAt)}</Text> : null}
-            {data.completedAt ? <Text variant="caption">Completed: {transportDate(data.completedAt)}</Text> : null}
-            {data.note ? <View style={styles.note}><Text variant="label">Request Note</Text><Text variant="body">{data.note}</Text></View> : null}
+            <Text variant="caption">{t('Submitted: {date}', { date: transportDate(data.submittedAt) })}</Text>
+            {data.queuedAt ? <Text variant="caption">{t('Queued: {date}', { date: transportDate(data.queuedAt) })}</Text> : null}
+            {data.completedAt ? <Text variant="caption">{t('Completed: {date}', { date: transportDate(data.completedAt) })}</Text> : null}
+            {data.note ? <View style={styles.note}><Text variant="label">Note</Text><Text variant="body">{data.note}</Text></View> : null}
             {data.failureCode || data.failureMessage ? <View style={styles.error}><Text variant="body" color={colors.dangerText}>{[data.failureCode, data.failureMessage].filter(Boolean).join(' · ')}</Text></View> : null}
             {syncSummary.retrying > 0 ? (
               <View style={styles.syncErrorBanner}>
                 <View style={styles.flex}>
-                  <Text variant="label" color="dangerText">Warehouse Sync Retrying</Text>
+                  <Text variant="label" color="dangerText">Stock Sync Retrying</Text>
                   <Text variant="caption" color="dangerText">
-                    {t('{count} handover posting(s) failed and the server is retrying. Job completion does not confirm inventory has updated.', { count: syncSummary.retrying })}
+                    {t('Stock update retrying — inventory will sync automatically.')}
                   </Text>
                 </View>
                 <Button title="Refresh" variant="outline" size="sm" loading={request.isRefetching} onPress={refresh} />
@@ -203,9 +202,9 @@ export function TransportRequestDetailScreen() {
             ) : syncSummary.pending > 0 ? (
               <View style={styles.syncWarningBanner}>
                 <View style={styles.flex}>
-                  <Text variant="label" color="warningText">Warehouse Sync Pending</Text>
+                  <Text variant="label" color="warningText">Stock Sync Pending</Text>
                   <Text variant="caption" color="warningText">
-                    {t('{count} handover posting(s) recorded and waiting for Warehouse stock update. Job completion does not confirm inventory has updated.', { count: syncSummary.pending })}
+                    {t('Stock update pending — inventory is syncing.')}
                   </Text>
                 </View>
                 <Button title="Refresh" variant="outline" size="sm" loading={request.isRefetching} onPress={refresh} />
@@ -213,35 +212,35 @@ export function TransportRequestDetailScreen() {
             ) : null}
           </Card>
 
-          <View style={styles.sectionHeading}><Box size={18} color={colors.primaryText} /><Text variant="headline">Movement Details ({data.details.length})</Text></View>
-          {!data.details.length ? <Card><Text variant="body">No movement details are available for this request.</Text></Card> : null}
+          <View style={styles.sectionHeading}><Box size={18} color={colors.primaryText} /><Text variant="headline">{t('Movements ({count})', { count: data.details.length })}</Text></View>
+          {!data.details.length ? <Card><Text variant="body">No movements in this request.</Text></Card> : null}
           {[...data.details].sort((a, b) => a.sequenceNo - b.sequenceNo).map(detail => {
             const syncEntries = detailWarehouseSyncEntries(detail);
             return (
               <Card key={detail.id} gap={12}>
                 <View style={styles.detailHeading}>
-                  <View style={styles.flex}><Text variant="caption">Movement {detail.sequenceNo} · 1 Container</Text><Text variant="bodyMedium" selectable>{detail.containerBarcode || detail.containerId}</Text></View>
+                  <View style={styles.flex}><Text variant="caption">{t('Movement {index}', { index: detail.sequenceNo })}</Text><Text variant="bodyMedium" selectable>{detail.containerBarcode || detail.containerId}</Text></View>
                   <StatusPill status={detail.status} size="sm" dot />
                 </View>
                 <View style={styles.route}>
                   <View style={styles.routeRow}><MapPin size={16} color={colors.primaryText} /><View style={styles.flex}>
-                    <Text variant="caption">Pickup</Text>
+                    <Text variant="caption">Pick-up</Text>
                     <Text variant="bodyMedium">{detail.sourceEndpointCode || detail.sourceEndpointName || detail.sourceEndpointId}</Text>
-                    {detail.sourceStorageLocationId || detail.sourceLevelNo != null ? <Text variant="caption">{[detail.sourceStorageLocationCode || detail.sourceStorageLocationId, detail.sourceLevelNo != null ? `Level ${detail.sourceLevelNo}` : null].filter(Boolean).join(' · ')}</Text> : null}
+                    {detail.sourceStorageLocationId || detail.sourceLevelNo != null ? <Text variant="caption">{[detail.sourceStorageLocationCode || detail.sourceStorageLocationId, detail.sourceLevelNo != null ? t('Level {level}', { level: detail.sourceLevelNo }) : null].filter(Boolean).join(' · ')}</Text> : null}
                   </View></View>
                   <ArrowDown size={14} color={colors.textMuted} style={styles.routeArrow} />
                   <View style={styles.routeRow}><MapPin size={16} color={colors.successText} /><View style={styles.flex}>
-                    <Text variant="caption">Destination</Text>
+                    <Text variant="caption">Drop-off</Text>
                     <Text variant="bodyMedium">{detail.destinationEndpointCode || detail.destinationEndpointName || detail.destinationEndpointId}</Text>
-                    {detail.destinationStorageLocationId || detail.destinationLevelNo != null ? <Text variant="caption">{[detail.destinationStorageLocationCode || detail.destinationStorageLocationId, detail.destinationLevelNo != null ? `Level ${detail.destinationLevelNo}` : null].filter(Boolean).join(' · ')}</Text> : null}
+                    {detail.destinationStorageLocationId || detail.destinationLevelNo != null ? <Text variant="caption">{[detail.destinationStorageLocationCode || detail.destinationStorageLocationId, detail.destinationLevelNo != null ? t('Level {level}', { level: detail.destinationLevelNo }) : null].filter(Boolean).join(' · ')}</Text> : null}
                   </View></View>
                 </View>
                 {syncEntries.length > 0 ? (
                   <View style={styles.syncSection}>
-                    <Text variant="label" color="textSecondary">Warehouse Sync</Text>
+                    <Text variant="label" color="textSecondary">Stock Sync</Text>
                     {syncEntries.map(({ stage, posting }) => {
                       const matchedJob = jobs.data?.items.find(item => item.id === posting.jobId);
-                      const stageTitle = stage === 'pickup' ? t('Pickup Sync') : t('Delivery Sync');
+                      const stageTitle = stage === 'pickup' ? t('Pick-up Sync') : t('Drop-off Sync');
                       return (
                         <View key={stage} style={styles.syncRow}>
                           <View style={styles.flex}>
@@ -281,24 +280,25 @@ export function TransportRequestDetailScreen() {
             );
           })}
 
-          <View style={styles.sectionHeading}><Truck size={18} color={colors.primaryText} /><Text variant="headline">Related Jobs{jobs.data ? ` (${jobs.data.total})` : ''}</Text></View>
-          <Text variant="caption">Select a job to view its robot, tasks and execution steps.</Text>
+          <View style={styles.sectionHeading}><Truck size={18} color={colors.primaryText} /><Text variant="headline">{jobs.data ? t('Jobs ({count})', { count: jobs.data.total }) : t('Jobs')}</Text></View>
           {jobs.isPending ? <ActivityIndicator color={colors.primary} /> : null}
-          {jobs.isError ? <Card gap={12}><Text variant="body" color={colors.dangerText}>Related jobs could not be loaded. {jobs.error.message}</Text><Button title="Retry Jobs" variant="outline" onPress={() => { void jobs.refetch(); }} /></Card> : null}
+          {jobs.isError ? <Card gap={12}><Text variant="body" color={colors.dangerText}>{t('Could not load jobs. {message}', { message: jobs.error.message })}</Text><Button title="Retry" variant="outline" onPress={() => { void jobs.refetch(); }} /></Card> : null}
           {jobs.data && !jobs.isError ? (
             <>
-              {jobs.data.total > jobs.data.items.length ? <Card><Text variant="body" color={colors.warningText}>Showing {jobs.data.items.length} of {jobs.data.total} jobs. The server currently returns up to 200 jobs per request.</Text></Card> : null}
-              {!jobs.data.items.length ? <Card><Text variant="body">No jobs have been created for this request.</Text></Card> : null}
+              {jobs.data.total > jobs.data.items.length ? <Card><Text variant="caption" color={colors.warningText}>{t('Showing latest {shown} of {total} jobs.', { shown: jobs.data.items.length, total: jobs.data.total })}</Text></Card> : null}
+              {!jobs.data.items.length ? <Card><Text variant="body">No jobs created yet.</Text></Card> : null}
               {jobs.data.items.map(job => {
                 const robot = fleet.data?.items.find(robot => robot.id === job.assignedRobotId);
                 return (
                   <Pressable key={job.id} onPress={() => navigate('job_detail', { jobId: job.id })} accessibilityRole="button" accessibilityLabel={`View job ${job.jobNo}`} style={({ pressed }) => [styles.jobCard, pressed && styles.pressed]}>
                     <View style={styles.detailHeading}><Text variant="bodyMedium" style={styles.flex}>{job.jobNo}</Text><StatusPill status={job.status} size="sm" dot /><CurvedChevronRight size={16} color={colors.textPrimary} /></View>
-                    <Text variant="caption">{job.containerCount} Containers · {job.completedSteps}/{job.totalSteps} Steps Completed</Text>
+                    <Text variant="caption">
+                      {job.containerCount === 1 ? t('1 Container') : t('{count} Containers', { count: job.containerCount })} · {t('{done}/{total} steps', { done: job.completedSteps, total: job.totalSteps })}
+                    </Text>
                     <ProgressMeter value={job.totalSteps ? job.completedSteps / job.totalSteps * 100 : 0} accessibilityLabel={`${job.jobNo} step completion`} />
-                    <Text variant="caption">Robot: {robot?.code || job.assignedRobotId || 'Unassigned'}</Text>
+                    <Text variant="caption">{t('Robot: {robot}', { robot: robot?.code || job.assignedRobotId || t('Unassigned') })}</Text>
                     {job.failureCode ? <Text variant="caption" color={colors.dangerText}>{job.failureCode}</Text> : null}
-                    <Text variant="caption">Created: {transportDate(job.createdAt)}</Text>
+                    <Text variant="caption">{t('Created: {date}', { date: transportDate(job.createdAt) })}</Text>
                   </Pressable>
                 );
               })}

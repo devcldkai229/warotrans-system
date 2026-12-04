@@ -1610,7 +1610,7 @@ export function TransportComposerScreen() {
 
                                   {sameEndpointConflict ? (
                                     <Text variant="caption" color="warningText">
-                                      Pick-up and delivery must differ
+                                      Pick-up and drop-off must differ
                                     </Text>
                                   ) : null}
                                 </Pressable>
@@ -1655,7 +1655,7 @@ export function TransportComposerScreen() {
                                     ]}
                                   >
                                     <Text variant="caption" color="textSecondary" style={styles.inlineRole}>
-                                      Pick up
+                                      Pick-up
                                     </Text>
                                     <Text
                                       variant="bodyMedium"
@@ -1684,7 +1684,7 @@ export function TransportComposerScreen() {
                                     ]}
                                   >
                                     <Text variant="caption" color="textSecondary" style={styles.inlineRole}>
-                                      Deliver
+                                      Drop-off
                                     </Text>
                                     <Text
                                       variant="bodyMedium"
@@ -1875,10 +1875,10 @@ export function TransportComposerScreen() {
                   <View style={styles.startToggle}>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text variant="bodyMedium" fontWeight="600">
-                        Start on a robot right away
+                        Auto-dispatch to robots
                       </Text>
                       <Text variant="caption" color="textSecondary">
-                        The system picks a free robot for each job.
+                        Automatically assign available robots.
                       </Text>
                     </View>
                     <ToggleSwitch
@@ -1887,7 +1887,7 @@ export function TransportComposerScreen() {
                         triggerHaptic('tap');
                         setStartNow(next);
                       }}
-                      accessibilityLabel={t('Start on a robot right away')}
+                      accessibilityLabel={t('Auto-dispatch to robots')}
                     />
                   </View>
                 ) : null}
@@ -1909,7 +1909,7 @@ export function TransportComposerScreen() {
 
               <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
                 <Button
-                  title={startNow && canStartJobs ? 'Create And Start' : 'Create Request'}
+                  title={startNow && canStartJobs ? 'Create & Dispatch' : 'Create Request'}
                   fullWidth
                   loading={pending}
                   disabled={pending}
@@ -2286,7 +2286,7 @@ function ReceiptView({
 
   const firstRunningRobot = receipt.started.find((item) => !item.error)?.robot;
   const statusSubtitle = !receipt.queued
-    ? receipt.queueError || t('Submitted. It could not be queued yet.')
+    ? receipt.queueError || t('Submitted — not queued yet.')
     : allStarted && jobs.length === 1 && firstRunningRobot
       ? t('Running on {robot}', { robot: firstRunningRobot })
       : anyStartDeferred && startedCleanCount === 0
@@ -2402,7 +2402,9 @@ function ReceiptView({
                 const statusLabel = isRunning ? 'Running' : 'Queued';
                 const statusTone = isRunning ? 'info' : 'neutral';
                 const jobSubtitle = isRunning
-                  ? t('Running on {robot}', { robot: start?.robot ?? t('a robot') })
+                  ? start?.robot
+                    ? t('Running on {robot}', { robot: start.robot })
+                    : t('Running')
                   : t('Waiting in queue');
 
                 return (

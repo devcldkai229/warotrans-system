@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { translateText } from '../../shared/i18n';
+import { t } from '../../shared/i18n';
 import { RawText as Text } from '../../shared/ui/Text';
 import { CurvedArrowRight } from '../../shared/ui';
 import {
@@ -19,7 +19,6 @@ import {
   Box,
   Clock,
   MapPin,
-  Printer,
   RefreshCw,
   Rocket,
   Search,
@@ -162,11 +161,13 @@ export function TransportHistoryScreen() {
     try {
       const res = await queueTransportRequest(order.rawId);
       toast.success(
-        `Request ${order.requestCode} queued. ${res.jobs.length} jobs created.`
+        res.jobs.length === 1
+          ? t('{code} queued (1 job).', { code: order.requestCode })
+          : t('{code} queued ({count} jobs).', { code: order.requestCode, count: res.jobs.length })
       );
       await fetchHistory();
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to queue transport request');
+      toast.error(err?.message || t('Could not queue transport request.'));
     } finally {
       setQueueingId(null);
     }
@@ -228,7 +229,7 @@ export function TransportHistoryScreen() {
   return (
     <View style={styles.container}>
       <SubScreenHeader
-        label="Transport Request Records"
+        label="Transport"
         title="Transport History"
         onBack={goBack}
       />
@@ -265,7 +266,7 @@ export function TransportHistoryScreen() {
               {totalCount}
             </Text>
             <Text style={[styles.metricLabel, filter === 'TOTAL' && styles.metricLabelActive]}>
-              All orders
+              {t('All')}
             </Text>
           </Pressable>
 
@@ -275,7 +276,7 @@ export function TransportHistoryScreen() {
               setFilter('ACTIVE');
             }}
             accessibilityRole="tab"
-            accessibilityLabel={`Filter ${activeCount} active orders`}
+            accessibilityLabel={`Filter ${activeCount} active requests`}
             accessibilityState={{ selected: filter === 'ACTIVE' }}
             style={[
               styles.metricCard,
@@ -286,7 +287,7 @@ export function TransportHistoryScreen() {
               {activeCount}
             </Text>
             <Text style={[styles.metricLabel, filter === 'ACTIVE' && styles.metricLabelActive]}>
-              Active
+              {t('Active')}
             </Text>
           </Pressable>
 
@@ -296,7 +297,7 @@ export function TransportHistoryScreen() {
               setFilter('DONE');
             }}
             accessibilityRole="tab"
-            accessibilityLabel={`Filter ${doneCount} completed orders`}
+            accessibilityLabel={`Filter ${doneCount} completed requests`}
             accessibilityState={{ selected: filter === 'DONE' }}
             style={[
               styles.metricCard,
@@ -307,7 +308,7 @@ export function TransportHistoryScreen() {
               {doneCount}
             </Text>
             <Text style={[styles.metricLabel, filter === 'DONE' && styles.metricLabelActive]}>
-              Done
+              {t('Done')}
             </Text>
           </Pressable>
 
@@ -317,7 +318,7 @@ export function TransportHistoryScreen() {
               setFilter('VOID');
             }}
             accessibilityRole="tab"
-            accessibilityLabel={`Filter ${voidCount} void or cancelled orders`}
+            accessibilityLabel={`Filter ${voidCount} cancelled requests`}
             accessibilityState={{ selected: filter === 'VOID' }}
             style={[
               styles.metricCard,
@@ -328,7 +329,7 @@ export function TransportHistoryScreen() {
               {voidCount}
             </Text>
             <Text style={[styles.metricLabel, filter === 'VOID' && styles.metricLabelActive]}>
-              Void
+              {t('Cancelled')}
             </Text>
           </Pressable>
         </View>
@@ -339,10 +340,10 @@ export function TransportHistoryScreen() {
             <View style={styles.searchBox}>
               <Search size={16} color={colors.textMuted} style={styles.searchIcon} />
               <TextInput
-                accessibilityLabel={translateText('Search transport requests')}
+                accessibilityLabel={t('Search transport requests')}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                placeholder={translateText('Search TR, route or container...')}
+                placeholder={t('Search code, route, or container…')}
                 placeholderTextColor={colors.textMuted}
                 style={styles.searchInput}
               />
@@ -386,10 +387,10 @@ export function TransportHistoryScreen() {
               contentContainerStyle={styles.filterChipsRow}
             >
               {[
-                { key: 'ALL', label: 'All categories' },
-                { key: 'INBOUND', label: 'Inbound' },
-                { key: 'OUTBOUND', label: 'Outbound' },
-                { key: 'INTERNAL', label: 'Internal move' },
+                { key: 'ALL', label: t('All') },
+                { key: 'INBOUND', label: t('Inbound') },
+                { key: 'OUTBOUND', label: t('Outbound') },
+                { key: 'INTERNAL', label: t('Relocation') },
               ].map((chip) => {
                 const isActive = categoryFilter === chip.key;
                 return (
@@ -426,8 +427,8 @@ export function TransportHistoryScreen() {
           {filteredOrders.length === 0 ? (
             <View style={styles.emptyCard}>
               <Search size={28} color={colors.textMuted} style={{ marginBottom: 8 }} />
-              <Text style={styles.emptyTitle}>No transport records found</Text>
-              <Text style={styles.emptySubtitle}>Try adjusting your filter or search query.</Text>
+              <Text style={styles.emptyTitle}>{t('No matching requests')}</Text>
+              <Text style={styles.emptySubtitle}>{t('Try adjusting your search or filters.')}</Text>
               {(searchQuery || filter !== 'TOTAL' || categoryFilter !== 'ALL') && (
                 <Pressable
                   onPress={() => {
@@ -437,7 +438,7 @@ export function TransportHistoryScreen() {
                   }}
                   style={styles.resetBtn}
                 >
-                  <Text style={styles.resetBtnText}>Reset filters</Text>
+                  <Text style={styles.resetBtnText}>{t('Reset filters')}</Text>
                 </Pressable>
               )}
             </View>
@@ -492,7 +493,9 @@ export function TransportHistoryScreen() {
                     <Text style={styles.cargoContainer} numberOfLines={1}>{formatContainerDisplay(order.container)}</Text>
                     <Text style={styles.cargoDot}>·</Text>
                     <Text style={styles.cargoDetails} numberOfLines={1}>
-                      {order.containerCount} Containers
+                      {order.containerCount === 1
+                        ? t('1 Container')
+                        : t('{count} Containers', { count: order.containerCount })}
                     </Text>
                   </View>
 
@@ -501,7 +504,10 @@ export function TransportHistoryScreen() {
                     <View style={styles.assignedCol}>
                       <Box size={13} color={colors.textSecondary} style={{ marginRight: 5 }} />
                       <Text style={styles.assignedLabel}>
-                        {order.completedDetailCount}/{order.containerCount} Movements Completed
+                        {t('{completed}/{total} done', {
+                          completed: order.completedDetailCount,
+                          total: order.containerCount,
+                        })}
                       </Text>
                     </View>
                     <View style={styles.timeCol}>
@@ -519,7 +525,7 @@ export function TransportHistoryScreen() {
                     <View style={styles.cancelAlert}>
                       <AlertTriangle size={14} color={colors.dangerText} style={{ marginRight: 8, marginTop: 1, flexShrink: 0 }} />
                       <Text style={styles.cancelAlertText}>
-                        <Text style={{ fontWeight: '700' }}>Reason: </Text>
+                        <Text style={{ fontWeight: '700' }}>{t('Reason')}: </Text>
                         {order.cancelReason}
                       </Text>
                     </View>
@@ -542,7 +548,7 @@ export function TransportHistoryScreen() {
                       >
                         <Rocket size={14} color="#ffffff" style={{ marginRight: 6 }} />
                         <Text style={[styles.actionBtnPrimaryText, { color: '#ffffff' }]}>
-                          {queueingId === order.rawId ? 'Queueing...' : 'Queue Now'}
+                          {queueingId === order.rawId ? t('Queueing…') : t('Queue Request')}
                         </Text>
                       </Pressable>
                     ) : (isInProgress || isQueued) ? (
@@ -552,64 +558,33 @@ export function TransportHistoryScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={`View request ${order.requestCode}`}
                       >
-                        <Text style={styles.actionBtnPrimaryText}>View Request</Text>
+                        <Text style={styles.actionBtnPrimaryText}>{t('View Request')}</Text>
                         <CurvedArrowRight size={15} color={colors.darkActionText} style={{ marginLeft: 8 }} />
                       </Pressable>
-                    ) : isCompleted ? (
-                      <>
-                        <Pressable
-                          onPress={event => {
-                            event.stopPropagation();
-                            triggerHaptic('tap');
-                            toast.info('Printer integration is not configured.');
-                          }}
-                          style={styles.actionBtnOutline}
-                          accessibilityRole="button"
-                        >
-                          <Printer size={14} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                          <Text style={styles.actionBtnOutlineText}>Print slip</Text>
-                        </Pressable>
-
-                        <Pressable
-                          onPress={event => {
-                            event.stopPropagation();
-                            triggerHaptic('tap');
-                            navigate('transport_create', {
-                              workflow: order.workflowName,
-                              repeatRequestId: order.rawId,
-                              source: order.source,
-                              destination: order.destination,
-                              container: order.container,
-                              qty: String(order.qty),
-                            });
-                          }}
-                          style={styles.actionBtnRepeat}
-                          accessibilityRole="button"
-                        >
-                          <RefreshCw size={13} color={colors.primaryText} style={{ marginRight: 6 }} />
-                          <Text style={styles.actionBtnRepeatText}>Repeat Dispatch</Text>
-                        </Pressable>
-                      </>
-                    ) : isCancelled ? (
+                    ) : (isCompleted || isCancelled) ? (
                       <Pressable
                         onPress={event => {
                           event.stopPropagation();
                           triggerHaptic('tap');
                           navigate('transport_create', {
                             workflow: order.workflowName,
-                              repeatRequestId: order.rawId,
+                            repeatRequestId: order.rawId,
                             source: order.source,
                             destination: order.destination,
                             container: order.container,
                             qty: String(order.qty),
                           });
                         }}
-                        style={[styles.actionBtnPrimary, { flex: 1 }]}
+                        style={isCompleted ? [styles.actionBtnRepeat, { flex: 1 }] : [styles.actionBtnPrimary, { flex: 1 }]}
                         accessibilityRole="button"
                       >
-                        <RefreshCw size={14} color={colors.darkActionText} style={{ marginRight: 6 }} />
-                        <Text style={styles.actionBtnPrimaryText}>
-                          Re-dispatch order
+                        <RefreshCw
+                          size={14}
+                          color={isCompleted ? colors.primaryText : colors.darkActionText}
+                          style={{ marginRight: 6 }}
+                        />
+                        <Text style={isCompleted ? styles.actionBtnRepeatText : styles.actionBtnPrimaryText}>
+                          {t('Repeat Request')}
                         </Text>
                       </Pressable>
                     ) : null}

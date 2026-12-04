@@ -76,8 +76,8 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, onChan
       <View style={styles.tiles}>
         <Tile label="Delivered" value={cancellation.delivered} color={colors.successText} />
         <Tile label="Unloaded" value={cancellation.handedOver} color={colors.textSecondary} />
-        <Tile label="Not Picked Up" value={cancellation.notPickedUp} color={colors.textSecondary} />
-        <Tile label="On A Robot" value={cancellation.onRobot} color={cancellation.onRobot > 0 ? colors.warningText : colors.textSecondary} />
+        <Tile label="Unpicked" value={cancellation.notPickedUp} color={colors.textSecondary} />
+        <Tile label="On robot" value={cancellation.onRobot} color={cancellation.onRobot > 0 ? colors.warningText : colors.textSecondary} />
       </View>
       {cancellation.reason ? <Text variant="caption">{cancellation.reason}</Text> : null}
       {cancellation.lastError ? <Text variant="body" color={colors.dangerText}>{cancellation.lastError}</Text> : null}
@@ -115,35 +115,35 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, onChan
               </View>
             ))}
             {active && onboard > 0 && actions.has('UNLOAD_BY_SCAN') ? (
-              <Button title={t('Unload By Scan ({count})', { count: onboard })} onPress={() => setUnloading(item)} fullWidth icon={ScanLine} />
+              <Button title={t('Unload Cargo ({count})', { count: onboard })} onPress={() => setUnloading(item)} fullWidth icon={ScanLine} />
             ) : null}
             {shows('CONTINUE_DELIVERY') ? (
               <Button
-                title={item.phase === 'AT_DROPOFF' ? 'Confirm At The Drop-Off' : 'Continue Delivery'}
+                title={item.phase === 'AT_DROPOFF' ? 'Confirm Drop-off' : 'Continue Delivery'}
                 variant="secondary" icon={Truck} fullWidth
                 disabled={!actions.has('CONTINUE_DELIVERY')}
                 loading={busy === `${item.jobId}:deliver`}
                 onPress={() => { void run(`${item.jobId}:deliver`, () => deliverCancelledCargo(requestId, item.jobId),
-                  t('{robot} is delivering the cargo on board.', { robot: robotName(item) }), 'The cargo could not be sent on.'); }}
+                  t('{robot} is delivering remaining cargo.', { robot: robotName(item) }), 'Could not continue delivery.'); }}
               />
             ) : null}
             {shows('SEND_TO_RECOVERY') ? (
-              <Button title="Send To Recovery Point" variant="outline" icon={MapPin} fullWidth
+              <Button title="Move to Recovery Point" variant="outline" icon={MapPin} fullWidth
                 disabled={!actions.has('SEND_TO_RECOVERY')} onPress={() => setChoosingPoint(item)} />
             ) : null}
             {shows('REQUEST_MANUAL_HANDOVER') ? (
-              <Button title="Request Manual Handover" variant="ghost" icon={Hand} fullWidth
+              <Button title="Request Manual Unload" variant="ghost" icon={Hand} fullWidth
                 disabled={!actions.has('REQUEST_MANUAL_HANDOVER')}
                 loading={busy === `${item.jobId}:handover`}
                 onPress={() => { void run(`${item.jobId}:handover`, () => requestManualCargoHandover(requestId, item.jobId),
-                  t('A person was asked to unload {robot}.', { robot: robotName(item) }), 'The handover could not be requested.'); }}
+                  t('Manual unload requested for {robot}.', { robot: robotName(item) }), 'Could not request manual unload.'); }}
               />
             ) : null}
             {active && onboard > 0 ? reasons.map(why => (
               <Text key={why} variant="caption">{t(BLOCKED_ACTION_TEXT[why] ?? why)}</Text>
             )) : null}
             {item.handoverRequestedAt && active && onboard > 0 ? (
-              <Text variant="caption">{t('A person was asked to unload this robot.')}</Text>
+              <Text variant="caption">{t('Manual unload requested for this robot.')}</Text>
             ) : null}
           </View>
         );

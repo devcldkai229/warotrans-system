@@ -30,16 +30,16 @@ export const CANCELLATION_STATUS_TEXT: Record<CancellationStatus, string> = {
 
 /** Why a next step is closed, as the server says it. */
 export const BLOCKED_ACTION_TEXT: Record<string, string> = {
-  reason_forbids_delivery: 'The cancel reason does not allow delivering this cargo.',
-  robot_offline: 'The robot is offline.',
-  robot_not_localized: 'The robot is not localized: it must not drive.',
-  robot_telemetry_stale: 'No fresh position from the robot.',
-  needs_technician: 'A technician has to look at the robot first.',
+  reason_forbids_delivery: 'Cancel reason forbids continuing delivery.',
+  robot_offline: 'Robot is offline.',
+  robot_not_localized: 'Robot is not localized and cannot drive.',
+  robot_telemetry_stale: 'Robot position telemetry is stale.',
+  needs_technician: 'Technician inspection required first.',
   already_at_recovery_point: 'Already at a recovery point.',
-  at_dropoff_reconcile_first: 'At its drop-off: confirm the delivery or unload it there first.',
-  recovery_needs_move: 'The robot stands where a person has to act first.',
-  robot_driving_to_recovery: 'The robot is driving to the recovery point.',
-  robot_not_stopped: 'The robot does not hold still yet.',
+  at_dropoff_reconcile_first: 'At drop-off — confirm delivery or unload first.',
+  recovery_needs_move: 'Manual action required at current position.',
+  robot_driving_to_recovery: 'Robot is moving to the recovery point.',
+  robot_not_stopped: 'Waiting for robot to come to a full stop.',
 };
 
 export interface RobotNextStep {
@@ -58,28 +58,28 @@ export interface RobotNextStep {
  */
 export function robotNextStep(item: CancellationItem): RobotNextStep {
   const code = item.recoveryPointCode ?? '';
-  if (item.stage === 'SAFE_STOP') return { where: 'Holds Still But Cannot Drive Safely', next: 'A Technician Checks The Robot', warn: true };
-  if (item.stage === 'WAITING_ROBOT') return { where: 'Offline Or Not Confirming Its Stop', next: 'Check The Robot On The Floor', warn: true };
-  if (item.stage === 'MANUAL') return { where: 'Cannot Finish By Itself', next: 'A Person Sorts Out The Robot And Its Cargo', warn: true };
+  if (item.stage === 'SAFE_STOP') return { where: 'Safe stop active', next: 'Technician inspection required', warn: true };
+  if (item.stage === 'WAITING_ROBOT') return { where: 'Robot offline or unresponsive', next: 'Inspect robot on the floor', warn: true };
+  if (item.stage === 'MANUAL') return { where: 'Manual recovery required', next: 'Unload cargo manually', warn: true };
   if (item.stage === 'DONE') {
     const to = item.destinationEndpointCode ?? '';
     switch (item.destinationStatus) {
-      case 'SENT': return { where: 'Nothing Left On The Robot', next: 'Sent To {code}', params: { code: to } };
-      case 'PENDING': return { where: 'Nothing Left On The Robot', next: 'Sending To Parking' };
-      case 'NOT_NEEDED': return { where: 'Nothing Left On The Robot', next: to ? 'Already At {code}' : 'Stays Where It Is', params: { code: to } };
-      case 'SKIPPED': return { where: 'Nothing Left On The Robot', next: 'Not Moved: {why}', params: { why: item.destinationNote ?? '' } };
-      default: return { where: 'Nothing Left On The Robot', next: null };
+      case 'SENT': return { where: 'Robot empty', next: 'Sent to {code}', params: { code: to } };
+      case 'PENDING': return { where: 'Robot empty', next: 'Returning to parking' };
+      case 'NOT_NEEDED': return { where: 'Robot empty', next: to ? 'Already at {code}' : 'Holding position', params: { code: to } };
+      case 'SKIPPED': return { where: 'Robot empty', next: 'Not moved: {why}', params: { why: item.destinationNote ?? '' } };
+      default: return { where: 'Robot empty', next: null };
     }
   }
   switch (item.phase) {
-    case 'TO_RECOVERY': return { where: 'Driving Its Cargo To {code}', next: 'Unload By Scan There', params: { code } };
-    case 'AT_RECOVERY': return { where: 'Holds Still At {code}', next: 'Unload By Scan, Or Continue The Delivery', params: { code } };
-    case 'AT_DROPOFF': return { where: 'At Its Drop-Off, Unload Not Confirmed', next: 'Reconcile The Containers First' };
+    case 'TO_RECOVERY': return { where: 'Moving cargo to {code}', next: 'Unload by scan on arrival', params: { code } };
+    case 'AT_RECOVERY': return { where: 'Holding at {code}', next: 'Unload by scan or continue delivery', params: { code } };
+    case 'AT_DROPOFF': return { where: 'At drop-off, unload unconfirmed', next: 'Reconcile containers first' };
     case 'IN_TRANSIT':
-    case 'AT_PICKUP': return { where: 'Carrying Containers Between Stops', next: 'Recovery Point, Where The Cargo Is Handled' };
-    case 'TO_PICKUP': return { where: 'On Its Way To A Pickup, Nothing On Board', next: 'A Wait Point Or Parking, Whichever Is Nearer' };
-    case 'NOT_STARTED': return { where: 'Had Not Started', next: 'Parking' };
-    default: return { where: 'Being Cancelled', next: null };
+    case 'AT_PICKUP': return { where: 'Carrying cargo between stops', next: 'Move to recovery point' };
+    case 'TO_PICKUP': return { where: 'En route to pick-up (empty)', next: 'Nearest wait point or parking' };
+    case 'NOT_STARTED': return { where: 'Not started', next: 'Return to parking' };
+    default: return { where: 'Cancelling', next: null };
   }
 }
 

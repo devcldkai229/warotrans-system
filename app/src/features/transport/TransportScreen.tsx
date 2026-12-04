@@ -331,8 +331,8 @@ export function TransportScreen() {
           ) : recent.data === undefined ? (
             <EmptyState
               compact
-              title={recent.error ? 'Dispatches Unavailable' : 'Waiting For Connection'}
-              message={recent.error ? recent.error.message : 'Recent requests have not loaded yet.'}
+              title={recent.error ? 'Dispatches Unavailable' : 'Offline'}
+              message={recent.error ? recent.error.message : 'Waiting for connection…'}
               actionTitle={recent.error ? 'Retry' : undefined}
               onAction={() => {
                 void refetch();
