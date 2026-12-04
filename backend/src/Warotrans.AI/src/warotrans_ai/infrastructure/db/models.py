@@ -71,3 +71,17 @@ class ApprovalRow(Base):
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     case_id: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.cases.id", ondelete="CASCADE"))
     body: Mapped[dict[str, Any]] = mapped_column(JsonType)
+
+
+class SpendRow(Base):
+    """One model call's cost (the total budget is the sum; kept in the database so a restart does not reset it)."""
+
+    __tablename__ = "model_spend"
+    __table_args__ = {"schema": SCHEMA}
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    model: Mapped[str] = mapped_column(String(80))
+    input_tokens: Mapped[int] = mapped_column(Integer)
+    output_tokens: Mapped[int] = mapped_column(Integer)
+    usd: Mapped[float] = mapped_column(Float)
+    purpose: Mapped[str] = mapped_column(String(80))

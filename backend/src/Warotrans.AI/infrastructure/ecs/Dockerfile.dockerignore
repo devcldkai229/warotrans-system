@@ -1,0 +1,15 @@
+# Used by docker buildx for infrastructure/ecs/Dockerfile (instead of ../../.dockerignore, which leaves evals out).
+.venv
+.env
+.env.*
+.git
+.pytest_cache
+.ruff_cache
+.mypy_cache
+**/__pycache__
+tests
+docs
+infrastructure
+evals/reports
+evals/runners
+evals/metrics

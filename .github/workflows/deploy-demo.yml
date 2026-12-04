@@ -15,7 +15,7 @@ on:
         required: true
       service:
         type: choice
-        options: [all, system, evidence-recorder, evidence-worker]
+        options: [all, system, evidence-recorder, evidence-worker, ai]
         default: all
       run_migrations:
         type: boolean
@@ -53,8 +53,8 @@ jobs:
           aws ecs describe-clusters --clusters "$CLUSTER" --query 'clusters[0].status' --output text | grep -q ACTIVE \
             || { echo "::error::the lab is off (no ECS cluster): run lab-start first"; exit 1; }
           reg="${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.$AWS_REGION.amazonaws.com"
-          declare -A repo=([system]=warotrans-system [evidence-recorder]=warotrans-evidence-recorder [evidence-worker]=warotrans-evidence-worker)
-          sel="${{ inputs.service }}"; [ "$sel" = all ] && sel="system evidence-recorder evidence-worker"
+          declare -A repo=([system]=warotrans-system [evidence-recorder]=warotrans-evidence-recorder [evidence-worker]=warotrans-evidence-worker [ai]=warotrans-ai)
+          sel="${{ inputs.service }}"; [ "$sel" = all ] && sel="system evidence-recorder evidence-worker ai"
           : > images.env
           for s in $sel; do
             d=$(aws ecr describe-images --repository-name "${repo[$s]}" --image-ids "imageTag=${{ inputs.git_sha }}" \
@@ -95,13 +95,18 @@ jobs:
       - name: Deploy
         run: |
           set -euo pipefail
+          services=()
           while IFS='=' read -r s image; do
-            svc="warotrans-$s"
-            td=$(bash register.sh "$svc" "$image")
-            echo "$svc -> $td"
-            aws ecs update-service --cluster "$CLUSTER" --service "$svc" --task-definition "$td" --desired-count 1 >/dev/null
+            # the "ai" image runs two services
+            if [ "$s" = ai ]; then svcs="warotrans-ai-api warotrans-ai-worker"; else svcs="warotrans-$s"; fi
+            for svc in $svcs; do
+              td=$(bash register.sh "$svc" "$image")
+              echo "$svc -> $td"
+              aws ecs update-service --cluster "$CLUSTER" --service "$svc" --task-definition "$td" --desired-count 1 >/dev/null
+              services+=("$svc")
+            done
           done < images.env
-          aws ecs wait services-stable --cluster "$CLUSTER" --services $(cut -d= -f1 images.env | sed 's/^/warotrans-/')
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "${services[@]}"
 
       - name: Smoke test through CloudFront
         run: |
@@ -111,6 +116,16 @@ jobs:
           echo "/health: $code"; [ "$code" = 200 ]
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "${{ vars.DEMO_WEB_URL }}/api/identity/login")
           echo "/api/identity/login (empty body): $code"; [ "$code" = 400 ] || [ "$code" = 401 ]
+          # The web app (S3 through CloudFront), the Recorder (/api/evidence, sign-in required) and WaroTrans.AI.
+          code=$(curl -s -o /dev/null -w '%{http_code}' "${{ vars.DEMO_WEB_URL }}/"); echo "web /: $code"; [ "$code" = 200 ]
+          code=$(curl -s -o /dev/null -w '%{http_code}' "${{ vars.DEMO_WEB_URL }}/api/evidence/journals"); echo "/api/evidence/journals (no token): $code"
+          [ "$code" = 401 ] || [ "$code" = 403 ]
+          if grep -q '^ai=' images.env || jq -e '.images.ai' previous-release.json >/dev/null; then
+            for i in $(seq 1 20); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "${{ vars.DEMO_WEB_URL }}/api/ai/v1/health"); [ "$code" = 200 ] && break; sleep 6
+            done
+            echo "/api/ai/v1/health: $code"; [ "$code" = 200 ]
+          fi
 
       - name: Record the release
         run: |

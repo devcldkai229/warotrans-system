@@ -7,6 +7,7 @@ import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 
 from warotrans_ai.domain.errors import BudgetExceeded
 
@@ -32,6 +33,27 @@ class RunBudget:
             raise BudgetExceeded(f"run spent {self.spent_usd:.4f} USD > {self.max_usd}")
         if self.tokens > self.max_tokens:
             raise BudgetExceeded(f"run used {self.tokens} tokens > {self.max_tokens}")
+
+
+class Ledger(Protocol):
+    """Where model spend is kept: a JSONL file (SpendLedger) or the database (infrastructure.db.DbSpendLedger)."""
+
+    def total(self) -> float: ...
+
+    def ensure_available(self) -> None: ...
+
+    def record(self, model: str, input_tokens: int, output_tokens: int, usd: float, purpose: str) -> None: ...
+
+
+def make_ledger(spend_store: str, path: Path, total_budget_usd: float, engine: object | None = None) -> Ledger:
+    """The configured ledger (AI_SPEND_STORE): "db" needs the database engine, anything else is the JSONL file."""
+    if spend_store.strip().lower() == "db":
+        if engine is None:
+            raise ValueError("AI_SPEND_STORE=db needs AI_DB_URL")
+        from warotrans_ai.infrastructure.db.spend_ledger import DbSpendLedger  # noqa: PLC0415 (infrastructure, on demand)
+
+        return DbSpendLedger(engine, total_budget_usd)  # type: ignore[arg-type]
+    return SpendLedger(path, total_budget_usd)
 
 
 class SpendLedger:

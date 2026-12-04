@@ -72,6 +72,25 @@ resource "aws_lb_target_group" "recorder" {
   }
 }
 
+# WaroTrans.AI API. The ALB does not rewrite paths: the service runs with root path /api/ai (AI_PATH_PREFIX) and
+# answers /api/ai/v1/... itself, as the web's dev proxy does by stripping the prefix.
+resource "aws_lb_target_group" "ai" {
+  name                 = "${var.name}-ai"
+  port                 = 8090
+  protocol             = "HTTP"
+  target_type          = "instance"
+  vpc_id               = var.vpc_id
+  deregistration_delay = 15
+  health_check {
+    path                = "/api/ai/v1/health"
+    matcher             = "200"
+    interval            = 15
+    healthy_threshold   = 2
+    unhealthy_threshold = 3
+    timeout             = 5
+  }
+}
+
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.this.arn
   port              = 80
@@ -106,6 +125,26 @@ resource "aws_lb_listener_rule" "recorder" {
   }
 }
 
+resource "aws_lb_listener_rule" "ai" {
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 15
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.ai.arn
+  }
+  condition {
+    http_header {
+      http_header_name = var.origin_verify_header
+      values           = [var.origin_verify_value]
+    }
+  }
+  condition {
+    path_pattern {
+      values = ["/api/ai/*", "/api/ai"]
+    }
+  }
+}
+
 resource "aws_lb_listener_rule" "system" {
   listener_arn = aws_lb_listener.http.arn
   priority     = 20
@@ -130,5 +169,5 @@ output "arn_suffix" {
 }
 
 output "target_group_arns" {
-  value = { system = aws_lb_target_group.system.arn, recorder = aws_lb_target_group.recorder.arn }
+  value = { system = aws_lb_target_group.system.arn, recorder = aws_lb_target_group.recorder.arn, ai = aws_lb_target_group.ai.arn }
 }

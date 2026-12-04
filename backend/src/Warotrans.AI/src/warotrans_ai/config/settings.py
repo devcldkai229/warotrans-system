@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     total_usd_budget: float = Field(default=5.0, alias="AI_TOTAL_USD_BUDGET")
     allow_source_read: bool = Field(default=False, alias="AI_ALLOW_SOURCE_READ")
     spend_ledger: Path = Field(default=_ROOT / "evals" / "reports" / "spend.jsonl", alias="AI_SPEND_LEDGER")
+    # "file" (the JSONL above, laptop) or "db" (table ai.model_spend): a container loses its files on every restart,
+    # and the total budget with them (AWS, 2026-12-04).
+    spend_store: str = Field(default="file", alias="AI_SPEND_STORE")
 
 
 @lru_cache(maxsize=1)

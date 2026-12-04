@@ -8,7 +8,7 @@ from functools import lru_cache
 
 from fastapi import Depends, Header, HTTPException
 
-from warotrans_ai.application.budget_guard import SpendLedger
+from warotrans_ai.application.budget_guard import make_ledger
 from warotrans_ai.application.case_service import CaseService
 from warotrans_ai.config.settings import Settings, get_settings
 from warotrans_ai.infrastructure.clients.host_client import HostClient, HostError
@@ -48,7 +48,9 @@ def recorder_client() -> RecorderClient:
 @lru_cache(maxsize=1)
 def case_service() -> CaseService:
     s = get_settings()
-    return CaseService(repository(), OpenAIGateway(s, SpendLedger(s.spend_ledger, s.total_usd_budget)), s, host_client())
+    repo = repository()
+    ledger = make_ledger(s.spend_store, s.spend_ledger, s.total_usd_budget, repo.engine)
+    return CaseService(repo, OpenAIGateway(s, ledger), s, host_client())
 
 
 _CACHE: dict[str, tuple[float, Caller]] = {}

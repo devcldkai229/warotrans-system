@@ -34,6 +34,7 @@ jobs:
         working-directory: web
         env:
           VITE_API_URL: ""
+          VITE_AI_ENABLED: "true" # WaroTrans.AI runs on the demo (envs/demo/runtime enable_ai)
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/warotrans-demo-github-deploy

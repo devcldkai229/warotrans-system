@@ -12,7 +12,7 @@ import logging
 import time
 from datetime import UTC, datetime, timedelta
 
-from warotrans_ai.application.budget_guard import SpendLedger
+from warotrans_ai.application.budget_guard import make_ledger
 from warotrans_ai.application.case_service import CaseService
 from warotrans_ai.application.open_from_journal import detect_journal
 from warotrans_ai.config.settings import get_settings
@@ -55,7 +55,8 @@ class Worker:
         self.recorder = RecorderClient(s.recorder_url)
         repo = Repository(s.db_url)
         repo.migrate()
-        self.svc = CaseService(repo, OpenAIGateway(s, SpendLedger(s.spend_ledger, s.total_usd_budget)), s, self.host)
+        ledger = make_ledger(s.spend_store, s.spend_ledger, s.total_usd_budget, repo.engine)
+        self.svc = CaseService(repo, OpenAIGateway(s, ledger), s, self.host)
         self.investigate = investigate
         self.lookback = timedelta(hours=lookback_hours)
         self._token: tuple[str, float] | None = None

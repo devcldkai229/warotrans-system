@@ -8,7 +8,7 @@ from typing import TypeVar
 import openai
 from pydantic import BaseModel
 
-from warotrans_ai.application.budget_guard import RunBudget, SpendLedger
+from warotrans_ai.application.budget_guard import Ledger, RunBudget, SpendLedger
 from warotrans_ai.config.pricing import cost_usd
 from warotrans_ai.config.settings import Settings
 from warotrans_ai.domain.errors import BudgetExceeded
@@ -21,7 +21,7 @@ class ModelUnavailable(Exception):
 
 
 class OpenAIGateway:
-    def __init__(self, settings: Settings, ledger: SpendLedger | None = None) -> None:
+    def __init__(self, settings: Settings, ledger: Ledger | None = None) -> None:
         if settings.openai_api_key is None:
             raise ModelUnavailable("OPENAI_API_KEY is not set")
         self._client = openai.OpenAI(api_key=settings.openai_api_key.get_secret_value(), timeout=60, max_retries=0)
