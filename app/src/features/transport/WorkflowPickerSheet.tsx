@@ -176,7 +176,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     groupedSurface: {
       borderRadius: radii.lg,
-      backgroundColor: colors.surfaceSubtle,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
       overflow: 'hidden',
@@ -190,10 +191,10 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       paddingVertical: 12,
     },
     rowSelected: {
-      backgroundColor: isDark ? colors.surfaceMuted : colors.surface,
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.07)' : colors.surfaceSubtle,
     },
     rowPressed: {
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.11)' : colors.surfaceMuted,
     },
     rowDivider: {
       height: StyleSheet.hairlineWidth,
