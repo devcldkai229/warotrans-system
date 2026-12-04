@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Hand, MapPin, ScanLine, Truck } from 'lucide-react-native';
+import { Check, Hand, MapPin, ScanLine, Truck, X } from 'lucide-react-native';
 import {
   deliverCancelledCargo, getCancellation, getRecoveryPoints, getUserErrorMessage, handOverCancelledCargo, listStorageLocations,
   requestManualCargoHandover, sendCancelledCargoToRecovery,
@@ -11,10 +11,11 @@ import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { Scanner, type ScanFeedback } from '../../shared/scan/Scanner';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, Card, StatusPill, Text, TextField } from '../../shared/ui';
+import { Button, Card, SharpMinus, SharpPlus, StatusPill, Text } from '../../shared/ui';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   BLOCKED_ACTION_TEXT, CANCELLATION_STAGE_TEXT, CANCELLATION_STATUS_TEXT, cancellationTone, cargoStillOnRobot, isCancellationActive,
   matchScannedContainer, openActions, robotNextStep,
@@ -210,32 +211,124 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
   };
 
   return (
-    <BottomSheet onClose={onClose} accessibilityLabel={t('Send To Recovery Point')}>
-      <ScrollView contentContainerStyle={styles.body}>
-        <Text variant="headline">{t('Send {robot} To A Recovery Point', { robot: item.robotCode ?? item.jobNo })}</Text>
-        <Text variant="caption">{t('The robot drives its cargo there through traffic and holds still, so it can be unloaded by scan.')}</Text>
-        {points.isPending ? <ActivityIndicator color={colors.primary} /> : null}
-        {points.isError ? <Text variant="body" color={colors.dangerText}>{t('Recovery points could not be loaded.')}</Text> : null}
-        {!points.isPending && !points.isError && list.length === 0 ? (
-          <Text variant="body" color={colors.dangerText}>{t('This map has no wait / queue point.')}</Text>
-        ) : null}
-        {list.map(point => (
-          <Pressable key={point.endpointId} disabled={!point.free} onPress={() => setChosen(point.endpointId)}
-            style={[styles.point, point.endpointId === selected && styles.shelfOn, !point.free && styles.pointTaken]}
-            accessibilityRole="radio" accessibilityState={{ selected: point.endpointId === selected, disabled: !point.free }}>
-            {point.endpointId === selected ? <Check size={16} color={colors.primaryText} /> : <MapPin size={16} color={colors.textMuted} />}
-            <View style={styles.flex}>
-              <Text variant="bodyMedium">{point.code}</Text>
-              <Text variant="caption">{point.name}</Text>
-            </View>
-            <Text variant="caption">
-              {point.free ? (point.distanceMeters != null ? `${point.distanceMeters.toFixed(1)} m` : '') : t('Taken')}
+    <BottomSheet autoHeight onClose={sending ? () => {} : onClose} accessibilityLabel={t('Send To Recovery Point')}>
+      <View style={styles.sheetWrap}>
+        <View style={styles.sheetHeader}>
+          <View style={styles.headerMeta}>
+            <Text variant="title" numberOfLines={1}>
+              Send To Recovery Point
             </Text>
+            <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
+              {item.robotCode ?? item.jobNo}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('tap');
+              onClose();
+            }}
+            disabled={sending}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={t('Cancel')}
+            style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed, sending && styles.disabled]}
+          >
+            <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
           </Pressable>
-        ))}
-        <Button title="Send Robot" onPress={() => { void send(); }} loading={sending} disabled={!selected} fullWidth icon={MapPin} />
-        <Button title="Cancel" variant="outline" onPress={onClose} fullWidth />
-      </ScrollView>
+        </View>
+
+        <View style={styles.headerDivider} />
+
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={styles.sheetBody}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text variant="caption" color="textSecondary">
+            {t('The robot drives its cargo there through traffic and holds still, so it can be unloaded by scan.')}
+          </Text>
+          {points.isPending ? (
+            <View style={styles.loadingWrap}>
+              <ActivityIndicator color={colors.textSecondary} />
+            </View>
+          ) : null}
+          {points.isError ? (
+            <View style={styles.dangerCallout}>
+              <Text variant="body" color="dangerText" accessibilityRole="alert">
+                {t('Recovery points could not be loaded.')}
+              </Text>
+            </View>
+          ) : null}
+          {!points.isPending && !points.isError && list.length === 0 ? (
+            <View style={styles.dangerCallout}>
+              <Text variant="body" color="dangerText" accessibilityRole="alert">
+                {t('This map has no wait / queue point.')}
+              </Text>
+            </View>
+          ) : null}
+          {list.length > 0 ? (
+            <View style={styles.groupedSurface}>
+              {list.map((point, index) => {
+                const isSelected = point.endpointId === selected;
+                return (
+                  <React.Fragment key={point.endpointId}>
+                    {index > 0 ? <View style={styles.pointDivider} /> : null}
+                    <Pressable
+                      disabled={!point.free}
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        setChosen(point.endpointId);
+                      }}
+                      style={({ pressed }) => [
+                        styles.pointRow,
+                        isSelected && styles.pointRowSelected,
+                        pressed && point.free && styles.rowPressed,
+                        !point.free && styles.pointTaken,
+                      ]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected, disabled: !point.free }}
+                    >
+                      <MapPin
+                        size={17}
+                        strokeWidth={1.9}
+                        color={isSelected ? colors.textPrimary : colors.textSecondary}
+                      />
+                      <View style={styles.flex}>
+                        <Text variant="bodyMedium" fontWeight="600" numberOfLines={1}>
+                          {point.code}
+                        </Text>
+                        {point.name && point.name !== point.code ? (
+                          <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                            {point.name}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
+                        {point.free ? (point.distanceMeters != null ? `${point.distanceMeters.toFixed(1)} m` : '') : t('Taken')}
+                      </Text>
+                      {isSelected ? <Check size={17} strokeWidth={2.3} color={colors.textPrimary} /> : null}
+                    </Pressable>
+                  </React.Fragment>
+                );
+              })}
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <View style={styles.stickyFooter}>
+          <Button
+            title="Send Robot"
+            size="lg"
+            onPress={() => {
+              void send();
+            }}
+            loading={sending}
+            disabled={!selected}
+            fullWidth
+            icon={MapPin}
+          />
+        </View>
+      </View>
     </BottomSheet>
   );
 }
@@ -258,7 +351,8 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
     queryKey: ['storage-locations', warehouseId, 'active'],
     queryFn: () => listStorageLocations({ warehouseId, activeOnly: true }),
   });
-  const levelNo = Number.parseInt(level, 10);
+  const levelNo = Number.parseInt(level, 10) || 0;
+  const setLevelNumber = (next: number) => setLevel(String(Math.max(1, Math.min(99, next))));
   const shelf = shelves.data?.items.find(location => location.id === shelfId);
 
   const onScan = async (barcode: string): Promise<ScanFeedback> => {
@@ -278,28 +372,153 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
 
   return (
     <>
-      <BottomSheet onClose={onDone} accessibilityLabel={t('Unload By Scan')}>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <Text variant="headline">{t('Unload {robot}', { robot: item.robotCode ?? item.jobNo })}</Text>
-          <Text variant="caption">{t('Take each container off the stopped robot, put it on the shelf you choose, and scan its label.')}</Text>
-          <Text variant="label">{t('Shelf')}</Text>
-          {shelves.isPending ? <ActivityIndicator color={colors.primary} /> : null}
-          {shelves.isError ? <Text variant="body" color={colors.dangerText}>{t('Shelves could not be loaded.')}</Text> : null}
-          <View style={styles.shelves}>
-            {shelves.data?.items.map(location => (
-              <Pressable key={location.id} onPress={() => setShelfId(location.id)}
-                style={[styles.shelf, location.id === shelfId && styles.shelfOn]}
-                accessibilityRole="radio" accessibilityState={{ selected: location.id === shelfId }}>
-                {location.id === shelfId ? <Check size={16} color={colors.primaryText} /> : null}
-                <Text variant="bodyMedium">{location.name || location.code}</Text>
-              </Pressable>
-            ))}
+      <BottomSheet autoHeight onClose={onDone} accessibilityLabel={t('Unload By Scan')}>
+        <View style={styles.sheetWrap}>
+          <View style={styles.sheetHeader}>
+            <View style={styles.headerMeta}>
+              <Text variant="title" numberOfLines={1}>
+                Unload By Scan
+              </Text>
+              <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
+                {item.robotCode ?? item.jobNo}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                onDone();
+              }}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={t('Done')}
+              style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
+            >
+              <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
+            </Pressable>
           </View>
-          <TextField label="Level" value={level} onChangeText={setLevel} keyboardType="number-pad" maxLength={2} />
-          <Button title={t('Scan Containers ({count} On Robot)', { count: cargoStillOnRobot(item).length })}
-            onPress={() => setScanning(true)} disabled={!shelfId || !(levelNo >= 1)} fullWidth />
-          <Button title="Done" variant="outline" onPress={onDone} fullWidth />
-        </ScrollView>
+
+          <View style={styles.headerDivider} />
+
+          <ScrollView
+            style={styles.sheetScroll}
+            contentContainerStyle={styles.sheetBody}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <Text variant="caption" color="textSecondary">
+              {t('Take each container off the stopped robot, put it on the shelf you choose, and scan its label.')}
+            </Text>
+
+            <View style={styles.sectionBlock}>
+              <Text variant="label" color="textSecondary">
+                {t('Shelf')}
+              </Text>
+              {shelves.isPending ? (
+                <View style={styles.loadingWrap}>
+                  <ActivityIndicator color={colors.textSecondary} />
+                </View>
+              ) : null}
+              {shelves.isError ? (
+                <View style={styles.dangerCallout}>
+                  <Text variant="body" color="dangerText" accessibilityRole="alert">
+                    {t('Shelves could not be loaded.')}
+                  </Text>
+                </View>
+              ) : null}
+              <View style={styles.shelves}>
+                {shelves.data?.items.map((location) => {
+                  const selected = location.id === shelfId;
+                  return (
+                    <Pressable
+                      key={location.id}
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        setShelfId(location.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.shelfChip,
+                        selected && styles.shelfChipSelected,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                    >
+                      {selected ? <Check size={14} strokeWidth={2.4} color={colors.darkActionText} /> : null}
+                      <Text
+                        variant="caption"
+                        fontWeight={selected ? '600' : '500'}
+                        color={selected ? colors.darkActionText : colors.textPrimary}
+                      >
+                        {location.name || location.code}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.groupedSurface}>
+              <View style={styles.inlineRow}>
+                <Text variant="bodyMedium" fontWeight="600" style={styles.flex}>
+                  Level
+                </Text>
+                <View style={styles.compactStepper}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.stepperBtn,
+                      levelNo <= 1 && styles.disabled,
+                      pressed && styles.pressed,
+                    ]}
+                    disabled={levelNo <= 1}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setLevelNumber(levelNo - 1);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Fewer')}
+                  >
+                    <SharpMinus size={15} color={levelNo <= 1 ? colors.textMuted : colors.textPrimary} />
+                  </Pressable>
+                  <TextInput
+                    style={[styles.stepperValue, styles.tabularNums]}
+                    value={level}
+                    onChangeText={(text) => setLevel(text.replace(/[^0-9]/g, '').slice(0, 2))}
+                    keyboardType="number-pad"
+                    selectTextOnFocus
+                    accessibilityLabel={t('Level')}
+                  />
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.stepperBtn,
+                      levelNo >= 99 && styles.disabled,
+                      pressed && styles.pressed,
+                    ]}
+                    disabled={levelNo >= 99}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setLevelNumber(levelNo + 1);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('More')}
+                  >
+                    <SharpPlus size={15} color={levelNo >= 99 ? colors.textMuted : colors.textPrimary} />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </ScrollView>
+
+          <View style={styles.stickyFooter}>
+            <Button
+              title={t('Scan Containers ({count} On Robot)', { count: cargoStillOnRobot(item).length })}
+              icon={ScanLine}
+              size="lg"
+              onPress={() => setScanning(true)}
+              disabled={!shelfId || !(levelNo >= 1)}
+              fullWidth
+            />
+          </View>
+        </View>
       </BottomSheet>
       <Scanner
         visible={scanning}
@@ -313,25 +532,142 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
   );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  body: { padding: 20, gap: 12 },
-  flex: { flex: 1, minWidth: 0 },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tiles: { flexDirection: 'row', gap: 8 },
-  tile: { flex: 1, minWidth: 0, paddingVertical: 8, paddingHorizontal: 10, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
-  item: { gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
-  itemWarn: { borderWidth: 1, borderColor: colors.dangerText },
-  where: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  containerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  shelves: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  shelf: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: radii.md,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  point: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 12, borderRadius: radii.md,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  pointTaken: { opacity: 0.5 },
-  shelfOn: { borderColor: colors.primary, backgroundColor: colors.infoBg },
-});
+const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =>
+  StyleSheet.create({
+    body: { padding: 20, gap: 12 },
+    flex: { flex: 1, minWidth: 0 },
+    tabularNums: { fontVariant: ['tabular-nums'] },
+    heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    tiles: { flexDirection: 'row', gap: 8 },
+    tile: { flex: 1, minWidth: 0, paddingVertical: 8, paddingHorizontal: 10, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+    item: { gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+    itemWarn: { borderWidth: 1, borderColor: colors.dangerText },
+    where: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+    containerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    sheetWrap: { flexShrink: 1 },
+    sheetHeader: {
+      paddingHorizontal: 20,
+      paddingTop: 2,
+      paddingBottom: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    headerMeta: { flex: 1, minWidth: 0, gap: 2 },
+    headerDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+    closeBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeBtnPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
+    sheetScroll: { flexGrow: 0, flexShrink: 1 },
+    sheetBody: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 18, gap: 14 },
+    loadingWrap: { paddingVertical: 16, alignItems: 'center' },
+    dangerCallout: {
+      padding: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.dangerBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.dangerBorder,
+    },
+    groupedSurface: {
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    pointDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 44,
+    },
+    pointRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 54,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      backgroundColor: colors.surface,
+    },
+    pointRowSelected: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : colors.surfaceSubtle,
+    },
+    rowPressed: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : colors.surfaceMuted,
+    },
+    pointTaken: { opacity: 0.45 },
+    sectionBlock: { gap: 8 },
+    shelves: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    shelfChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      minHeight: 36,
+      paddingHorizontal: 13,
+      paddingVertical: 7,
+      borderRadius: radii.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceSubtle,
+    },
+    shelfChipSelected: {
+      backgroundColor: colors.darkAction,
+      borderColor: colors.darkAction,
+    },
+    inlineRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      minHeight: 54,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    compactStepper: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      height: 36,
+      padding: 3,
+      borderRadius: radii.control,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    stepperBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 7,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface,
+    },
+    stepperValue: {
+      width: 44,
+      height: 30,
+      padding: 0,
+      textAlign: 'center',
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.textPrimary,
+    },
+    stickyFooter: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 2,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    pressed: { opacity: 0.76 },
+    disabled: { opacity: 0.45 },
+  });
