@@ -12,6 +12,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { Button, CurvedArrowLeft, EmptyState, SharpPlus, Text, TextField } from '../../shared/ui';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   buildCreateProductBody,
   lookupReceivingProduct,
@@ -164,182 +165,572 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
   const notFound = error instanceof ApiError && error.status === 404 && error.code === 'product_not_found';
   const multiple = lookup && resolved.data?.kind === 'choose' && resolved.data.reason === 'multiple';
 
-  return <BottomSheet onClose={onClose} accessibilityLabel="product catalog">
-    {mode === 'create' ? <>
-      <View style={styles.sheetHeader}>
-        <View style={styles.headerLeft}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t('Back to product catalog')} disabled={creating} hitSlop={6}
-            onPress={() => { createController.current?.abort(); setMode('browse'); }}
-            style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}>
-            <CurvedArrowLeft size={20} color={colors.textPrimary} />
-          </Pressable>
-          <Text variant="headline">New Product</Text>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Close product catalog')} onPress={onClose}
-          style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-          <View style={styles.closeCircle}><X size={16} strokeWidth={2.2} color={colors.foregroundStrong} /></View>
-        </Pressable>
-      </View>
-      <ScrollView style={styles.catalogList} contentContainerStyle={styles.createContent} keyboardShouldPersistTaps="handled">
-        <View style={styles.fieldGroup}>
-          <Text variant="label" color="textSecondary">Category</Text>
-          {categories.isPending ? (
-            <View style={styles.inlineLoading}><ActivityIndicator size="small" color={colors.primary} /><Text variant="caption" color="textSecondary">Loading Categories…</Text></View>
-          ) : categories.isError ? (
-            <View style={styles.inlineErrorBox}>
-              <Text variant="caption" color="dangerText" accessibilityRole="alert">{getUserErrorMessage(categories.error, 'Categories could not be loaded.')}</Text>
-              <Button title="Retry" variant="outline" size="sm" onPress={() => { void categories.refetch(); }} />
+  const canSubmitCreate = !creating && !categories.isPending && Boolean(categories.data?.items.length);
+  const categoryItems = categories.data?.items ?? [];
+
+  return (
+    <BottomSheet onClose={onClose} accessibilityLabel="product catalog">
+      {mode === 'create' ? (
+        <View style={styles.sheetFill}>
+          <View style={styles.sheetHeader}>
+            <View style={styles.headerLeft}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Back to product catalog')}
+                disabled={creating}
+                hitSlop={6}
+                onPress={() => {
+                  triggerHaptic('tap');
+                  createController.current?.abort();
+                  setMode('browse');
+                }}
+                style={({ pressed }) => [styles.circleBtn, pressed && styles.circleBtnPressed]}
+              >
+                <CurvedArrowLeft size={17} color={colors.textPrimary} />
+              </Pressable>
+              <Text variant="title" numberOfLines={1} style={styles.headerTitle}>
+                New Product
+              </Text>
             </View>
-          ) : !categories.data?.items.length ? (
-            <Text variant="caption" color="dangerText" accessibilityRole="alert">No product categories are available. Ask an admin to create one first.</Text>
-          ) : (
-            <View style={styles.categoryWrap}>
-              {categories.data.items.map(category => {
-                const selected = newCategoryId === category.id;
-                return <Pressable key={category.id} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: creating }}
-                  disabled={creating} onPress={() => { setNewCategoryId(category.id); if (fieldError?.field === 'categoryId') setFieldError(null); }}
-                  style={({ pressed }) => [styles.createCategoryChip, selected && styles.categorySelected, pressed && styles.pressed]}>
-                  <Text variant="caption" color={selected ? colors.primaryText : colors.textSecondary} style={selected ? styles.categorySelectedText : undefined}>{category.name}</Text>
-                </Pressable>;
-              })}
-            </View>
-          )}
-          {fieldError?.field === 'categoryId' && <Text variant="caption" color="dangerText" accessibilityRole="alert">{t(fieldError.message)}</Text>}
-        </View>
-        <TextField label="SKU" value={newSku} onChangeText={value => { setNewSku(value); if (fieldError?.field === 'sku') setFieldError(null); setCreateError(null); }}
-          placeholder="e.g. SKU-101" autoCapitalize="characters" autoCorrect={false} maxLength={100} editable={!creating}
-          error={fieldError?.field === 'sku' ? t(fieldError.message) : undefined} />
-        <TextField label="Product Name" value={newName} onChangeText={value => { setNewName(value); if (fieldError?.field === 'name') setFieldError(null); setCreateError(null); }}
-          placeholder="e.g. Optical Sensor" maxLength={200} editable={!creating}
-          error={fieldError?.field === 'name' ? t(fieldError.message) : undefined} />
-        <TextField label="Supplier Barcode (Optional)" value={newSupplierBarcode}
-          onChangeText={value => { setNewSupplierBarcode(value); if (fieldError?.field === 'supplierBarcode') setFieldError(null); setCreateError(null); }}
-          placeholder="Scan or enter supplier barcode" autoCapitalize="none" autoCorrect={false} maxLength={128} editable={!creating}
-          error={fieldError?.field === 'supplierBarcode' ? t(fieldError.message) : undefined} />
-        <TextField label="Description (Optional)" value={newDescription}
-          onChangeText={value => { setNewDescription(value); if (fieldError?.field === 'description') setFieldError(null); setCreateError(null); }}
-          placeholder="Optional product notes" maxLength={500} editable={!creating}
-          error={fieldError?.field === 'description' ? t(fieldError.message) : undefined} />
-        {createError && <View style={styles.inlineErrorBox}><Text variant="body" color="dangerText" accessibilityRole="alert">{createError}</Text></View>}
-        <Button title="Create & Select Product" fullWidth loading={creating}
-          disabled={creating || categories.isPending || !(categories.data?.items.length)}
-          onPress={() => { void submitCreate(); }} />
-      </ScrollView>
-    </> : <>
-      <View style={styles.sheetHeader}>
-        <Text variant="headline">Choose Product</Text>
-        <View style={styles.headerActions}>
-          {canCreateProduct && (
-            <Pressable accessibilityRole="button" accessibilityLabel={t('Create new product')} onPress={() => openCreate(lookup)}
-              style={({ pressed }) => [styles.newProductButton, pressed && styles.pressed]}>
-              <SharpPlus size={15} strokeWidth={2.2} color={colors.primaryText} />
-              <Text variant="caption" color="primaryText" style={styles.newProductText}>New Product</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Close product catalog')}
+              hitSlop={6}
+              onPress={() => {
+                triggerHaptic('tap');
+                onClose();
+              }}
+              style={({ pressed }) => [styles.circleBtn, pressed && styles.circleBtnPressed]}
+            >
+              <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
             </Pressable>
-          )}
-          <Pressable accessibilityRole="button" accessibilityLabel={t('Close product catalog')} onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
-            <View style={styles.closeCircle}><X size={16} strokeWidth={2.2} color={colors.foregroundStrong} /></View>
-          </Pressable>
-        </View>
-      </View>
-      <View style={styles.sheetSearch}>
-        <TextField accessibilityLabel="Search product catalog" value={search}
-          onChangeText={value => { setSearch(value); setLookup(null); if (!value.trim()) setServerSearch(''); }} placeholder="Search by name or SKU"
-          fieldStyle={styles.searchField} inputStyle={styles.searchInput}
-          autoCapitalize="none" autoCorrect={false} showClearButton leftIcon={<Search size={17} color={colors.textMuted} />}
-          onSubmitEditing={() => setServerSearch(search.trim())} />
-      </View>
-      {!lookup && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll} contentContainerStyle={styles.categoryRow}>
-        {[{ id: '', name: 'All Products' }, ...(categories.data?.items ?? [])].map(category => {
-          const selected = categoryId === category.id;
-          return <Pressable key={category.id} accessibilityRole="button" accessibilityState={{ selected }} hitSlop={{ top: 6, bottom: 6 }} onPress={() => setCategoryId(category.id)} style={({ pressed }) => [styles.categoryChip, selected && styles.categorySelected, pressed && styles.pressed]}>
-            <Text variant="caption" color={selected ? colors.primaryText : colors.textSecondary} style={selected ? styles.categorySelectedText : undefined}>{category.name}</Text>
-          </Pressable>;
-        })}
-      </ScrollView>}
-      {!canRead ? <EmptyState compact title="Catalog Unavailable" message="Your account cannot access products." />
-        : lookup && !canResolve ? <EmptyState compact title="Lookup Unavailable" message="Your account cannot look up product codes." actionTitle="Browse Catalog" onAction={browse} />
-        : <FlatList style={styles.catalogList} contentContainerStyle={styles.catalogContent} keyboardShouldPersistTaps="handled" data={choices} keyExtractor={item => item.id}
-          ListHeaderComponent={error && choices.length ? <EmptyState compact title="Could Not Refresh Products" actionTitle="Retry" onAction={retry} />
-            : lookup && resolved.data?.kind === 'choose' ? <View style={styles.lookupNotice}>
-              <Text variant="bodyMedium">{multiple ? 'Multiple Products Match This Code' : 'Confirm The Product'}</Text>
-              <Text variant="caption">{multiple ? 'Select the correct product.' : 'Choose a product or refine your search.'}</Text>
-              <Button title="Browse Catalog" variant="outline" size="sm" onPress={browse} />
-            </View> : busy && choices.length ? <ActivityIndicator color={colors.primary} accessibilityLabel={t('Refreshing products')} /> : undefined}
-          renderItem={({ item, index }) => {
-            const isSelected = selectedProduct?.id === item.id;
-            const isFirst = index === 0;
-            const isLast = index === choices.length - 1;
-            const isDisabled = busy || !!error || !item.isActive;
-            return <Pressable accessibilityRole="radio" accessibilityState={{ checked: isSelected, disabled: isDisabled }}
-              accessibilityLabel={`${item.name}, ${item.sku}`} disabled={isDisabled}
-              onPress={() => onSelect(item)} style={({ pressed }) => [
-                styles.catalogRow,
-                isFirst && styles.catalogRowFirst,
-                isLast && styles.catalogRowLast,
-                !isLast && styles.catalogRowDivider,
-                isSelected && styles.catalogSelected,
-                pressed && !isDisabled && styles.catalogPressed,
-                isDisabled && styles.disabled,
-              ]}>
-              <View style={[styles.rowIcon, isSelected && styles.rowIconSelected]}>
-                <Box size={18} strokeWidth={1.8} color={isSelected ? colors.primaryText : colors.textSecondary} />
-              </View>
-              <View style={styles.flex}><Text variant="bodyMedium" numberOfLines={1}>{item.name}</Text><Text variant="code" color={colors.textSecondary} numberOfLines={1}>{item.sku}</Text></View>
-              {isSelected ? <Check size={18} strokeWidth={2.4} color={colors.primaryText} /> : null}
-            </Pressable>;
-          }}
-          ListEmptyComponent={busy ? <View style={styles.lookupNotice}><ActivityIndicator color={colors.primary} /><Text variant="body" textAlign="center">{lookup ? 'Looking Up Product…' : 'Loading Products…'}</Text></View>
-            : <View style={styles.emptyWrap}>
-              <EmptyState compact title={notFound ? 'No Active Product Found' : error ? lookup ? 'Lookup Unavailable' : 'Catalog Unavailable' : lookup ? 'Refine Your Search' : 'No Products Found'}
-                message={notFound ? 'Check the barcode or choose from the catalog.' : error ? getUserErrorMessage(error, 'Products could not be loaded.') : undefined}
-                actionTitle={notFound || lookup && !error ? 'Browse Catalog' : error ? 'Retry' : undefined}
-                onAction={notFound || lookup && !error ? browse : retry} />
-              {canCreateProduct && (!error || notFound) && (
-                <Button title="Create New Product" icon={SharpPlus} variant="outline" size="sm" onPress={() => openCreate(lookup)} />
+          </View>
+
+          <View style={styles.headerDivider} />
+
+          <ScrollView
+            style={styles.catalogList}
+            contentContainerStyle={styles.createContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.fieldGroup}>
+              <Text variant="label" color="textSecondary">
+                Category
+              </Text>
+              {categories.isPending ? (
+                <View style={styles.inlineLoading}>
+                  <ActivityIndicator size="small" color={colors.textPrimary} />
+                  <Text variant="caption" color="textSecondary">
+                    Loading Categories…
+                  </Text>
+                </View>
+              ) : categories.isError ? (
+                <View style={styles.inlineErrorBox}>
+                  <Text variant="caption" color="dangerText" accessibilityRole="alert">
+                    {getUserErrorMessage(categories.error, 'Categories could not be loaded.')}
+                  </Text>
+                  <Button
+                    title="Retry"
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => {
+                      void categories.refetch();
+                    }}
+                  />
+                </View>
+              ) : !categoryItems.length ? (
+                <Text variant="caption" color="dangerText" accessibilityRole="alert">
+                  No product categories are available. Ask an admin to create one first.
+                </Text>
+              ) : (
+                <View style={styles.categoryWrap}>
+                  {categoryItems.map((category) => {
+                    const selected = newCategoryId === category.id;
+                    return (
+                      <Pressable
+                        key={category.id}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected, disabled: creating }}
+                        disabled={creating}
+                        onPress={() => {
+                          triggerHaptic('tap');
+                          setNewCategoryId(category.id);
+                          if (fieldError?.field === 'categoryId') setFieldError(null);
+                        }}
+                        style={({ pressed }) => [
+                          styles.createCategoryChip,
+                          selected && styles.categorySelected,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text
+                          variant="caption"
+                          fontWeight={selected ? '600' : '500'}
+                          color={selected ? colors.darkActionText : colors.textSecondary}
+                        >
+                          {category.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               )}
-            </View>}
-          ListFooterComponent={!lookup && products.data && products.data.total > products.data.items.length ? <Text variant="caption" color="textSecondary">Refine your search to see more products.</Text> : undefined} />}
-    </>}
-  </BottomSheet>;
+              {fieldError?.field === 'categoryId' ? (
+                <Text variant="caption" color="dangerText" accessibilityRole="alert">
+                  {t(fieldError.message)}
+                </Text>
+              ) : null}
+            </View>
+
+            <TextField
+              label="SKU"
+              value={newSku}
+              onChangeText={(value) => {
+                setNewSku(value);
+                if (fieldError?.field === 'sku') setFieldError(null);
+                setCreateError(null);
+              }}
+              placeholder="Enter SKU"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={100}
+              editable={!creating}
+              error={fieldError?.field === 'sku' ? t(fieldError.message) : undefined}
+            />
+            <TextField
+              label="Product Name"
+              value={newName}
+              onChangeText={(value) => {
+                setNewName(value);
+                if (fieldError?.field === 'name') setFieldError(null);
+                setCreateError(null);
+              }}
+              placeholder="Enter product name"
+              maxLength={200}
+              editable={!creating}
+              error={fieldError?.field === 'name' ? t(fieldError.message) : undefined}
+            />
+            <TextField
+              label="Supplier Barcode (Optional)"
+              value={newSupplierBarcode}
+              onChangeText={(value) => {
+                setNewSupplierBarcode(value);
+                if (fieldError?.field === 'supplierBarcode') setFieldError(null);
+                setCreateError(null);
+              }}
+              placeholder="Scan or enter barcode"
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={128}
+              editable={!creating}
+              error={fieldError?.field === 'supplierBarcode' ? t(fieldError.message) : undefined}
+            />
+            <TextField
+              label="Description (Optional)"
+              value={newDescription}
+              onChangeText={(value) => {
+                setNewDescription(value);
+                if (fieldError?.field === 'description') setFieldError(null);
+                setCreateError(null);
+              }}
+              placeholder="Optional notes"
+              maxLength={500}
+              editable={!creating}
+              error={fieldError?.field === 'description' ? t(fieldError.message) : undefined}
+            />
+            {createError ? (
+              <View style={styles.inlineErrorBox}>
+                <Text variant="body" color="dangerText" accessibilityRole="alert">
+                  {createError}
+                </Text>
+              </View>
+            ) : null}
+          </ScrollView>
+
+          <View style={styles.stickyFooter}>
+            <Button
+              title="Create & Select Product"
+              fullWidth
+              loading={creating}
+              disabled={!canSubmitCreate}
+              onPress={() => {
+                void submitCreate();
+              }}
+            />
+          </View>
+        </View>
+      ) : (
+        <View style={styles.sheetFill}>
+          <View style={styles.sheetHeader}>
+            <Text variant="title" numberOfLines={1} style={styles.headerTitle}>
+              Choose Product
+            </Text>
+            <View style={styles.headerActions}>
+              {canCreateProduct ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Create new product')}
+                  hitSlop={6}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    openCreate(lookup);
+                  }}
+                  style={({ pressed }) => [styles.newProductPill, pressed && styles.pressed]}
+                >
+                  <SharpPlus size={14} color={colors.darkActionText} />
+                  <Text variant="caption" fontWeight="600" color={colors.darkActionText}>
+                    New
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Close product catalog')}
+                hitSlop={6}
+                onPress={() => {
+                  triggerHaptic('tap');
+                  onClose();
+                }}
+                style={({ pressed }) => [styles.circleBtn, pressed && styles.circleBtnPressed]}
+              >
+                <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.sheetSearch}>
+            <TextField
+              accessibilityLabel="Search product catalog"
+              value={search}
+              onChangeText={(value) => {
+                setSearch(value);
+                setLookup(null);
+                if (!value.trim()) setServerSearch('');
+              }}
+              placeholder="Search by name or SKU"
+              fieldStyle={styles.searchField}
+              inputStyle={styles.searchInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              showClearButton
+              leftIcon={<Search size={16} color={colors.textMuted} />}
+              onSubmitEditing={() => setServerSearch(search.trim())}
+            />
+          </View>
+
+          {!lookup && categoryItems.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.categoryScroll}
+              contentContainerStyle={styles.categoryRow}
+            >
+              {[{ id: '', name: 'All Products' }, ...categoryItems].map((category) => {
+                const selected = categoryId === category.id;
+                return (
+                  <Pressable
+                    key={category.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    hitSlop={{ top: 6, bottom: 6 }}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setCategoryId(category.id);
+                    }}
+                    style={({ pressed }) => [
+                      styles.categoryChip,
+                      selected && styles.categorySelected,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      variant="caption"
+                      fontWeight={selected ? '600' : '500'}
+                      color={selected ? colors.darkActionText : colors.textSecondary}
+                    >
+                      {category.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
+          <View style={styles.headerDivider} />
+
+          {!canRead ? (
+            <View style={styles.emptyWrap}>
+              <EmptyState compact title="Catalog Unavailable" message="Your account cannot access products." />
+            </View>
+          ) : lookup && !canResolve ? (
+            <View style={styles.emptyWrap}>
+              <EmptyState
+                compact
+                title="Lookup Unavailable"
+                message="Your account cannot look up product codes."
+                actionTitle="Browse Catalog"
+                onAction={browse}
+              />
+            </View>
+          ) : (
+            <FlatList
+              style={styles.catalogList}
+              contentContainerStyle={styles.catalogContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              data={choices}
+              keyExtractor={(item) => item.id}
+              ItemSeparatorComponent={() => <View style={styles.rowDivider} />}
+              ListHeaderComponent={
+                error && choices.length ? (
+                  <View style={styles.listNoticeWrap}>
+                    <EmptyState compact title="Could Not Refresh Products" actionTitle="Retry" onAction={retry} />
+                  </View>
+                ) : lookup && resolved.data?.kind === 'choose' ? (
+                  <View style={styles.lookupNotice}>
+                    <Text variant="bodyMedium" fontWeight="600">
+                      {multiple ? 'Multiple Products Match This Code' : 'Confirm The Product'}
+                    </Text>
+                    <Text variant="caption" color="textSecondary">
+                      {multiple ? 'Select the correct product.' : 'Choose a product or refine your search.'}
+                    </Text>
+                    <Button title="Browse Catalog" variant="secondary" size="sm" onPress={browse} />
+                  </View>
+                ) : busy && choices.length ? (
+                  <View style={styles.refreshRow}>
+                    <ActivityIndicator size="small" color={colors.textSecondary} accessibilityLabel={t('Refreshing products')} />
+                  </View>
+                ) : undefined
+              }
+              renderItem={({ item }) => {
+                const isSelected = selectedProduct?.id === item.id;
+                const isDisabled = busy || !!error || !item.isActive;
+                return (
+                  <Pressable
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isSelected, disabled: isDisabled }}
+                    accessibilityLabel={`${item.name}, ${item.sku}`}
+                    disabled={isDisabled}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      onSelect(item);
+                    }}
+                    style={({ pressed }) => [
+                      styles.catalogRow,
+                      isSelected && styles.catalogSelected,
+                      pressed && !isDisabled && styles.catalogPressed,
+                      isDisabled && styles.disabled,
+                    ]}
+                  >
+                    <View style={[styles.rowIcon, isSelected && styles.rowIconSelected]}>
+                      <Box
+                        size={18}
+                        strokeWidth={1.85}
+                        color={isSelected ? colors.textPrimary : colors.textSecondary}
+                      />
+                    </View>
+                    <View style={styles.flex}>
+                      <Text variant="bodyMedium" fontWeight="600" numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
+                        {item.sku}
+                      </Text>
+                    </View>
+                    {isSelected ? <Check size={18} strokeWidth={2.3} color={colors.textPrimary} /> : null}
+                  </Pressable>
+                );
+              }}
+              ListEmptyComponent={
+                busy ? (
+                  <View style={styles.loadingState}>
+                    <ActivityIndicator color={colors.textSecondary} />
+                    <Text variant="caption" color="textSecondary" textAlign="center">
+                      {lookup ? 'Looking Up Product…' : 'Loading Products…'}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.emptyWrap}>
+                    <EmptyState
+                      compact
+                      title={
+                        notFound
+                          ? 'No Active Product Found'
+                          : error
+                            ? lookup
+                              ? 'Lookup Unavailable'
+                              : 'Catalog Unavailable'
+                            : lookup
+                              ? 'Refine Your Search'
+                              : 'No Products Found'
+                      }
+                      message={
+                        notFound
+                          ? 'Check the barcode or choose from the catalog.'
+                          : error
+                            ? getUserErrorMessage(error, 'Products could not be loaded.')
+                            : undefined
+                      }
+                      actionTitle={notFound || (lookup && !error) ? 'Browse Catalog' : error ? 'Retry' : undefined}
+                      onAction={notFound || (lookup && !error) ? browse : retry}
+                    />
+                    {canCreateProduct && (!error || notFound) ? (
+                      <Button
+                        title="Create New Product"
+                        icon={SharpPlus}
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => openCreate(lookup)}
+                      />
+                    ) : null}
+                  </View>
+                )
+              }
+              ListFooterComponent={
+                !lookup && products.data && products.data.total > products.data.items.length ? (
+                  <Text variant="caption" color="textSecondary" style={styles.listFooterHint}>
+                    Refine your search to see more products.
+                  </Text>
+                ) : undefined
+              }
+            />
+          )}
+        </View>
+      )}
+    </BottomSheet>
+  );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  flex: { flex: 1, minWidth: 0, gap: 2 },
-  sheetHeader: { paddingHorizontal: 18, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  backButton: { width: 36, height: 36, borderRadius: radii.full, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
-  backButtonPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
-  newProductButton: { minHeight: 44, paddingHorizontal: 12, borderRadius: radii.pill, backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primaryBorder, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  newProductText: { fontWeight: '600' },
-  closeButton: { minHeight: 44, minWidth: 44, marginRight: -7, alignItems: 'center', justifyContent: 'center' },
-  closeCircle: { width: 30, height: 30, borderRadius: radii.full, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.72 },
-  sheetSearch: { paddingHorizontal: 18, paddingBottom: 10 },
-  searchField: { minHeight: 42, backgroundColor: colors.surfaceSubtle, borderColor: 'transparent', borderRadius: radii.md, borderCurve: 'continuous' },
-  searchInput: { paddingVertical: 8 },
-  categoryScroll: { flexGrow: 0 },
-  categoryRow: { paddingHorizontal: 18, gap: 8, paddingBottom: 12 },
-  categoryChip: { minHeight: 32, paddingHorizontal: 13, paddingVertical: 5, justifyContent: 'center', borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
-  createCategoryChip: { minHeight: 40, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center', borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSubtle },
-  categoryWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  categorySelected: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-  categorySelectedText: { fontWeight: '600' },
-  catalogList: { flex: 1, minHeight: 0 },
-  catalogContent: { paddingHorizontal: 18, paddingTop: 4, paddingBottom: 32 },
-  createContent: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 32, gap: 14 },
-  fieldGroup: { gap: 8 },
-  inlineLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 },
-  inlineErrorBox: { padding: 12, gap: 8, borderRadius: radii.md, backgroundColor: colors.dangerBg, borderWidth: 1, borderColor: colors.dangerBorder },
-  emptyWrap: { gap: 10, alignItems: 'center', paddingBottom: 8 },
-  catalogRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 14, paddingVertical: 11, backgroundColor: colors.surface, borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.border },
-  catalogRowFirst: { borderTopWidth: 1, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, borderCurve: 'continuous' },
-  catalogRowLast: { borderBottomWidth: 1, borderBottomLeftRadius: radii.lg, borderBottomRightRadius: radii.lg, borderCurve: 'continuous' },
-  catalogRowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.rowSeparator },
-  catalogSelected: { backgroundColor: colors.primaryLight },
-  catalogPressed: { backgroundColor: colors.surfaceSubtle },
-  rowIcon: { width: 36, height: 36, borderRadius: radii.sm, borderCurve: 'continuous', backgroundColor: colors.surfaceSubtle, alignItems: 'center', justifyContent: 'center' },
-  rowIconSelected: { backgroundColor: colors.surface },
-  lookupNotice: { paddingVertical: 16, gap: 12 },
-  disabled: { opacity: 0.5 },
-});
+const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =>
+  StyleSheet.create({
+    sheetFill: { flex: 1, minHeight: 0 },
+    flex: { flex: 1, minWidth: 0, gap: 2 },
+    tabularNums: { fontVariant: ['tabular-nums'] },
+    sheetHeader: {
+      paddingHorizontal: 20,
+      paddingTop: 2,
+      paddingBottom: 12,
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 },
+    headerTitle: { flexShrink: 1 },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    headerDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+    circleBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    circleBtnPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
+    newProductPill: {
+      height: 32,
+      paddingHorizontal: 12,
+      borderRadius: radii.pill,
+      backgroundColor: colors.darkAction,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    pressed: { opacity: 0.76 },
+    sheetSearch: { paddingHorizontal: 20, paddingBottom: 10 },
+    searchField: {
+      minHeight: 42,
+      backgroundColor: colors.surfaceSubtle,
+      borderColor: 'transparent',
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+    },
+    searchInput: { paddingVertical: 8 },
+    categoryScroll: { flexGrow: 0 },
+    categoryRow: { paddingHorizontal: 20, gap: 8, paddingBottom: 12 },
+    categoryChip: {
+      minHeight: 32,
+      paddingHorizontal: 13,
+      paddingVertical: 5,
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceSubtle,
+    },
+    createCategoryChip: {
+      minHeight: 36,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceSubtle,
+    },
+    categoryWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    categorySelected: { backgroundColor: colors.darkAction, borderColor: colors.darkAction },
+    catalogList: { flex: 1, minHeight: 0 },
+    catalogContent: { paddingBottom: 16 },
+    createContent: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 20, gap: 14 },
+    stickyFooter: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 2,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+    fieldGroup: { gap: 8 },
+    inlineLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+    inlineErrorBox: {
+      padding: 12,
+      gap: 8,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.dangerBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.dangerBorder,
+    },
+    emptyWrap: { paddingHorizontal: 20, paddingVertical: 20, gap: 12, alignItems: 'center' },
+    loadingState: { paddingVertical: 28, alignItems: 'center', gap: 10 },
+    refreshRow: { paddingVertical: 8, alignItems: 'center' },
+    listNoticeWrap: { paddingHorizontal: 20, paddingVertical: 12 },
+    listFooterHint: { paddingHorizontal: 20, paddingTop: 12, textAlign: 'center' },
+    catalogRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 60,
+      paddingHorizontal: 20,
+      paddingVertical: 11,
+      backgroundColor: colors.surface,
+    },
+    rowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 68,
+    },
+    catalogSelected: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : colors.surfaceSubtle,
+    },
+    catalogPressed: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.1)' : colors.surfaceMuted,
+    },
+    rowIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    rowIconSelected: { backgroundColor: colors.surface },
+    lookupNotice: { paddingHorizontal: 20, paddingVertical: 14, gap: 8 },
+    disabled: { opacity: 0.45 },
+  });
