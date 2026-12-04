@@ -1871,6 +1871,7 @@ export const vi: Record<string, string> = {
   "Select product": "Chọn sản phẩm",
   "Browse catalog or scan barcode": "Chọn từ danh mục hoặc quét mã",
   "Units / container": "SL mỗi container",
+  "Enter qty": "Nhập SL",
   "Scan Container Labels": "Quét tem container",
   "Issue blank QR stickers": "Phát hành cuộn tem QR trống",
   "Print {count} Labels": "In {count} tem",

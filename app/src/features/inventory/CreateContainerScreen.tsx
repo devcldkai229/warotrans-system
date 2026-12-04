@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  type TextStyle,
   View,
 } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -50,6 +51,9 @@ import { contentsQuantity } from './voucherPreparation';
 
 type Scan = 'product' | 'package' | null;
 
+const webNoOutline: TextStyle | undefined =
+  Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as unknown as TextStyle) : undefined;
+
 /**
  * Create containers and put a product in them: scan (or type) the product barcode or pick it from the catalog, scan the
  * supplier's package barcode when there is one, choose how many containers, create. The system gives each container its
@@ -79,6 +83,7 @@ export function CreateContainerScreen() {
   const [showBlankPrint, setShowBlankPrint] = useState(false);
   const [blankCount, setBlankCount] = useState('24');
   const [printing, setPrinting] = useState(false);
+  const unitsInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const lock = useRef(false);
   const allowed = sessionCan(session, PERMISSIONS.containerCreate);
   const number = Number.parseInt(count, 10) || 0;
@@ -381,20 +386,33 @@ export function CreateContainerScreen() {
             </Text>
             <View style={styles.groupedSurface}>
               <View style={styles.inlineRowWrap}>
-                <View style={styles.inlineRow}>
+                <Pressable
+                  style={({ pressed }) => [styles.inlineRow, pressed && styles.rowPressed]}
+                  onPress={() => unitsInputRef.current?.focus()}
+                  accessible={false}
+                >
                   <Text variant="bodyMedium" fontWeight="600" style={styles.inlineLabel}>
                     Units / container
                   </Text>
                   <TextInput
-                    style={[styles.compactInput, styles.tabularNums]}
+                    ref={unitsInputRef}
+                    style={[
+                      styles.inlineValueInput,
+                      styles.tabularNums,
+                      perBox ? styles.inlineValueFilled : styles.inlineValueEmpty,
+                      !!perBox && quantity === null && styles.inlineValueError,
+                      webNoOutline,
+                    ]}
                     value={perBox}
                     onChangeText={(text) => setPerBox(text.replace(/[^0-9.,]/g, '').slice(0, 16))}
-                    placeholder={t('e.g. 24')}
+                    placeholder={t('Enter qty')}
                     placeholderTextColor={colors.textMuted}
                     keyboardType="decimal-pad"
+                    returnKeyType="done"
+                    selectTextOnFocus
                     accessibilityLabel="Goods per container"
                   />
-                </View>
+                </Pressable>
                 {!!perBox && quantity === null ? (
                   <Text variant="caption" color="dangerText" style={styles.inlineValidation}>
                     Enter a quantity greater than zero.
@@ -805,19 +823,24 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       paddingHorizontal: 16,
       paddingBottom: 10,
     },
-    compactInput: {
-      width: 104,
+    inlineValueInput: {
+      minWidth: 112,
       height: 36,
-      paddingHorizontal: 12,
-      borderRadius: radii.control,
-      borderCurve: 'continuous',
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
+      paddingHorizontal: 0,
+      paddingVertical: 0,
       color: colors.textPrimary,
-      fontSize: 15,
-      fontWeight: '600',
       textAlign: 'right',
+    },
+    inlineValueEmpty: {
+      fontSize: 15,
+      fontWeight: '400',
+    },
+    inlineValueFilled: {
+      fontSize: 16,
+      fontWeight: '700',
+    },
+    inlineValueError: {
+      color: colors.dangerText,
     },
     compactStepper: {
       flexDirection: 'row',
