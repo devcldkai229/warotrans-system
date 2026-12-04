@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   FlatList,
   Pressable,
   RefreshControl,
@@ -35,7 +37,6 @@ import {
   recoverContainer,
 } from '../../shared/api';
 import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
-import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -44,8 +45,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, SegmentedControl, StatusPill, Text, TextField, statusLabel } from '../../shared/ui';
-import { BottomSheet } from '../../shared/ui/BottomSheet';
+import { Button, ScreenHeader, SegmentedControl, StatusPill, Text, TextField, statusLabel } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
@@ -59,13 +59,31 @@ import {
 } from './inventoryData';
 
 export type LevelFilterKey = 'ALL' | number;
-type FilterSheetKind = 'location' | 'status' | 'level' | null;
+type FilterMenuKey = 'location' | 'status' | 'level';
+type FilterSheetKind = FilterMenuKey | null;
+
+const FILTER_MENU_WIDTHS: Record<FilterMenuKey, number> = {
+  location: 224,
+  status: 208,
+  level: 168,
+};
+const SCREEN_MARGIN = 16;
+const POPOVER_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 export function InventoryLookupScreen() {
   const { styles, colors, isDark } = useThemedStyles(createStyles);
   const { goBack, navigate, params } = useNavigation();
   const { session } = useAuth();
   const insets = useSafeAreaInsets();
+  const screenLayoutRef = useRef({ width: 390, height: 844 });
+  const filterBarLayoutRef = useRef({ y: 216, height: 52 });
+  const filterScrollXRef = useRef(0);
+  const filterPillLayoutsRef = useRef<Record<FilterMenuKey, { x: number; width: number }>>({
+    location: { x: 16, width: 120 },
+    status: { x: 144, width: 112 },
+    level: { x: 264, width: 100 },
+  });
+  const menuAnim = useRef(new Animated.Value(0)).current;
   const [scannerOpen, setScannerOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState(() => (typeof params?.search === 'string' ? params.search : ''));
   const [shelfScan, setShelfScan] = useState(false);
@@ -75,6 +93,55 @@ export function InventoryLookupScreen() {
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [selectedLevel, setSelectedLevel] = useState<LevelFilterKey>('ALL');
   const [filterSheet, setFilterSheet] = useState<FilterSheetKind>(null);
+  const [filterAnchor, setFilterAnchor] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    maxHeight: number;
+  }>({
+    left: SCREEN_MARGIN,
+    top: 266,
+    width: FILTER_MENU_WIDTHS.location,
+    maxHeight: 280,
+  });
+
+  useEffect(() => {
+    if (!filterSheet) {
+      menuAnim.setValue(0);
+      return;
+    }
+    menuAnim.setValue(0);
+    const anim = Animated.timing(menuAnim, {
+      toValue: 1,
+      duration: 145,
+      easing: POPOVER_EASE_OUT,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [filterSheet, menuAnim]);
+
+  const openFilterMenu = useCallback(
+    (kind: FilterMenuKey) => {
+      triggerHaptic('tap');
+      if (filterSheet === kind) {
+        setFilterSheet(null);
+        return;
+      }
+      const { width: screenW, height: screenH } = screenLayoutRef.current;
+      const { y: barY, height: barH } = filterBarLayoutRef.current;
+      const pill = filterPillLayoutsRef.current[kind];
+      const menuWidth = Math.min(FILTER_MENU_WIDTHS[kind], Math.max(150, screenW - SCREEN_MARGIN * 2));
+      const rawLeft = pill.x - filterScrollXRef.current;
+      const left = Math.max(SCREEN_MARGIN, Math.min(rawLeft, screenW - menuWidth - SCREEN_MARGIN));
+      // Filter bar has 8px vertical padding; subtract 2px so the popup sits cleanly 6px below the pill border.
+      const top = barY + barH - 2;
+      const maxHeight = Math.max(160, Math.min(288, screenH - top - Math.max(insets.bottom, 16) - 12));
+      setFilterAnchor({ left, top, width: menuWidth, maxHeight });
+      setFilterSheet(kind);
+    },
+    [filterSheet, insets.bottom],
+  );
   const places = usePlaceDirectory();
   const shelfName = (code: string) => {
     const raw = places.locations.find(location => location.code === code)?.name ?? code;
@@ -205,7 +272,6 @@ export function InventoryLookupScreen() {
   };
   const statusFilterLabel = (key: string) => (key === 'ALL' ? t('All statuses') : statusLabel(key));
 
-  const uniqueLocationsCount = locationOptions.filter(location => location.key !== 'ALL' && location.key !== 'UNLOCATED').length;
   const activeLocationFilter = locationOptions.some(location => location.key === selectedLocation) ? selectedLocation : 'ALL';
   const activeStatusFilter = statusOptions.some(status => status.key === selectedStatus) ? selectedStatus : 'ALL';
 
@@ -232,17 +298,26 @@ export function InventoryLookupScreen() {
         }));
 
   return (
-    <View style={styles.screen}>
-      <SubScreenHeader
-        label={
-          activeWarehouseId
-            ? stockSummary
-              ? t('{total} in stock · {locations} locations', { total: stockSummary.totalContainers, locations: uniqueLocationsCount })
-              : t('{count} containers · {locations} locations', { count: containers.length, locations: uniqueLocationsCount })
-            : 'Loading Inventory…'
+    <View
+      style={styles.screen}
+      onLayout={(e) => {
+        screenLayoutRef.current = {
+          width: e.nativeEvent.layout.width,
+          height: e.nativeEvent.layout.height,
+        };
+      }}
+    >
+      <ScreenHeader
+        title="Inventory"
+        subtitle={
+          operatingQuery.data?.warehouse.name ||
+          (operatingQuery.isPending ? 'Loading Warehouse…' : undefined)
         }
-        title="Find Containers & Stock"
-        onBack={goBack}
+        canGoBack
+        onBack={() => {
+          if (filterSheet) setFilterSheet(null);
+          else goBack();
+        }}
       />
 
       <View style={styles.controlsHeader}>
@@ -283,6 +358,7 @@ export function InventoryLookupScreen() {
           value={inventoryTab}
           onChange={(val) => {
             triggerHaptic('tap');
+            setFilterSheet(null);
             setInventoryTab(val as 'containers' | 'skus');
           }}
         />
@@ -435,82 +511,119 @@ export function InventoryLookupScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterBar}
             style={styles.filterBarScroll}
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              filterScrollXRef.current = e.nativeEvent.contentOffset.x;
+            }}
+            onLayout={(e) => {
+              filterBarLayoutRef.current = {
+                y: e.nativeEvent.layout.y,
+                height: e.nativeEvent.layout.height,
+              };
+            }}
           >
-            <Pressable
-              onPress={() => {
-                triggerHaptic('tap');
-                setFilterSheet('location');
+            <View
+              onLayout={(e) => {
+                filterPillLayoutsRef.current.location = {
+                  x: e.nativeEvent.layout.x,
+                  width: e.nativeEvent.layout.width,
+                };
               }}
-              style={({ pressed }) => [
-                styles.filterPill,
-                activeLocationFilter !== 'ALL' && styles.filterPillActive,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Filter by location"
             >
-              <MapPin size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.textPrimary} />
-              <Text
-                variant="caption"
-                fontWeight="600"
-                numberOfLines={1}
-                style={[styles.filterPillText, activeLocationFilter !== 'ALL' && { color: onAccentInk }]}
-              >
-                {locationLabel(activeLocationFilter)}
-              </Text>
-              <ChevronDown size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                triggerHaptic('tap');
-                setFilterSheet('status');
-              }}
-              style={({ pressed }) => [
-                styles.filterPill,
-                activeStatusFilter !== 'ALL' && styles.filterPillActive,
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Filter by status"
-            >
-              <ListFilter size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.textPrimary} />
-              <Text
-                variant="caption"
-                fontWeight="600"
-                numberOfLines={1}
-                style={[styles.filterPillText, activeStatusFilter !== 'ALL' && { color: onAccentInk }]}
-              >
-                {statusFilterLabel(activeStatusFilter)}
-              </Text>
-              <ChevronDown size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
-            </Pressable>
-
-            {levelOptions.length > 1 ? (
               <Pressable
-                onPress={() => {
-                  triggerHaptic('tap');
-                  setFilterSheet('level');
-                }}
+                onPress={() => openFilterMenu('location')}
                 style={({ pressed }) => [
                   styles.filterPill,
-                  selectedLevel !== 'ALL' && styles.filterPillActive,
+                  activeLocationFilter !== 'ALL' && styles.filterPillActive,
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Filter by level"
+                accessibilityState={{ expanded: filterSheet === 'location' }}
+                accessibilityLabel="Filter by location"
               >
-                <Layers size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.textPrimary} />
+                <MapPin size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.textPrimary} />
                 <Text
                   variant="caption"
                   fontWeight="600"
                   numberOfLines={1}
-                  style={[styles.filterPillText, selectedLevel !== 'ALL' && { color: onAccentInk }]}
+                  style={[styles.filterPillText, activeLocationFilter !== 'ALL' && { color: onAccentInk }]}
                 >
-                  {selectedLevel === 'ALL' ? t('All levels') : t('Level {level}', { level: selectedLevel })}
+                  {locationLabel(activeLocationFilter)}
                 </Text>
-                <ChevronDown size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
+                <View style={filterSheet === 'location' ? styles.chevronOpen : undefined}>
+                  <ChevronDown size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
+                </View>
               </Pressable>
+            </View>
+
+            <View
+              onLayout={(e) => {
+                filterPillLayoutsRef.current.status = {
+                  x: e.nativeEvent.layout.x,
+                  width: e.nativeEvent.layout.width,
+                };
+              }}
+            >
+              <Pressable
+                onPress={() => openFilterMenu('status')}
+                style={({ pressed }) => [
+                  styles.filterPill,
+                  activeStatusFilter !== 'ALL' && styles.filterPillActive,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: filterSheet === 'status' }}
+                accessibilityLabel="Filter by status"
+              >
+                <ListFilter size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.textPrimary} />
+                <Text
+                  variant="caption"
+                  fontWeight="600"
+                  numberOfLines={1}
+                  style={[styles.filterPillText, activeStatusFilter !== 'ALL' && { color: onAccentInk }]}
+                >
+                  {statusFilterLabel(activeStatusFilter)}
+                </Text>
+                <View style={filterSheet === 'status' ? styles.chevronOpen : undefined}>
+                  <ChevronDown size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
+                </View>
+              </Pressable>
+            </View>
+
+            {levelOptions.length > 1 ? (
+              <View
+                onLayout={(e) => {
+                  filterPillLayoutsRef.current.level = {
+                    x: e.nativeEvent.layout.x,
+                    width: e.nativeEvent.layout.width,
+                  };
+                }}
+              >
+                <Pressable
+                  onPress={() => openFilterMenu('level')}
+                  style={({ pressed }) => [
+                    styles.filterPill,
+                    selectedLevel !== 'ALL' && styles.filterPillActive,
+                    pressed && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: filterSheet === 'level' }}
+                  accessibilityLabel="Filter by level"
+                >
+                  <Layers size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.textPrimary} />
+                  <Text
+                    variant="caption"
+                    fontWeight="600"
+                    numberOfLines={1}
+                    style={[styles.filterPillText, selectedLevel !== 'ALL' && { color: onAccentInk }]}
+                  >
+                    {selectedLevel === 'ALL' ? t('All levels') : t('Level {level}', { level: selectedLevel })}
+                  </Text>
+                  <View style={filterSheet === 'level' ? styles.chevronOpen : undefined}>
+                    <ChevronDown size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
+                  </View>
+                </Pressable>
+              </View>
             ) : null}
 
             {hasActiveFilters ? (
@@ -620,12 +733,12 @@ export function InventoryLookupScreen() {
                             navigate('transport_create', { workflow: 'INTERNAL_RELOCATION', containers: [c.barcode] });
                           }}
                           hitSlop={8}
-                          style={({ pressed }) => [styles.moveChip, pressed && styles.rowPressed]}
+                          style={({ pressed }) => [styles.moveChip, pressed && styles.pressed]}
                           accessibilityRole="button"
                           accessibilityLabel={`Move container ${c.barcode} to another shelf`}
                         >
-                          <ArrowUpRight size={13} color={colors.textPrimary} strokeWidth={2.2} />
-                          <Text variant="caption" fontWeight="600" color="textPrimary">
+                          <ArrowUpRight size={13} color={colors.primaryText} strokeWidth={2.2} />
+                          <Text variant="caption" fontWeight="600" color="primaryText">
                             Move
                           </Text>
                         </Pressable>
@@ -789,60 +902,102 @@ export function InventoryLookupScreen() {
       ) : null}
 
       {filterSheet ? (
-        <BottomSheet
-          onClose={() => setFilterSheet(null)}
-          accessibilityLabel={
-            filterSheet === 'location'
-              ? 'Choose a location'
-              : filterSheet === 'status'
-                ? 'Filter by status'
-                : 'Choose a level'
-          }
-        >
-          <ScrollView contentContainerStyle={styles.filterSheet}>
-            <Text variant="title" style={styles.sheetTitle}>
-              {filterSheet === 'location' ? 'Where' : filterSheet === 'status' ? 'Status' : 'Level'}
-            </Text>
-            {sheetOptions.map((option) => {
-              const chosen =
-                filterSheet === 'location'
-                  ? activeLocationFilter === option.key
-                  : filterSheet === 'status'
-                    ? activeStatusFilter === option.key
-                    : String(selectedLevel) === option.key;
-              return (
-                <Pressable
-                  key={option.key}
-                  style={[styles.filterOption, chosen && styles.filterOptionActive]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: chosen }}
-                  onPress={() => {
-                    triggerHaptic('tap');
-                    if (filterSheet === 'location') setSelectedLocation(option.key);
-                    else if (filterSheet === 'status') setSelectedStatus(option.key);
-                    else setSelectedLevel(option.key === 'ALL' ? 'ALL' : (Number(option.key) as LevelFilterKey));
-                    setFilterSheet(null);
-                  }}
-                >
-                  <Text
-                    variant="bodyMedium"
-                    fontWeight={chosen ? '700' : '500'}
-                    numberOfLines={1}
-                    style={styles.filterOptionText}
-                  >
-                    {option.label}
-                  </Text>
-                  {option.count !== null ? (
-                    <Text variant="caption" color="textSecondary" style={styles.tabularValue}>
-                      {option.count}
-                    </Text>
-                  ) : null}
-                  {chosen ? <Check size={17} color={colors.textPrimary} strokeWidth={2.4} /> : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </BottomSheet>
+        <View style={styles.filterOverlay} pointerEvents="box-none">
+          <Pressable
+            style={styles.filterBackdrop}
+            onPress={() => setFilterSheet(null)}
+            accessibilityRole="button"
+            accessibilityLabel={t('Close filter menu')}
+          />
+          <Animated.View
+            accessibilityLabel={
+              filterSheet === 'location'
+                ? 'Choose a location'
+                : filterSheet === 'status'
+                  ? 'Filter by status'
+                  : 'Choose a level'
+            }
+            style={[
+              styles.filterMenu,
+              {
+                left: filterAnchor.left,
+                top: filterAnchor.top,
+                width: filterAnchor.width,
+                opacity: menuAnim,
+                transform: [
+                  {
+                    scale: menuAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.96, 1],
+                    }),
+                  },
+                  {
+                    translateY: menuAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-4, 0],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <View style={[styles.filterMenuInner, { maxHeight: filterAnchor.maxHeight }]}>
+              <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+                {sheetOptions.map((option, index) => {
+                  const chosen =
+                    filterSheet === 'location'
+                      ? activeLocationFilter === option.key
+                      : filterSheet === 'status'
+                        ? activeStatusFilter === option.key
+                        : String(selectedLevel) === option.key;
+                  return (
+                    <React.Fragment key={option.key}>
+                      {index > 0 ? <View style={styles.filterMenuDivider} /> : null}
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.filterMenuRow,
+                          chosen && styles.filterMenuRowActive,
+                          pressed && styles.filterMenuRowPressed,
+                        ]}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: chosen }}
+                        onPress={() => {
+                          triggerHaptic('tap');
+                          if (filterSheet === 'location') setSelectedLocation(option.key);
+                          else if (filterSheet === 'status') setSelectedStatus(option.key);
+                          else setSelectedLevel(option.key === 'ALL' ? 'ALL' : (Number(option.key) as LevelFilterKey));
+                          setFilterSheet(null);
+                        }}
+                      >
+                        <View style={styles.filterMenuCheckSlot}>
+                          {chosen ? <Check size={14} color={colors.textPrimary} strokeWidth={2.5} /> : null}
+                        </View>
+                        <Text
+                          variant="bodyMedium"
+                          fontWeight={chosen ? '600' : '400'}
+                          numberOfLines={1}
+                          style={styles.filterMenuText}
+                        >
+                          {option.label}
+                        </Text>
+                        {option.count !== null ? (
+                          <Text
+                            variant="caption"
+                            color={chosen ? 'textPrimary' : 'textSecondary'}
+                            fontWeight={chosen ? '600' : '400'}
+                            style={styles.filterMenuCount}
+                          >
+                            {option.count}
+                          </Text>
+                        ) : null}
+                      </Pressable>
+                    </React.Fragment>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </Animated.View>
+        </View>
       ) : null}
 
       <Scanner
@@ -1012,9 +1167,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     minHeight: 28,
     paddingHorizontal: 10,
     borderRadius: radii.pill,
-    backgroundColor: colors.surfaceSubtle,
+    backgroundColor: colors.primaryLight,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.primaryBorder,
   },
   productLine: { fontWeight: '500' },
   locationRow: {
@@ -1086,25 +1241,69 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     paddingVertical: 10,
   },
   startpointInfo: { flex: 1, minWidth: 0 },
-  filterSheet: {
-    paddingHorizontal: 20,
-    paddingBottom: 28,
-    gap: 6,
+  chevronOpen: {
+    transform: [{ rotate: '180deg' }],
   },
-  sheetTitle: { marginBottom: 6 },
-  filterOption: {
+  filterOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 40,
+    elevation: 20,
+  },
+  filterBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: isDark ? 'rgba(0, 0, 0, 0.26)' : 'rgba(15, 23, 42, 0.06)',
+  },
+  filterMenu: {
+    position: 'absolute',
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surface,
+    ...shadows.float,
+  },
+  filterMenuInner: {
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: isDark ? colors.borderStrong : colors.border,
+    overflow: 'hidden',
+  },
+  filterMenuDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.rowSeparator,
+  },
+  filterMenuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceSubtle,
+    gap: 8,
+    minHeight: 40,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
   },
-  filterOptionActive: {
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : colors.surfaceMuted,
+  filterMenuRowActive: {
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(18, 19, 23, 0.04)',
   },
-  filterOptionText: { flex: 1 },
+  filterMenuRowPressed: {
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.11)' : colors.surfaceMuted,
+  },
+  filterMenuCheckSlot: {
+    width: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterMenuText: { flex: 1 },
+  filterMenuCount: {
+    minWidth: 24,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   emptyState: {
     alignItems: 'center',
     justifyContent: 'center',

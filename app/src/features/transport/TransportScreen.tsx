@@ -12,7 +12,6 @@ import {
   FileText,
   Package,
   PackagePlus,
-  Plus,
   Route,
   Search,
   type LucideIcon,
@@ -33,7 +32,7 @@ import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
-import { Card, CurvedChevronRight, EmptyState, StatusPill, Text } from '../../shared/ui';
+import { Card, CurvedChevronRight, EmptyState, SharpPlus, StatusPill, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   formatDispatchContainerSummary,
@@ -123,8 +122,8 @@ export function TransportScreen() {
     const items: WarehouseShortcut[] = [
       {
         key: 'lookup',
-        label: 'Find Containers & Stock',
-        accessibilityLabel: 'Find containers and stock',
+        label: 'Inventory',
+        accessibilityLabel: 'Inventory',
         icon: Search,
         onPress: () => {
           triggerHaptic('tap');
@@ -230,7 +229,7 @@ export function TransportScreen() {
             accessibilityRole="button"
             accessibilityLabel="New transport request"
           >
-            <Plus size={20} color={heroInk} strokeWidth={2.4} />
+            <SharpPlus size={20} color={heroInk} strokeWidth={2.4} />
             <Text
               variant="headline"
               color={heroInk}

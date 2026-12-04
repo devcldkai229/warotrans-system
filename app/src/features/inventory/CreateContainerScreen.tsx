@@ -2,12 +2,11 @@ import React, { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Box, CheckCircle2, Minus, Package, Plus, Printer, ScanLine, Tag } from 'lucide-react-native';
+import { Box, CheckCircle2, Package, Printer, ScanLine, Tag } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
-import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
-import { Button, CurvedChevronRight, EmptyState, SegmentedControl, Text } from '../../shared/ui';
+import { Button, CurvedChevronRight, EmptyState, ScreenHeader, SegmentedControl, SharpMinus, SharpPlus, Text } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
@@ -117,7 +116,7 @@ export function CreateContainerScreen() {
   if (!allowed) {
     return (
       <View style={styles.screen}>
-        <SubScreenHeader title="Create Containers" onBack={goBack} />
+        <ScreenHeader title="Create Containers" canGoBack onBack={goBack} />
         <EmptyState title="Not Allowed" message="Your account cannot create containers." />
       </View>
     );
@@ -126,7 +125,12 @@ export function CreateContainerScreen() {
   if (created) {
     return (
       <View style={styles.screen}>
-        <SubScreenHeader title="Containers Created" onBack={goBack} />
+        <ScreenHeader
+          title="Containers Created"
+          subtitle={operating.data?.warehouse.name}
+          canGoBack
+          onBack={goBack}
+        />
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) }]}>
           <View style={styles.doneHero}>
             <View style={styles.doneBadge}>
@@ -178,7 +182,7 @@ export function CreateContainerScreen() {
                 void printLabels(containerLabels(created.codes, created.product.name, created.product.sku), created.product.name).catch(() => {});
               }}
             />
-            <Button title="Create More" icon={Plus} variant="ghost" fullWidth onPress={reset} />
+            <Button title="Create More" icon={SharpPlus} variant="ghost" fullWidth onPress={reset} />
           </View>
         </ScrollView>
       </View>
@@ -189,7 +193,15 @@ export function CreateContainerScreen() {
 
   return (
     <View style={styles.screen}>
-      <SubScreenHeader label={operating.data?.warehouse.name} title="Create Containers" onBack={goBack} />
+      <ScreenHeader
+        title="Create Containers"
+        subtitle={
+          operating.data?.warehouse.name ||
+          (operating.isPending ? 'Loading Warehouse…' : undefined)
+        }
+        canGoBack
+        onBack={goBack}
+      />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: (mode === 'new' ? 110 : 28) + insets.bottom }]} keyboardShouldPersistTaps="handled">
           <SegmentedControl
@@ -312,7 +324,7 @@ export function CreateContainerScreen() {
                       accessibilityRole="button"
                       accessibilityLabel="Fewer"
                     >
-                      <Minus size={20} color={number <= 1 ? colors.textMuted : colors.textPrimary} />
+                      <SharpMinus size={20} color={number <= 1 ? colors.textMuted : colors.textPrimary} />
                     </Pressable>
                     <TextInput
                       style={[styles.countValue, styles.tabularNums]}
@@ -332,7 +344,7 @@ export function CreateContainerScreen() {
                       accessibilityRole="button"
                       accessibilityLabel="More"
                     >
-                      <Plus size={20} color={number >= 200 ? colors.textMuted : colors.textPrimary} />
+                      <SharpPlus size={20} color={number >= 200 ? colors.textMuted : colors.textPrimary} />
                     </Pressable>
                   </View>
                 </View>
