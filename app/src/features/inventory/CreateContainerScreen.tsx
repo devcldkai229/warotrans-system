@@ -300,7 +300,11 @@ export function CreateContainerScreen() {
         canGoBack
         onBack={goBack}
       />
-      <KeyboardAvoidingView style={styles.flexOne} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView
+        style={styles.flexOne}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
+      >
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.content, { paddingBottom: 108 + insets.bottom }]}
@@ -434,6 +438,7 @@ export function CreateContainerScreen() {
                           number <= 1 && styles.disabled,
                           pressed && styles.pressed,
                         ]}
+                        hitSlop={6}
                         disabled={number <= 1}
                         onPress={() => {
                           triggerHaptic('tap');
@@ -458,6 +463,7 @@ export function CreateContainerScreen() {
                           number >= 200 && styles.disabled,
                           pressed && styles.pressed,
                         ]}
+                        hitSlop={6}
                         disabled={number >= 200}
                         onPress={() => {
                           triggerHaptic('tap');

@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowRight, Check, Search } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
@@ -23,7 +24,7 @@ import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
@@ -93,7 +94,8 @@ const CATEGORY_OPTIONS: ReadonlyArray<{ key: CategoryFilter; label: string }> = 
 export function TransportHistoryScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { navigate, goBack } = useNavigation();
-  const { lastJobUpdate, lastTransportStatus } = useRealtime();
+  const { lastTransportStatus } = useRealtimeEvents();
+  const queryClient = useQueryClient();
   const { session } = useAuth();
   const canQueue = sessionCan(session, PERMISSIONS.transportCreate);
   const insets = useSafeAreaInsets();
@@ -106,14 +108,19 @@ export function TransportHistoryScreen() {
     retry: 1,
   });
 
+  const historyQuery = useQuery({
+    queryKey: ['transport-history'],
+    queryFn: () => listTransportRequests({ take: 50 }),
+    staleTime: 10_000,
+    refetchInterval: 15_000,
+  });
+  const { refetch: refetchHistory } = historyQuery;
+
   const [filter, setFilter] = useState<TabFilter>('TOTAL');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
   const [menuAnchorTop, setMenuAnchorTop] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
-  const [items, setItems] = useState<TransportRequestListItem[]>([]);
-  const [initialLoaded, setInitialLoaded] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [queueingId, setQueueingId] = useState<string | null>(null);
   const menuAnim = useRef(new Animated.Value(0)).current;
 
@@ -123,35 +130,24 @@ export function TransportHistoryScreen() {
       return;
     }
     menuAnim.setValue(0);
-    Animated.timing(menuAnim, {
+    const anim = Animated.timing(menuAnim, {
       toValue: 1,
       duration: 150,
-      useNativeDriver: true,
-    }).start();
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    anim.start();
+    return () => anim.stop();
   }, [typeMenuOpen, menuAnim]);
 
-  const fetchHistory = useCallback(async (manual = false) => {
-    if (manual) setIsRefreshing(true);
-    try {
-      const res = await listTransportRequests({ take: 50 });
-      if (res?.items) {
-        setItems(res.items);
-      }
-    } catch (err) {
-      console.warn('Backend history fetch error, using cached records:', err);
-    } finally {
-      setInitialLoaded(true);
-      if (manual) setIsRefreshing(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void fetchHistory(false);
-    const poll = setInterval(() => {
-      void fetchHistory(false);
-    }, 15_000);
-    return () => clearInterval(poll);
-  }, [fetchHistory, lastJobUpdate, lastTransportStatus]);
+    if (lastTransportStatus) {
+      void refetchHistory();
+    }
+  }, [lastTransportStatus, refetchHistory]);
+
+  const items = historyQuery.data?.items ?? [];
+  const initialLoaded = historyQuery.data !== undefined || historyQuery.isError;
+  const isRefreshing = historyQuery.isRefetching;
 
   const orders = useMemo<TransportOrder[]>(() => {
     const now = new Date();
@@ -228,7 +224,8 @@ export function TransportHistoryScreen() {
           ? t('{code} queued (1 job).', { code: order.requestCode })
           : t('{code} queued ({count} jobs).', { code: order.requestCode, count: res.jobs.length }),
       );
-      await fetchHistory(false);
+      void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
+      await refetchHistory();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : undefined;
       toast.error(message || t('Could not queue transport request.'));
@@ -303,6 +300,7 @@ export function TransportHistoryScreen() {
             triggerHaptic('tap');
             setTypeMenuOpen((open) => !open);
           }}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityState={{ expanded: typeMenuOpen }}
           accessibilityLabel={t('Filter by workflow type')}
@@ -336,7 +334,7 @@ export function TransportHistoryScreen() {
             refreshing={isRefreshing}
             onRefresh={() => {
               triggerHaptic('tap');
-              void fetchHistory(true);
+              void refetchHistory();
             }}
             tintColor={colors.textPrimary}
             colors={[colors.textPrimary]}

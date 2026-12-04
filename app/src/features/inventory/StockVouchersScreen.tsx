@@ -5,6 +5,7 @@ import {
   BackHandler,
   Easing,
   Keyboard,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -93,7 +94,7 @@ export function StockVouchersScreen() {
       toValue: 1,
       duration: 145,
       easing: POPOVER_EASE_OUT,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
     });
     anim.start();
     return () => anim.stop();

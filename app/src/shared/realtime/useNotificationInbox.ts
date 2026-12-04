@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../features/auth/authContext';
@@ -63,21 +63,62 @@ export function useNotificationInbox() {
   // Permission failures must not leave previously visible records on screen.
   const denied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const data = available && !denied ? query.data : undefined;
-  return {
-    notifications: data?.items.map(toLiveNotification) || [],
-    unreadCount: data?.unreadCount || 0,
-    notificationsAvailable: available,
-    notificationsLoading: available && query.isPending,
-    notificationsRefreshing: query.isFetching,
-    notificationsError: query.error ? getUserErrorMessage(query.error, 'Could not load notifications. Try again.') : null,
-    notificationReadError: read.error instanceof ApiError && read.error.status === 401
+  const notifications = useMemo(
+    () => (data?.items ? data.items.map(toLiveNotification) : []),
+    [data?.items],
+  );
+  const markNotificationRead = useCallback(
+    async (id: string) => {
+      await read.mutateAsync(id);
+    },
+    [read.mutateAsync],
+  );
+  const markAllNotificationsRead = useCallback(async () => {
+    await read.mutateAsync(null);
+  }, [read.mutateAsync]);
+
+  const unreadCount = data?.unreadCount || 0;
+  const notificationsLoading = available && query.isPending;
+  const notificationsRefreshing = query.isFetching;
+  const notificationsError = query.error
+    ? getUserErrorMessage(query.error, 'Could not load notifications. Try again.')
+    : null;
+  const notificationReadError =
+    read.error instanceof ApiError && read.error.status === 401
       ? 'Could not verify this read request. Refresh the inbox before trying again.'
-      : read.error ? getUserErrorMessage(read.error, 'Could not save read status. Try again.') : null,
-    isSavingNotification: read.isPending,
-    refreshNotifications,
-    markNotificationRead: async (id: string) => { await read.mutateAsync(id); },
-    markAllNotificationsRead: async () => { await read.mutateAsync(null); },
-  };
+      : read.error
+        ? getUserErrorMessage(read.error, 'Could not save read status. Try again.')
+        : null;
+  const isSavingNotification = read.isPending;
+
+  return useMemo(
+    () => ({
+      notifications,
+      unreadCount,
+      notificationsAvailable: available,
+      notificationsLoading,
+      notificationsRefreshing,
+      notificationsError,
+      notificationReadError,
+      isSavingNotification,
+      refreshNotifications,
+      markNotificationRead,
+      markAllNotificationsRead,
+    }),
+    [
+      notifications,
+      unreadCount,
+      available,
+      notificationsLoading,
+      notificationsRefreshing,
+      notificationsError,
+      notificationReadError,
+      isSavingNotification,
+      refreshNotifications,
+      markNotificationRead,
+      markAllNotificationsRead,
+    ],
+  );
 }
 
 export type NotificationInboxState = ReturnType<typeof useNotificationInbox>;

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -31,7 +31,15 @@ interface RealtimeContextValue extends NotificationInboxState {
   lastTrafficUpdate: TrafficUpdatedEvent | null;
 }
 
+interface RealtimeEventsValue {
+  isConnected: boolean;
+  lastTransportStatus: TransportStatusEvent | null;
+  lastJobUpdate: JobUpdatedRealtimeEvent | null;
+  lastHandoverStopsChange: HandoverStopsChangedEvent | null;
+}
+
 const RealtimeContext = createContext<RealtimeContextValue | undefined>(undefined);
+const RealtimeEventsContext = createContext<RealtimeEventsValue | undefined>(undefined);
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const client = useQueryClient();
@@ -87,7 +95,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     hydrateLiveState().catch(() => {});
     const poll = setInterval(() => { void hydrateLiveState().catch(() => {}); }, 15000);
     return () => { cancelled = true; clearInterval(poll); };
-  }, [accessToken, appActive, lastJobUpdate, isConnected]);
+  }, [accessToken, appActive, isConnected]);
 
   useEffect(() => {
     realtimeClient.start().catch(() => {});
@@ -173,27 +181,62 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(retry);
   }, [accessToken, appActive]);
 
+  const eventsValue = useMemo<RealtimeEventsValue>(
+    () => ({
+      isConnected,
+      lastTransportStatus,
+      lastJobUpdate,
+      lastHandoverStopsChange,
+    }),
+    [isConnected, lastTransportStatus, lastJobUpdate, lastHandoverStopsChange],
+  );
+
+  const fullValue = useMemo<RealtimeContextValue>(
+    () => ({
+      isConnected,
+      robotTelemetry,
+      robotConnectivity,
+      ...inbox,
+      lastTransportStatus,
+      lastJobUpdate,
+      lastHandoverStopsChange,
+      robotHealth,
+      lastTrafficUpdate,
+    }),
+    [
+      isConnected,
+      robotTelemetry,
+      robotConnectivity,
+      inbox,
+      lastTransportStatus,
+      lastJobUpdate,
+      lastHandoverStopsChange,
+      robotHealth,
+      lastTrafficUpdate,
+    ],
+  );
+
   return (
-    <RealtimeContext.Provider
-      value={{
-        isConnected,
-        robotTelemetry,
-        robotConnectivity,
-        ...inbox,
-        lastTransportStatus,
-        lastJobUpdate,
-        lastHandoverStopsChange,
-        robotHealth,
-        lastTrafficUpdate,
-      }}
-    >
-      {children}
-    </RealtimeContext.Provider>
+    <RealtimeEventsContext.Provider value={eventsValue}>
+      <RealtimeContext.Provider value={fullValue}>
+        {children}
+      </RealtimeContext.Provider>
+    </RealtimeEventsContext.Provider>
   );
 }
 
 export function useRealtime() {
   const context = useContext(RealtimeContext);
   if (!context) throw new Error('useRealtime must be used within a RealtimeProvider');
+  return context;
+}
+
+/**
+ * Subscribe only to low-frequency connection / transport / job / handover events without
+ * re-rendering on high-frequency robot telemetry ticks.
+ */
+export function useRealtimeEvents() {
+  const context = useContext(RealtimeEventsContext);
+  if (!context) throw new Error('useRealtimeEvents must be used within a RealtimeProvider');
   return context;
 }

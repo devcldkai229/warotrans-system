@@ -25,7 +25,7 @@ import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import { ThemeColors } from '../../shared/theme/colors';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
@@ -75,12 +75,13 @@ interface WarehouseShortcut {
  *   - `Recent Dispatches` cards aligned with `JobCard` reading order and tokens.
  */
 export function TransportScreen() {
-  const { styles, colors, isDark } = useThemedStyles(createStyles);
-  const { navigate, dockHeight } = useNavigation();
+  const { styles, colors } = useThemedStyles(createStyles);
+  const { navigate, dockHeight, currentScreen } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
   const places = usePlaceDirectory();
-  const { lastJobUpdate, lastTransportStatus } = useRealtime();
+  const { lastJobUpdate, lastTransportStatus } = useRealtimeEvents();
+  const isTabFocused = currentScreen === 'transport';
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [workflowPickerOpen, setWorkflowPickerOpen] = useState(false);
 
@@ -102,15 +103,15 @@ export function TransportScreen() {
   const recent = useQuery({
     queryKey: ['recent-dispatches'],
     queryFn: () => listTransportRequests({ take: 3 }),
-    refetchInterval: 15_000,
+    refetchInterval: isTabFocused ? 15_000 : false,
   });
   const { refetch } = recent;
 
   useEffect(() => {
-    if (lastJobUpdate || lastTransportStatus) {
+    if (isTabFocused && (lastJobUpdate || lastTransportStatus)) {
       void refetch();
     }
-  }, [lastJobUpdate, lastTransportStatus, refetch]);
+  }, [isTabFocused, lastJobUpdate, lastTransportStatus, refetch]);
 
   const onRefresh = async () => {
     triggerHaptic('tap');

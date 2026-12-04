@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Check, Search, X } from 'lucide-react-native';
@@ -167,6 +167,10 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
 
   const canSubmitCreate = !creating && !categories.isPending && Boolean(categories.data?.items.length);
   const categoryItems = categories.data?.items ?? [];
+  const renderCatalogSeparator = useCallback(
+    () => <View style={styles.rowDivider} />,
+    [styles.rowDivider],
+  );
 
   return (
     <BottomSheet autoHeight onClose={onClose} accessibilityLabel="product catalog">
@@ -481,7 +485,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
               showsVerticalScrollIndicator={false}
               data={choices}
               keyExtractor={(item) => item.id}
-              ItemSeparatorComponent={() => <View style={styles.rowDivider} />}
+              ItemSeparatorComponent={renderCatalogSeparator}
               ListHeaderComponent={
                 error && choices.length ? (
                   <View style={styles.listNoticeWrap}>

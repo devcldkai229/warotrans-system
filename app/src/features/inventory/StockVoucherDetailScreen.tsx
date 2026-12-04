@@ -92,7 +92,8 @@ export function StockVoucherDetailScreen() {
     queryFn: ({ signal }) => getStockVoucher(voucherId, signal),
     enabled: allowed && !!voucherId,
     staleTime: 0,
-    refetchInterval: 15_000,
+    refetchInterval: (q) =>
+      q.state.data && ['COMPLETED', 'CANCELLED'].includes(q.state.data.status) ? false : 15_000,
     retry: false,
   });
 
@@ -464,7 +465,11 @@ export function StockVoucherDetailScreen() {
           />
         )
       ) : (
-        <KeyboardAvoidingView style={styles.flexOne} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
+        >
           <ScrollView
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"

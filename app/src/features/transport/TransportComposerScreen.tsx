@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -288,14 +288,32 @@ export function TransportComposerScreen() {
         : groupContainers(visible, kind, locationName),
     [visible, kind, places, groupMode],
   );
-  const selectedItems = selected
-    .map((id) => byId.get(id))
-    .filter((item): item is ContainerListItem => !!item);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const selectedItems = useMemo(
+    () =>
+      selected
+        .map((id) => byId.get(id))
+        .filter((item): item is ContainerListItem => !!item),
+    [selected, byId],
+  );
+  const placeByLocationId = useMemo(
+    () => new Map(places.filter((p) => p.storageLocationId).map((p) => [p.storageLocationId!, p])),
+    [places],
+  );
+  const placeByEndpointId = useMemo(
+    () => new Map(places.map((p) => [p.endpointId, p])),
+    [places],
+  );
+  const defaultInboundSource = useMemo(() => {
+    if (fixedPickupPlace) return fixedPickupPlace;
+    const inboundAllowed = allowedPlaces('INBOUND', 'source', places);
+    return inboundAllowed.length === 1 ? inboundAllowed[0] : null;
+  }, [fixedPickupPlace, places]);
   const canUsePlaceSelect = kind !== 'OUTBOUND' && selectedItems.length >= 3;
   const isPlaceSelectActive = placeSelectMode && canUsePlaceSelect;
   const activePlaceSelectedIds = useMemo(
-    () => placeSelectedIds.filter((id) => selected.includes(id)),
-    [placeSelectedIds, selected],
+    () => placeSelectedIds.filter((id) => selectedSet.has(id)),
+    [placeSelectedIds, selectedSet],
   );
   const placeSelectedSet = useMemo(() => new Set(activePlaceSelectedIds), [activePlaceSelectedIds]);
   const togglePlaceSelected = (id: string) => {
@@ -1020,8 +1038,8 @@ export function TransportComposerScreen() {
                   ) : undefined
                 }
                 renderItem={({ item: group }) => {
-                  const all = group.items.every((item) => selected.includes(item.id));
-                  const selectedInGroup = group.items.filter((item) => selected.includes(item.id)).length;
+                  const all = group.items.every((item) => selectedSet.has(item.id));
+                  const selectedInGroup = group.items.filter((item) => selectedSet.has(item.id)).length;
                   const isExpanded =
                     query.trim().length > 0 ||
                     groups.length === 1 ||
@@ -1103,9 +1121,14 @@ export function TransportComposerScreen() {
                           ) : null}
 
                           {group.items.map((item, idx) => {
-                            const on = selected.includes(item.id);
-                            const prevOn = idx > 0 && selected.includes(group.items[idx - 1].id);
-                            const sourcePlace = formatPlaceLabel(defaultSource(item, kind, places)?.name);
+                            const on = selectedSet.has(item.id);
+                            const prevOn = idx > 0 && selectedSet.has(group.items[idx - 1].id);
+                            const rawSourcePlace =
+                              kind === 'INBOUND'
+                                ? (item.currentEndpointId ? placeByEndpointId.get(item.currentEndpointId) : null) ?? defaultInboundSource
+                                : (item.currentStorageLocationId ? placeByLocationId.get(item.currentStorageLocationId) : null) ??
+                                  (item.currentEndpointId ? placeByEndpointId.get(item.currentEndpointId) : null);
+                            const sourcePlace = formatPlaceLabel(rawSourcePlace?.name);
                             const showProductLine = !(groupMode === 'product');
                             const showPlaceRight =
                               groupMode === 'product'
@@ -1830,7 +1853,8 @@ export function TransportComposerScreen() {
           {step === 'review' ? (
             <KeyboardAvoidingView
               style={styles.stepBody}
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
             >
               <ScrollView
                 style={styles.listFlex}
@@ -2123,6 +2147,10 @@ function PlacePickerSheet({
   const [mode, setMode] = useState<'list' | 'map'>('list');
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(suggested.length === 0);
+  const renderPlaceSeparator = useCallback(
+    () => <View style={styles.placeRowDivider} />,
+    [styles.placeRowDivider],
+  );
   const list = useMemo(
     () => searchPlaces(all || query ? places : suggested, query),
     [all, query, places, suggested],
@@ -2245,7 +2273,7 @@ function PlacePickerSheet({
               contentContainerStyle={styles.placeListContent}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
-              ItemSeparatorComponent={() => <View style={styles.placeRowDivider} />}
+              ItemSeparatorComponent={renderPlaceSeparator}
               ListEmptyComponent={<EmptyState compact title="No Place Found" />}
               renderItem={({ item: place }) => {
                 const isSelected = Boolean(

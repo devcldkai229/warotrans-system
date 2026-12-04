@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { WifiOff } from 'lucide-react-native';
 import { useNavigation } from '../navigation/NavigationContext';
 import { t } from '../../shared/i18n';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useTopInset } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
@@ -24,7 +24,7 @@ const INITIAL_GRACE_MS = 5000;
  * grace window (so cold-start connection or brief Wi-Fi handoffs never flash).
  */
 export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
-  const { isConnected } = useRealtime();
+  const { isConnected } = useRealtimeEvents();
   const { navigate } = useNavigation();
   const topInset = useTopInset();
   const { styles, colors } = useThemedStyles(createStyles);

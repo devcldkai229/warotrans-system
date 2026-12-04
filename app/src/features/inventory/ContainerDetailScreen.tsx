@@ -98,7 +98,8 @@ export function ContainerDetailScreen() {
     queryFn: () => (paramBarcode ? getContainerByBarcode(paramBarcode) : getContainer(containerId)),
     enabled: allowed && Boolean(paramBarcode || containerId),
     staleTime: 0,
-    refetchInterval: 15_000,
+    refetchInterval: (q) =>
+      q.state.data && ['ISSUED', 'OUT_OF_SERVICE'].includes(q.state.data.status) ? false : 15_000,
     retry: false,
   });
 
@@ -112,11 +113,20 @@ export function ContainerDetailScreen() {
     retry: false,
     queryFn: async () => {
       const current = rawContainer!;
+      const canHaveRunningTasks = !['ISSUED', 'OUT_OF_SERVICE', 'EMPTY'].includes(current.status);
       const [operating, runningJobs] = await Promise.all([
-        getOperatingContext().catch(() => null),
-        listJobSummaries({ status: 'RUNNING', take: 50 })
-          .then(page => Promise.all(page.items.map(item => getJobDetail(item.id))))
-          .catch(() => []),
+        client
+          .ensureQueryData({
+            queryKey: ['operating-context'],
+            queryFn: () => getOperatingContext(),
+            staleTime: 30_000,
+          })
+          .catch(() => null),
+        canHaveRunningTasks
+          ? listJobSummaries({ status: 'RUNNING', take: 20 })
+              .then((page) => Promise.all(page.items.map((item) => getJobDetail(item.id))))
+              .catch(() => [])
+          : Promise.resolve([]),
       ]);
       const warehouseId = operating?.warehouse.id || '';
       const listHit = warehouseId

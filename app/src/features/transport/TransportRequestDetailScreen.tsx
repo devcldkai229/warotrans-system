@@ -26,7 +26,7 @@ import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
@@ -63,7 +63,7 @@ export function TransportRequestDetailScreen() {
   const { params, navigate, replace, goBack } = useNavigation();
   const requestId = typeof params?.requestId === 'string' ? params.requestId : '';
   const insets = useSafeAreaInsets();
-  const { lastJobUpdate, lastTransportStatus, isConnected } = useRealtime();
+  const { lastJobUpdate, lastTransportStatus, isConnected } = useRealtimeEvents();
   const places = usePlaceDirectory();
   const queryClient = useQueryClient();
   const requestKey = ['transport-request', requestId];
@@ -73,13 +73,24 @@ export function TransportRequestDetailScreen() {
     queryKey: requestKey,
     queryFn: () => getTransportRequest(requestId),
     enabled: !!requestId,
-    refetchInterval: (q) => (hasPendingWarehouseSync(q.state.data?.details ?? []) ? 3_000 : 5_000),
+    refetchInterval: (q) => {
+      const current = q.state.data;
+      if (!current) return 5_000;
+      if (hasPendingWarehouseSync(current.details ?? [])) return 3_000;
+      if (['COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(current.status)) return false;
+      return 5_000;
+    },
   });
+  const isTerminalRequest = Boolean(
+    request.data &&
+      ['COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(request.data.status) &&
+      !hasPendingWarehouseSync(request.data.details ?? []),
+  );
   const jobs = useQuery({
     queryKey: jobsKey,
     queryFn: () => listJobSummaries({ transportRequestId: requestId, take: 200 }),
     enabled: !!request.data,
-    refetchInterval: 5_000,
+    refetchInterval: isTerminalRequest ? false : 5_000,
   });
   const workflow = useQuery({
     queryKey: ['workflow', request.data?.workflowId],
@@ -92,11 +103,22 @@ export function TransportRequestDetailScreen() {
     enabled: !!request.data && !!jobs.data?.items.some((job) => job.assignedRobotId),
   });
 
+  const knownJobIds = useMemo(
+    () => new Set((jobs.data?.items ?? []).map((job) => job.id)),
+    [jobs.data?.items],
+  );
+  const robotById = useMemo(
+    () => new Map((fleet.data?.items ?? []).map((robot) => [robot.id, robot])),
+    [fleet.data?.items],
+  );
+
   useEffect(() => {
     if (!lastJobUpdate || !requestId) return;
+    if (jobs.data && knownJobIds.size > 0 && !knownJobIds.has(lastJobUpdate.jobId)) return;
     void queryClient.invalidateQueries({ queryKey: ['transport-request', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs', requestId] });
-  }, [lastJobUpdate, requestId, queryClient]);
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
+  }, [lastJobUpdate, requestId, queryClient, jobs.data, knownJobIds]);
 
   // RTM-02: this request moved (detail delivered, cancelled, rejected …): refetch it from the API.
   useEffect(() => {
@@ -300,6 +322,7 @@ export function TransportRequestDetailScreen() {
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) }]}
+          keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -636,7 +659,7 @@ export function TransportRequestDetailScreen() {
                 ) : (
                   <View style={styles.groupedSurface}>
                     {jobs.data.items.map((job, index) => {
-                      const robot = fleet.data?.items.find((r) => r.id === job.assignedRobotId);
+                      const robot = job.assignedRobotId ? robotById.get(job.assignedRobotId) : undefined;
                       const robotLabel = robot?.code || job.assignedRobotId || t('Unassigned');
                       const containerText =
                         job.containerCount === 1

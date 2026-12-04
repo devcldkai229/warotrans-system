@@ -206,7 +206,11 @@ export function CreateStockVoucherScreen() {
       {!allowed ? (
         <EmptyState title="Voucher Access Unavailable" />
       ) : (
-        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
+        >
           <ScrollView
             ref={scroll}
             keyboardShouldPersistTaps="handled"

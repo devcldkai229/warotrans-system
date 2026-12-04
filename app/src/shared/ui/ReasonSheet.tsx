@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { t } from '../i18n';
 import { radii } from '../theme/radii';
@@ -76,7 +76,12 @@ export function ReasonSheet({
 
         <View style={styles.headerDivider} />
 
-        <View style={styles.body}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           {message ? (
             <Text variant="caption" color={colors.textSecondary}>
               {message}
@@ -142,7 +147,7 @@ export function ReasonSheet({
             disabled={required && !reason.trim()}
             fullWidth
           />
-        </View>
+        </ScrollView>
       </View>
     </BottomSheet>
   );
@@ -180,6 +185,10 @@ const createStyles = (colors: ThemeColors) =>
     closeBtnPressed: {
       opacity: 0.72,
       transform: [{ scale: 0.94 }],
+    },
+    scroll: {
+      flexGrow: 0,
+      flexShrink: 1,
     },
     body: {
       paddingHorizontal: 20,

@@ -91,7 +91,6 @@ function ThemedAppShell() {
             -webkit-tap-highlight-color: transparent !important;
             -webkit-font-smoothing: antialiased !important;
             -moz-osx-font-smoothing: grayscale !important;
-            text-rendering: optimizeLegibility !important;
           }
           /* Hide desktop scrollbars cleanly across all browsers */
           ::-webkit-scrollbar {
@@ -138,10 +137,11 @@ function ThemedAppShell() {
           }
           .r-backgroundColor-1vo7fp,
           [class*="r-backgroundColor-1vo7fp"],
-          div[style*="rgba(7, 21, 35"],
-          div[style*="rgba(15, 23, 42"],
-          div[style*="rgba(7,21,35"],
-          div[style*="rgba(15,23,42"] {
+          div[style*="rgba(7, 21, 35, 0.4"],
+          div[style*="rgba(7, 21, 35, 0.5"],
+          div[style*="rgba(15, 23, 42, 0.4"],
+          div[style*="rgba(15, 23, 42, 0.5"],
+          div[style*="rgba(15, 23, 42, 0.6"] {
             backdrop-filter: blur(8px) !important;
             -webkit-backdrop-filter: blur(8px) !important;
             background-color: rgba(15, 23, 42, 0.45) !important;

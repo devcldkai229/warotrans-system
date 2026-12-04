@@ -4,6 +4,7 @@ import {
   Animated,
   Easing,
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -116,7 +117,7 @@ export function InventoryLookupScreen() {
       toValue: 1,
       duration: 145,
       easing: POPOVER_EASE_OUT,
-      useNativeDriver: true,
+      useNativeDriver: Platform.OS !== 'web',
     });
     anim.start();
     return () => anim.stop();
@@ -164,7 +165,7 @@ export function InventoryLookupScreen() {
   const containersQuery = useQuery({
     queryKey: ['inventory-containers', activeWarehouseId, serverSearch],
     queryFn: () => listContainers({ warehouseId: activeWarehouseId, search: serverSearch || undefined, eligibleOnly: false, take: 500 }),
-    enabled: Boolean(activeWarehouseId),
+    enabled: Boolean(activeWarehouseId) && inventoryTab === 'containers',
   });
   const inventoryQuery = useInfiniteQuery({
     queryKey: ['inventory-stock', activeWarehouseId, serverSearch],
@@ -174,7 +175,7 @@ export function InventoryLookupScreen() {
       const loaded = pages.reduce((count, item) => count + item.items.length, 0);
       return page.items.length > 0 && loaded < page.total ? loaded : undefined;
     },
-    enabled: Boolean(activeWarehouseId),
+    enabled: Boolean(activeWarehouseId) && inventoryTab === 'skus',
   });
   const recoverLocations = useQuery({
     queryKey: ['recover-locations', activeWarehouseId],
@@ -184,7 +185,6 @@ export function InventoryLookupScreen() {
 
   const containers = containersQuery.data?.items || [];
   const containerTotal = containersQuery.data?.total || 0;
-  const stockRows = inventoryQuery.data?.pages.flatMap(page => page.items) || [];
   const stockSummary = summarizeWarehouseStock(inventoryQuery.data?.pages[0]);
   const catalogProducts = useMemo(
     () => groupInventoryByProduct(inventoryQuery.data?.pages.flatMap(page => page.items) || []),

@@ -44,6 +44,8 @@ export function BottomSheet({
   const [availableHeight, setAvailableHeight] = useState(0);
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const useNativeDriver = Platform.OS !== 'web';
 
   useEffect(() => {
@@ -79,7 +81,7 @@ export function BottomSheet({
             useNativeDriver,
           }).start(() => {
             closingRef.current = false;
-            onClose();
+            onCloseRef.current();
           });
           return;
         }
@@ -94,7 +96,7 @@ export function BottomSheet({
         if (!closingRef.current) snapBack();
       },
     });
-  }, [availableHeight, dragY, expanded, onClose, useNativeDriver]);
+  }, [availableHeight, dragY, expanded, useNativeDriver]);
 
   const floatingBottom = Math.max(insets.bottom, 14);
   const verticalSlack = floating ? insets.top + floatingBottom + 12 : insets.top + 12;
