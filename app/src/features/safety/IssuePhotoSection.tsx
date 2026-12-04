@@ -2,14 +2,14 @@ import React, { useEffect, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Camera, Image as ImageIcon, Plus, X } from 'lucide-react-native';
+import { Camera, Image as ImageIcon, X } from 'lucide-react-native';
 import { getUserErrorMessage, uploadIssuePhoto } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { IssueReportResponse } from '../../shared/types/contracts';
-import { Button, Text } from '../../shared/ui';
+import { Button, SharpPlus, Text } from '../../shared/ui';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { AuthorizedEvidencePhoto } from './AuthorizedEvidencePhoto';
@@ -170,7 +170,7 @@ export function IssuePhotoSection({
       accessibilityLabel={t('Add Photo')}
       style={({ pressed }) => [styles.compactTriggerPill, pressed && { opacity: 0.72 }]}
     >
-      <Plus size={14} color={colors.textSecondary} strokeWidth={2.2} />
+      <SharpPlus size={14} color={colors.textSecondary} strokeWidth={2.2} />
       <Text variant="caption" fontWeight="600" color="textSecondary">
         Add Photo
       </Text>

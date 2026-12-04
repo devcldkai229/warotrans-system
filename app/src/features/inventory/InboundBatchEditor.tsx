@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { LayoutAnimation, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Box, Check, Minus, Plus, Trash2 } from 'lucide-react-native';
+import { Box, Check, Trash2 } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { radii } from '../../shared/theme/radii';
-import { Button, CurvedChevronRight, Text, TextField } from '../../shared/ui';
+import { Button, CurvedChevronRight, SharpMinus, SharpPlus, Text, TextField } from '../../shared/ui';
 import { ReceivingProductPicker } from './ReceivingProductPicker';
 import { applyBatchGroupProduct, batchCounts, newBatchGroup, type InboundBatchGroup } from './inboundBatch';
 
@@ -65,7 +65,7 @@ export function InboundBatchEditor({ requestedCount, groups, editable, onChange 
         </View>
       </View>
     ))}
-    <Button title="Add Product" icon={Plus} variant="outline" disabled={!editable || groups.length >= 20} onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); onChange([...groups, newBatchGroup(groups, '1')]); }} />
+    <Button title="Add Product" icon={SharpPlus} variant="outline" disabled={!editable || groups.length >= 20} onPress={() => { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); onChange([...groups, newBatchGroup(groups, '1')]); }} />
     {picker && editable && groups.some(group => group.key === picker) && <ReceivingProductPicker selectedProduct={groups.find(group => group.key === picker)?.product || null} initialBarcode={null} onClose={() => setPicker(null)} onSelect={product => { onChange(applyBatchGroupProduct(groups, picker, product)); setPicker(null); }} />}
   </View>;
 }
@@ -77,12 +77,12 @@ function Stepper({ value, onChange, editable, label }: { value: string; onChange
   const set = (next: number) => onChange(String(Math.max(1, Math.min(9999, next))));
   return <View style={styles.stepper}>
     <Pressable style={({ pressed }) => [styles.stepButton, pressed && styles.pressed]} disabled={!editable || count <= 1} accessibilityRole="button" accessibilityLabel="Fewer" onPress={() => set(count - 1)}>
-      <Minus size={18} color={count <= 1 ? colors.textMuted : colors.textPrimary} />
+      <SharpMinus size={18} color={count <= 1 ? colors.textMuted : colors.textPrimary} />
     </Pressable>
     <TextInput style={styles.stepValue} value={value} editable={editable} keyboardType="number-pad" maxLength={4} selectTextOnFocus
       onChangeText={text => onChange(text.replace(/[^0-9]/g, ''))} accessibilityLabel={label} />
     <Pressable style={({ pressed }) => [styles.stepButton, pressed && styles.pressed]} disabled={!editable || count >= 9999} accessibilityRole="button" accessibilityLabel="More" onPress={() => set(count + 1)}>
-      <Plus size={18} color={colors.textPrimary} />
+      <SharpPlus size={18} color={colors.textPrimary} />
     </Pressable>
   </View>;
 }

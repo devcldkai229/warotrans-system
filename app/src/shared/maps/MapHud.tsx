@@ -11,12 +11,12 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
-import { AlertTriangle, BookOpen, Focus, Layers, LocateFixed, Minus, Plus } from 'lucide-react-native';
+import { AlertTriangle, BookOpen, Focus, Layers, LocateFixed } from 'lucide-react-native';
 import { ThemeColors } from '../theme/colors';
 import { ThemeShadows } from '../theme/shadows';
 import { typography } from '../theme/typography';
 import { useTheme, useThemeColors, useThemedStyles } from '../theme/ThemeContext';
-import { Text } from '../ui';
+import { SharpMinus, SharpPlus, Text } from '../ui';
 import type { MapUpdateMode } from './mapTelemetry';
 
 export function MapControl({
@@ -359,11 +359,11 @@ export function MapCameraCluster({
   return (
     <View style={[styles.clusterPill, WEB_HUD_GLASS_STYLE, horizontal && styles.clusterRow]}>
       <ClusterButton label="Zoom in" compact={horizontal} disabled={zoom >= 8} onPress={() => onZoom(2)}>
-        <Plus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
+        <SharpPlus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
       </ClusterButton>
       <View style={horizontal ? styles.dividerV : styles.dividerH} />
       <ClusterButton label="Zoom out" compact={horizontal} disabled={zoom <= 1} onPress={() => onZoom(0.5)}>
-        <Minus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
+        <SharpMinus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
       </ClusterButton>
       <View style={horizontal ? styles.dividerV : styles.dividerH} />
       <ClusterButton label="Fit map" compact={horizontal} onPress={onFit}>

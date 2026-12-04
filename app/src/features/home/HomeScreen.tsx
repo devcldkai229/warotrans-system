@@ -12,7 +12,6 @@ import {
   BatteryMedium,
   ChevronDown,
   ChevronUp,
-  Plus,
   ShieldAlert,
 } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
@@ -26,6 +25,7 @@ import {
   Button,
   CurvedArrowRight,
   ProgressMeter,
+  SharpPlus,
   StatusPill,
   statusTone,
   Text,
@@ -276,7 +276,7 @@ export function HomeScreen() {
                 title="Create Request"
                 variant="primary"
                 size="sm"
-                icon={Plus}
+                icon={SharpPlus}
                 iconPosition="left"
                 onPress={() => {
                   triggerHaptic('tap');

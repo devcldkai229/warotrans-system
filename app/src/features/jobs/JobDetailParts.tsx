@@ -13,7 +13,6 @@ import {
   Hand,
   Map as MapIcon,
   MapPin,
-  Minus,
   Package,
   PauseCircle,
   Route,
@@ -23,7 +22,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
-import { CurvedChevronRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import { CurvedChevronRight, ProgressMeter, SharpMinus, StatusPill, Text } from '../../shared/ui';
 import type { MeterTone } from '../../shared/ui';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import type { PlaceDirectory } from '../../shared/places/placeDirectory';
@@ -340,7 +339,7 @@ export function JobContainersCard({
 function StepIcon({ status, type, color, mutedColor }: { status: string; type: string; color: string; mutedColor: string }) {
   if (status === 'COMPLETED') return <Check size={14} color="#fff" strokeWidth={3} />;
   if (status === 'FAILED') return <X size={14} color="#fff" strokeWidth={3} />;
-  if (status === 'CANCELLED' || status === 'SKIPPED') return <Minus size={13} color={mutedColor} strokeWidth={2.5} />;
+  if (status === 'CANCELLED' || status === 'SKIPPED') return <SharpMinus size={13} color={mutedColor} strokeWidth={2.5} />;
   if (status === 'PAUSED') return <PauseCircle size={14} color="#fff" />;
   if (status === 'WAITING') return <Hand size={14} color="#fff" />;
   if (type === 'MOVE') return <Route size={13} color={status === 'EXECUTING' ? '#fff' : color} />;
@@ -413,7 +412,7 @@ export function JobStepsAccordion({
                 {status === 'COMPLETED'
                   ? <Check size={14} color="#fff" strokeWidth={3} />
                   : status === 'CANCELLED'
-                    ? <Minus size={14} color="#fff" strokeWidth={2.5} />
+                    ? <SharpMinus size={14} color="#fff" strokeWidth={2.5} />
                     : <Text variant="caption" fontWeight="800" color="#fff">{index + 1}</Text>}
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>

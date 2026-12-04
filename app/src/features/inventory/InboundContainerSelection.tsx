@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronUp, Package, Plus, ScanLine, Search } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronUp, Package, ScanLine, Search } from 'lucide-react-native';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { listContainers, type ContainerListItem } from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
@@ -9,7 +9,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, EmptyState, Text, TextField } from '../../shared/ui';
+import { Button, EmptyState, SharpPlus, Text, TextField } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { contentsQuantity, type VoucherPreparation } from './voucherPreparation';
@@ -192,7 +192,7 @@ export function InboundContainerSelection({
               </Text>
               <Button
                 title="Create Containers"
-                icon={Plus}
+                icon={SharpPlus}
                 disabled={!editable}
                 onPress={onCreateContainers}
                 style={styles.emptyAction}
@@ -331,7 +331,7 @@ export function InboundContainerSelection({
               </View>
             );
           })}
-          <Button title="Create Containers" icon={Plus} variant="outline" disabled={!editable} onPress={onCreateContainers} />
+          <Button title="Create Containers" icon={SharpPlus} variant="outline" disabled={!editable} onPress={onCreateContainers} />
         </View>
       )}
 

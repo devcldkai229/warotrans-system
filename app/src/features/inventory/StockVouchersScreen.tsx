@@ -2,14 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, FileText, Plus, Search, Warehouse } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronDown, FileText, Search, Warehouse } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
 import { listStockVouchers } from '../../shared/api/warehouseApi';
 import type { StockVoucherStatus, StockVoucherType } from '../../shared/types/contracts';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, CurvedChevronRight, EmptyState, ScreenHeader, SegmentedControl, StatusPill, Text, TextField } from '../../shared/ui';
+import { Button, CurvedChevronRight, EmptyState, ScreenHeader, SegmentedControl, SharpPlus, StatusPill, Text, TextField } from '../../shared/ui';
 import { canCreateVoucher, incompleteVoucherPages, nextVoucherPage, voucherDate, voucherRows } from './stockVoucherData';
 import { useVoucherWarehouse } from './useVoucherWarehouse';
 import { createVoucherStyles } from './voucherStyles';
@@ -62,7 +62,7 @@ export function StockVouchersScreen() {
   return <View style={styles.screen} onAccessibilityEscape={() => setDropdown(null)}>
     <ScreenHeader title="Stock Vouchers" subtitle={allowed ? warehouse?.name || (warehouseQuery.isPending ? 'Loading Warehouse…' : 'Warehouse Unavailable') : undefined} canGoBack onBack={() => { if (dropdown) setDropdown(null); else goBack(); }} rightAction={allowed ?
       <Pressable accessibilityRole="button" accessibilityLabel={t('Create stock voucher')} accessibilityState={{ disabled: !canCreate }} disabled={!canCreate}
-        onPress={() => { if (dropdown) setDropdown(null); else newVoucher(); }} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}><Plus size={21} color={canCreate ? colors.primaryText : colors.textMuted} /></Pressable> : undefined} />
+        onPress={() => { if (dropdown) setDropdown(null); else newVoucher(); }} style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}><SharpPlus size={21} color={canCreate ? colors.primaryText : colors.textMuted} /></Pressable> : undefined} />
     {!allowed ? <EmptyState title="Voucher Access Unavailable" message="Sign in with a Staff or Admin account." /> :
       <ScrollView scrollEnabled={!dropdown} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}
         refreshControl={<RefreshControl refreshing={warehouseQuery.isRefetching || vouchers.isRefetching && !vouchers.isFetchingNextPage} onRefresh={refresh} tintColor={colors.primary} />}>

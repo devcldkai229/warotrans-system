@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Check, Plus, Search, X } from 'lucide-react-native';
+import { Box, Check, Search, X } from 'lucide-react-native';
 import { useAuth } from '../auth/authContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
@@ -11,7 +11,7 @@ import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, CurvedArrowLeft, EmptyState, Text, TextField } from '../../shared/ui';
+import { Button, CurvedArrowLeft, EmptyState, SharpPlus, Text, TextField } from '../../shared/ui';
 import {
   buildCreateProductBody,
   lookupReceivingProduct,
@@ -232,7 +232,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
           {canCreateProduct && (
             <Pressable accessibilityRole="button" accessibilityLabel={t('Create new product')} onPress={() => openCreate(lookup)}
               style={({ pressed }) => [styles.newProductButton, pressed && styles.pressed]}>
-              <Plus size={15} strokeWidth={2.2} color={colors.primaryText} />
+              <SharpPlus size={15} strokeWidth={2.2} color={colors.primaryText} />
               <Text variant="caption" color="primaryText" style={styles.newProductText}>New Product</Text>
             </Pressable>
           )}
@@ -295,7 +295,7 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
                 actionTitle={notFound || lookup && !error ? 'Browse Catalog' : error ? 'Retry' : undefined}
                 onAction={notFound || lookup && !error ? browse : retry} />
               {canCreateProduct && (!error || notFound) && (
-                <Button title="Create New Product" icon={Plus} variant="outline" size="sm" onPress={() => openCreate(lookup)} />
+                <Button title="Create New Product" icon={SharpPlus} variant="outline" size="sm" onPress={() => openCreate(lookup)} />
               )}
             </View>}
           ListFooterComponent={!lookup && products.data && products.data.total > products.data.items.length ? <Text variant="caption" color="textSecondary">Refine your search to see more products.</Text> : undefined} />}
