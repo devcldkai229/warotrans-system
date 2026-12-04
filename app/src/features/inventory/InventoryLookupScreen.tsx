@@ -72,7 +72,7 @@ const SCREEN_MARGIN = 16;
 const POPOVER_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 export function InventoryLookupScreen() {
-  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const { goBack, navigate, params } = useNavigation();
   const { session } = useAuth();
   const canMove = sessionCan(session, PERMISSIONS.transportCreate);

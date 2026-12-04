@@ -45,7 +45,7 @@ export function InboundContainerSelection({
   onCreateContainers,
   onReadinessChange,
 }: Props) {
-  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const [search, setSearch] = useState('');
   const [scanner, setScanner] = useState(false);
   const [notFound, setNotFound] = useState<string | null>(null);

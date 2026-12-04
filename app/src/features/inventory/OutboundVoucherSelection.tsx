@@ -39,7 +39,7 @@ export function OutboundVoucherSelection({
   showReviewAction = true,
   editable = true,
 }: Props) {
-  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const places = usePlaceDirectory();
   const [search, setSearch] = useState('');
   const [groupMode, setGroupMode] = useState<'shelf' | 'product'>('shelf');

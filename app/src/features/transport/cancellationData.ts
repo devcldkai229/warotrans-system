@@ -133,16 +133,6 @@ export function matchScannedContainer(item: CancellationItem, scanned: string): 
   return { kind: 'match', containerId: found.containerId, barcode: found.barcode ?? scanned.trim() };
 }
 
-/** One line for the progress card: what happened to the containers so far. */
-export function cancellationCounts(cancellation: Cancellation) {
-  return {
-    delivered: cancellation.delivered,
-    handedOver: cancellation.handedOver,
-    notPickedUp: cancellation.notPickedUp,
-    onRobot: cancellation.onRobot,
-  };
-}
-
 /** A key per confirmation: a double tap or a retried request never starts two cancellations. */
 export function newIdempotencyKey(random: () => number = Math.random, now: () => number = Date.now): string {
   return `m-${now().toString(36)}-${Math.floor(random() * 1e12).toString(36)}`;

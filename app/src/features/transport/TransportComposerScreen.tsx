@@ -88,7 +88,6 @@ import {
   excludedEndpointsForPick,
   groupContainers,
   groupContainersByProduct,
-  inboundGates,
   ineligibleReason,
   movementProblem,
   outboundGates,
@@ -2145,15 +2144,11 @@ function PlacePickerSheet({
   useLanguage();
   const [mode, setMode] = useState<'list' | 'map'>('list');
   const [query, setQuery] = useState('');
-  const [all, setAll] = useState(suggested.length === 0);
   const renderPlaceSeparator = useCallback(
     () => <View style={styles.placeRowDivider} />,
     [styles.placeRowDivider],
   );
-  const list = useMemo(
-    () => searchPlaces(all || query ? places : suggested, query),
-    [all, query, places, suggested],
-  );
+  const list = useMemo(() => searchPlaces(places.length ? places : suggested, query), [query, places, suggested]);
   const title =
     end === 'source'
       ? targetCount && targetCount > 1
@@ -2215,52 +2210,6 @@ function PlacePickerSheet({
                 showClearButton
                 autoCorrect={false}
               />
-              {!query && suggested.length && places.length > suggested.length ? (
-                <View style={styles.placeFilterChips}>
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      setAll(false);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: !all }}
-                    style={({ pressed }) => [
-                      styles.placeChip,
-                      !all && styles.placeChipActive,
-                      pressed && styles.placeChipPressed,
-                    ]}
-                  >
-                    <Text
-                      variant="caption"
-                      fontWeight={!all ? '600' : '500'}
-                      color={!all ? colors.darkActionText : colors.textSecondary}
-                    >
-                      Suggested
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      setAll(true);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: all }}
-                    style={({ pressed }) => [
-                      styles.placeChip,
-                      all && styles.placeChipActive,
-                      pressed && styles.placeChipPressed,
-                    ]}
-                  >
-                    <Text
-                      variant="caption"
-                      fontWeight={all ? '600' : '500'}
-                      color={all ? colors.darkActionText : colors.textSecondary}
-                    >
-                      All Places
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
             </View>
 
             <View style={styles.placeListDivider} />
@@ -2925,11 +2874,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flex: 1,
       textAlign: 'right',
     },
-    bulkRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
     bulkBtnSlot: {
       flex: 1,
     },
@@ -3050,28 +2994,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     placeSearchInput: {
       paddingVertical: 8,
-    },
-    placeFilterChips: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    placeChip: {
-      minHeight: 32,
-      paddingHorizontal: 13,
-      paddingVertical: 5,
-      borderRadius: radii.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
-      justifyContent: 'center',
-    },
-    placeChipActive: {
-      backgroundColor: colors.darkAction,
-      borderColor: colors.darkAction,
-    },
-    placeChipPressed: {
-      opacity: 0.76,
     },
     placeListModeAuto: {
       flexShrink: 1,
