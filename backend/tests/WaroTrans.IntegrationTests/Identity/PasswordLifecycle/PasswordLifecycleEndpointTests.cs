@@ -180,4 +180,23 @@ public sealed class PasswordLifecycleEndpointTests(WaroTransWebApplicationFactor
         var missing = await client.GetWithTokenAsync($"/api/identity/accounts/{Guid.NewGuid()}", admin.AccessToken);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
+
+
+    [Fact]
+    public async Task A_new_password_that_contains_the_username_is_rejected()
+    {
+        await Factory.CreateAccountAsync("sam", AccountRole.STAFF);
+        var client = CreateAnonymousClient();
+        var session = await client.LoginAsync("sam");
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post,
+            "/api/identity/me/change-password",
+            session.AccessToken,
+            new { currentPassword = IdentityTestSupport.Password, newPassword = "sam-Strong-Pass-42" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("password_contains_username", await response.ReadErrorCodeAsync());
+        Assert.Equal(HttpStatusCode.OK, (await client.PostLoginAsync("sam")).StatusCode);
+    }
 }

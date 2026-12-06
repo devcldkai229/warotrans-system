@@ -517,4 +517,62 @@ public class EndpointTests
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             UpdateHandler(dbContext).HandleAsync(endpoint.Id, ValidUpdateRequest() with { YawTolerance = -1 }));
     }
+
+    // ---- Report 5 unit test cases NAV-03 UTCID02, UTCID03, UTCID05: which endpoint types keep their heading ----
+
+    [Fact]
+    public async Task CreateEndpoint_ParkKeepsTheYawAndYawToleranceSent()
+    {
+        using var dbContext = CreateDbContext();
+        var map = AddMap(dbContext);
+        await dbContext.SaveChangesAsync();
+
+        var response = await CreateHandler(dbContext).HandleAsync(map.Id, ValidCreateRequest("PARK"));
+
+        Assert.Equal("PARK", response.EndpointType);
+        Assert.Equal(1.57, response.Yaw);
+        Assert.Equal(0.2, response.YawTolerance);
+        var saved = await dbContext.Endpoints.SingleAsync();
+        Assert.Equal(1.57, saved.Yaw);
+        Assert.Equal(0.2, saved.YawTolerance);
+    }
+
+    [Fact]
+    public async Task CreateEndpoint_QueueKeepsTheLargestAllowedYawAndYawTolerance()
+    {
+        using var dbContext = CreateDbContext();
+        var map = AddMap(dbContext);
+        await dbContext.SaveChangesAsync();
+        var request = ValidCreateRequest("QUEUE") with { Yaw = Math.PI, YawTolerance = Math.PI };
+
+        var response = await CreateHandler(dbContext).HandleAsync(map.Id, request);
+
+        Assert.Equal("QUEUE", response.EndpointType);
+        Assert.Equal(Math.PI, response.Yaw);
+        Assert.Equal(Math.PI, response.YawTolerance);
+        var saved = await dbContext.Endpoints.SingleAsync();
+        Assert.Equal(Math.PI, saved.Yaw);
+        Assert.Equal(Math.PI, saved.YawTolerance);
+    }
+
+    [Fact]
+    public async Task UpdateEndpoint_ParkChangedToWaypointLosesItsHeading()
+    {
+        using var dbContext = CreateDbContext();
+        var map = AddMap(dbContext);
+        var endpoint = AddEndpoint(dbContext, map.Id, EndpointType.PARK, "EP-PARK-1");
+        endpoint.Yaw = 1.0;
+        endpoint.YawTolerance = 0.35;
+        await dbContext.SaveChangesAsync();
+        var request = ValidUpdateRequest("WAYPOINT") with { Yaw = 1.0, YawTolerance = 0.35 };
+
+        var response = await UpdateHandler(dbContext).HandleAsync(endpoint.Id, request);
+
+        Assert.Equal("WAYPOINT", response.EndpointType);
+        Assert.Equal(0, response.Yaw);
+        Assert.Equal(Math.PI, response.YawTolerance);
+        var saved = await dbContext.Endpoints.SingleAsync();
+        Assert.Equal(0, saved.Yaw);
+        Assert.Equal(Math.PI, saved.YawTolerance);
+    }
 }

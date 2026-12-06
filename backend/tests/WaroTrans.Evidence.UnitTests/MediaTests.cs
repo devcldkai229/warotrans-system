@@ -53,6 +53,51 @@ public class PlaybackSpanBuilderTests
         Assert.Equal(13.0, PlaybackSpanBuilder.MediaSecondsAt(spans, T0.AddSeconds(23)));
         Assert.Null(PlaybackSpanBuilder.MediaSecondsAt(spans, T0.AddSeconds(15)));
     }
+
+    [Fact]
+    public void An_output_a_few_hundred_milliseconds_off_but_inside_the_tolerance_stays_verified()
+    {
+        var result = PlaybackSpanBuilder.Build(Guid.NewGuid(), Guid.NewGuid(), [Seg(0, T0, 450)], 15, 2.0, 30_500, T0);
+
+        Assert.True(result.Verified);
+        Assert.Equal(30_000, result.ExpectedDurationMs);
+        Assert.Equal(PlaybackSpanBuilder.CfrSlotV1, result.Spans[0].MappingMethod);
+        Assert.Equal(32.0f, result.Spans[0].TimeErrorBoundMs!.Value, 3);
+    }
+
+    [Fact]
+    public void A_missing_clock_bound_is_replaced_by_one_second_and_nothing_measured_counts_as_verified()
+    {
+        var result = PlaybackSpanBuilder.Build(Guid.NewGuid(), Guid.NewGuid(), [Seg(0, T0, 450)], 15, null, null, T0);
+
+        Assert.True(result.Verified);
+        Assert.Equal(PlaybackSpanBuilder.CfrSlotV1, result.Spans[0].MappingMethod);
+        Assert.Equal(1030.0f, result.Spans[0].TimeErrorBoundMs!.Value, 3);
+    }
+
+    [Fact]
+    public void A_segment_without_a_slot_error_is_bounded_by_one_frame_plus_the_clock()
+    {
+        var segment = new VideoSegment
+        {
+            SequenceNumber = 0, CapturedFromUtc = T0, CapturedToUtc = T0.AddSeconds(30), FrameCount = 450, MaxSlotErrorMs = null
+        };
+
+        var result = PlaybackSpanBuilder.Build(Guid.NewGuid(), Guid.NewGuid(), [segment], 15, 2.0, null, T0);
+
+        Assert.True(result.Verified);
+        Assert.Equal(68.7f, result.Spans[0].TimeErrorBoundMs!.Value, 1);
+    }
+
+    [Fact]
+    public void No_segments_give_no_span_and_a_zero_duration_that_counts_as_verified()
+    {
+        var result = PlaybackSpanBuilder.Build(Guid.NewGuid(), Guid.NewGuid(), [], 15, 2.0, null, T0);
+
+        Assert.Empty(result.Spans);
+        Assert.Equal(0, result.ExpectedDurationMs);
+        Assert.True(result.Verified);
+    }
 }
 
 public class HlsAndEventTests

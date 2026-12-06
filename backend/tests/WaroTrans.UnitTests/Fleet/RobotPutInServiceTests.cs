@@ -81,4 +81,16 @@ public class RobotPutInServiceTests
         var ex = Assert.Throws<ConflictException>(() => robot.ChangeMap(Guid.NewGuid(), DateTimeOffset.UtcNow));
         Assert.Equal("robot_busy", ex.Code);
     }
+
+
+    [Fact]
+    public void Robot_that_still_has_a_command_cannot_be_put_in_service()
+    {
+        var robot = ConnectedRobot();
+        robot.CurrentCommandId = Guid.NewGuid();
+
+        var ex = Assert.Throws<ConflictException>(() => robot.PutInService(DateTimeOffset.UtcNow));
+        Assert.Equal("robot_busy", ex.Code);
+        Assert.Equal(RobotStatus.OFFLINE, robot.Status);
+    }
 }

@@ -175,4 +175,20 @@ public sealed class QueueTransportRequestHandlerTests
             return Task.FromResult(new ProvisionJobRuntimeResult(request.TransportRequestId, jobs));
         }
     }
+
+    // ---- Report 5 unit test cases TRN-01 UTCID03 and UTCID05: only a SUBMITTED request can be queued ----
+
+    [Theory]
+    [InlineData(TransportRequestStatus.COMPLETED)]
+    [InlineData(TransportRequestStatus.IN_PROGRESS)]
+    public async Task Queue_a_request_that_is_not_submitted_is_rejected(TransportRequestStatus status)
+    {
+        var request = await SeedAsync(status);
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() => CreateHandler().HandleAsync(request.Id));
+
+        Assert.Equal("transport_request_not_queueable", ex.Code);
+        Assert.Empty(_provisioner.Calls);
+        Assert.Equal(status, Load(request.Id).Status);
+    }
 }

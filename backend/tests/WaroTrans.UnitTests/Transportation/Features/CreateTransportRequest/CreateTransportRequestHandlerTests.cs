@@ -571,4 +571,40 @@ public sealed class CreateTransportRequestHandlerTests
             id, WarehouseId, endpointId, code, code, isActive);
         return id;
     }
+
+    // ---- Report 5 unit test cases TRN-03 UTCID09, UTCID11, UTCID12 (boundaries of SequenceNo and Note) ----
+
+    [Fact]
+    public async Task Rejects_sequence_number_zero()
+    {
+        var handler = CreateHandler(out var db);
+
+        await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(Request(Detail(0, C1, EndpointA, EndpointD))));
+
+        Assert.Equal(0, db.RequestCount());
+    }
+
+    [Fact]
+    public async Task Accepts_a_note_of_exactly_500_characters()
+    {
+        var handler = CreateHandler(out var db);
+        var request = Request(Detail(1, C1, EndpointA, EndpointD)) with { Note = new string('n', 500) };
+
+        var response = await handler.HandleAsync(request);
+
+        Assert.Equal("SUBMITTED", response.Status);
+        Assert.Equal(TransportRequestDetailStatus.PENDING.ToString(), Assert.Single(response.Details).Status);
+        Assert.Equal(500, db.Load(response.Id).Note!.Length);
+    }
+
+    [Fact]
+    public async Task Rejects_a_note_of_501_characters()
+    {
+        var handler = CreateHandler(out var db);
+        var request = Request(Detail(1, C1, EndpointA, EndpointD)) with { Note = new string('n', 501) };
+
+        await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(request));
+
+        Assert.Equal(0, db.RequestCount());
+    }
 }

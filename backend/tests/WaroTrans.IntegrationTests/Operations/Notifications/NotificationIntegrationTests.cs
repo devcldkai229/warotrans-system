@@ -293,4 +293,52 @@ public sealed class NotificationIntegrationTests(WaroTransWebApplicationFactory 
                 CancellationToken.None);
             return 0;
         });
+
+
+    [Fact]
+    public async Task A_notification_without_a_dedupe_key_is_always_published_next_to_an_open_one()
+    {
+        var open = await InScopeAsync(sp => sp.GetRequiredService<INotificationService>().PublishAsync(Draft("open")));
+        var noKey = Draft("ignored") with { DedupeKey = null };
+
+        var first = await InScopeAsync(sp => sp.GetRequiredService<INotificationService>().PublishAsync(noKey));
+        var second = await InScopeAsync(sp => sp.GetRequiredService<INotificationService>().PublishAsync(noKey));
+
+        Assert.NotNull(open);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.NotEqual(first, second);
+        Assert.Equal(3, (await InboxAsync()).Items.Count);
+    }
+
+    [Fact]
+    public async Task A_new_dedupe_key_is_published_while_another_key_is_still_unread_and_unresolved()
+    {
+        var open = await InScopeAsync(sp => sp.GetRequiredService<INotificationService>().PublishAsync(Draft("open-key")));
+
+        var fresh = await InScopeAsync(sp => sp.GetRequiredService<INotificationService>().PublishAsync(Draft("new-key")));
+
+        Assert.NotNull(open);
+        Assert.NotNull(fresh);
+        Assert.NotEqual(open, fresh);
+        var inbox = await InboxAsync();
+        Assert.Equal(2, inbox.UnreadCount);
+        Assert.Contains(inbox.Items, i => i.Id == fresh);
+    }
+
+    [Fact]
+    public async Task Reading_a_notification_twice_keeps_the_time_of_the_first_read()
+    {
+        var id = (await InScopeAsync(sp => sp.GetRequiredService<INotificationService>().PublishAsync(Draft("twice"))))!.Value;
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.PostAsync($"{Route}/{id}/read", null)).StatusCode);
+        var firstReadAt = (await InboxAsync()).Items.Single(i => i.Id == id).ReadAt;
+        Assert.NotNull(firstReadAt);
+
+        await Task.Delay(1100);
+        Assert.Equal(HttpStatusCode.NoContent, (await Client.PostAsync($"{Route}/{id}/read", null)).StatusCode);
+
+        var again = (await InboxAsync()).Items.Single(i => i.Id == id);
+        Assert.True(again.IsRead);
+        Assert.Equal(firstReadAt, again.ReadAt);
+    }
 }

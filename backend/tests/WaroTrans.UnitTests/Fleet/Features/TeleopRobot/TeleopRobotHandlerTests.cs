@@ -71,4 +71,21 @@ public sealed class TeleopRobotHandlerTests
         var result = new TeleopRobotRequestValidator().Validate(new TeleopRobotRequest(linear, angular));
         Assert.False(result.IsValid);
     }
+
+
+    [Fact]
+    public void Caps_a_negative_linear_speed_at_minus_the_backend_limit()
+    {
+        var (linear, angular) = TeleopRobotHandler.Evaluate(CreateRobot(), new TeleopRobotRequest(-1.5, 0));
+        Assert.Equal(-TeleopRobotHandler.MaxLinear, linear);
+        Assert.Equal(0, angular);
+    }
+
+    [Fact]
+    public void Caps_a_positive_angular_speed_at_the_backend_limit()
+    {
+        var (linear, angular) = TeleopRobotHandler.Evaluate(CreateRobot(), new TeleopRobotRequest(0, 3.0));
+        Assert.Equal(0, linear);
+        Assert.Equal(TeleopRobotHandler.MaxAngular, angular);
+    }
 }

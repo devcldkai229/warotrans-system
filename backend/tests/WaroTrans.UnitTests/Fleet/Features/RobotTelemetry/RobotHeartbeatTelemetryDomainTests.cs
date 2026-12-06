@@ -145,4 +145,21 @@ public class RobotHeartbeatTelemetryDomainTests
         Assert.Equal(60m, robot.BatteryPercent);
         Assert.Equal(LocalizationStatus.LOST, robot.LocalizationStatus);
     }
+
+
+    [Fact]
+    public void ApplyHeartbeat_next_sequence_of_an_online_robot_is_applied_without_becoming_online_again()
+    {
+        var robot = Robot.Register(Guid.NewGuid(), Guid.NewGuid(), "RBT-001", "A", DateTimeOffset.UtcNow);
+        var boot = Guid.NewGuid();
+        Assert.True(robot.TryApplyHeartbeat(boot, 10, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, out var firstBecameOnline));
+        Assert.True(firstBecameOnline);
+
+        var applied = robot.TryApplyHeartbeat(boot, 11, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, out var becameOnline);
+
+        Assert.True(applied);
+        Assert.False(becameOnline);
+        Assert.True(robot.IsOnline);
+        Assert.Equal(11, robot.LastHeartbeatSequence);
+    }
 }

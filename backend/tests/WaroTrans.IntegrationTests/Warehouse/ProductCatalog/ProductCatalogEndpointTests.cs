@@ -402,4 +402,55 @@ public sealed class ProductCatalogEndpointTests(WaroTransWebApplicationFactory f
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+
+    [Fact]
+    public async Task Create_product_accepts_a_100_character_sku_and_stores_it_in_upper_case()
+    {
+        var (admin, token) = await SignInAsync(AccountRole.ADMIN, "boss");
+        var category = await SeedCategoryAsync();
+        var sku = new string('b', 100);
+
+        var response = await admin.SendWithTokenAsync(HttpMethod.Post, Products, token, NewProduct(category.Id, sku, "Carton 40x30"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var product = (await response.Content.ReadFromJsonAsync<ProductDto>())!;
+        Assert.Equal(new string('B', 100), product.Sku);
+        Assert.True(product.IsActive);
+    }
+
+    [Fact]
+    public async Task Create_product_with_a_101_character_sku_returns_400()
+    {
+        var (admin, token) = await SignInAsync(AccountRole.ADMIN, "boss");
+        var category = await SeedCategoryAsync();
+
+        var response = await admin.SendWithTokenAsync(HttpMethod.Post, Products, token, NewProduct(category.Id, new string('b', 101), "Carton 40x30"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_product_with_a_129_character_supplier_barcode_returns_400()
+    {
+        var (admin, token) = await SignInAsync(AccountRole.ADMIN, "boss");
+        var category = await SeedCategoryAsync();
+
+        var response = await admin.SendWithTokenAsync(HttpMethod.Post, Products, token,
+            NewProduct(category.Id, "sku-b ", "Carton 40x30", new string('9', 129)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_product_with_a_501_character_description_returns_400()
+    {
+        var (admin, token) = await SignInAsync(AccountRole.ADMIN, "boss");
+        var category = await SeedCategoryAsync();
+
+        var response = await admin.SendWithTokenAsync(HttpMethod.Post, Products, token,
+            new { categoryId = category.Id, sku = "sku-b ", name = "Carton 40x30", supplierBarcode = (string?)null, description = new string('d', 501) });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

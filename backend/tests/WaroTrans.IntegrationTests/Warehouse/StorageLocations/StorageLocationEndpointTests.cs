@@ -369,4 +369,42 @@ public sealed class StorageLocationEndpointTests(WaroTransWebApplicationFactory 
         Assert.Equal("storage_location_not_found", await unknown.ReadErrorCodeAsync());
         Assert.Equal(HttpStatusCode.Forbidden, asStaff.StatusCode);
     }
+
+
+    [Fact]
+    public async Task Create_accepts_a_100_character_code_and_stores_it_in_upper_case()
+    {
+        var (client, token) = await SignInAsync();
+        var (warehouse, endpoint) = await SeedReadyWarehouseAsync();
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post, Locations, token, Body(warehouse.Id, endpoint.Id, new string('s', 100), "Shelf 02"));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(new string('S', 100), (await ReadLocationAsync(response)).Code);
+    }
+
+    [Fact]
+    public async Task Create_with_a_101_character_code_returns_400()
+    {
+        var (client, token) = await SignInAsync();
+        var (warehouse, endpoint) = await SeedReadyWarehouseAsync();
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post, Locations, token, Body(warehouse.Id, endpoint.Id, new string('s', 101), "Shelf 02"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_with_a_101_character_name_returns_400()
+    {
+        var (client, token) = await SignInAsync();
+        var (warehouse, endpoint) = await SeedReadyWarehouseAsync();
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post, Locations, token, Body(warehouse.Id, endpoint.Id, "shelf-02", new string('n', 101)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

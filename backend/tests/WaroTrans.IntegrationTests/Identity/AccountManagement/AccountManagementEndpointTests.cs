@@ -354,4 +354,72 @@ public sealed class AccountManagementEndpointTests(WaroTransWebApplicationFactor
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+
+    [Theory]
+    [InlineData("staff05", "Nguyen Van A", "ADMIN")]
+    [InlineData("staff05", "Nguyen Van A", "TECHNICIAN")]
+    [InlineData("abc", "Nguyen Van A", "STAFF")]
+    public async Task Create_succeeds_for_every_role_and_for_the_shortest_username(string username, string fullName, string role)
+    {
+        var (client, admin) = await SignInAdminAsync();
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post, Accounts, admin.AccessToken, new { username, email = "staff05@wt.vn", fullName, role });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<CreateAccountResultDto>())!;
+        Assert.Equal(username, created.Account.Username);
+        Assert.Equal(role, created.Account.Role);
+        Assert.Equal("ACTIVE", created.Account.Status);
+        Assert.False(string.IsNullOrWhiteSpace(created.TemporaryPassword));
+    }
+
+    [Fact]
+    public async Task Create_accepts_a_50_character_username_and_a_150_character_full_name()
+    {
+        var (client, admin) = await SignInAdminAsync();
+        var username = new string('a', 50);
+        var fullName = new string('N', 150);
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post, Accounts, admin.AccessToken, new { username, email = "staff05@wt.vn", fullName, role = "STAFF" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<CreateAccountResultDto>())!;
+        Assert.Equal(username, created.Account.Username);
+        Assert.Equal("ACTIVE", created.Account.Status);
+    }
+
+    [Theory]
+    [InlineData(51, "Nguyen Van A")]
+    [InlineData(7, "")]
+    [InlineData(7, "151")]
+    public async Task Create_refuses_a_too_long_username_an_empty_full_name_and_a_too_long_full_name(int usernameLength, string fullNameSpec)
+    {
+        var (client, admin) = await SignInAdminAsync();
+        var username = usernameLength == 7 ? "staff05" : new string('a', usernameLength);
+        var fullName = fullNameSpec == "151" ? new string('N', 151) : fullNameSpec;
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post, Accounts, admin.AccessToken, new { username, email = "staff05@wt.vn", fullName, role = "STAFF" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("validation_failed", await response.ReadErrorCodeAsync());
+    }
+
+    [Fact]
+    public async Task Deactivate_changes_another_active_admin_while_the_caller_stays_admin()
+    {
+        var (client, admin) = await SignInAdminAsync();
+        var other = await Factory.CreateAccountAsync("otheradmin", AccountRole.ADMIN);
+
+        var response = await client.SendWithTokenAsync(
+            HttpMethod.Post, $"{Accounts}/{other.Id}/status", admin.AccessToken, new { status = "INACTIVE" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var list = await client.GetWithTokenAsync(Accounts, admin.AccessToken);
+        Assert.Contains("INACTIVE", await list.Content.ReadAsStringAsync());
+        Assert.NotEqual(HttpStatusCode.OK, (await CreateAnonymousClient().PostLoginAsync("otheradmin")).StatusCode);
+    }
 }

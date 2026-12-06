@@ -169,4 +169,19 @@ public sealed class TransportRequestProgressTests
         Assert.Equal("destination blocked", request.RejectReason);
         Assert.Equal(TransportRequestDetailStatus.CANCELLED, Assert.Single(request.Details).Status);
     }
+
+    // ---- Report 5 unit test case TRN-02 UTCID09 ----
+
+    [Fact]
+    public void A_request_without_details_keeps_its_status()
+    {
+        var request = Request(TransportRequestDetailStatus.IN_PROGRESS);
+        request.Details = [];   // Submit refuses an empty request, so the lines are taken away afterwards
+        request.Status = TransportRequestStatus.IN_PROGRESS;
+
+        request.ApplyDetailProgress(DateTimeOffset.UtcNow);
+
+        Assert.Equal(TransportRequestStatus.IN_PROGRESS, request.Status);
+        Assert.Null(request.CompletedAt);
+    }
 }

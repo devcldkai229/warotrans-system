@@ -278,4 +278,31 @@ public class MapVersionTests
         Assert.Equal(publishedMap.Id, activeResponse.Id);
         Assert.Equal("PUBLISHED", activeResponse.Status);
     }
+
+    // ---- Report 5 unit test cases NAV-01 UTCID02 and UTCID06 ----
+
+    [Fact]
+    public async Task PublishMapVersion_PublishesTheFirstMapOfAWarehouse()
+    {
+        using var dbContext = CreateDbContext();
+        var warehouseId = Guid.NewGuid();
+        var map = SeedMap(dbContext, warehouseId, MapStatus.DRAFT, 1, "MAP-FIRST");
+        await dbContext.SaveChangesAsync();
+
+        var response = await Publisher(dbContext).HandleAsync(map.Id);
+
+        Assert.Equal("PUBLISHED", response.Status);
+        Assert.NotNull(response.PublishedAt);
+        Assert.Equal(MapStatus.PUBLISHED, (await dbContext.MapVersions.FindAsync(map.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task PublishMapVersion_ThrowsNotFound_WhenTheMapVersionDoesNotExist()
+    {
+        using var dbContext = CreateDbContext();
+
+        var ex = await Assert.ThrowsAsync<NotFoundException>(() => Publisher(dbContext).HandleAsync(Guid.NewGuid()));
+
+        Assert.Equal("map_version_not_found", ex.Code);
+    }
 }

@@ -69,6 +69,7 @@ public sealed class ContainerProblemIssueTests
     [InlineData(ContainerProblemCodes.MissingContainer, "FOUND,LOST")]
     [InlineData(ContainerProblemCodes.Other, "RELEASE,ADJUST_QUANTITY,SCRAP")]
     [InlineData(null, "RELEASE,ADJUST_QUANTITY,SCRAP")]
+    [InlineData("NO_SUCH_CODE", "RELEASE,ADJUST_QUANTITY,SCRAP")]
     public void Each_problem_offers_the_outcomes_that_fit_a_packed_box(string? code, string outcomes)
     {
         Assert.Equal(outcomes.Split(','), ContainerProblemCodes.OutcomesFor(code));
