@@ -260,6 +260,11 @@ export interface Robot {
   maxContainers?: number | null
   lengthM?: number | null
   widthM?: number | null
+  /** Operating limits: null = the fleet default battery / the robot's own tuned speed. */
+  minDispatchBatteryPercent?: number | null
+  maxSpeedMps?: number | null
+  /** The highest speed this robot may be given (0.4, or lower when its drive needs it). */
+  maxSpeedLimitMps?: number
 }
 
 /** The Job a Robot is working on, joined from JobAssignment. TODO(backend): needs a fleet read endpoint. */

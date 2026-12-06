@@ -19,6 +19,7 @@ import { reportsOtherMap, warehouseMapsKey } from './robotMaps'
 import { RobotFaultCard } from './fault/RobotFaultCard'
 import { RobotHistoryCard } from './history/RobotHistoryCard'
 import { RobotCapacityCard } from './RobotCapacityCard'
+import { RobotOperatingLimitsCard } from './RobotOperatingLimitsCard'
 import { TrafficClearanceCard } from './TrafficClearanceCard'
 import { shownRobotStatus } from './robotStatus'
 import { listWarehouses } from '@/shared/api/warehouses'
@@ -509,6 +510,7 @@ export function RobotDetailPanel({ robot, onBack, onManual, onTechnical }: Robot
         <RobotTicketsCard robotId={robot.id} robotCode={robot.code} />
         <TrafficClearanceCard robotId={robot.id} robotCode={robot.code} />
         <RobotCapacityCard key={robot.id} robot={robot} />
+        <RobotOperatingLimitsCard key={`limits-${robot.id}`} robot={robot} />
 
         <RobotFaultCard robot={robot} />
 

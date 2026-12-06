@@ -287,4 +287,41 @@ public sealed class ContainerHoldTests
         Assert.Equal(0, await StockOnAsync(ShelfA));
         Assert.Contains("SCRAP after PRODUCT_MISMATCH", (await MovementsAsync(id))[^1].Note);
     }
+
+    /// <summary>
+    /// QI-8 (lab list 2026-12-06): a container that failed the inspection is held at the inspection point. RELEASE,
+    /// ADJUST_QUANTITY and REPACK end the problem hold but leave it there OFF_SHELF for someone to shelve (Recover);
+    /// SCRAP and LOST take it out of service. Nothing sends a robot for it.
+    /// </summary>
+    [Theory]
+    [InlineData(ContainerHoldOutcomes.Release, false)]
+    [InlineData(ContainerHoldOutcomes.AdjustQuantity, false)]
+    [InlineData(ContainerHoldOutcomes.Repack, false)]
+    [InlineData(ContainerHoldOutcomes.Scrap, true)]
+    [InlineData(ContainerHoldOutcomes.Lost, true)]
+    public async Task QI_8_a_container_failed_at_the_inspection_ends_as_its_resolution_says(string outcome, bool writtenOff)
+    {
+        var id = await SeedAsync(ContainerStatus.IN_TRANSIT, contents: 24);
+        await HoldAsync(id, ContainerHoldMode.NOW, InspectionPoint, ContainerProblemCodes.ContentsDamaged);
+
+        await ReleaseAsync(id, outcome, outcome == ContainerHoldOutcomes.AdjustQuantity ? 20 : null);
+
+        var after = await LoadAsync(id);
+        Assert.Null(after.HoldIssueId);
+        if (writtenOff)
+        {
+            Assert.Equal(ContainerStatus.OUT_OF_SERVICE, after.Status);
+            Assert.Null(after.CurrentStorageLocationId);
+        }
+        else
+        {
+            Assert.Equal(ContainerStatus.HOLD, after.Status);
+            Assert.Equal(Container.OffShelfHoldReason, after.HoldReasonCode);
+            Assert.Equal(InspectionPoint, after.HoldEndpointId);
+            Assert.Null(after.CurrentStorageLocationId);
+            if (outcome == ContainerHoldOutcomes.AdjustQuantity) Assert.Equal(20, after.ContentsQuantity);
+        }
+
+        Assert.StartsWith(outcome, (await MovementsAsync(id))[^1].Note);
+    }
 }

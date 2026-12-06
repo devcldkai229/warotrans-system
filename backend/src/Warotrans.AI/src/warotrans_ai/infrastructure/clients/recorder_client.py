@@ -31,6 +31,12 @@ class RecorderClient:
     def journals(self, bearer: str, page_size: int = 50, status: str | None = None) -> list[dict[str, Any]]:
         return list(self._get(bearer, "/journals", pageSize=page_size, status=status).get("items", []))
 
+    def search_journals(self, bearer: str, start: str | None = None, end: str | None = None,
+                        robot: str | None = None, page_size: int = 50) -> list[dict[str, Any]]:
+        """Journals that overlap [start, end] (ISO), optionally of one robot code."""
+        return list(self._get(bearer, "/journals", pageSize=page_size, **{"from": start, "to": end},
+                              robot=robot).get("items", []))
+
     def journal(self, bearer: str, journal_id: str) -> dict[str, Any]:
         return dict(self._get(bearer, f"/journals/{journal_id}"))
 

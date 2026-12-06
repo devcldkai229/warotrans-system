@@ -1,0 +1,25 @@
+# Knowledge base of WaroTrans.AI: PostgreSQL with pgvector, apart from the WaroTrans database (WaroTrans runs without
+# the AI; the shared postgres:17-alpine has no pgvector, and swapping its image risks its collations).
+# Start: docker compose -f infrastructure/knowledge/docker-compose.yml up -d
+# Then:  warotrans-ai knowledge import
+services:
+  ai-knowledge:
+    image: pgvector/pgvector:pg17
+    container_name: warotrans-ai-knowledge
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: warotrans_ai_kb
+      POSTGRES_USER: warotrans_ai
+      POSTGRES_PASSWORD: ${AI_KB_PASSWORD:-warotrans_ai_kb}
+    ports:
+      - "${AI_KB_PORT:-5434}:5432"
+    volumes:
+      - ai_knowledge_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warotrans_ai -d warotrans_ai_kb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ai_knowledge_data:

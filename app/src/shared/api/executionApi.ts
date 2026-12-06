@@ -368,11 +368,12 @@ export function confirmJobStep(stepId: string, containerId: string | null, note?
 }
 /**
  * Confirm an INSPECTION_CONFIRM step with its result (the step's declared output inspectionResult). A FAILED result
- * needs a note; the scanned container is compared by the server like a handover scan.
+ * needs a note and the confirmation that the container was taken off the robot (QI-9); the scanned container is
+ * compared by the server like a handover scan.
  */
-export async function confirmInspection(stepId: string, result: 'PASSED' | 'FAILED', note: string | null, scannedBarcode: string | null, containerId: string | null, defects: string[] = []) {
+export async function confirmInspection(stepId: string, result: 'PASSED' | 'FAILED', note: string | null, scannedBarcode: string | null, containerId: string | null, defects: string[] = [], removedFromRobot = false) {
   const response = await apiFetch<RuntimeJob>(`/api/workflow-execution/job-steps/${stepId}/confirm`, {
-    method: 'POST', body: JSON.stringify({ containerId: containerId && UUID.test(containerId) ? containerId : null, note: note?.trim() || null, scannedBarcode, inspectionResult: result, defects: result === 'FAILED' ? defects : null }),
+    method: 'POST', body: JSON.stringify({ containerId: containerId && UUID.test(containerId) ? containerId : null, note: note?.trim() || null, scannedBarcode, inspectionResult: result, defects: result === 'FAILED' ? defects : null, removedFromRobot: result === 'FAILED' ? removedFromRobot : null }),
   });
   return (await hydrateJobs([response]))[0];
 }

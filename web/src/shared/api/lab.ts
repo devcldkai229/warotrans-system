@@ -11,6 +11,8 @@ export interface LabScenario {
   /** ROBOT (the gateway does it), HOST (the backend does it) or OPERATOR (a person does it; the Lab records when). */
   executor: 'ROBOT' | 'HOST' | 'OPERATOR'
   defaultTtlSeconds: number
+  /** The longest it may last (900 s; a breakdown 3600 s). */
+  maxTtlSeconds?: number
   /** Detectors the AI should raise: for grading only, never given to the AI. */
   expected: string[]
   defaultParameters: Record<string, string>

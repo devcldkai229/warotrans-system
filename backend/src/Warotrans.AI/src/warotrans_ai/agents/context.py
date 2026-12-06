@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
+from typing import Any
 
 from warotrans_ai.config.logging import redact
 from warotrans_ai.detection.base import Occurrence
@@ -84,3 +86,27 @@ Rules that always apply:
 - Expected behaviour is not a fault: a robot waiting for a staff handover within its deadline, waiting for a busy goal,
   waiting for traffic briefly, an operator pause, or a single completed step-aside.
 """
+
+LANGUAGE_NAMES = {"en": "English", "vi": "Vietnamese (tiếng Việt, with full diacritics)"}
+
+
+def language_name(language: str | None) -> str:
+    return LANGUAGE_NAMES.get((language or "en").strip().lower()[:2], "English")
+
+
+def system_rules(language: str | None = None) -> str:
+    """SYSTEM_RULES plus the language people read the case in. Times stay UTC for the model; the text is moved to the
+    readers' clock afterwards by code (`application.local_clock`), never by the model."""
+    name = language_name(language)
+    if name == "English":
+        return SYSTEM_RULES
+    return SYSTEM_RULES + (
+        f"- Write all text meant for people (titles, summaries, facts, descriptions, hypotheses, reasons, steps, "
+        f"labels, notes) in {name}. Keep evidence ids, codes and enum values, robot names (RBT-002), statuses "
+        "(NAVIGATION_BLOCKED, COMPLETED), endpoint, zone and topic names and times exactly as written; never "
+        "translate them.\n")
+
+
+def state_rules(state: Mapping[str, Any]) -> str:
+    """`system_rules` for one investigation run."""
+    return system_rules(state.get("language"))

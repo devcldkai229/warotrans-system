@@ -392,6 +392,14 @@ export function setRobotCapacity(
   return apiFetch(`/api/fleet/robots/${robotId}/capacity`, { method: 'PUT', body: JSON.stringify(body) })
 }
 
+/**
+ * Operating limits: the battery level below which the robot takes no new Job, and its cruise speed (m/s). Null =
+ * the fleet default battery / the robot's own tuned speed; the robot never drives faster than its tuned speed.
+ */
+export function setRobotOperatingLimits(robotId: string, body: { minDispatchBatteryPercent: number | null; maxSpeedMps: number | null }) {
+  return apiFetch(`/api/fleet/robots/${robotId}/operating-limits`, { method: 'PUT', body: JSON.stringify(body) })
+}
+
 /** RB-03: REQUESTED → ACCEPTED → STOPPED_VERIFIED, or REJECTED / UNKNOWN. Never "stopped" without the robot saying so. */
 export type StopStateName = 'NONE' | 'REQUESTED' | 'ACCEPTED' | 'STOPPED_VERIFIED' | 'REJECTED' | 'UNKNOWN'
 

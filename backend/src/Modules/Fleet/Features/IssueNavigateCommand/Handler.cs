@@ -21,7 +21,8 @@ public sealed class IssueNavigateCommandHandler(
     IMqttRobotCommandPublisher publisher,
     IIntegrationEventPublisher events,
     INavigationModule? navigation = null,
-    IRobotWorkQuery? work = null)
+    IRobotWorkQuery? work = null,
+    Microsoft.Extensions.Options.IOptions<WaroTrans.Fleet.Features.RobotOperatingLimits.RobotSpeedOptions>? speeds = null)
 {
     /// <summary>A goal this close to an endpoint is that endpoint (its type decides whether the heading counts).</summary>
     private const double EndpointMatchMeters = 0.05;
@@ -158,6 +159,9 @@ public sealed class IssueNavigateCommandHandler(
             Authority = request.Authority,
             TimeoutSeconds = request.TimeoutSeconds is > 0 ? request.TimeoutSeconds : null,
             PositionTolerance = request.PositionTolerance is > 0 ? request.PositionTolerance : null,
+            // Cut to the robot's ceiling: a stored speed may predate a lower ceiling (RBT-002 0.30 m/s).
+            MaxSpeedMps = (speeds?.Value ?? new WaroTrans.Fleet.Features.RobotOperatingLimits.RobotSpeedOptions())
+                .Effective(robot.Code, robot.MaxSpeedMps),
             HeadingRequired = request.HeadingRequired ?? await HeadingRequiredAsync(robot.CurrentMapVersionId, request.X, request.Y, cancellationToken)
         };
         var payloadJson = JsonSerializer.Serialize(posePayload, JsonOptions);

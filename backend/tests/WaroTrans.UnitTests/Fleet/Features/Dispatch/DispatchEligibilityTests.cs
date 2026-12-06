@@ -170,6 +170,21 @@ public sealed class DispatchEligibilityTests
         Assert.False(candidate.Overridable);
     }
 
+    [Theory]
+    [InlineData(25, null, false)]   // fleet default 30 %
+    [InlineData(25, 20, true)]      // this robot may work down to 20 %
+    [InlineData(45, 50, false)]     // this robot stops taking work at 50 %
+    [InlineData(55, 50, true)]
+    public void A_robots_own_minimum_battery_replaces_the_fleet_default(int battery, int? minimum, bool eligible)
+    {
+        var robot = Ready(battery: battery);
+        robot.MinDispatchBatteryPercent = minimum;
+
+        var candidate = Evaluate(robot);
+
+        Assert.Equal(eligible, !candidate.Reasons.Contains(DispatchReasons.BatteryLow));
+    }
+
     [Fact]
     public void Every_safety_reason_is_listed()
     {

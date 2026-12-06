@@ -24,4 +24,5 @@ class InvestigationState(TypedDict, total=False):
     feedback: dict[str, str]
     loops: int
     issues: list[str]
+    language: str             # language of the text people read (en, vi)
     status: str               # DIAGNOSED | NEEDS_MORE_EVIDENCE | NO_ANOMALY | ANALYSIS_INCOMPLETE

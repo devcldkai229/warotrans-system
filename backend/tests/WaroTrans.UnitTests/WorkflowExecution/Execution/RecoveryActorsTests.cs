@@ -328,6 +328,39 @@ public sealed partial class JobExecutionEngineTests
         Assert.Equal(JobStatus.RECOVERY_REQUIRED, (await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == jobId)).Status);
     }
 
+    /// <summary>
+    /// Lab 2026-12-05: a robot off the network for one minute got a recovery case, because the Fleet writes
+    /// ROBOT_OFFLINE / ROBOT_RESTARTED and only "robot_offline" waited for the robot to come back.
+    /// </summary>
+    [Theory]
+    [InlineData("ROBOT_OFFLINE")]
+    [InlineData("ROBOT_RESTARTED")]
+    public async Task A_robot_off_the_network_with_cargo_gets_time_to_come_back_before_a_case(string code)
+    {
+        var jobId = await JobOnTheWayWithCargoAsync();
+        await Engine().PauseAsync(jobId, "test", _staff);
+        var job = await _db.Jobs.SingleAsync(j => j.Id == jobId);
+        job.FailureCode = code;
+        await SetStepTimesAsync(jobId, DateTimeOffset.UtcNow.AddMinutes(-2));
+
+        Assert.Equal(0, await Engine(new RecoveryOptions { AutoOpenOnRobotFaultPauseSeconds = 60 }).OpenRecoveriesForFaultedJobsAsync());
+
+        await SetStepTimesAsync(jobId, DateTimeOffset.UtcNow.AddMinutes(-11));
+        Assert.Equal(1, await Engine(new RecoveryOptions { AutoOpenOnRobotFaultPauseSeconds = 60 }).OpenRecoveriesForFaultedJobsAsync());
+    }
+
+    private async Task SetStepTimesAsync(Guid jobId, DateTimeOffset at)
+    {
+        foreach (var step in await _db.JobSteps.Where(s => s.JobTask.JobId == jobId).ToListAsync())
+        {
+            step.StartedAt = at;
+            step.CompletedAt = step.CompletedAt is null ? null : at;
+        }
+
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+    }
+
     [Fact]
     public async Task Waiting_its_turn_never_counts_toward_no_robot()
     {

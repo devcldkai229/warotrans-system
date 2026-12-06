@@ -38,6 +38,17 @@ public sealed class MqttOptions
     /// </summary>
     public bool ClientIdIncludesProcessId { get; set; } = true;
 
+    /// <summary>
+    /// The uplink subscriber keeps its broker session (clean session off): what robots publish at QoS 1 while the Host is
+    /// disconnected (command ACKs and RESULTs, traffic plans, staff confirmations) is held by the broker and delivered when
+    /// it is back, instead of lost (a lost RESULT left the step EXECUTING until the RESULT timeout failed it). Needs a fixed
+    /// client id (<see cref="ClientIdIncludesProcessId"/> false): on for AWS IoT Core, which keeps a session up to an hour.
+    /// </summary>
+    public bool PersistentSession { get; set; }
+
+    /// <summary>How long the broker keeps that session (MQTT 5 only; AWS IoT Core on MQTT 3.1.1 uses its account setting).</summary>
+    public int SessionExpirySeconds { get; set; } = 3600;
+
     /// <summary>MQTT over TLS (AWS IoT Core: port 8883, an X.509 client certificate).</summary>
     public bool UseTls { get; set; }
 

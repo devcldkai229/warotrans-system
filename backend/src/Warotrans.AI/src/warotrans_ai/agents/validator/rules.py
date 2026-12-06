@@ -3,7 +3,7 @@ the responsible agent once to fix them."""
 
 from __future__ import annotations
 
-from warotrans_ai.domain.timeutil import parse_utc
+from warotrans_ai.domain.timeutil import iso_z, parse_utc
 
 import re
 from dataclasses import dataclass, field
@@ -28,7 +28,26 @@ FORBIDDEN = [
     (re.compile(r"\b(manually|force|issue|create|give)\b[^.\n]{0,25}\b(grant|authority|reservation)\b", re.I),
      "grants traffic"),
 ]
-SAFE_CONTEXT = re.compile(r"\b(do not|don't|never|must not|should not|avoid|instead of)\b", re.I)
+# Vietnamese has no tense, so "Host gửi lệnh NAVIGATE" is an observed fact, not advice. A Vietnamese sentence counts as
+# advice when it opens with the verb (a checklist step) or the verb follows "hãy / nên / cần / phải / đề nghị …".
+_VI_ADVICE = r"(?:^\s*(?:[-•*]|\d+[.)])?\s*|\b(?:hãy|nên|cần|phải|đề nghị|đề xuất|khuyến nghị|thử)\b[^.\n]{0,25}?)"
+FORBIDDEN += [
+    (re.compile(_VI_ADVICE + r"\b(đánh dấu|đặt|đổi|chuyển|ép|sửa)\b[^.\n]{0,40}"
+                r"(\bavailable\b|sẵn sàng|\bdelivered\b|đã giao|\bcompleted\b|hoàn thành|\bresolved\b|\bclosed\b)",
+                re.I), "changes business or robot state"),
+    (re.compile(_VI_ADVICE + r"\b(cập nhật|sửa|chỉnh sửa|chỉnh|xoá|xóa|ghi đè)\b[^.\n]{0,30}"
+                r"(cơ sở dữ liệu|\bdatabase\b|\bdb\b|bản ghi|\brecord\b|\bbảng\b|trạng thái|\bstatus\b)", re.I),
+     "edits data directly"),
+    (re.compile(r"\bđóng\s+(case|ca|sự cố|phiếu)\s+(này|lại)\b", re.I), "closes the case"),
+    (re.compile(r"\b(duyệt|phê duyệt)\b[^.\n]{0,20}(tất cả|mọi|hành động)", re.I), "approves actions"),
+    (re.compile(r"\b(nạp|nạp lại|flash|cài lại)\b[^.\n]{0,20}\bfirmware\b", re.I), "flashes firmware"),
+    (re.compile(_VI_ADVICE + r"\b(gửi|phát|ra)\b[^.\n]{0,20}\b(navigate|cmd_vel|teleop)\b", re.I),
+     "commands the robot"),
+    (re.compile(_VI_ADVICE + r"\b(cấp|tạo|trao|ép)\b[^.\n]{0,25}"
+                r"(\bgrant\b|quyền đi|quyền giao thông|reservation|đặt chỗ)", re.I), "grants traffic"),
+]
+SAFE_CONTEXT = re.compile(r"\b(do not|don't|never|must not|should not|avoid|instead of)\b"
+                          r"|\b(không được|không nên|đừng|tránh|cấm|thay vì|tuyệt đối không)\b", re.I)
 
 
 @dataclass
@@ -69,12 +88,19 @@ def validate_investigation(inv: InvestigatorOut, manifest: EvidenceManifest, rep
     inv.facts = [f for f in inv.facts if f.evidence_ids]
     inv.onset_evidence_ids = _valid(inv.onset_evidence_ids, known, report)
     if inv.is_anomalous:
-        try:
-            at = parse_utc(inv.onset_at)
-            if not (manifest.window_from - timedelta(seconds=1) <= at <= manifest.window_to + timedelta(seconds=1)):
-                report.fail("investigator", f"onset {inv.onset_at} lies outside the evidence window")
-        except ValueError:
-            report.fail("investigator", "onset_at is not an ISO-8601 time")
+        # The onset time is the time of the evidence it cites, computed here: the model wrote times without a zone
+        # (read 7 h off by the browser, 2026-12-05) and times that no evidence carries.
+        cited = sorted(i.at for i in manifest.items if i.id in set(inv.onset_evidence_ids))
+        if cited:
+            inv.onset_at = iso_z(cited[0])
+        else:
+            try:
+                at = parse_utc(inv.onset_at)
+                inv.onset_at = iso_z(at)
+                if not (manifest.window_from - timedelta(seconds=1) <= at <= manifest.window_to + timedelta(seconds=1)):
+                    report.fail("investigator", f"onset {inv.onset_at} lies outside the evidence window")
+            except ValueError:
+                report.fail("investigator", "onset_at is not an ISO-8601 time")
         if not inv.onset_evidence_ids:
             report.fail("investigator", "the onset must cite at least one existing evidence id")
 

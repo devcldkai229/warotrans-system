@@ -21,6 +21,7 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
     IServiceScopeFactory scopeFactory,
     IOptions<MqttOptions> mqttOptions,
     RobotIngressGate ingressGate,
+    MqttLinkHealth linkHealth,
     ILogger<RobotCommandTimeoutMonitorHostedService> logger) : BackgroundService
 {
     /// <summary>Time for the robot to cancel its goal at timeoutSeconds and get the RESULT back.</summary>
@@ -62,8 +63,12 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
         }
     }
 
-    /// <summary>Adds this tick's time to every open NAVIGATE whose robot waits in traffic behind a healthy robot.</summary>
-    private async Task CountTrafficWaitsAsync(IServiceScope scope, DateTimeOffset utcNow, CancellationToken cancellationToken)
+    /// <summary>
+    /// Adds this tick's time to every open NAVIGATE whose robot waits in traffic behind a healthy robot, or to every open
+    /// NAVIGATE while the Host's own broker link is down (<paramref name="linkDown"/>): the RESULT may well have been sent.
+    /// </summary>
+    private async Task CountTrafficWaitsAsync(IServiceScope scope, DateTimeOffset utcNow, CancellationToken cancellationToken,
+        bool linkDown = false)
     {
         var elapsed = _lastTick is { } last ? Math.Clamp((utcNow - last).TotalSeconds, 0, 10) : 0;
         _lastTick = utcNow;
@@ -78,13 +83,25 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
             _trafficWaitSeconds.Remove(gone);
         }
 
-        if (elapsed <= 0 || open.Count == 0
-            || scope.ServiceProvider.GetService<WaroTrans.Fleet.Traffic.ISegmentedTrafficCoordinator>() is not { } traffic)
+        if (elapsed <= 0 || open.Count == 0)
         {
             return;
         }
 
-        var waiting = TrafficWaiters(await traffic.GetTrafficSnapshotAsync(cancellationToken));
+        HashSet<Guid> waiting;
+        if (linkDown)
+        {
+            waiting = open.Select(c => c.RobotId).ToHashSet();
+        }
+        else if (scope.ServiceProvider.GetService<WaroTrans.Fleet.Traffic.ISegmentedTrafficCoordinator>() is { } traffic)
+        {
+            waiting = TrafficWaiters(await traffic.GetTrafficSnapshotAsync(cancellationToken));
+        }
+        else
+        {
+            return;
+        }
+
         foreach (var command in open.Where(c => waiting.Contains(c.RobotId)))
         {
             _trafficWaitSeconds[command.Id] = _trafficWaitSeconds.GetValueOrDefault(command.Id) + elapsed;
@@ -125,6 +142,18 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
         var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
         var events = scope.ServiceProvider.GetRequiredService<IIntegrationEventPublisher>();
         var work = scope.ServiceProvider.GetService<IRobotWorkQuery>();
+
+        if (!linkHealth.Steady(DateTimeOffset.UtcNow))
+        {
+            // The Host may not hear the broker: an ACK or RESULT sent meanwhile is kept by the broker (persistent session)
+            // or lost, never the robot's fault. No timeout is judged, and the time does not count against RESULT deadlines.
+            if (options.CommandResultTimeoutSeconds > 0)
+            {
+                await CountTrafficWaitsAsync(scope, DateTimeOffset.UtcNow, cancellationToken, linkDown: true);
+            }
+
+            return;
+        }
 
         // The robot has `timeout` to ACK from when the broker took the command, not from when the row was saved.
         var stale = await db.RobotCommands

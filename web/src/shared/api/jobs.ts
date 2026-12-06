@@ -187,7 +187,7 @@ export function failJobContainer(stepId: string, containerId: string, reason: st
 export function confirmInspection(
   stepId: string,
   result: 'PASSED' | 'FAILED',
-  options: { containerId?: string | null; note?: string; defects?: string[] } = {},
+  options: { containerId?: string | null; note?: string; defects?: string[]; removedFromRobot?: boolean } = {},
 ) {
   return apiRequest<JobDetailDto>(`/api/workflow-execution/job-steps/${stepId}/confirm`, {
     method: 'POST',
@@ -196,6 +196,7 @@ export function confirmInspection(
       note: options.note ?? null,
       inspectionResult: result,
       defects: options.defects ?? null,
+      removedFromRobot: options.removedFromRobot ?? null,
     }),
   })
 }

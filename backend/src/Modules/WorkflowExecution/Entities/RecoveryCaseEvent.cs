@@ -51,4 +51,7 @@ public static class RecoveryEventKinds
     public const string SplitPlanned = "SPLIT_PLANNED";
     public const string RobotRecovered = "ROBOT_RECOVERED";
     public const string Closed = "CLOSED";
+
+    /// <summary>PR-U25: nobody did the next step for <c>Recovery:EscalateIdleAfterMinutes</c>; the Administrators are told once.</summary>
+    public const string Stalled = "STALLED";
 }

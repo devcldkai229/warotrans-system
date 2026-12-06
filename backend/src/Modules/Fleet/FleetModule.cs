@@ -88,6 +88,8 @@ public static class FleetModule
         services.AddScoped<WaroTrans.Fleet.Features.RobotHealth.ProcessRobotHealthHandler>();
         services.Configure<RobotCameraOptions>(configuration.GetSection(RobotCameraOptions.SectionName));
         services.Configure<Features.Dispatch.BatteryOptions>(configuration.GetSection(Features.Dispatch.BatteryOptions.SectionName));
+        services.Configure<Features.RobotOperatingLimits.RobotSpeedOptions>(
+            configuration.GetSection(Features.RobotOperatingLimits.RobotSpeedOptions.SectionName));
         services.Configure<Features.Dispatch.DispatchOptions>(configuration.GetSection(Features.Dispatch.DispatchOptions.SectionName));
         services.AddScoped<Features.Dispatch.DispatchService>();
         services.Configure<Features.Dispatch.LocalizationCheckOptions>(configuration.GetSection(Features.Dispatch.LocalizationCheckOptions.SectionName));
@@ -142,6 +144,7 @@ public static class FleetModule
         group.MapDisableRobot();
         group.MapPutRobotInService();
         Features.RobotCapacity.RobotCapacityEndpoint.MapSetRobotCapacity(group);
+        Features.RobotOperatingLimits.RobotOperatingLimitsEndpoint.MapSetRobotOperatingLimits(group);
         Features.RobotHistory.RobotHistoryEndpoints.MapRobotHistory(group);
         Features.PoseHistory.GetRobotPoseHistoryEndpoint.MapGetRobotPoseHistory(group);
         group.MapChangeRobotMap();

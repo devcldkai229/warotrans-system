@@ -2,24 +2,57 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from warotrans_ai.agents.truth.derived import duration_text
 from warotrans_ai.application.ask_case_question import ask_case_question
 from warotrans_ai.application.ports import ModelGateway
-from warotrans_ai.application.run_investigation import run_investigation
+from warotrans_ai.application.run_investigation import run_investigation, run_truth_investigation
 from warotrans_ai.config.settings import Settings
 from warotrans_ai.detection.fingerprint import fingerprint
 from warotrans_ai.detection.registry import run_detectors
 from warotrans_ai.domain.approval import APPROVAL_TTL, Approval
 from warotrans_ai.domain.case import AuditEntry, Case, CaseStatus
 from warotrans_ai.domain.errors import ApprovalInvalid, DomainError
-from warotrans_ai.domain.evidence import EvidenceManifest
+from warotrans_ai.domain.evidence import EvidenceItem, EvidenceKind, EvidenceManifest
 from warotrans_ai.domain.taxonomy import FaultGroup, Severity
 from warotrans_ai.infrastructure.clients.host_client import HostClient
 from warotrans_ai.infrastructure.db.repository import Repository
+
+log = logging.getLogger(__name__)
+
+
+def _case_notes(run: dict[str, Any]) -> str:
+    """The investigation's own reading of the case, for the chat to explain from: findings, hypotheses (with what
+    argues for and against them) and the plan. Context, not evidence: the chat still cites evidence for facts."""
+    lines: list[str] = []
+    for d in run.get("detectors", [])[:6]:
+        lines.append(f"Finding {d.get('code')}: {d.get('title', '')}. {d.get('detail', '')}".strip())
+    for m in (run.get("measurements") or [])[:10]:
+        # Durations only (a clock time in an explanation needs evidence); measured by code, so quotable.
+        lines.append(f"Measured: {m.get('what')} {m.get('subject') or ''} {m.get('robot') or ''} lasted "
+                     f"{duration_text(float(m.get('seconds') or 0))}{' or more (still open)' if m.get('open') else ''}")
+    diag = run.get("diagnosis") or {}
+    status = run.get("hypothesis_status") or {}
+    for h in (diag.get("hypotheses") or [])[:3]:
+        lines.append(f"Hypothesis {h.get('rank', '?')} ({status.get(h.get('id', ''), 'POSSIBLE')}, never confirmed "
+                     f"until tested) {h.get('title', '')} [{h.get('subsystem', '')}]: "
+                     f"{h.get('mechanism', '')} Unknowns: {'; '.join(h.get('unknowns') or []) or '-'}. "
+                     f"Test: {h.get('test_to_confirm', '-')}")
+    if diag.get("owner"):
+        lines.append(f"Owner: {diag['owner']}; severity {diag.get('severity', '-')}")
+    res = run.get("resolution") or {}
+    if res.get("summary"):
+        lines.append(f"Plan: {res['summary']}")
+    for step in ((res.get("technician") or {}).get("checklist") or [])[:6]:
+        lines.append(f"Check {step.get('order')}: {step.get('instruction', '')} "
+                     f"(expect {step.get('expected_observation', '-')})")
+    return "\n".join(lines)[:4000]
+
 
 ISSUE_SEVERITY = {"S1_SAFETY": "CRITICAL", "S2_BUSINESS": "HIGH", "S3_FUNCTIONAL": "MEDIUM", "S4_DEGRADATION": "LOW"}
 ISSUE_TYPE = {"A_WORKFLOW": "JOB", "B_NAVIGATION_TRAFFIC": "ROBOT", "C_HARDWARE": "ROBOT",
@@ -27,15 +60,18 @@ ISSUE_TYPE = {"A_WORKFLOW": "JOB", "B_NAVIGATION_TRAFFIC": "ROBOT", "C_HARDWARE"
 
 
 class CaseService:
-    def __init__(self, repo: Repository, gateway: ModelGateway, settings: Settings, host: HostClient | None) -> None:
+    def __init__(self, repo: Repository, gateway: ModelGateway, settings: Settings, host: HostClient | None,
+                 knowledge: Any = None, fleet_factory: Any = None) -> None:
         self.repo, self.gateway, self.settings, self.host = repo, gateway, settings, host
+        self.knowledge = knowledge                  # knowledge.service.KnowledgeBase (truth agent)
+        self.fleet_factory = fleet_factory          # journal_id -> FleetContext | None (truth agent)
 
     # ---------------------------------------------------------------- detect / open
     def open_from_manifest(self, manifest: EvidenceManifest, actor: str, title: str | None = None,
-                           journal_id: str | None = None) -> Case:
+                           journal_id: str | None = None, fingerprint_override: str | None = None) -> Case:
         occ = run_detectors(manifest)
         top = occ[0] if occ else None
-        fp = fingerprint(top) if top else f"manual-{manifest.sha256()[:20]}"
+        fp = fingerprint(top) if top else (fingerprint_override or f"manual-{manifest.sha256()[:20]}")
         existing = self.repo.find_open_case(fp)
         if existing is not None:
             existing.occurrences += 1
@@ -76,10 +112,9 @@ class CaseService:
         return self.repo.get_case(case_id)
 
     def _run(self, case_id: str) -> None:
-        manifest = self.repo.latest_manifest(case_id)
+        manifest = self._with_notes(case_id, self.repo.latest_manifest(case_id))
         try:
-            result = run_investigation(manifest, self.gateway, max_usd=self.settings.max_usd_per_run,
-                                       max_tokens=self.settings.max_tokens)
+            result = self.investigate_manifest(manifest, self.repo.get_case(case_id).journal_id)
             status = {"DIAGNOSED": CaseStatus.DIAGNOSED, "NO_ANOMALY": CaseStatus.DIAGNOSED,
                       "NEEDS_MORE_EVIDENCE": CaseStatus.NEEDS_MORE_EVIDENCE}.get(result.status, CaseStatus.ANALYSIS_INCOMPLETE)
             self.repo.save_run(case_id, result.run_id, result.status, result.cost_usd, result.model_dump(mode="json"))
@@ -92,6 +127,29 @@ class CaseService:
             if result_sev := self._severity_from_run(case_id):
                 case.severity = result_sev
             self.repo.save_case(case)
+
+    def investigate_manifest(self, manifest: EvidenceManifest, journal_id: str | None) -> Any:
+        """One investigation run with the configured engine (AI_INVESTIGATOR)."""
+        s = self.settings
+        engine = s.investigator.strip().lower()
+        if engine == "truth" and hasattr(self.gateway, "tool_turn"):
+            if self.knowledge is None:
+                from warotrans_ai.knowledge.service import KnowledgeBase  # noqa: PLC0415
+
+                self.knowledge = KnowledgeBase.from_settings(s)
+            fleet = None
+            if self.fleet_factory is not None:
+                try:
+                    fleet = self.fleet_factory(journal_id)
+                except Exception:  # noqa: BLE001 - other trips are optional evidence
+                    fleet = None
+            return run_truth_investigation(manifest, self.gateway, knowledge=self.knowledge, fleet=fleet,
+                                           max_usd=s.max_usd_per_run, max_tokens=s.max_tokens,
+                                           language=s.output_language, utc_offset=s.display_utc_offset_hours,
+                                           max_turns=s.max_agent_turns, max_tool_calls=s.max_tool_calls,
+                                           max_seconds=s.max_run_seconds, critic_model=s.model_judge or None)
+        return run_investigation(manifest, self.gateway, max_usd=s.max_usd_per_run, max_tokens=s.max_tokens,
+                                 language=s.output_language, utc_offset=s.display_utc_offset_hours)
 
     def _severity_from_run(self, case_id: str) -> Severity | None:
         run = self.repo.latest_run(case_id)
@@ -107,12 +165,73 @@ class CaseService:
         key = list((run.get("investigation") or {}).get("onset_evidence_ids", [])) + key
         if diag.get("hypotheses"):
             key += diag["hypotheses"][0].get("supports", [])
+        history: list[tuple[str, str]] = []
+        for m in self.repo.chat(case_id):
+            if m.get("role") == "user":
+                history.append((m.get("text", ""), ""))
+            elif history and m.get("role") == "assistant":
+                history[-1] = (history[-1][0], m.get("answer", ""))
+        notes = self._technician_notes(case_id)
+        notes.append({"id": f"note:{len(notes) + 1}", "actor": actor, "text": question[:600]})
         self.repo.add_chat(case_id, "user", {"text": question, "actor": actor})
-        answer = ask_case_question(manifest, question, self.gateway, diagnosis_summary=diag.get("reasoning_summary", ""),
-                                   key_evidence_ids=key)
+        answer = ask_case_question(manifest, question, self.gateway,
+                                   notes=[(n["id"], f"{n['actor']}: {n['text']}") for n in notes[-12:]],
+                                   diagnosis_summary=diag.get("reasoning_summary", ""),
+                                   key_evidence_ids=key, language=self.settings.output_language,
+                                   offset_hours=self.settings.display_utc_offset_hours,
+                                   history=[h for h in history if h[1]][-2:],
+                                   case_notes=_case_notes(run),
+                                   knowledge=self._chat_knowledge(question, run, history))
         body = answer.model_dump(mode="json")
         self.repo.add_chat(case_id, "assistant", body)
         return body
+
+    def _technician_notes(self, case_id: str) -> list[dict[str, Any]]:
+        """What people told the AI in this case's chat (questions, observations on site, what they checked), as
+        reported observations `note:N`: the chat may cite them and a new investigation reads them. A message asking
+        for a ticket is not a note."""
+        msgs = self.repo.chat(case_id)
+        notes: list[dict[str, Any]] = []
+        for k, m in enumerate(msgs):
+            text = str(m.get("text") or "").strip()
+            if m.get("role") != "user" or not text:
+                continue
+            reply = msgs[k + 1] if k + 1 < len(msgs) and msgs[k + 1].get("role") == "assistant" else {}
+            if reply.get("intent") == "DRAFT_TICKET":
+                continue
+            notes.append({"id": f"note:{len(notes) + 1}", "actor": m.get("actor") or "technician",
+                          "at": m.get("at"), "text": text[:600]})
+        return notes
+
+    def _with_notes(self, case_id: str, manifest: EvidenceManifest) -> EvidenceManifest:
+        """The manifest plus the technician's notes as HUMAN_ACTION evidence (free text: untrusted data), so a new
+        investigation weighs what people saw on site and searches for what they asked about. Not persisted."""
+        notes = self._technician_notes(case_id)[-12:]
+        if not notes:
+            return manifest
+        extra = [EvidenceItem(id=n["id"], kind=EvidenceKind.HUMAN_ACTION, at=manifest.window_to,
+                              source="technician-chat", subject="case chat",
+                              summary=f"{n['actor']} told the AI in the case chat (after the incident)",
+                              attributes={"reported_at": n.get("at") or ""}, untrusted_text=n["text"])
+                 for n in notes]
+        return manifest.model_copy(update={"items": [*manifest.items, *extra]})
+
+    def _chat_knowledge(self, question: str, run: dict[str, Any],
+                        history: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        """Knowledge cards that explain the codes of this case and the question (what LINK_DOWN or a quarantine
+        means), so the chat can explain instead of only quoting. Never stops the chat: no cards on any failure."""
+        try:
+            if self.knowledge is None:
+                from warotrans_ai.knowledge.service import KnowledgeBase  # noqa: PLC0415
+
+                self.knowledge = KnowledgeBase.from_settings(self.settings)
+            codes = " ".join(d.get("code", "") for d in run.get("detectors", []))
+            earlier = history[-1][0] if history else ""
+            hits = self.knowledge.search(f"{question} {earlier} {codes}".strip(), k=4)
+            return [(h.card.id, h.render(1400)) for h in hits]
+        except Exception as exc:  # noqa: BLE001 - knowledge is optional for the chat
+            log.warning("chat knowledge unavailable (%s)", type(exc).__name__)
+            return []
 
     # ---------------------------------------------------------------- actions
     def propose_issue_report(self, case_id: str, bearer: str | None = None) -> dict[str, Any]:
@@ -131,6 +250,15 @@ class CaseService:
                       "Reproduction: " + " / ".join(eng["reproduction"])]
         if res.get("verification"):
             lines += ["Verify: " + res["verification"]["method"]]
+        # What the person worked out with the AI before asking for the ticket: their notes and the last full answer.
+        notes = self._technician_notes(case_id)
+        if notes:
+            lines += ["Technician notes (case chat):"] + [f"- {n['actor']}: {n['text']}" for n in notes[-6:]]
+        explained = next((m.get("answer", "") for m in reversed(self.repo.chat(case_id))
+                          if m.get("role") == "assistant" and m.get("intent", "ANSWER") == "ANSWER"
+                          and not m.get("insufficient") and m.get("answer")), "")
+        if explained:
+            lines += ["AI explanation (case chat): " + explained[:900]]
         issue_type = ISSUE_TYPE.get(case.group.value, "OTHER")
         # Every robot of the case, the one the strongest finding names first: a request served by two robots must
         # say whose fault it is, not just the first robot that happened to be known.

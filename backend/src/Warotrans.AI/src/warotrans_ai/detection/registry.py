@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from warotrans_ai.detection.base import Detector, Occurrence
-from warotrans_ai.detection.rules import platform, traffic, workflow
+from warotrans_ai.detection.rules import platform, robot, traffic, workflow
 from warotrans_ai.domain.evidence import EvidenceManifest
 
-ALL_DETECTORS: list[Detector] = [*traffic.DETECTORS, *workflow.DETECTORS, *platform.DETECTORS]
+ALL_DETECTORS: list[Detector] = [*traffic.DETECTORS, *workflow.DETECTORS, *platform.DETECTORS, *robot.DETECTORS]
 
 
 def run_detectors(manifest: EvidenceManifest, detectors: list[Detector] | None = None) -> list[Occurrence]:

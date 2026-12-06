@@ -50,6 +50,9 @@ public sealed class AuthorizationBaselineTests(WaroTransWebApplicationFactory fa
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/rescue-robot"] = "ADMIN",
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/rescue-robot/clear"] = "ADMIN",
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/technician"] = "ADMIN",
+        // 2026-12-05: build/config and log tail of the Host, read by the technician console and the AI investigator.
+        ["GET /api/system/info"] = "ADMIN+TECHNICIAN",
+        ["GET /api/system/logs"] = "ADMIN+TECHNICIAN",
     };
 
     internal static SortedDictionary<string, string> Current(IServiceProvider services)

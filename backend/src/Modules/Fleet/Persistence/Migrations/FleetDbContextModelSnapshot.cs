@@ -501,6 +501,14 @@ namespace WaroTrans.Fleet.Persistence.Migrations
                         .HasColumnType("numeric")
                         .HasColumnName("max_payload_kg");
 
+                    b.Property<double?>("MaxSpeedMps")
+                        .HasColumnType("double precision")
+                        .HasColumnName("max_speed_mps");
+
+                    b.Property<decimal?>("MinDispatchBatteryPercent")
+                        .HasColumnType("numeric")
+                        .HasColumnName("min_dispatch_battery_percent");
+
                     b.Property<bool>("MotionHeld")
                         .HasColumnType("boolean")
                         .HasColumnName("motion_held");

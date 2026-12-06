@@ -50,6 +50,36 @@ public sealed class RobotCapacityEndpointTests(WaroTransWebApplicationFactory fa
         Client.PutAsJsonAsync($"/api/warehouse/containers/{container}/physical", new { weightKg = kg });
 
     [Fact]
+    public async Task Operating_limits_are_stored_validated_and_cleared()
+    {
+        var (seed, _) = await RequestAsync();
+        var robot = await SeedRobotAsync(seed);
+        const string Url = "/api/fleet/robots/{0}/operating-limits";
+
+        var set = await Client.PutAsJsonAsync(string.Format(Url, robot), new { minDispatchBatteryPercent = 40m, maxSpeedMps = 0.257 });
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        var body = await set.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(40m, body.GetProperty("minDispatchBatteryPercent").GetDecimal());
+        Assert.Equal(0.26, body.GetProperty("maxSpeedMps").GetDouble());
+        Assert.Equal(0.4, body.GetProperty("maxSpeedLimitMps").GetDouble());
+
+        var negative = await Client.PutAsJsonAsync(string.Format(Url, robot), new { minDispatchBatteryPercent = -20m });
+        Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
+        var negativeSpeed = await Client.PutAsJsonAsync(string.Format(Url, robot), new { maxSpeedMps = -0.2 });
+        Assert.Equal(HttpStatusCode.BadRequest, negativeSpeed.StatusCode);
+        var lowBattery = await Client.PutAsJsonAsync(string.Format(Url, robot), new { minDispatchBatteryPercent = 5m });
+        Assert.Equal(HttpStatusCode.BadRequest, lowBattery.StatusCode);
+        Assert.Equal("robot_min_battery_invalid", await lowBattery.ReadErrorCodeAsync());
+        var fast = await Client.PutAsJsonAsync(string.Format(Url, robot), new { maxSpeedMps = 0.41 });
+        Assert.Equal(HttpStatusCode.BadRequest, fast.StatusCode);
+        Assert.Equal("robot_speed_invalid", await fast.ReadErrorCodeAsync());
+
+        var cleared = await (await Client.PutAsJsonAsync(string.Format(Url, robot), new { })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("minDispatchBatteryPercent").ValueKind);
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("maxSpeedMps").ValueKind);
+    }
+
+    [Fact]
     public async Task A_container_no_robot_can_carry_cannot_be_queued()
     {
         var (seed, requestId) = await RequestAsync();

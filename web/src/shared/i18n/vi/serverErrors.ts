@@ -82,6 +82,9 @@ export const viServerErrors: Record<string, string> = {
   robot_already_enabled: 'Robot đã được bật.',
   robot_assigned_to_other_job: 'Robot đang chạy một công việc khác.',
   robot_busy: 'Robot vẫn còn một lệnh đang xử lý.',
+  robot_min_battery_invalid: 'Pin tối thiểu để nhận Job phải cao hơn mức pin nguy hiểm và không quá 95 %.',
+  robot_speed_invalid:
+    'Tốc độ phải từ 0,05 m/s đến mức trần của robot (0,4 m/s; RBT-002 0,3 m/s), hoặc để trống để dùng tốc độ riêng của robot.',
   robot_not_charging: 'Robot không ở trạng thái đang sạc.',
   charge_not_full: 'Pin chưa đầy; xác nhận nếu vẫn muốn kết thúc sạc.',
   workflow_not_available: 'Quy trình này không dành cho tài khoản nhân viên kho.',
@@ -179,6 +182,7 @@ export const viServerErrors: Record<string, string> = {
   container_problem_code_invalid: 'Mã lỗi container không hợp lệ.',
   container_problem_inspection_only: 'Lỗi bên trong container chỉ được báo ở khu kiểm tra chất lượng.',
   inspection_container_required: 'Hãy chọn container không đạt kiểm tra.',
+  inspection_removal_required: 'Hãy nhấc container không đạt khỏi robot trước, rồi xác nhận đã nhấc ra.',
   issue_container_outcome_required: 'Hãy chọn kết quả cho container trước khi xử lý xong sự cố.',
   container_held_for_issue: 'Container đang bị khoá vì một sự cố; hãy xử lý sự cố đó trước.',
   container_not_held_by_issue: 'Container không bị khoá bởi sự cố này.',

@@ -3,6 +3,8 @@
     warotrans-ai case list
     warotrans-ai case export <case-id> [--out docs/lab-reports/<date>]
     warotrans-ai case export-all [--since-hours 12] [--out ...]
+    warotrans-ai knowledge import [--no-embed]     cards → pgvector (AI_KNOWLEDGE_DB_URL)
+    warotrans-ai knowledge search "<question>"     what an investigation would read
 """
 
 from __future__ import annotations
@@ -27,6 +29,36 @@ def _export(repo: Repository, case_id: str, out: Path) -> Path:
     return path
 
 
+def _knowledge(args: argparse.Namespace) -> None:
+    from warotrans_ai.application.budget_guard import make_ledger  # noqa: PLC0415
+    from warotrans_ai.knowledge.cards import knowledge_version, load_cards  # noqa: PLC0415
+    from warotrans_ai.knowledge.service import KnowledgeBase, OpenAIEmbedder  # noqa: PLC0415
+
+    s = get_settings()
+    engine = None
+    if s.spend_store.strip().lower() == "db" and s.db_url:
+        from sqlalchemy import create_engine  # noqa: PLC0415
+
+        engine = create_engine(s.db_url)
+    ledger = make_ledger(s.spend_store, s.spend_ledger, s.total_usd_budget, engine)
+    if args.op == "import":
+        from warotrans_ai.knowledge.store import PgKnowledgeStore  # noqa: PLC0415
+
+        if not s.knowledge_db_url:
+            raise SystemExit("AI_KNOWLEDGE_DB_URL is not set (see infrastructure/knowledge/docker-compose.yml)")
+        embed = None
+        if not args.no_embed and s.openai_api_key is not None:
+            embed = OpenAIEmbedder(s.openai_api_key.get_secret_value(), s.embedding_model, ledger)
+        store = PgKnowledgeStore(s.knowledge_db_url)
+        result = store.import_cards(load_cards(), embed, s.embedding_model, knowledge_version())
+        print(result, store.stats())
+        return
+    kb = KnowledgeBase.from_settings(s, ledger)
+    print(f"mode: {kb.mode}, {len(kb.cards)} cards")
+    for h in kb.search(args.query, args.k):
+        print(f"{h.score:.4f} {'+'.join(h.via):22s} {h.card.id:40s} {h.card.title}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="warotrans-ai")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -38,7 +70,16 @@ def main() -> None:
     ea = case.add_parser("export-all")
     ea.add_argument("--since-hours", type=float, default=12)
     ea.add_argument("--out", type=Path, default=None)
+    kn = sub.add_parser("knowledge").add_subparsers(dest="op", required=True)
+    ki = kn.add_parser("import")
+    ki.add_argument("--no-embed", action="store_true", help="full-text and keys only (no OpenAI call)")
+    ks = kn.add_parser("search")
+    ks.add_argument("query")
+    ks.add_argument("-k", type=int, default=5)
     args = ap.parse_args()
+    if args.cmd == "knowledge":
+        _knowledge(args)
+        return
     repo = Repository(get_settings().db_url)
     out = args.out if getattr(args, "out", None) else ROOT / "docs" / "lab-reports" / f"{datetime.now(UTC):%Y-%m-%d}"
     if args.op == "list":

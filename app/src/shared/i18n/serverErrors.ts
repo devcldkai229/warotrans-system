@@ -276,6 +276,7 @@ export const viServerErrors: Record<string, string> = {
   container_problem_code_invalid: 'Mã lỗi container không hợp lệ.',
   container_problem_inspection_only: 'Lỗi bên trong container chỉ được báo ở khu kiểm tra chất lượng.',
   inspection_container_required: 'Hãy chọn container không đạt kiểm tra.',
+  inspection_removal_required: 'Hãy nhấc container không đạt khỏi robot trước, rồi xác nhận đã nhấc ra.',
   issue_container_outcome_required: 'Hãy chọn kết quả cho container trước khi xử lý xong sự cố.',
   container_held_for_issue: 'Container đang bị khoá vì một sự cố; hãy xử lý sự cố đó trước.',
   container_not_held_by_issue: 'Container không bị khoá bởi sự cố này.',

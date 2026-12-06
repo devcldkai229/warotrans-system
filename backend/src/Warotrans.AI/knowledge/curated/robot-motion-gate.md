@@ -1,0 +1,38 @@
+---
+id: robot.motion-gate
+title: The robot's motion gate — which closures are waiting, protection, or a fault
+subsystem: robot-gate
+keys: [gate, cmd_vel, motion gate, _grant_block_reason, motion_block_reason, NO_GRANT, EXPIRED, AUTHORITY_SILENT, LINK_DOWN, STALE_EPOCH, OUTSIDE_RESERVATION, IN_RELEASED_RESOURCE, POSE_UNKNOWN, FINGERPRINT_MISMATCH, STALE_PLAN_REVISION, PLAN_HASH_MISMATCH, EXPIRED_ON_ARRIVAL, RENEW_NOT_APPLIED, SCAN_STALE, NO_SCAN, OBSTACLE_IN_FOOTPRINT, SPIN_NOT_CLEAR, REAR_NOT_CLEAR, GATE_BLOCK_WITH_GRANT, authority_loss_timeout_sec]
+sources:
+  - warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet/semantic_traffic_client.py (_grant_block_reason, motion_block_reason, recovery_block_reason)
+  - warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet/cmd_vel_authority_gate.py
+  - warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet/safety_supervisor.py
+  - backend/src/Warotrans.AI/src/warotrans_ai/evidence/journal_mapper.py (gate events)
+---
+The gate on the robot stops `cmd_vel` unless the robot holds a valid grant and its body is where the grant allows.
+It is **fail-closed**: when in doubt it stops. Every change is a `gate` evidence event (`open`, `reason`).
+RBT-001 and RBT-002 run the same gateway code.
+
+**1. Waiting (normal between grants):** `NO_GRANT`, `EXPIRED` (grant TTL passed, a renewal is due), `COMMAND_FINISHED`,
+`NEW_COMMAND`, and reasons repeating the traffic wait (`Capacity…`, `REVOKED…`, `Queue…`, `GoalQueue…`, `Handover…`,
+`Deadlock…`, `Yield…`). Not a fault unless the wait itself is abnormal.
+
+**2. Protection (correct behaviour, the cause is elsewhere):**
+- `LINK_DOWN` — the MQTT link is down; the robot stops. Investigate the link (see robot.connectivity), not the gate.
+- `STALE_EPOCH` — the grant belongs to an older coordinator epoch (Host restart / lease change). Normal for a few
+  seconds after `host.started`; abnormal only if it lasts (no re-grant).
+- `AUTHORITY_SILENT` — no RENEW/EXTEND heard within `authority_loss_timeout_sec` (3 s, robot monotonic clock): the
+  Host stopped renewing (Host busy/restarting, broker link, coordinator not leader).
+- `SCAN_STALE`, `NO_SCAN`, `OBSTACLE_IN_FOOTPRINT`, `SPIN_NOT_CLEAR`, `REAR_NOT_CLEAR` — safety checks of a recovery /
+  spin / reverse move: lidar silent or something too close.
+
+**3. Holding a grant but not allowed to move (investigate):**
+- `OUTSIDE_RESERVATION` — the body is outside the granted resources (localization drift/jump, plan geometry vs
+  footprint, lane half-width too tight). Lab 2026-11-24: 10 min stuck while the Host saw it Authorized.
+- `IN_RELEASED_RESOURCE` — the body is back in a cell the Host already released (drove back, jitter at the boundary).
+- `POSE_UNKNOWN` — no pose: localization lost.
+- Plan-refusal reasons on the robot: `FINGERPRINT_MISMATCH` (robot's map bundle ≠ grant's), `STALE_PLAN_REVISION`,
+  `PLAN_HASH_MISMATCH`, `NOT_CURRENT_COMMAND`, `DUPLICATE_OR_OLDER`, `NO_GEOMETRY`, `EXPIRED_ON_ARRIVAL` (the grant
+  was already expired when it arrived — typical of a **clock offset** between robot and Host), `RENEW_NOT_APPLIED`.
+
+Detector GATE_BLOCK_WITH_GRANT counts only group 3 (≥ 15 s), plus STALE_EPOCH lasting ≥ 60 s.

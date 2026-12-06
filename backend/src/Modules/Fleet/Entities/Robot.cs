@@ -95,6 +95,15 @@ public sealed class Robot
     public double? LengthM { get; set; }
     public double? WidthM { get; set; }
 
+    /// <summary>
+    /// Per-robot operating limits set by an Admin or Technician. Null = the fleet default: below
+    /// <see cref="MinDispatchBatteryPercent"/> (else Fleet:Battery:MinDispatchPercent) the robot takes no new Job;
+    /// <see cref="MaxSpeedMps"/> is the cruise speed sent with every NAVIGATE, at most 0.4 m/s (else the robot's own tuned
+    /// speed, as it was before this setting existed).
+    /// </summary>
+    public decimal? MinDispatchBatteryPercent { get; set; }
+    public double? MaxSpeedMps { get; set; }
+
     public Guid? LastTelemetryBootId { get; set; }
     public long? LastTelemetrySequence { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

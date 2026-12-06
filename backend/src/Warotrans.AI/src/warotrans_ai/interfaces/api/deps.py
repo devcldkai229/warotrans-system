@@ -50,7 +50,11 @@ def case_service() -> CaseService:
     s = get_settings()
     repo = repository()
     ledger = make_ledger(s.spend_store, s.spend_ledger, s.total_usd_budget, repo.engine)
-    return CaseService(repo, OpenAIGateway(s, ledger), s, host_client())
+    from warotrans_ai.application.fleet_context import fleet_factory  # noqa: PLC0415
+    from warotrans_ai.knowledge.service import KnowledgeBase  # noqa: PLC0415
+
+    return CaseService(repo, OpenAIGateway(s, ledger), s, host_client(), KnowledgeBase.from_settings(s, ledger),
+                       fleet_factory(s, recorder_client(), host_client()))
 
 
 _CACHE: dict[str, tuple[float, Caller]] = {}

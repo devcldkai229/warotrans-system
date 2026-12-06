@@ -7,7 +7,7 @@ from warotrans_ai.domain.timeutil import parse_utc
 from datetime import datetime
 from pathlib import Path
 
-from warotrans_ai.agents.context import SYSTEM_RULES, render_series
+from warotrans_ai.agents.context import render_series, state_rules
 from warotrans_ai.agents.state import InvestigationState
 from warotrans_ai.agents.visualizer.builders import causal_graph, state_diagrams, state_timeline
 from warotrans_ai.agents.visualizer.schema import VisualizerOut
@@ -36,8 +36,8 @@ def run(state: InvestigationState, gateway: ModelGateway) -> dict[str, object]:
     feedback = state.get("feedback", {}).get("visualizer", "")
     if feedback:
         user += f"\n\nYOUR PREVIOUS OUTPUT WAS REJECTED BY THE VALIDATOR. Fix: {feedback}"
-    out = gateway.structured(system=SYSTEM_RULES + "\n" + PROMPT, user=user, schema=VisualizerOut,
-                             purpose="visualizer", budget=state["budget"])
+    out = gateway.structured(system=state_rules(state) + "\n" + PROMPT, user=user,
+                             schema=VisualizerOut, purpose="visualizer", budget=state["budget"])
     specs: list[object] = []
     for chart in out.charts:
         markers = []

@@ -208,7 +208,7 @@ function StepRow({
   const reportProblem = useMutation({
     mutationFn: (choice: ContainerProblemChoice) =>
       inspection
-        ? confirmInspection(step.id, 'FAILED', { containerId: choice.containerId, note: choice.note, defects: choice.codes })
+        ? confirmInspection(step.id, 'FAILED', { containerId: choice.containerId, note: choice.note, defects: choice.codes, removedFromRobot: choice.removedFromRobot })
         : failJobContainer(step.id, choice.containerId, choice.note, choice.codes[0]),
     onSuccess: (detail) => {
       queryClient.setQueryData(['job', jobId], detail)
@@ -409,6 +409,7 @@ function StepRow({
                     submitLabel={inspection ? t('Record the failure') : t('Take it off the Job')}
                     scope={inspection ? 'INSPECTION' : 'HANDOVER'}
                     multiple={inspection}
+                    confirmRemoval={inspection}
                     containers={(inspection ? onBoard : expectedContainer ? [expectedContainer] : []).map((id) => ({ id, label: labels.container(id) }))}
                     busy={reportProblem.isPending}
                     error={problemError}

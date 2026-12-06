@@ -19,6 +19,18 @@ interface CameraPlayerProps {
   hole?: { title: string; reason: string; jumpLabel?: string; onJump?: () => void } | null
 }
 
+const LOCAL_PLAYBACK = '/api/evidence/local-playback/'
+
+/**
+ * The local Recorder's video goes through the page's own origin (/api/evidence is proxied to the Recorder): its absolute
+ * URL (http://localhost:5095/...) is another origin with no CORS header, so hls.js failed with manifestLoadError; and
+ * from another device on the LAN "localhost" is that device. CloudFront URLs are kept as they are.
+ */
+export function playbackUrl(masterUrl: string): string {
+  const at = masterUrl.indexOf(LOCAL_PLAYBACK)
+  return at > 0 ? masterUrl.slice(at) : masterUrl
+}
+
 const STATE_LABEL: Record<CameraState, string> = {
   PLAYING: '',
   NO_VIDEO_AT_TIME: t('No video at this time'),
@@ -76,7 +88,7 @@ export function CameraPlayer({ robotCode, spans, hasRecording, cursorMs, playing
         }
       })
       instance.on(Hls.Events.ERROR, (_e, data) => data.fatal && setError(`${data.type}: ${data.details}`))
-      instance.loadSource(grant.value.masterUrl)
+      instance.loadSource(playbackUrl(grant.value.masterUrl))
       instance.attachMedia(element)
       hls.current = instance
       return () => {
@@ -84,7 +96,7 @@ export function CameraPlayer({ robotCode, spans, hasRecording, cursorMs, playing
         hls.current = null
       }
     }
-    element.src = grant.value.masterUrl + (query ? `?${query}` : '')
+    element.src = playbackUrl(grant.value.masterUrl) + (query ? `?${query}` : '')
     return () => {
       element.removeAttribute('src')
     }

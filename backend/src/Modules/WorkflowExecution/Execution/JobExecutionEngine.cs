@@ -70,7 +70,8 @@ public sealed partial class JobExecutionEngine(
     WaroTrans.BuildingBlocks.Mqtt.LiveCostmapStore? liveCostmaps = null,
     WaroTrans.WorkflowExecution.Services.DispatchPathService? dispatchPaths = null,
     IAccountNameLookup? accounts = null,
-    WaroTrans.BuildingBlocks.Persistence.CodeSequences.IBusinessCodeGenerator? codes = null)
+    WaroTrans.BuildingBlocks.Persistence.CodeSequences.IBusinessCodeGenerator? codes = null,
+    WaroTrans.BuildingBlocks.Mqtt.MqttLinkHealth? mqttLink = null)
 {
     public const string AssignedRobotKey = "assignedRobotId";
 
@@ -942,6 +943,10 @@ public sealed partial class JobExecutionEngine(
     {
         var grace = TimeSpan.FromSeconds(Math.Max(1, recoveryOptions?.Value.OfflineGraceSeconds ?? 120));
         var now = DateTimeOffset.UtcNow;
+        if (mqttLink is { } link && !link.Steady(now))
+        {
+            return 0; // the Host may not hear the broker: an "offline" robot may be back already
+        }
         var rows = await db.JobRobotAssignments.AsNoTracking()
             .Where(a => a.EndedAt == null)
             .Select(a => new { a.JobId, a.RobotId })
@@ -951,7 +956,10 @@ public sealed partial class JobExecutionEngine(
         foreach (var row in rows)
         {
             var robot = await fleet.GetRobotAsync(row.RobotId, cancellationToken);
-            if (robot is null || robot.IsOnline || (robot.LastTelemetryAt is { } last && now - last < grace))
+            // Silent since its last message, but not before the Host could hear again (an outage of the Host's own link
+            // is not time the robot was gone).
+            var lastHeard = mqttLink is { } heardLink ? heardLink.SilentSince(robot?.LastTelemetryAt) : robot?.LastTelemetryAt;
+            if (robot is null || robot.IsOnline || (lastHeard is { } last && now - last < grace))
             {
                 continue;
             }
@@ -1376,6 +1384,7 @@ public sealed partial class JobExecutionEngine(
             // The Administrator who named it hears the refusal; the system chooses again meanwhile.
             if (access is not null) RequestRescue(recovery, RescueModes.System, null, null, null);
             RecordRecovery(job, recovery, RecoveryEventKinds.RescuerFailed, detail: $"{robot.Code} could not be sent: {problem}");
+            await StopAfterTooManyRescueFailuresAsync(job, recovery, cancellationToken);
             recovery.Version++;
             await SaveAndPublishAsync(cancellationToken);
             throw new ConflictException($"Robot {robot.Code} could not be sent: {problem}", "recovery_move_failed");
@@ -1476,6 +1485,36 @@ public sealed partial class JobExecutionEngine(
         recovery.Version++;
         await SaveAndPublishAsync(cancellationToken, transaction);
         return recovery;
+    }
+
+    /// <summary>
+    /// CA-19: the request was cancelled mid-recovery. No robot is sent for this cargo any more: the request for a rescue
+    /// robot is dropped (the dispatcher planned a robot for it every tick, then was refused) and a robot on its way is
+    /// called back (the transfer would be refused on arrival). An administrator decides; WAIT_FOR_ROBOT asks again when
+    /// cargo of a request still running is on the case. A transfer staff already started (button armed) is left alone.
+    /// </summary>
+    private async Task StopRescueForCancelledRequestAsync(Job job, JobRecoveryCase recovery, CancellationToken cancellationToken)
+    {
+        if (recovery.Status == JobRecoveryStatuses.TargetAssigned && recovery.ButtonArmId is null)
+        {
+            await EndRecoveryMoveAsync(job, recovery, cancellationToken);
+            if (recovery.ToRobotId is { } calledBack)
+                RescuersCalledBack[calledBack] = DateTimeOffset.UtcNow.AddSeconds(RescuerCalledBackHoldSeconds);
+            recovery.Status = JobRecoveryStatuses.Open;
+            recovery.ToRobotId = null;
+            recovery.RecoveryEndpointId = null;
+            recovery.MoveStepId = null;
+            if (recovery.Phase is not null)
+                recovery.Phase = recovery.SourceSecuredAt is not null ? RecoveryPhases.SourceSecured : RecoveryPhases.Assessed;
+            RecordRecovery(job, recovery, RecoveryEventKinds.RescuerRecalled, detail: "The transport request was cancelled");
+        }
+
+        if (recovery.Status == JobRecoveryStatuses.Open)
+        {
+            ClearRescueRequest(recovery);
+            recovery.WaitingReason = null;
+            recovery.WaitingSince = null;
+        }
     }
 
     /// <summary>A finished recovery move stays as history; one still running is stopped; neither is run again on resume.</summary>
@@ -3461,6 +3500,32 @@ public sealed partial class JobExecutionEngine(
         return false;
     }
 
+    /// <summary>How often a MOVE held by the Host's lost broker link looks again.</summary>
+    public const double HostLinkRecheckSeconds = 2;
+
+    /// <summary>
+    /// Parks the MOVE as WAITING while the Host's broker link is not steady. Unlike <see cref="RetryLaterAsync"/> it has no
+    /// limit and restarts the transient-retry clock: the outage is nobody's fault, and how long it lasts says nothing
+    /// about the robot. One WAITING event only, not one per recheck.
+    /// </summary>
+    private async Task<bool> WaitForHostLinkAsync(
+        Job job, JobTask task, JobStep step, string stepKey, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var outputs = new Dictionary<string, JsonElement>(step.OutputValues)
+        {
+            [WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(HostLinkRecheckSeconds))
+        };
+        outputs.Remove(RetryWaitSinceKey);
+        step.OutputValues = outputs;
+        if (step.Status != JobStepStatus.WAITING)
+        {
+            SetStepStatus(job, task, step, stepKey, JobStepStatus.WAITING, now);
+        }
+
+        await SaveAndPublishAsync(cancellationToken);
+        return false;
+    }
+
     public const string EndpointGroupKey = "endpointGroupId";
     public const string SelectedEndpointKey = "selectedEndpointId";
     private const string GroupWaitSinceKey = "endpointGroupWaitSince";
@@ -3679,6 +3744,13 @@ public sealed partial class JobExecutionEngine(
                     // timeout marked it offline; the empty trip was PAUSED for an operator instead of going back to the
                     // queue. Offline: same outcome as ROBOT_OFFLINE (requeue when empty, wait for it with cargo). Still
                     // "online" with a short gap: wait for the fleet to decide. Online but silent for long: safety pause.
+                    // The Host's own broker link not steady: nobody is heard, the silence says nothing about this robot
+                    // (a safety pause here became a robot fault and, with cargo, a payload recovery). Wait for the link.
+                    if (mqttLink is { } link && !link.Steady(now))
+                    {
+                        return await WaitForHostLinkAsync(job, task, step, stepKey, now, cancellationToken);
+                    }
+
                     if (!robot.IsOnline)
                     {
                         Fail(job, task, step, stepKey, "robot_offline",
@@ -5396,6 +5468,8 @@ public sealed partial class JobExecutionEngine(
                 recovery.EscalationReason = $"The transport request was cancelled during the recovery: {reason}";
                 if (recovery.EscalationReason.Length > 500) recovery.EscalationReason = recovery.EscalationReason[..500];
                 recovery.Version++;
+                // First: a recall recorded after the exception would resolve the Administrators' alert.
+                await StopRescueForCancelledRequestAsync(job, recovery, cancellationToken);
                 RecordRecovery(job, recovery, RecoveryEventKinds.ExceptionRaised, detail: recovery.EscalationReason);
             }
             job.FailureCode = CargoOnboardCancelCode;

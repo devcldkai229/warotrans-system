@@ -28,6 +28,12 @@ public sealed class RecoveryOptions
     /// <summary>No robot sent for this long (none fits, all busy or failed): the case goes to the Administrators (NO_ROBOT).</summary>
     public int EscalateNoRobotAfterSeconds { get; set; } = 120;
 
+    /// <summary>
+    /// A case where nobody did the next step (assess, unload, carry away, load the rescue robot, decide) for this long is
+    /// reported to the Administrators, once per quiet spell (PR-U25). 0: never.
+    /// </summary>
+    public int EscalateIdleAfterMinutes { get; set; } = 15;
+
     /// <summary>No free queue / parking point for this long: the case goes to the Administrators (NO_POINT).</summary>
     public int EscalateNoPointAfterSeconds { get; set; } = 60;
 

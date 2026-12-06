@@ -26,6 +26,7 @@ public sealed class RecoveryCoordinatorHostedService(
                     var engine = scope.ServiceProvider.GetRequiredService<JobExecutionEngine>();
                     await engine.OpenRecoveriesForFaultedJobsAsync(stoppingToken).ConfigureAwait(false);
                     await engine.EscalateWaitingRecoveriesAsync(stoppingToken).ConfigureAwait(false);
+                    await engine.EscalateIdleRecoveriesAsync(stoppingToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

@@ -39,6 +39,7 @@ public static class BuildingBlocksServiceCollectionExtensions
         services.AddValidatorsFromAssembly(typeof(BuildingBlocksServiceCollectionExtensions).Assembly);
         // One MQTT client for commands (QoS1), teleop (QoS0), and HUMAN_INTERACTION (QoS1).
         services.AddSingleton<RobotIngressGate>();
+        services.AddSingleton<MqttLinkHealth>();
         services.AddSingleton<MqttRobotCommandPublisher>();
         services.AddSingleton<IMqttRobotCommandPublisher>(sp => sp.GetRequiredService<MqttRobotCommandPublisher>());
         services.AddSingleton<IMqttRobotTeleopPublisher>(sp => sp.GetRequiredService<MqttRobotCommandPublisher>());

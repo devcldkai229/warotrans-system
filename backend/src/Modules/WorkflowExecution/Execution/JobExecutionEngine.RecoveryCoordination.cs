@@ -550,6 +550,9 @@ public sealed partial class JobExecutionEngine
                 removed = await RemoveReportedContainersAsync(job, recovery, open, custody, access, now, cancellationToken);
                 break;
             case RecoveryDecisions.WaitForRobot:
+                // After too many failed rescue robots (INTERVENTION_REQUIRED): the system chooses again, with a fresh count.
+                if (recovery.Phase == RecoveryPhases.InterventionRequired)
+                    recovery.Phase = recovery.SourceSecuredAt is not null ? RecoveryPhases.SourceSecured : RecoveryPhases.Assessed;
                 if (recovery.Status == JobRecoveryStatuses.Open && recovery.RescueMode is null && recovery.SourceSecuredAt is not null)
                     RequestRescueBySystem(job, recovery, "the administrator decided to wait for a robot");
                 recovery.WaitingSince = now; // the clock to the next escalation starts again
@@ -748,6 +751,68 @@ public sealed partial class JobExecutionEngine
 
         return raised;
     }
+
+    /// <summary>
+    /// PR-U25: a case nobody worked on for <c>EscalateIdleAfterMinutes</c> (no step, no decision) is reported to the
+    /// Administrators, once per quiet spell: the STALLED line itself is the case's latest event until someone acts. Not while
+    /// the system itself waits (a robot on its way, a robot or a point to become free): that has its own escalation.
+    /// The case is not changed otherwise (no new version, nothing taken from the person whose step it is).
+    /// </summary>
+    public async Task<int> EscalateIdleRecoveriesAsync(CancellationToken cancellationToken = default)
+    {
+        var minutes = (recoveryOptions?.Value ?? new RecoveryOptions()).EscalateIdleAfterMinutes;
+        if (minutes <= 0) return 0;
+        var now = DateTimeOffset.UtcNow;
+        var cutoff = now.AddMinutes(-minutes);
+        var candidates = await db.JobRecoveryCases.AsNoTracking()
+            .Where(c => c.ResolvedAt == null && c.Job.Status == JobStatus.RECOVERY_REQUIRED && c.CreatedAt <= cutoff
+                        && c.WaitingReason == null && c.Phase != RecoveryPhases.TargetEnRoute
+                        && !(c.Status == JobRecoveryStatuses.TargetAssigned))
+            .Select(c => new
+            {
+                c.Id, c.JobId,
+                Last = db.RecoveryCaseEvents.Where(e => e.CaseId == c.Id).OrderByDescending(e => e.At)
+                    .Select(e => new { e.At, e.Kind }).FirstOrDefault()
+            })
+            .ToListAsync(cancellationToken);
+        var raised = 0;
+        foreach (var c in candidates.Where(c => c.Last is null || c.Last.At <= cutoff && c.Last.Kind != RecoveryEventKinds.Stalled))
+        {
+            try
+            {
+                await using var transaction = await JobWriteLock.AcquireAsync(db, c.JobId, cancellationToken);
+                var (job, recovery) = await LoadRecoveryAsync(c.JobId, cancellationToken);
+                if (recovery.Id != c.Id) continue;
+                RecordRecovery(job, recovery, RecoveryEventKinds.Stalled,
+                    detail: $"Nobody worked on this case for {minutes} min: {IdleNextStep(recovery)}");
+                await SaveAndPublishAsync(cancellationToken, transaction);
+                raised++;
+            }
+            catch (AppException ex)
+            {
+                logger.LogInformation("Idle recovery of job {JobId} not reported: {Code}", c.JobId, ex.Code);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        return raised;
+    }
+
+    /// <summary>Who the case waits for, in a few words (shown to the Administrators).</summary>
+    private static string IdleNextStep(JobRecoveryCase recovery) =>
+        recovery.ExceptionKind is not null ? $"an administrator has to decide ({recovery.ExceptionKind})"
+        : recovery.Phase switch
+        {
+            null or RecoveryPhases.AssessmentRequired => "the technician has not assessed the failed robot",
+            RecoveryPhases.Assessed or RecoveryPhases.SourceRepositioning =>
+                "staff have not taken the cargo off, or the technician has not carried the robot away",
+            RecoveryPhases.AwaitingTransfer => "staff have not loaded the rescue robot",
+            RecoveryPhases.InterventionRequired => "an administrator has to decide how the cargo goes on",
+            _ => $"the case waits at {recovery.Phase}"
+        };
 
     /// <summary>
     /// Several trips: the first takes what the largest robot that could otherwise go can carry. Planned by the system up to
@@ -1000,10 +1065,15 @@ public sealed partial class JobExecutionEngine
     /// <summary>How long a pause the system retries by itself may last before it is treated as the robot's failure.</summary>
     private const int SelfResolvingGiveUpSeconds = 600;
 
-    /// <summary>Pauses the system resumes by itself (traffic, navigation retries, a lost robot that comes back).</summary>
+    /// <summary>
+    /// Pauses the system resumes by itself (traffic, navigation retries, a lost robot that comes back). The lost-robot
+    /// codes are the ones the Fleet really writes (InFlightCommandAborter: ROBOT_OFFLINE, ROBOT_RESTARTED): with only
+    /// "robot_offline" here, a robot off the network for one minute opened a recovery (lab 2026-12-05).
+    /// </summary>
     private static readonly HashSet<string> SelfResolvingPauseCodes = new(StringComparer.Ordinal)
     {
-        TrafficRobotUnavailable, NavigationBlocked, "NAVIGATION_FAILED", "POSE_UNCERTAIN", "robot_offline", "robot_lost"
+        TrafficRobotUnavailable, NavigationBlocked, "NAVIGATION_FAILED", "POSE_UNCERTAIN",
+        "ROBOT_OFFLINE", "robot_offline", "ROBOT_RESTARTED", "robot_lost"
     };
 
     // ------------------------------------------------------------------ helpers

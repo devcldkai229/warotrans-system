@@ -1653,6 +1653,8 @@ export const vi: Record<string, string> = {
   'What is wrong?': 'Bị lỗi gì?',
   'What is wrong? (one or more)': 'Bị lỗi gì? (chọn một hoặc nhiều)',
   'The container leaves the job and is held at the inspection point.': 'Container bị loại khỏi công việc và bị giữ tại khu kiểm tra.',
+  'I took this container off the robot': 'Tôi đã nhấc container này khỏi robot',
+  'Take the container off the robot first, then confirm it is off.': 'Hãy nhấc container khỏi robot trước, rồi xác nhận đã nhấc ra.',
   'Choose what is wrong with the container.': 'Chọn lỗi của container.',
   'This result is for this container only. The job goes on once every container on the robot has one.': 'Kết quả này chỉ cho thùng này. Công việc đi tiếp khi mọi thùng trên robot đều đã được kiểm tra.',
   'Container to Inspect': 'Thùng cần kiểm tra',

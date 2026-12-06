@@ -25,7 +25,8 @@ public sealed class ConfirmJobStepHandler(
         await engine.ConfirmHumanStepAsync(
             jobStepId,
             request.ContainerId,
-            HumanConfirmationSource.StaffApp(userId, request.Note, request.ScannedBarcode, request.InspectionResult, request.Defects),
+            HumanConfirmationSource.StaffApp(userId, request.Note, request.ScannedBarcode, request.InspectionResult, request.Defects,
+                request.RemovedFromRobot == true),
             cancellationToken, requireStop: currentUser.Role == AppRoles.Staff);
 
         var jobId = await db.JobSteps.AsNoTracking()

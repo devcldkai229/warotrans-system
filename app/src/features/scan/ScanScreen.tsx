@@ -6,7 +6,7 @@ import { Scanner } from '../../shared/scan/Scanner';
 import { resolveScan, type ContainerTask, type ScanTarget } from '../../shared/scan/scanRouter';
 import { createScanApi } from '../../shared/scan/scanApi';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, StatusPill, Text } from '../../shared/ui';
+import { Button, StatusPill, Text, ToggleSwitch } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
@@ -108,16 +108,18 @@ export function InspectionSheet({ task, container, onClose, onDone }: { task: Pi
   const [result, setResult] = useState<'PASSED' | 'FAILED' | null>(null);
   const [note, setNote] = useState('');
   const [defects, setDefects] = useState<string[]>([]);
+  const [removed, setRemoved] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async () => {
     if (!result || pending) return;
     if (result === 'FAILED' && !defects.length) { setError(t('Choose what is wrong with the container.')); return; }
     if (result === 'FAILED' && !note.trim()) { setError(t('Say what is wrong with the container.')); return; }
+    if (result === 'FAILED' && !removed) { setError(t('Take the container off the robot first, then confirm it is off.')); return; }
     setPending(true); setError(null);
     try {
       const scanned = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(container.barcode) ? null : container.barcode;
-      await confirmInspection(task.stepId, result, note, scanned, container.id, defects);
+      await confirmInspection(task.stepId, result, note, scanned, container.id, defects, removed);
       triggerHaptic('success');
       toast.success(result === 'PASSED' ? t('{code} passed inspection.', { code: container.barcode }) : t('{code} failed inspection.', { code: container.barcode }));
       onDone();
@@ -143,6 +145,10 @@ export function InspectionSheet({ task, container, onClose, onDone }: { task: Pi
         <Text variant="bodyMedium" fontWeight="700">What is wrong? (one or more)</Text>
         <ProblemCodeChips problems={problemsFor('INSPECTION')} selected={defects} onChange={setDefects} multiple disabled={pending} />
         <Text variant="caption" color="textSecondary">The container leaves the job and is held at the inspection point.</Text>
+        <View style={styles.removedRow}>
+          <Text variant="bodyMedium" fontWeight="700" style={{ flex: 1 }}>I took this container off the robot</Text>
+          <ToggleSwitch value={removed} onValueChange={setRemoved} accessibilityLabel={t('I took this container off the robot')} disabled={pending} />
+        </View>
       </> : null}
       <TextInput style={styles.note} value={note} onChangeText={setNote} multiline placeholder={t(result === 'FAILED' ? 'What is wrong (required)' : 'Note (optional)')}
         placeholderTextColor={colors.textMuted} accessibilityLabel="Inspection note" />
@@ -168,5 +174,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   choiceFail: { backgroundColor: colors.danger, borderColor: colors.danger },
   inspectScroll: { flexGrow: 0, flexShrink: 1 },
   inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 10 },
+  removedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.surfaceSubtle },
   note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surface },
 });

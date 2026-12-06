@@ -25,6 +25,8 @@ export function InvestigateWithAiButton({ journalId }: { journalId: string }) {
         {run.isPending ? t('Investigating…') : t('Investigate with AI')}
       </Button>
       {run.error ? <span className="text-xs text-red-ink">{(run.error as Error).message}</span> : null}
+      {/* Never silent: without a case the person is told why nothing opened. */}
+      {run.data && !run.data.caseId ? <span className="text-xs text-ink-2">{t('The AI opened no case for this journal.')}</span> : null}
     </span>
   )
 }

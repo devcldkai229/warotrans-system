@@ -895,10 +895,16 @@ function EventList({
   empty: string
 }) {
   const list = useRef<HTMLOListElement>(null)
-  // Keep the event under the cursor in view while playing.
+  // Keep the event under the cursor in view while playing: only this list scrolls. scrollIntoView also scrolled the
+  // page itself, so the page slid down on its own during playback.
   useEffect(() => {
-    if (!activeId || !list.current) return
-    list.current.querySelector(`[data-event="${activeId}"]`)?.scrollIntoView({ block: 'nearest' })
+    const box = list.current
+    const item = activeId && box ? box.querySelector<HTMLElement>(`[data-event="${activeId}"]`) : null
+    if (!box || !item) return
+    const frame = box.getBoundingClientRect()
+    const row = item.getBoundingClientRect()
+    if (row.top < frame.top) box.scrollTop += row.top - frame.top
+    else if (row.bottom > frame.bottom) box.scrollTop += row.bottom - frame.bottom
   }, [activeId])
   const robotOf = (runId: string | null) => runs.find((r) => r.id === runId)?.robotCode ?? null
 

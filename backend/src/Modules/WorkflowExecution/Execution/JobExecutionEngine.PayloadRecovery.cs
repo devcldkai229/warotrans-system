@@ -903,9 +903,12 @@ public sealed partial class JobExecutionEngine
                     }
 
                     RecordRecovery(job, recovery, RecoveryEventKinds.RescuerFailed, detail: $"the rescue robot did not get there ({step.Status})");
+                    // PR-U19: never silently forever: after MaxRecoveryMoveAttempts failed rescues a person decides.
+                    await StopAfterTooManyRescueFailuresAsync(job, recovery, cancellationToken);
                     recovery.Version++;
                     changed = true;
-                    logger.LogWarning("Job {JobNo}: recovery MOVE {Step} {Status}; the robot is chosen again", job.JobNo, step.Id, step.Status);
+                    logger.LogWarning("Job {JobNo}: recovery MOVE {Step} {Status}; {Next}", job.JobNo, step.Id, step.Status,
+                        recovery.Phase == RecoveryPhases.InterventionRequired ? "a person has to decide" : "the robot is chosen again");
                     break;
                 case JobStepStatus.FAILED or JobStepStatus.CANCELLED
                     when recovery.Phase is RecoveryPhases.TargetEnRoute:
@@ -923,5 +926,39 @@ public sealed partial class JobExecutionEngine
 
         if (changed)
             await SaveAndPublishAsync(cancellationToken, transaction);
+    }
+
+    /// <summary>
+    /// How many rescue robots failed this case since the Administrators last decided on it, the one just recorded included
+    /// (it is not saved yet).
+    /// </summary>
+    private async Task<int> RescueFailuresAsync(JobRecoveryCase recovery, CancellationToken cancellationToken)
+    {
+        var since = recovery.DecidedAt ?? DateTimeOffset.MinValue;
+        var saved = await db.RecoveryCaseEvents.CountAsync(
+            e => e.CaseId == recovery.Id && e.Kind == RecoveryEventKinds.RescuerFailed && e.At > since, cancellationToken);
+        var pending = db.ChangeTracker.Entries<RecoveryCaseEvent>()
+            .Count(e => e.State == EntityState.Added && e.Entity.CaseId == recovery.Id && e.Entity.Kind == RecoveryEventKinds.RescuerFailed);
+        return saved + pending;
+    }
+
+    /// <summary>
+    /// After <c>MaxRecoveryMoveAttempts</c> failed rescue robots the system stops sending more: the case needs a person
+    /// (INTERVENTION_REQUIRED) and the Administrators are told. Deciding WAIT_FOR_ROBOT starts the system's choice again.
+    /// </summary>
+    private async Task StopAfterTooManyRescueFailuresAsync(Job job, JobRecoveryCase recovery, CancellationToken cancellationToken)
+    {
+        var limit = Math.Max(1, recoveryOptions?.Value.MaxRecoveryMoveAttempts ?? 3);
+        var failures = await RescueFailuresAsync(recovery, cancellationToken);
+        if (failures < limit || recovery.Status != JobRecoveryStatuses.Open)
+            return;
+        ClearRescueRequest(recovery);
+        recovery.WaitingReason = null;
+        recovery.WaitingSince = null;
+        recovery.Phase = RecoveryPhases.InterventionRequired;
+        recovery.ExceptionKind = RecoveryExceptions.Escalated;
+        recovery.EscalatedAt = DateTimeOffset.UtcNow;
+        recovery.EscalationReason = $"{failures} rescue robot(s) failed to reach the transfer point: decide how the cargo goes on.";
+        RecordRecovery(job, recovery, RecoveryEventKinds.Escalated, detail: recovery.EscalationReason);
     }
 }

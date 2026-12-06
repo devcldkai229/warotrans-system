@@ -1,103 +1,175 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { t } from '@/shared/i18n'
-import { Button } from '@/shared/ui/Button'
-import { StatusBadge } from '@/shared/ui/StatusBadge'
-import { useCase, useDismiss, useInvestigate } from '../api/hooks'
-import { CaseChat } from '../chat/CaseChat'
-import { fmtTime, STATUS_TONE } from '../model/labels'
-import { AnomalySummary } from '../panels/AnomalySummary'
-import { EvidenceList } from '../panels/EvidenceList'
-import { HypothesesPanel } from '../panels/HypothesesPanel'
-import { LoopStepper } from '../panels/LoopStepper'
-import { TicketPanel } from '../panels/TicketPanel'
-import { VerificationPanel } from '../panels/VerificationPanel'
-import { VizRenderer } from '../viz/VizRenderer'
+import { cx } from '@/shared/lib/cx'
+import { Icon } from '@/shared/ui/Icon'
+import { useCase } from '../api/hooks'
+import { EvidenceIndex } from '../components/EvidenceChip'
+import { isoMs } from '../model/labels'
+import { ActionCenter } from '../workspace/ActionCenter'
+import { DiagnosisTab } from '../workspace/DiagnosisTab'
+import { EvidenceInspector } from '../workspace/EvidenceInspector'
+import { EvidenceTab } from '../workspace/EvidenceTab'
+import { IncidentHeader } from '../workspace/IncidentHeader'
+import { IncidentOverview } from '../workspace/IncidentOverview'
+import { InvestigationCopilot } from '../workspace/InvestigationCopilot'
+import { useTicketDraft } from '../workspace/ticketDraft'
 
-/** Case workspace: the closed loop, the AI's answers, pictures with the problem points, evidence, chat, actions. */
+type Tab = 'overview' | 'diagnosis' | 'evidence' | 'actions' | 'copilot'
+
+const WIDE = '(min-width: 1024px)'
+const MIN_W = 320
+const MAX_W = 760
+const STORE = 'ai-incident-copilot'
+
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => typeof window === 'undefined' || !window.matchMedia || window.matchMedia(WIDE).matches)
+  useEffect(() => {
+    if (!window.matchMedia) return
+    const mq = window.matchMedia(WIDE)
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+/** Copilot width and open state, remembered per browser (storage may be unavailable: then the defaults hold). */
+function useCopilotLayout() {
+  const read = (): { width: number; open: boolean } => {
+    try {
+      const v = JSON.parse(localStorage.getItem(STORE) ?? '') as { width?: number; open?: boolean }
+      return { width: Math.min(MAX_W, Math.max(MIN_W, v.width ?? 420)), open: v.open ?? true }
+    } catch {
+      return { width: 420, open: true }
+    }
+  }
+  const [layout, setLayout] = useState(read)
+  useEffect(() => {
+    try { localStorage.setItem(STORE, JSON.stringify(layout)) } catch { /* not remembered */ }
+  }, [layout])
+  return [layout, setLayout] as const
+}
+
+/**
+ * Incident workspace: a fixed header; the main pane with Overview | Diagnosis | Evidence | Actions and an evidence
+ * inspector docked under it; the Investigation Copilot on the right (resizable, collapsible), a tab of its own on a
+ * narrow screen. The panes scroll independently, and the chat composer stays at the bottom.
+ */
 export function IncidentCasePage() {
   const { caseId = '' } = useParams()
   const query = useCase(caseId)
-  const investigate = useInvestigate(caseId)
-  const dismiss = useDismiss(caseId)
+  const ticket = useTicketDraft(caseId)
+  const wide = useWide()
+  const [layout, setLayout] = useCopilotLayout()
+  const [tab, setTab] = useState<Tab>('overview')
   const [selected, setSelected] = useState<string | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
+  const row = useRef<HTMLDivElement>(null)
   const view = query.data
+  const index = useMemo(() => new Map((view?.evidence.items ?? []).map((i) => [i.id, i])), [view?.evidence.items])
+
+  const selectEvidence = useCallback((id: string) => {
+    setSelected(id)
+    const item = index.get(id)
+    if (item) setCursor(isoMs(item.at))
+  }, [index])
+  const closeInspector = useCallback(() => setSelected(null), [])
+
+  // The Copilot tab exists only on a narrow screen; widening moves it back beside the workspace.
+  useEffect(() => { if (wide && tab === 'copilot') setTab('overview') }, [wide, tab])
 
   if (query.isLoading) return <p className="p-8 text-sm text-muted">{t('Loading…')}</p>
-  if (query.error || !view) return <p className="p-8 text-sm text-red-ink">{(query.error as Error)?.message ?? t('Not found')}</p>
-
-  const items = view.evidence.items
-  const selectEvidence = (id: string) => {
-    setSelected(id)
-    const item = items.find((i) => i.id === id)
-    if (item) setCursor(Date.parse(item.at))
+  if (query.error || !view) {
+    return (
+      <div className="p-8 text-sm">
+        <Link to=".." relative="path" className="text-xs text-ink-2 hover:underline">← {t('All incidents')}</Link>
+        <p className="mt-2 text-red-ink">{(query.error as Error)?.message ?? t('Not found')}</p>
+      </div>
+    )
   }
-  const c = view.case
-  const working = c.status === 'INVESTIGATING'
+
+  const openDraft = () => (wide ? setLayout((l) => ({ ...l, open: true })) : setTab('copilot'))
+  const tabs: { key: Tab; label: string }[] = [
+    { key: 'overview', label: t('Overview') },
+    { key: 'diagnosis', label: t('Diagnosis') },
+    { key: 'evidence', label: `${t('Evidence')} (${view.evidence.items.length})` },
+    { key: 'actions', label: t('Actions') },
+    ...(!wide ? [{ key: 'copilot' as Tab, label: t('Copilot') }] : []),
+  ]
+  const onTabKey = (e: React.KeyboardEvent, i: number) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    const next = (i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length
+    setTab(tabs[next].key)
+    document.getElementById(`incident-tab-${tabs[next].key}`)?.focus()
+  }
+
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const right = row.current?.getBoundingClientRect().right ?? window.innerWidth
+    const move = (ev: PointerEvent) => setLayout((l) => ({ ...l, width: Math.min(MAX_W, Math.max(MIN_W, right - ev.clientX)) }))
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const copilot = (onCollapse?: () => void) => (
+    <InvestigationCopilot view={view} selected={selected} onSelectEvidence={selectEvidence} ticket={ticket} onCollapse={onCollapse} />
+  )
 
   return (
-    <div className="h-full overflow-auto">
-      <div className="mx-auto max-w-[1400px] px-4 pt-6 pb-16 sm:px-8">
-        <Link to=".." relative="path" className="text-xs text-ink-2 hover:underline">← {t('All incidents')}</Link>
-        <header className="mt-2 mb-4 flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold">{c.title}</h1>
-            <p className="mt-1 text-xs text-ink-2">
-              {c.id} · {c.robots.join(', ') || '—'} · {t('window')} {c.window_from ? fmtTime(c.window_from) : '—'}–{c.window_to ? fmtTime(c.window_to) : '—'}
-              {' '}· {t('occurrences')} {c.occurrences}
-              {view.result && <> · {t('AI cost')} ${view.result.cost_usd.toFixed(4)} · {view.result.seconds}s</>}
-            </p>
-          </div>
-          <StatusBadge tone={STATUS_TONE[c.status]} withDot>{c.status}</StatusBadge>
-          {view.availableActions.includes('INVESTIGATE') && (
-            <Button variant={view.result ? 'outline' : 'primary'} disabled={investigate.isPending || working} onClick={() => investigate.mutate(undefined)}>
-              {view.result ? t('Re-analyse') : t('Investigate with AI')}
-            </Button>
-          )}
-          {view.availableActions.includes('DISMISS') && (
-            <Button variant="ghost" onClick={() => { const r = window.prompt(t('Why is this a false positive?')); if (r) dismiss.mutate(r) }}>{t('Dismiss')}</Button>
-          )}
-        </header>
-
-        <LoopStepper stages={view.loopStages} current={c.loopStage} />
-        {working && <p className="mt-3 animate-pulse rounded-sm bg-blue-soft px-3 py-2 text-sm text-blue-ink">{t('AI agents are investigating: evidence investigator → diagnostician → resolution planner → visualizer → validator…')}</p>}
-        {view.result?.issues && view.result.issues.length > 0 && (
-          <details className="mt-3 rounded-sm bg-container px-3 py-2 text-xs text-ink-2">
-            <summary>{t('Validator notes')} ({view.result.issues.length})</summary>
-            <ul className="list-inside list-disc">{view.result.issues.map((x, i) => <li key={i}>{x}</li>)}</ul>
-          </details>
-        )}
-
-        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <div className="grid min-w-0 gap-4">
-            <AnomalySummary view={view} onSelectEvidence={selectEvidence} />
-            {view.result && (
-              <section>
-                <h2 className="mb-2 text-sm font-semibold">{t('Where it goes wrong')}</h2>
-                <VizRenderer specs={view.result.visualizations} series={view.evidence.series} hypotheses={view.result.diagnosis?.hypotheses ?? []}
-                  windowFrom={view.evidence.windowFrom} windowTo={view.evidence.windowTo} cursor={cursor} onCursor={setCursor} onSelectEvidence={selectEvidence} />
-              </section>
+    <EvidenceIndex.Provider value={index}>
+      <div className="flex h-full min-h-0 flex-col">
+        <IncidentHeader view={view} />
+        <div ref={row} className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div role="tablist" aria-label={t('Incident workspace')} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-outline-variant px-3 sm:px-5">
+              {tabs.map((x, i) => (
+                <button key={x.key} id={`incident-tab-${x.key}`} type="button" role="tab" aria-selected={tab === x.key} aria-controls="incident-panel"
+                  tabIndex={tab === x.key ? 0 : -1} onKeyDown={(e) => onTabKey(e, i)} onClick={() => setTab(x.key)}
+                  className={cx('-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors duration-200',
+                    tab === x.key ? 'border-primary font-semibold text-ink' : 'border-transparent text-ink-2 hover:text-ink')}>
+                  {x.label}
+                </button>
+              ))}
+              {wide && !layout.open && (
+                <button type="button" onClick={() => setLayout((l) => ({ ...l, open: true }))}
+                  className="ml-auto flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary hover:bg-primary/15">
+                  <Icon name="bolt" size={14} /> {t('Ask the Copilot')}
+                </button>
+              )}
+            </div>
+            {tab === 'copilot' ? (
+              <div id="incident-panel" role="tabpanel" aria-labelledby="incident-tab-copilot" className="min-h-0 flex-1">{copilot()}</div>
+            ) : (
+              <div id="incident-panel" role="tabpanel" aria-labelledby={`incident-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto">
+                <div className="mx-auto max-w-[1100px] px-4 py-4 sm:px-6">
+                  {tab === 'overview' && <IncidentOverview view={view} selected={selected} onSelectEvidence={selectEvidence} onOpenTab={setTab} />}
+                  {tab === 'diagnosis' && <DiagnosisTab view={view} selected={selected} onSelectEvidence={selectEvidence} />}
+                  {tab === 'evidence' && <EvidenceTab view={view} selected={selected} cursor={cursor} onCursor={setCursor} onSelectEvidence={selectEvidence} />}
+                  {tab === 'actions' && <ActionCenter view={view} ticket={ticket} onDraftOpened={openDraft} />}
+                </div>
+              </div>
             )}
-            {view.result && <HypothesesPanel result={view.result} onSelectEvidence={selectEvidence} />}
-            {view.result && <TicketPanel view={view} />}
-            <VerificationPanel view={view} />
+            {selected && <EvidenceInspector id={selected} journalId={view.case.journal_id} series={view.evidence.series} onClose={closeInspector} />}
           </div>
-          <div className="grid content-start gap-4">
-            <CaseChat view={view} onSelectEvidence={selectEvidence} />
-            <EvidenceList items={items} selected={selected} onSelect={(id, at) => { setSelected(id); setCursor(Date.parse(at)) }} />
-            <section className="rounded-md border border-outline bg-surface p-4">
-              <h2 className="mb-2 text-sm font-semibold">{t('Audit trail')}</h2>
-              <ul className="grid gap-1 text-xs">
-                {(c.audit ?? []).map((a, i) => (
-                  <li key={i}><span className="font-mono text-muted">{fmtTime(a.at)}</span> <span className="font-medium">{a.actor}</span> {a.action} <span className="text-ink-2">{a.detail}</span></li>
-                ))}
-              </ul>
-              <p className="mt-2 break-all text-[10px] text-muted">{t('Evidence manifest')} sha256 {view.evidence.manifestSha256}</p>
-            </section>
-          </div>
+
+          {wide && layout.open && (
+            <>
+              <div role="separator" aria-orientation="vertical" aria-label={t('Resize the Copilot')} aria-valuenow={layout.width} aria-valuemin={MIN_W} aria-valuemax={MAX_W}
+                tabIndex={0} onPointerDown={startResize}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft') setLayout((l) => ({ ...l, width: Math.min(MAX_W, l.width + 24) }))
+                  if (e.key === 'ArrowRight') setLayout((l) => ({ ...l, width: Math.max(MIN_W, l.width - 24) }))
+                }}
+                className="w-1 shrink-0 cursor-col-resize bg-outline/60 hover:bg-primary/50 focus-visible:bg-primary" />
+              <div className="min-h-0 shrink-0" style={{ width: layout.width }}>
+                {copilot(() => setLayout((l) => ({ ...l, open: false })))}
+              </div>
+            </>
+          )}
         </div>
       </div>
-    </div>
+    </EvidenceIndex.Provider>
   )
 }

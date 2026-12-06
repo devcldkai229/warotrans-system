@@ -25,6 +25,10 @@ public static class DispatchEligibility
         : robot.BatteryPercent <= battery.LowPercent ? BatteryLowState
         : BatteryOk;
 
+    /// <summary>The battery level below which this robot takes no new work: its own setting, else the fleet's.</summary>
+    public static decimal MinDispatchPercentOf(Robot robot, BatteryOptions battery) =>
+        robot.MinDispatchBatteryPercent ?? battery.MinDispatchPercent;
+
     public static DispatchCandidate Evaluate(
         Robot robot,
         DispatchQuery query,
@@ -80,7 +84,7 @@ public static class DispatchEligibility
                 reasons.Add(DispatchReasons.BatteryStale);
                 break;
             default:
-                if (known && robot.BatteryPercent < battery.MinDispatchPercent)
+                if (known && robot.BatteryPercent < MinDispatchPercentOf(robot, battery))
                 {
                     reasons.Add(DispatchReasons.BatteryLow);
                 }

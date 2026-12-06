@@ -1,11 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using WaroTrans.BuildingBlocks.Authorization;
+using WaroTrans.Fleet.Features.RobotOperatingLimits;
 using WaroTrans.Fleet.Features.Shared;
 using WaroTrans.Fleet.Persistence;
 
 namespace WaroTrans.Fleet.Features.ListRobots;
 
-public sealed class ListRobotsHandler(FleetDbContext db, IRobotAccessScope robotAccessScope)
+public sealed class ListRobotsHandler(
+    FleetDbContext db, IRobotAccessScope robotAccessScope, IOptions<RobotSpeedOptions>? speeds = null)
 {
     public async Task<ListRobotsResponse> HandleAsync(ListRobotsRequest request, CancellationToken cancellationToken)
     {
@@ -49,7 +52,7 @@ public sealed class ListRobotsHandler(FleetDbContext db, IRobotAccessScope robot
             .Take(request.Take)
             .ToListAsync(cancellationToken);
 
-        var items = robots.Select(RobotResponse.From).ToList();
+        var items = robots.Select(r => RobotResponse.From(r, speeds?.Value)).ToList();
         return new ListRobotsResponse(items, total);
     }
 }

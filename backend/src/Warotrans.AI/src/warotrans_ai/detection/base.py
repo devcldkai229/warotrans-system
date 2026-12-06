@@ -58,13 +58,19 @@ class Detector(ABC):
         robots: Iterable[str | None] = (),
         subjects: Iterable[str | None] = (),
         keys: tuple[str, ...] = (),
+        span: tuple[datetime, datetime] | None = None,
     ) -> Occurrence:
+        """``span``: the measured (start, end) of a held state (held_state), which outlasts its items when the
+        evidence records changes only. Lab 2026-12-06 TRA-01: one snapshot held a robot 195 s, the node said 0 s,
+        and the longest-violation check could not see it."""
         s = self.spec
         robot_list = sorted({r for r in robots if r} | {i.robot for i in items if i.robot})
         subject_list = sorted({x for x in subjects if x} | {i.subject for i in items if i.subject})
         return Occurrence(
             code=s.code, title=s.title, group=s.group, subsystem=s.subsystem, severity=s.severity,
-            start=min(i.at for i in items), end=max(i.at for i in items), robots=robot_list,
+            start=min(i.at for i in items) if span is None else min(span[0], *(i.at for i in items)),
+            end=max(i.at for i in items) if span is None else max(span[1], *(i.at for i in items)),
+            robots=robot_list,
             subjects=subject_list, evidence_ids=[i.id for i in items], detail=detail, keys=keys,
         )
 

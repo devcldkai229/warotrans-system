@@ -19,6 +19,7 @@ public sealed class RobotConnectivityMonitorHostedService(
     IServiceScopeFactory scopeFactory,
     IOptions<MqttOptions> mqttOptions,
     RobotIngressGate ingressGate,
+    MqttLinkHealth linkHealth,
     ILogger<RobotConnectivityMonitorHostedService> logger) : BackgroundService
 {
     private DateTimeOffset _activeSince = DateTimeOffset.UtcNow;
@@ -73,6 +74,13 @@ public sealed class RobotConnectivityMonitorHostedService(
             // Right after start-up / taking over every stored heartbeat looks old only because no host was listening,
             // and the first uplink burst is still being worked off. Judging them now marked live robots OFFLINE and
             // aborted their NAVIGATE on every backend restart.
+            return;
+        }
+
+        if (!linkHealth.Steady(DateTimeOffset.UtcNow))
+        {
+            // The Host itself may not hear the broker (its network, AWS IoT Core): then every robot is silent although
+            // none is gone. Silence is judged again once the link has held for a while (MqttLinkHealth).
             return;
         }
 

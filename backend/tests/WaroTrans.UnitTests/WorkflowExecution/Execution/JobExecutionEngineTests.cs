@@ -284,8 +284,14 @@ public sealed partial class JobExecutionEngineTests
         var inspection = await AtInspectionAsync(jobId);
 
         await Engine().ConfirmHumanStepAsync(inspection, C1, HumanConfirmationSource.StaffApp(_staff, "ok", inspectionResult: "PASSED"));
+        // QI-9: a failed container must be off the robot before it is held at the inspection.
+        var stillOn = await Assert.ThrowsAsync<DomainValidationException>(() => Engine().ConfirmHumanStepAsync(inspection, C2,
+            HumanConfirmationSource.StaffApp(_staff, "wet", inspectionResult: "FAILED", defects: [ContainerProblemCodes.ContentsDamaged])));
+        Assert.Equal("inspection_removal_required", stillOn.Code);
+        Assert.Equal(JobStepStatus.WAITING, (await StepAsync(inspection)).Status);
         await Engine().ConfirmHumanStepAsync(inspection, C2,
-            HumanConfirmationSource.StaffApp(_staff, "wet", inspectionResult: "FAILED", defects: [ContainerProblemCodes.ContentsDamaged]));
+            HumanConfirmationSource.StaffApp(_staff, "wet", inspectionResult: "FAILED", defects: [ContainerProblemCodes.ContentsDamaged],
+                removedFromRobot: true));
 
         var done = await StepAsync(inspection);
         Assert.Equal(JobStepStatus.COMPLETED, done.Status);
@@ -2598,6 +2604,38 @@ public sealed partial class JobExecutionEngineTests
         Assert.Equal(JobStatus.RECOVERY_REQUIRED, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
         Assert.Equal("robot_offline", (await _db.JobRecoveryCases.SingleAsync(c => c.JobId == jobId)).Reason);
         Assert.Equal(0, await Engine().HandleOfflineRobotsAsync()); // once
+    }
+
+    /// <summary>
+    /// 2026-12-05: the Host itself lost the broker (AWS IoT Core / its network). Every robot is silent then, none is gone:
+    /// no payload recovery may open while the link is down, and the outage does not count as time the robot was gone.
+    /// </summary>
+    [Fact]
+    public async Task A_robot_is_not_judged_gone_while_the_hosts_own_broker_link_is_down_or_just_back()
+    {
+        var jobId = await JobOnTheWayWithCargoAsync(reassignPolicy: false);
+        await RobotResultAsync(_fleet.Commands[^1].JobStepId);
+        SetRobot(r => r with { IsOnline = false, LastTelemetryAt = DateTimeOffset.UtcNow.AddMinutes(-5) });
+        var link = new WaroTrans.BuildingBlocks.Mqtt.MqttLinkHealth(
+            Options.Create(new WaroTrans.BuildingBlocks.Options.MqttOptions { HeartbeatTimeoutSeconds = 5 }));
+        link.Track();
+        JobExecutionEngine WithLink() =>
+            new(_db, _fleet, _navigation, _requests, new StepInputResolver(), _events, NullLogger<JobExecutionEngine>.Instance,
+                warehouse: _warehouse, recoveryOptions: Options.Create(new RecoveryOptions { RequireSourceSecured = false }),
+                accounts: _accounts, mqttLink: link);
+
+        Assert.Equal(0, await WithLink().HandleOfflineRobotsAsync());            // link never up
+        var now = DateTimeOffset.UtcNow;
+        link.Proven(now.AddSeconds(-30));                                        // back 30 s ago, steady again
+        link.Proven(now);
+        Assert.Equal(0, await WithLink().HandleOfflineRobotsAsync());            // silent 30 s since the Host hears again, not 5 min
+        Assert.Equal(JobStatus.RUNNING, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
+
+        link.Lost();
+        link.Proven(now.AddMinutes(-3));                                         // up for 3 min: the robot really is gone
+        link.Proven(DateTimeOffset.UtcNow);
+        Assert.Equal(1, await WithLink().HandleOfflineRobotsAsync());
+        Assert.Equal(JobStatus.RECOVERY_REQUIRED, (await _db.Jobs.SingleAsync(j => j.Id == jobId)).Status);
     }
 
     [Fact]

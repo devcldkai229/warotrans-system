@@ -22,6 +22,19 @@ public class TrafficDecisionTests
     }
 
     [Theory]
+    [InlineData("reconcile:ok:{0}", "reconcile", "recovery", "ok")]
+    [InlineData("reconcile-semantic:ok:{0}", "reconcile-semantic", "recovery", "ok")]
+    [InlineData("reconcile-robot:{0}:released:c1,c2", "reconcile-robot", "released", "released:c1,c2")]
+    [InlineData("recover-online:{0}:OFFLINE", "recover-online", "recovery", "OFFLINE")]
+    public void Every_way_a_quarantine_is_lifted_is_a_decision_with_its_robot(string line, string code, string kind, string detail)
+    {
+        // The AI ends a quarantine at the first of these; a missing one made it last to the end of the evidence window.
+        var robot = Guid.NewGuid();
+        Assert.True(TrafficDecisionClassifier.TryClassify(string.Format(line, robot), out var d));
+        Assert.Equal((code, kind, robot, detail), (d.Code, d.Kind, d.RobotId, d.Detail));
+    }
+
+    [Theory]
     [InlineData("renew")]
     [InlineData("extend")]
     [InlineData("wait")]

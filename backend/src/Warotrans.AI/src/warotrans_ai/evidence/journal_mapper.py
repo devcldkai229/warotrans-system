@@ -152,6 +152,15 @@ def map_event(e: dict[str, Any]) -> EvidenceItem | None:
         attrs.update(event=etype, command_id=rp.get("commandId"), goal_x=goal.get("x"), goal_y=goal.get("y"),
                      endpoint_x=end.get("x"), endpoint_y=end.get("y"), goal_off_endpoint_m=rp.get("goalOffEndpointM"))
         robot = robot or str(e.get("sourceSystem"))[6:]
+    elif etype in ("robot.log", "robot.blackbox") and str(e.get("sourceSystem", "")).startswith("robot:"):
+        # Robot logs (WARN+ stream, and the black box of the 2 minutes before a fault): raw text is untrusted data.
+        kind = EvidenceKind.LOG
+        rp = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        attrs.update(event=etype, logger=rp.get("logger"), level=rp.get("level"), trigger=rp.get("trigger"),
+                     repeats=rp.get("previousRepeats"), suppressed=rp.get("suppressedBefore"))
+        lines = rp.get("lines") if isinstance(rp.get("lines"), list) else None
+        untrusted = "\n".join(str(x) for x in lines[-60:]) if lines else (rp.get("text") or e.get("message"))
+        robot = robot or str(e.get("sourceSystem"))[6:]
     elif str(e.get("sourceSystem", "")).startswith("robot:"):
         kind = EvidenceKind.ROBOT_STATE if e.get("category") != "SYSTEM" else EvidenceKind.LOG
         attrs.update(event=etype)

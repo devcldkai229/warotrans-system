@@ -1,5 +1,7 @@
 /** Pure scale helpers shared by the charts (unit-tested). */
 
+import { isoMs } from '../model/labels'
+
 export interface TimeScale {
   x: (iso: string | number) => number
   invert: (px: number) => number
@@ -7,9 +9,9 @@ export interface TimeScale {
 }
 
 export function timeScale(fromIso: string, toIso: string, x0: number, x1: number, tickCount = 6): TimeScale {
-  const a = Date.parse(fromIso)
-  const b = Math.max(Date.parse(toIso), a + 1)
-  const x = (v: string | number) => x0 + ((typeof v === 'number' ? v : Date.parse(v)) - a) / (b - a) * (x1 - x0)
+  const a = isoMs(fromIso)
+  const b = Math.max(isoMs(toIso), a + 1)
+  const x = (v: string | number) => x0 + ((typeof v === 'number' ? v : isoMs(v)) - a) / (b - a) * (x1 - x0)
   const invert = (px: number) => a + (px - x0) / (x1 - x0) * (b - a)
   const step = (b - a) / tickCount
   return { x, invert, ticks: Array.from({ length: tickCount + 1 }, (_, i) => a + i * step) }

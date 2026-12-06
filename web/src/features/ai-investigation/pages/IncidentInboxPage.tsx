@@ -5,7 +5,7 @@ import { Button } from '@/shared/ui/Button'
 import { controlClass } from '@/shared/ui/controlClass'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { useCases, useOpenScenario, useScenarios } from '../api/hooks'
-import { fmtTime, GROUP_LABEL, SEVERITY_TONE, STAGE_LABEL, STATUS_TONE } from '../model/labels'
+import { caseTitle, fmtTime, GROUP_LABEL, SEVERITY_TONE, STAGE_LABEL, STATUS_TONE } from '../model/labels'
 
 const FILTERS = ['', 'DETECTED', 'INVESTIGATING', 'DIAGNOSED', 'TICKETED', 'IN_RESOLUTION', 'NEEDS_MORE_EVIDENCE', 'CLOSED']
 
@@ -51,7 +51,7 @@ export function IncidentInboxPage() {
             <li key={c.id}>
               <Link to={c.id} className="grid grid-cols-[1fr_auto] gap-2 rounded-md border border-outline bg-surface p-3 hover:bg-container">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{c.title}</p>
+                  <p className="truncate text-sm font-medium">{caseTitle(c.title, c.detector_codes)}</p>
                   <p className="mt-0.5 text-xs text-ink-2">{GROUP_LABEL[c.group] ?? c.group} · {c.robots.join(', ') || '—'} · {c.detector_codes.join(', ') || t('manual')} · {fmtTime(c.updated_at)}</p>
                 </div>
                 <div className="flex items-center gap-2">

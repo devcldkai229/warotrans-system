@@ -230,7 +230,7 @@ class HumanStepWaitingTooLong(Detector):
                     run + ([after] if after else []),
                     f"{first.subject} {first.attributes.get('step') or first.attributes.get('step_key')} waited for staff "
                     f"{int((end - start).total_seconds())} s (then {after.attributes.get('status') if after else 'still waiting'})",
-                    subjects=[first.subject], keys=(step,)))
+                    subjects=[first.subject], keys=(step,), span=(start, end)))
         return out
 
 
@@ -258,7 +258,7 @@ class RobotOfflineDuringTrip(Detector):
                 out.append(self.occurrence(run + ([back] if back else []),
                                            f"{robot} offline {int((end - start).total_seconds())} s during its trip"
                                            f"{'' if back else ' (not back before the window ended)'}",
-                                           robots=[robot], keys=(robot,)))
+                                           robots=[robot], keys=(robot,), span=(start, end)))
         return out
 
 

@@ -15,6 +15,7 @@ using WaroTrans.Fleet.Features.StreamRobotCamera;
 using WaroTrans.Fleet.IntegrationEvents;
 using WaroTrans.Operations.Contracts;
 using WaroTrans.Transportation.IntegrationEvents;
+using WaroTrans.Host.Diagnostics;
 using WaroTrans.Host.Extensions;
 using WaroTrans.Host.Hubs;
 using WaroTrans.Host.Realtime;
@@ -41,6 +42,11 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
     options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
 });
+
+// The Host's WARNING+ lines also go to logs/host-<day>.jsonl (7 days) for incident investigations (GET /api/system/logs).
+var hostLogFile = new HostLogFile(Path.Combine(builder.Environment.ContentRootPath, "logs"));
+builder.Services.AddSingleton(hostLogFile);
+builder.Logging.AddProvider(new HostLogFileProvider(hostLogFile));
 
 builder.Services.AddBuildingBlocks(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
@@ -203,6 +209,7 @@ app.MapNavigationEndpoints();
 app.MapOperationsEndpoints();
 app.MapEvidenceBridgeEndpoints();
 app.MapReportEndpoints();
+app.MapSystemInfoEndpoints();
 
 app.Run();
 

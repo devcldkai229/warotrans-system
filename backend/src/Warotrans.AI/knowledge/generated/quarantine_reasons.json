@@ -1,0 +1,182 @@
+[
+ {
+  "id": "traffic.quarantine.BLOCKED",
+  "title": "Quarantine reason BLOCKED",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "BLOCKED",
+   "quarantine:BLOCKED"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason BLOCKED (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs MarkBlocked(): (no comment)\n```\n\n    public TrafficOpResult MarkBlocked(Guid robotId, string reason)\n    {\n        var robot = GetOrCreate(robotId);\n        Quarantine(robot, $\"BLOCKED:{reason}\");\n        return TrafficOpResult.Success();\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.CANCEL_WHILE_OCCUPIED",
+  "title": "Quarantine reason CANCEL_WHILE_OCCUPIED",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "CANCEL_WHILE_OCCUPIED",
+   "quarantine:CANCEL_WHILE_OCCUPIED"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason CANCEL_WHILE_OCCUPIED (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs CancelRequest(): (no comment)\n```\n        robot.ActiveCommandId = null;\n        // Cancel does NOT release occupancy — uncertain until verified exit / operator.\n        if (robot.OccupiedResourceIds.Count > 0 || robot.Authority is not null)\n        {\n            Quarantine(robot, \"CANCEL_WHILE_OCCUPIED\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.EXIT_UNCERTAIN",
+  "title": "Quarantine reason EXIT_UNCERTAIN",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "EXIT_UNCERTAIN",
+   "quarantine:EXIT_UNCERTAIN"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason EXIT_UNCERTAIN (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs ReportSafeStopReached(): (no comment)\n```\n        }\n\n        if (!localizationOk || _graph is null)\n        {\n            Quarantine(robot, \"EXIT_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"EXIT_UNCERTAIN\");\n```\nTrafficState.cs ReportVerifiedExit(): (no comment)\n```\n        }\n\n        if (!localizationOk)\n        {\n            Quarantine(robot, \"EXIT_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"EXIT_UNCERTAIN\");\n```\nTrafficState.cs ReportVerifiedExit(): (no comment)\n```\n        }\n\n        if (_graph is null && _semantic is null)\n        {\n            Quarantine(robot, \"EXIT_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"EXIT_UNCERTAIN\");\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.LOCALIZATION_LOSS",
+  "title": "Quarantine reason LOCALIZATION_LOSS",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "LOCALIZATION_LOSS",
+   "quarantine:LOCALIZATION_LOSS"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason LOCALIZATION_LOSS (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs ReportStoppedAwaiting(): (no comment)\n```\n        }\n\n        if (!localizationOk || _graph is null)\n        {\n            Quarantine(robot, \"LOCALIZATION_LOSS\");\n            return TrafficOpResult.Fail(\"LOCALIZATION_LOSS\");\n```\nTrafficState.cs ReportProgress(): (no comment)\n```\n        robot.Y = y ?? robot.Y;\n        robot.LocalizationOk = localizationOk;\n        if (!localizationOk)\n        {\n            Quarantine(robot, \"LOCALIZATION_LOSS\");\n            return TrafficOpResult.Success();\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.NAVIGATE",
+  "title": "Quarantine reason NAVIGATE",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "NAVIGATE",
+   "quarantine:NAVIGATE"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason NAVIGATE (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs CompleteRoute(): (no comment)\n```\n        RemoveFromAllQueues(robot.RobotId);\n        robot.BlockingOwner = null;\n        if (!succeeded)\n        {\n            Quarantine(robot, $\"NAVIGATE:{reason ?? \"FAILED\"}\");\n            return TrafficOpResult.Success();\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.OFFLINE",
+  "title": "Quarantine reason OFFLINE",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "OFFLINE",
+   "quarantine:OFFLINE"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason OFFLINE (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs MarkOffline(): (no comment)\n```\n\n    public TrafficOpResult MarkOffline(Guid robotId)\n    {\n        var robot = GetOrCreate(robotId);\n        Quarantine(robot, \"OFFLINE\");\n        return TrafficOpResult.Success();\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.POSE_UNCERTAIN",
+  "title": "Quarantine reason POSE_UNCERTAIN",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "POSE_UNCERTAIN",
+   "quarantine:POSE_UNCERTAIN"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason POSE_UNCERTAIN (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs EnsureTracked(): (no comment)\n```\n        }\n\n        if (poseX is not double x || poseY is not double y || !localizationOk)\n        {\n            Quarantine(robot, \"POSE_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"POSE_UNCERTAIN\");\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.RECONCILE_CONFLICT",
+  "title": "Quarantine reason RECONCILE_CONFLICT",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "RECONCILE_CONFLICT",
+   "quarantine:RECONCILE_CONFLICT"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason RECONCILE_CONFLICT (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs CompleteReconciliation(): (no comment)\n```\n                .Distinct(StringComparer.Ordinal)\n                .ToList();\n            if (!TryOccupyStanding(robot, resources, out var reason))\n            {\n                Quarantine(robot, $\"RECONCILE_CONFLICT:{reason}\");\n                continue;\n```\nTrafficState.cs ApplySemanticSeeds(): (no comment)\n```\n            }\n\n            if (!TryOccupyStanding(robot, ResourcesUnder(robot, x, y, StandingYaw(robot, x, y)), out var reason))\n            {\n                Quarantine(robot, $\"RECONCILE_CONFLICT:{reason}\");\n                continue;\n```\nTrafficState.cs ReconcileRobot(): (no comment)\n```\n\n        var missing = keep.Where(rid => !robot.OccupiedResourceIds.Contains(rid)).ToList();\n        if (missing.Count > 0 && !TryOccupyStanding(robot, missing, out var reason))\n        {\n            Quarantine(robot, $\"RECONCILE_CONFLICT:{reason}\");\n            PromoteWaiters(released);\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.RECONCILE_IN_MOTION",
+  "title": "Quarantine reason RECONCILE_IN_MOTION",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "RECONCILE_IN_MOTION",
+   "quarantine:RECONCILE_IN_MOTION"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason RECONCILE_IN_MOTION (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs CompleteReconciliation(): It was driving under an authority of the previous epoch, which no longer exists: it stops on its authority watchdog. Hold everything it may still be on until it reports a verified state.\n```\n            if (seed.OccupiedEdgeIds.Length > 0)\n            {\n                // It was driving under an authority of the previous epoch, which no longer exists: it stops on its\n                // authority watchdog. Hold everything it may still be on until it reports a verified state.\n                Quarantine(robot, \"RECONCILE_IN_MOTION\");\n                continue;\n```\nTrafficState.cs ApplySemanticSeeds(): (no comment)\n```\n            }\n\n            if (seed.InMotion)\n            {\n                Quarantine(robot, \"RECONCILE_IN_MOTION\");\n                continue;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.RECONCILE_LOCALIZATION",
+  "title": "Quarantine reason RECONCILE_LOCALIZATION",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "RECONCILE_LOCALIZATION",
+   "quarantine:RECONCILE_LOCALIZATION"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason RECONCILE_LOCALIZATION (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs ReconcileRobot(): (no comment)\n```\n            {\n                return TrafficOpResult.Fail(\"LOCALIZATION\");\n            }\n\n            Quarantine(robot, \"RECONCILE_LOCALIZATION\");\n            return TrafficOpResult.Fail(\"LOCALIZATION\");\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.RECONCILE_UNCERTAIN",
+  "title": "Quarantine reason RECONCILE_UNCERTAIN",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "RECONCILE_UNCERTAIN",
+   "quarantine:RECONCILE_UNCERTAIN"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason RECONCILE_UNCERTAIN (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs CompleteReconciliation(): (no comment)\n```\n            robot.Y = seed.PoseY;\n\n            if (!seed.PoseKnown || !seed.LocalizationOk)\n            {\n                Quarantine(robot, \"RECONCILE_UNCERTAIN\");\n                continue;\n```\nTrafficState.cs ApplySemanticSeeds(): (no comment)\n```\n            robot.X = seed.PoseX;\n            robot.Y = seed.PoseY;\n            if (!seed.PoseKnown || !seed.LocalizationOk || seed.PoseX is not double x || seed.PoseY is not double y)\n            {\n                Quarantine(robot, \"RECONCILE_UNCERTAIN\");\n                continue;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.quarantine.SEED_CONFLICT",
+  "title": "Quarantine reason SEED_CONFLICT",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "SEED_CONFLICT",
+   "quarantine:SEED_CONFLICT"
+  ],
+  "body": "The traffic coordinator quarantines a robot with reason SEED_CONFLICT (phase Quarantined, waiting reason QuarantinedPeer for others; the robot's cells stay held). Where:\nTrafficState.cs SeedIfHoldingNothing(): (no comment)\n```\n        robot.LocalizationOk = true;\n        var under = ResourcesUnder(robot, x, y, StandingYaw(robot, x, y));\n        if (!TryOccupyStanding(robot, under, out var reason))\n        {\n            Quarantine(robot, $\"SEED_CONFLICT:{reason}\");\n            return;\n```\nTrafficState.cs EnsureTracked(): (no comment)\n```\n            // Seed what the robot physically stands on, so another robot cannot be granted into it.\n            var under = ResourcesUnder(robot, x, y, StandingYaw(robot, x, y));\n            if (!TryOccupyStanding(robot, under, out var reason))\n            {\n                Quarantine(robot, $\"SEED_CONFLICT:{reason}\");\n                return TrafficOpResult.Fail($\"SEED_CONFLICT:{reason}\");\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ }
+]

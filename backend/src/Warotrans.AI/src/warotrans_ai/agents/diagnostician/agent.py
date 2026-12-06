@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from warotrans_ai.agents.context import SYSTEM_RULES, render_manifest
+from warotrans_ai.agents.context import render_manifest, state_rules
 from warotrans_ai.agents.diagnostician.schema import DiagnosticianOut
 from warotrans_ai.agents.state import InvestigationState
 from warotrans_ai.application.ports import ModelGateway
@@ -19,6 +19,6 @@ def run(state: InvestigationState, gateway: ModelGateway) -> dict[str, object]:
     feedback = state.get("feedback", {}).get("diagnostician", "")
     if feedback:
         user += f"\n\nYOUR PREVIOUS OUTPUT WAS REJECTED BY THE VALIDATOR. Fix: {feedback}"
-    out = gateway.structured(system=SYSTEM_RULES + "\n" + PROMPT, user=user, schema=DiagnosticianOut,
+    out = gateway.structured(system=state_rules(state) + "\n" + PROMPT, user=user, schema=DiagnosticianOut,
                              purpose="diagnostician", budget=state["budget"])
     return {"diagnosis": out}

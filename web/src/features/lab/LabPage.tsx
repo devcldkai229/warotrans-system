@@ -7,6 +7,7 @@ import { formatDateTimeFull } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
 import { controlClass } from '@/shared/ui/controlClass'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
+import { LAB_GUIDE, TTL_HINT } from './labGuide'
 
 const EXECUTOR_HINT: Record<string, string> = {
   ROBOT: 'The robot does it (its gateway must run with LAB_ENABLED); it ends by itself after the TTL.',
@@ -168,6 +169,7 @@ function AnyFault({ scenarios, robots, onChange }: {
   const [ttl, setTtl] = useState('')
   const [params, setParams] = useState<Record<string, string>>({})
   const scenario = useMemo(() => scenarios.find((s) => s.id === scenarioId), [scenarios, scenarioId])
+  const guide = scenario ? LAB_GUIDE[scenario.id] : undefined
   const choose = (id: string) => {
     const next = scenarios.find((s) => s.id === id)
     setScenarioId(id)
@@ -197,7 +199,7 @@ function AnyFault({ scenarios, robots, onChange }: {
       <label className="grid gap-1 text-sm">
         {t('Robot')}
         <select className={controlClass()} value={robotCode} onChange={(e) => setRobotCode(e.target.value)}>
-          <option value="">{t('No robot')}</option>
+          <option value="">{scenario?.executor === 'ROBOT' ? t('Choose a robot…') : t('No robot chosen')}</option>
           {scenario?.executor === 'ROBOT' && robots.length > 1 ? <option value={EVERY_ROBOT}>{t('Every robot (one fault each)')}</option> : null}
           {robots.map((r) => <option key={r.code} value={r.code}>{`${r.code} · ${r.name}`}</option>)}
         </select>
@@ -206,13 +208,42 @@ function AnyFault({ scenarios, robots, onChange }: {
         {t('Ends after (s)')}
         <input className={controlClass()} inputMode="numeric" value={ttl} onChange={(e) => setTtl(e.target.value)} />
       </label>
+      <p className="text-xs text-ink-2 md:col-span-3">
+        ⏱ {t(TTL_HINT)}
+        {scenario ? ` ${t('Default {default} s, from 1 to {max} s.', { default: scenario.defaultTtlSeconds, max: scenario.maxTtlSeconds ?? 900 })}` : ''}
+      </p>
       {scenario ? (
-        <div className="grid gap-2 text-sm md:col-span-3">
-          <p>{scenario.description}</p>
-          <p className="text-xs text-ink-2">{t(EXECUTOR_HINT[scenario.executor] ?? scenario.executor)}</p>
+        <div className="grid gap-2 rounded-md bg-background p-3 text-sm md:col-span-3">
+          <p className="font-semibold">{`${scenario.id} · ${t(scenario.title)}`}</p>
+          {guide ? (
+            <dl className="grid gap-1.5 sm:grid-cols-[9rem_1fr]">
+              <dt className="text-ink-2">{t('What happens')}</dt>
+              <dd>{t(guide.what)}</dd>
+              <dt className="text-ink-2">{t('Who does it')}</dt>
+              <dd>{t(EXECUTOR_HINT[scenario.executor] ?? scenario.executor)}</dd>
+              <dt className="text-ink-2">{t('How to run it')}</dt>
+              <dd>{t(guide.how)}</dd>
+              <dt className="text-ink-2">{t('When the time is up')}</dt>
+              <dd>{t(guide.ends)}</dd>
+              {scenario.expected.length > 0 ? (
+                <>
+                  <dt className="text-ink-2">{t('The AI should find')}</dt>
+                  <dd className="font-mono text-xs">{scenario.expected.join(', ')}</dd>
+                </>
+              ) : null}
+            </dl>
+          ) : (
+            <>
+              <p>{scenario.description}</p>
+              <p className="text-xs text-ink-2">{t(EXECUTOR_HINT[scenario.executor] ?? scenario.executor)}</p>
+            </>
+          )}
           {Object.keys(params).map((k) => (
             <label key={k} className="grid gap-1">
-              {k}
+              <span>
+                <span className="font-mono">{k}</span>
+                {guide?.params?.[k] ? <span className="text-xs text-ink-2"> · {t(guide.params[k])}</span> : null}
+              </span>
               <input className={controlClass()} value={params[k]} onChange={(e) => setParams({ ...params, [k]: e.target.value })} />
             </label>
           ))}

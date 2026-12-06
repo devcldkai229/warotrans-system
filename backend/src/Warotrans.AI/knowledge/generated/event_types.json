@@ -1,0 +1,1349 @@
+[
+ {
+  "id": "event.camera.error",
+  "title": "Evidence event camera.error",
+  "kind": "event-type",
+  "subsystem": "camera",
+  "keys": [
+   "camera.error"
+  ],
+  "body": "Evidence event type \"camera.error\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.clock.anchor",
+  "title": "Evidence event clock.anchor",
+  "kind": "event-type",
+  "subsystem": "clock",
+  "keys": [
+   "clock.anchor"
+  ],
+  "body": "Evidence event type \"clock.anchor\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py\nHow the AI maps it into evidence:\n```\nelif etype == \"clock.anchor\" and str(e.get(\"sourceSystem\", \"\")).startswith(\"robot:\"):\n        kind = EvidenceKind.ROBOT_STATE\n        rp = e.get(\"payload\") if isinstance(e.get(\"payload\"), dict) else {}\n        attrs.update(event=\"clock-anchor\", offset_ms=rp.get(\"offsetMs\"), error_bound_ms=rp.get(\"errorBoundMs\"),\n                     synchronized=rp.get(\"synchronized\"))\n```",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.gate",
+  "title": "Evidence event gate",
+  "kind": "event-type",
+  "subsystem": "gate",
+  "keys": [
+   "gate"
+  ],
+  "body": "Evidence event type \"gate\".\nEmitted by: (not found in code)\nHow the AI maps it into evidence:\n```\nelif etype == \"gate\" and str(e.get(\"sourceSystem\", \"\")).startswith(\"robot:\"):\n        # The robot's own cmd_vel gate: closed with a reason other than \"no grant\" means it holds a grant and still\n        # does not move (lab 2026-11-24: OUTSIDE_RESERVATION for 10 min while the Host saw it Authorized).\n        kind = EvidenceKind.ROBOT_STATE\n        rp = e.get(\"payload\") if isinstance(e.get(\"payload\"), dict) else {}\n```",
+  "sources": [],
+  "origin": "generated"
+ },
+ {
+  "id": "event.host.started",
+  "title": "Evidence event host.started",
+  "kind": "event-type",
+  "subsystem": "host",
+  "keys": [
+   "host.started"
+  ],
+  "body": "Evidence event type \"host.started\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"host.started\":\n        kind = EvidenceKind.CONFIG\n        attrs.update(event=\"host-started\", job_status=status, host_started_at=p.get(\"hostStartedAt\"))\n    elif etype == \"staff.scan-rejected\":\n        kind = EvidenceKind.HUMAN_ACTION\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.cancelled",
+  "title": "Evidence event job.cancelled",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.cancelled"
+  ],
+  "body": "Evidence event type \"job.cancelled\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/CancelJob/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/CancelJob/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.container-status-changed",
+  "title": "Evidence event job.container-status-changed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.container-status-changed"
+  ],
+  "body": "Evidence event type \"job.container-status-changed\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"job.container-status-changed\":\n        attrs.update(event=\"status\", entity=\"CONTAINER\", id=p.get(\"containerId\"), status=status)\n    elif etype in (\"transport-request.progressed\", \"transport-request.closed\"):\n        kind = EvidenceKind.HUMAN_ACTION if etype.endswith(\"closed\") else EvidenceKind.DOMAIN_EVENT\n        attrs.update(event=\"status\", entity=\"TR\", id=env.get(\"requestCode\"), status=status,\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.dispatched",
+  "title": "Evidence event job.dispatched",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.dispatched"
+  ],
+  "body": "Evidence event type \"job.dispatched\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/Dispatch/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/Dispatch/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.enqueued",
+  "title": "Evidence event job.enqueued",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.enqueued"
+  ],
+  "body": "Evidence event type \"job.enqueued\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobQueue/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobQueue/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.handover_batch_confirmed",
+  "title": "Evidence event job.handover_batch_confirmed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.handover_batch_confirmed"
+  ],
+  "body": "Evidence event type \"job.handover_batch_confirmed\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/HumanTasks/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/HumanTasks/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.handover_stop_confirm",
+  "title": "Evidence event job.handover_stop_confirm",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.handover_stop_confirm"
+  ],
+  "body": "Evidence event type \"job.handover_stop_confirm\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/HandoverStops/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/HandoverStops/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.paused",
+  "title": "Evidence event job.paused",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.paused"
+  ],
+  "body": "Evidence event type \"job.paused\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/PauseJob/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/PauseJob/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.payload_transferred",
+  "title": "Evidence event job.payload_transferred",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.payload_transferred"
+  ],
+  "body": "Evidence event type \"job.payload_transferred\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.reassigned",
+  "title": "Evidence event job.reassigned",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.reassigned"
+  ],
+  "body": "Evidence event type \"job.reassigned\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobQueue/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobQueue/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_assessed",
+  "title": "Evidence event job.recovery_assessed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_assessed"
+  ],
+  "body": "Evidence event type \"job.recovery_assessed\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_button_armed",
+  "title": "Evidence event job.recovery_button_armed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_button_armed"
+  ],
+  "body": "Evidence event type \"job.recovery_button_armed\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_cargo_unloaded",
+  "title": "Evidence event job.recovery_cargo_unloaded",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_cargo_unloaded"
+  ],
+  "body": "Evidence event type \"job.recovery_cargo_unloaded\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_decided",
+  "title": "Evidence event job.recovery_decided",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_decided"
+  ],
+  "body": "Evidence event type \"job.recovery_decided\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_delivered_by_hand",
+  "title": "Evidence event job.recovery_delivered_by_hand",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_delivered_by_hand"
+  ],
+  "body": "Evidence event type \"job.recovery_delivered_by_hand\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_discrepancy_reported",
+  "title": "Evidence event job.recovery_discrepancy_reported",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_discrepancy_reported"
+  ],
+  "body": "Evidence event type \"job.recovery_discrepancy_reported\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_escalated",
+  "title": "Evidence event job.recovery_escalated",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_escalated"
+  ],
+  "body": "Evidence event type \"job.recovery_escalated\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_location_verified",
+  "title": "Evidence event job.recovery_location_verified",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_location_verified"
+  ],
+  "body": "Evidence event type \"job.recovery_location_verified\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_operator_assigned",
+  "title": "Evidence event job.recovery_operator_assigned",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_operator_assigned"
+  ],
+  "body": "Evidence event type \"job.recovery_operator_assigned\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_operator_handover",
+  "title": "Evidence event job.recovery_operator_handover",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_operator_handover"
+  ],
+  "body": "Evidence event type \"job.recovery_operator_handover\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_override_cleared",
+  "title": "Evidence event job.recovery_override_cleared",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_override_cleared"
+  ],
+  "body": "Evidence event type \"job.recovery_override_cleared\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_priority_set",
+  "title": "Evidence event job.recovery_priority_set",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_priority_set"
+  ],
+  "body": "Evidence event type \"job.recovery_priority_set\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_requested",
+  "title": "Evidence event job.recovery_requested",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_requested"
+  ],
+  "body": "Evidence event type \"job.recovery_requested\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_resolved_manually",
+  "title": "Evidence event job.recovery_resolved_manually",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_resolved_manually"
+  ],
+  "body": "Evidence event type \"job.recovery_resolved_manually\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_robot_overridden",
+  "title": "Evidence event job.recovery_robot_overridden",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_robot_overridden"
+  ],
+  "body": "Evidence event type \"job.recovery_robot_overridden\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_robot_recalled",
+  "title": "Evidence event job.recovery_robot_recalled",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_robot_recalled"
+  ],
+  "body": "Evidence event type \"job.recovery_robot_recalled\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_robot_recovered",
+  "title": "Evidence event job.recovery_robot_recovered",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_robot_recovered"
+  ],
+  "body": "Evidence event type \"job.recovery_robot_recovered\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_source_carried",
+  "title": "Evidence event job.recovery_source_carried",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_source_carried"
+  ],
+  "body": "Evidence event type \"job.recovery_source_carried\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.recovery_technician_assigned",
+  "title": "Evidence event job.recovery_technician_assigned",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.recovery_technician_assigned"
+  ],
+  "body": "Evidence event type \"job.recovery_technician_assigned\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobRecovery/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.reservation_released",
+  "title": "Evidence event job.reservation_released",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.reservation_released"
+  ],
+  "body": "Evidence event type \"job.reservation_released\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/JobQueue/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/JobQueue/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.resumed",
+  "title": "Evidence event job.resumed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.resumed"
+  ],
+  "body": "Evidence event type \"job.resumed\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/ResumeJob/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/ResumeJob/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.robot-assignment-changed",
+  "title": "Evidence event job.robot-assignment-changed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.robot-assignment-changed"
+  ],
+  "body": "Evidence event type \"job.robot-assignment-changed\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"job.robot-assignment-changed\":\n        attrs.update(event=\"assignment\", entity=\"ASSIGNMENT\", phase=status, start_reason=p.get(\"startReason\"),\n                     end_reason=p.get(\"endReason\"))\n    elif etype == \"robot.command-lifecycle\":\n        kind = EvidenceKind.COMMAND\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.started",
+  "title": "Evidence event job.started",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.started"
+  ],
+  "body": "Evidence event type \"job.started\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/StartJob/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/StartJob/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.status-changed",
+  "title": "Evidence event job.status-changed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.status-changed"
+  ],
+  "body": "Evidence event type \"job.status-changed\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nif etype == \"job.status-changed\":\n        attrs.update(event=\"status\", entity=\"JOB\", id=job_no, status=status, failure=p.get(\"failureCode\"))\n    elif etype == \"job.step-status-changed\":\n        attrs.update(event=\"status\", entity=\"STEP\", id=p.get(\"jobStepId\") or env.get(\"jobStepId\"), status=status,\n                     step_type=p.get(\"stepType\"), step_key=p.get(\"stepKey\"), step=p.get(\"stepName\"),\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.job.step-status-changed",
+  "title": "Evidence event job.step-status-changed",
+  "kind": "event-type",
+  "subsystem": "job",
+  "keys": [
+   "job.step-status-changed"
+  ],
+  "body": "Evidence event type \"job.step-status-changed\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"job.step-status-changed\":\n        attrs.update(event=\"status\", entity=\"STEP\", id=p.get(\"jobStepId\") or env.get(\"jobStepId\"), status=status,\n                     step_type=p.get(\"stepType\"), step_key=p.get(\"stepKey\"), step=p.get(\"stepName\"),\n                     target=p.get(\"targetEndpointCode\"), purpose=p.get(\"purpose\"),\n                     position=p.get(\"stepPosition\"), count=p.get(\"stepCount\"))\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.localization.jump",
+  "title": "Evidence event localization.jump",
+  "kind": "event-type",
+  "subsystem": "localization",
+  "keys": [
+   "localization.jump"
+  ],
+  "body": "Evidence event type \"localization.jump\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/test/test_agent.py, robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_core.py, robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/sampling.py\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/test/test_agent.py",
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_core.py",
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/sampling.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.localization.lost",
+  "title": "Evidence event localization.lost",
+  "kind": "event-type",
+  "subsystem": "localization",
+  "keys": [
+   "localization.lost"
+  ],
+  "body": "Evidence event type \"localization.lost\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/test/test_agent.py, robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/sampling.py\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/test/test_agent.py",
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/sampling.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.localization.regained",
+  "title": "Evidence event localization.regained",
+  "kind": "event-type",
+  "subsystem": "localization",
+  "keys": [
+   "localization.regained"
+  ],
+  "body": "Evidence event type \"localization.regained\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/test/test_agent.py, robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_core.py, robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/sampling.py\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/test/test_agent.py",
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_core.py",
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/sampling.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.archived",
+  "title": "Evidence event map.archived",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.archived"
+  ],
+  "body": "Evidence event type \"map.archived\".\nEmitted by: backend/src/Modules/Navigation/Features/ArchiveMapVersion/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/ArchiveMapVersion/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.cloned",
+  "title": "Evidence event map.cloned",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.cloned"
+  ],
+  "body": "Evidence event type \"map.cloned\".\nEmitted by: backend/src/Modules/Navigation/Features/CloneMapVersion/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/CloneMapVersion/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.created",
+  "title": "Evidence event map.created",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.created"
+  ],
+  "body": "Evidence event type \"map.created\".\nEmitted by: backend/src/Modules/Navigation/Features/CreateMapVersion/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/CreateMapVersion/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.edge_deleted",
+  "title": "Evidence event map.edge_deleted",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.edge_deleted"
+  ],
+  "body": "Evidence event type \"map.edge_deleted\".\nEmitted by: backend/src/Modules/Navigation/Features/DeleteEdge/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/DeleteEdge/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.endpoint_deleted",
+  "title": "Evidence event map.endpoint_deleted",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.endpoint_deleted"
+  ],
+  "body": "Evidence event type \"map.endpoint_deleted\".\nEmitted by: backend/src/Modules/Navigation/Features/DeleteEndpoint/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/DeleteEndpoint/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.endpoint_group_created",
+  "title": "Evidence event map.endpoint_group_created",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.endpoint_group_created"
+  ],
+  "body": "Evidence event type \"map.endpoint_group_created\".\nEmitted by: backend/src/Modules/Navigation/Features/EndpointGroups/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/EndpointGroups/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.endpoint_group_deleted",
+  "title": "Evidence event map.endpoint_group_deleted",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.endpoint_group_deleted"
+  ],
+  "body": "Evidence event type \"map.endpoint_group_deleted\".\nEmitted by: backend/src/Modules/Navigation/Features/EndpointGroups/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/EndpointGroups/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.endpoint_group_updated",
+  "title": "Evidence event map.endpoint_group_updated",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.endpoint_group_updated"
+  ],
+  "body": "Evidence event type \"map.endpoint_group_updated\".\nEmitted by: backend/src/Modules/Navigation/Features/EndpointGroups/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/EndpointGroups/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.imported",
+  "title": "Evidence event map.imported",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.imported"
+  ],
+  "body": "Evidence event type \"map.imported\".\nEmitted by: backend/src/Modules/Navigation/Features/ImportMapVersion/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/ImportMapVersion/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.mapping_cancelled",
+  "title": "Evidence event map.mapping_cancelled",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.mapping_cancelled"
+  ],
+  "body": "Evidence event type \"map.mapping_cancelled\".\nEmitted by: backend/src/Modules/Fleet/Features/Mapping/MappingEndpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingEndpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.mapping_finished",
+  "title": "Evidence event map.mapping_finished",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.mapping_finished"
+  ],
+  "body": "Evidence event type \"map.mapping_finished\".\nEmitted by: backend/src/Modules/Fleet/Features/Mapping/MappingEndpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingEndpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.mapping_started",
+  "title": "Evidence event map.mapping_started",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.mapping_started"
+  ],
+  "body": "Evidence event type \"map.mapping_started\".\nEmitted by: backend/src/Modules/Fleet/Features/Mapping/MappingEndpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingEndpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.published",
+  "title": "Evidence event map.published",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.published"
+  ],
+  "body": "Evidence event type \"map.published\".\nEmitted by: backend/src/Modules/Navigation/Features/PublishMapVersion/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/PublishMapVersion/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.updated",
+  "title": "Evidence event map.updated",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.updated"
+  ],
+  "body": "Evidence event type \"map.updated\".\nEmitted by: backend/src/Modules/Navigation/Features/UpdateMapVersion/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/UpdateMapVersion/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.map.zone_deleted",
+  "title": "Evidence event map.zone_deleted",
+  "kind": "event-type",
+  "subsystem": "map",
+  "keys": [
+   "map.zone_deleted"
+  ],
+  "body": "Evidence event type \"map.zone_deleted\".\nEmitted by: backend/src/Modules/Navigation/Features/DeleteZone/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Navigation/Features/DeleteZone/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.auto_localize_requested",
+  "title": "Evidence event robot.auto_localize_requested",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.auto_localize_requested"
+  ],
+  "body": "Evidence event type \"robot.auto_localize_requested\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.battery-low",
+  "title": "Evidence event robot.battery-low",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.battery-low"
+  ],
+  "body": "Evidence event type \"robot.battery-low\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"robot.battery-low\":\n        kind = EvidenceKind.ROBOT_STATE\n        attrs.update(event=\"battery-low\", percent=p.get(\"batteryPercent\"))\n    elif etype == \"robot.gateway-restarted\":\n        kind = EvidenceKind.ROBOT_STATE\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.blackbox",
+  "title": "Evidence event robot.blackbox",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.blackbox"
+  ],
+  "body": "Evidence event type \"robot.blackbox\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/test/test_logwatch.py, robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/logwatch.py\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/test/test_logwatch.py",
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/logwatch.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.capacity_set",
+  "title": "Evidence event robot.capacity_set",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.capacity_set"
+  ],
+  "body": "Evidence event type \"robot.capacity_set\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotCapacity/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotCapacity/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.charging_ended",
+  "title": "Evidence event robot.charging_ended",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.charging_ended"
+  ],
+  "body": "Evidence event type \"robot.charging_ended\".\nEmitted by: backend/src/Modules/Fleet/Features/Charging/RobotChargingService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Charging/RobotChargingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.charging_started",
+  "title": "Evidence event robot.charging_started",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.charging_started"
+  ],
+  "body": "Evidence event type \"robot.charging_started\".\nEmitted by: backend/src/Modules/Fleet/Features/Charging/RobotChargingService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Charging/RobotChargingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.command-lifecycle",
+  "title": "Evidence event robot.command-lifecycle",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.command-lifecycle"
+  ],
+  "body": "Evidence event type \"robot.command-lifecycle\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"robot.command-lifecycle\":\n        kind = EvidenceKind.COMMAND\n        attrs.update(event=\"command\", command_id=p.get(\"commandId\"), type=p.get(\"type\"), status=status,\n                     outcome=p.get(\"outcome\"), error=p.get(\"errorCode\"))\n    elif etype == \"robot.connectivity-changed\":\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.commands_cleared",
+  "title": "Evidence event robot.commands_cleared",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.commands_cleared"
+  ],
+  "body": "Evidence event type \"robot.commands_cleared\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.connectivity-changed",
+  "title": "Evidence event robot.connectivity-changed",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.connectivity-changed"
+  ],
+  "body": "Evidence event type \"robot.connectivity-changed\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"robot.connectivity-changed\":\n        kind = EvidenceKind.ROBOT_STATE\n        attrs.update(event=\"offline\" if status == \"OFFLINE\" else \"online\")\n    elif etype == \"robot.error-reported\":\n        kind = EvidenceKind.ROBOT_STATE\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.disabled",
+  "title": "Evidence event robot.disabled",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.disabled"
+  ],
+  "body": "Evidence event type \"robot.disabled\".\nEmitted by: backend/src/Modules/Fleet/Features/DisableRobot/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/DisableRobot/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.emergency_stop",
+  "title": "Evidence event robot.emergency_stop",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.emergency_stop"
+  ],
+  "body": "Evidence event type \"robot.emergency_stop\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/RobotCare/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/RobotCare/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.enabled",
+  "title": "Evidence event robot.enabled",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.enabled"
+  ],
+  "body": "Evidence event type \"robot.enabled\".\nEmitted by: backend/src/Modules/Fleet/Features/EnableRobot/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/EnableRobot/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.error-reported",
+  "title": "Evidence event robot.error-reported",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.error-reported"
+  ],
+  "body": "Evidence event type \"robot.error-reported\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"robot.error-reported\":\n        kind = EvidenceKind.ROBOT_STATE\n        attrs.update(event=\"error\", code=status)\n    elif etype == \"robot.battery-low\":\n        kind = EvidenceKind.ROBOT_STATE\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.gateway-restarted",
+  "title": "Evidence event robot.gateway-restarted",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.gateway-restarted"
+  ],
+  "body": "Evidence event type \"robot.gateway-restarted\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"robot.gateway-restarted\":\n        kind = EvidenceKind.ROBOT_STATE\n        attrs.update(event=\"gateway-restarted\")\n    elif etype == \"traffic.wait-changed\":\n        kind = EvidenceKind.TRAFFIC\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.go_to_charger",
+  "title": "Evidence event robot.go_to_charger",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.go_to_charger"
+  ],
+  "body": "Evidence event type \"robot.go_to_charger\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/RobotCare/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/RobotCare/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.localize_requested",
+  "title": "Evidence event robot.localize_requested",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.localize_requested"
+  ],
+  "body": "Evidence event type \"robot.localize_requested\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.log",
+  "title": "Evidence event robot.log",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.log"
+  ],
+  "body": "Evidence event type \"robot.log\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/test/test_logwatch.py, robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/logwatch.py\nHow the AI maps it into evidence:\n```\nelif etype in (\"robot.log\", \"robot.blackbox\") and str(e.get(\"sourceSystem\", \"\")).startswith(\"robot:\"):\n        # Robot logs (WARN+ stream, and the black box of the 2 minutes before a fault): raw text is untrusted data.\n        kind = EvidenceKind.LOG\n        rp = e.get(\"payload\") if isinstance(e.get(\"payload\"), dict) else {}\n        attrs.update(event=etype, logger=rp.get(\"logger\"), level=rp.get(\"level\"), trigger=rp.get(\"trigger\"),\n```",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/test/test_logwatch.py",
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/logwatch.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.maintenance_completed",
+  "title": "Evidence event robot.maintenance_completed",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.maintenance_completed"
+  ],
+  "body": "Evidence event type \"robot.maintenance_completed\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.maintenance_started",
+  "title": "Evidence event robot.maintenance_started",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.maintenance_started"
+  ],
+  "body": "Evidence event type \"robot.maintenance_started\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.manual_lease_granted",
+  "title": "Evidence event robot.manual_lease_granted",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.manual_lease_granted"
+  ],
+  "body": "Evidence event type \"robot.manual_lease_granted\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.manual_lease_released",
+  "title": "Evidence event robot.manual_lease_released",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.manual_lease_released"
+  ],
+  "body": "Evidence event type \"robot.manual_lease_released\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.manual_lease_taken_over",
+  "title": "Evidence event robot.manual_lease_taken_over",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.manual_lease_taken_over"
+  ],
+  "body": "Evidence event type \"robot.manual_lease_taken_over\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/RobotControlService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.map_changed",
+  "title": "Evidence event robot.map_changed",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.map_changed"
+  ],
+  "body": "Evidence event type \"robot.map_changed\".\nEmitted by: backend/src/Modules/Fleet/Features/ChangeRobotMap/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/ChangeRobotMap/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.navigate_commanded",
+  "title": "Evidence event robot.navigate_commanded",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.navigate_commanded"
+  ],
+  "body": "Evidence event type \"robot.navigate_commanded\".\nEmitted by: backend/src/Modules/Fleet/Features/IssueNavigateCommand/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/IssueNavigateCommand/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.put_in_service",
+  "title": "Evidence event robot.put_in_service",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.put_in_service"
+  ],
+  "body": "Evidence event type \"robot.put_in_service\".\nEmitted by: backend/src/Modules/Fleet/Features/PutRobotInService/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/PutRobotInService/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.registered",
+  "title": "Evidence event robot.registered",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.registered"
+  ],
+  "body": "Evidence event type \"robot.registered\".\nEmitted by: backend/src/Modules/Fleet/Features/RegisterRobot/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RegisterRobot/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.resume_requested",
+  "title": "Evidence event robot.resume_requested",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.resume_requested"
+  ],
+  "body": "Evidence event type \"robot.resume_requested\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.return_to_park",
+  "title": "Evidence event robot.return_to_park",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.return_to_park"
+  ],
+  "body": "Evidence event type \"robot.return_to_park\".\nEmitted by: backend/src/Modules/WorkflowExecution/Features/RobotCare/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Features/RobotCare/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.step_back_requested",
+  "title": "Evidence event robot.step_back_requested",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.step_back_requested"
+  ],
+  "body": "Evidence event type \"robot.step_back_requested\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.stop_requested",
+  "title": "Evidence event robot.stop_requested",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.stop_requested"
+  ],
+  "body": "Evidence event type \"robot.stop_requested\".\nEmitted by: backend/src/Modules/Fleet/Features/IssueCancelCommand/Endpoint.cs, backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/IssueCancelCommand/Endpoint.cs",
+   "backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.robot.system_action",
+  "title": "Evidence event robot.system_action",
+  "kind": "event-type",
+  "subsystem": "robot",
+  "keys": [
+   "robot.system_action"
+  ],
+  "body": "Evidence event type \"robot.system_action\".\nEmitted by: backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/RobotControl/Endpoints.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.sensor.recovered",
+  "title": "Evidence event sensor.recovered",
+  "kind": "event-type",
+  "subsystem": "sensor",
+  "keys": [
+   "sensor.recovered"
+  ],
+  "body": "Evidence event type \"sensor.recovered\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.sensor.stale",
+  "title": "Evidence event sensor.stale",
+  "kind": "event-type",
+  "subsystem": "sensor",
+  "keys": [
+   "sensor.stale"
+  ],
+  "body": "Evidence event type \"sensor.stale\".\nEmitted by: robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py\nHow the AI maps it into evidence:\n```\nelif etype in (\"sensor.stale\", \"sensor.recovered\") and str(e.get(\"sourceSystem\", \"\")).startswith(\"robot:\"):\n        kind = EvidenceKind.ROBOT_STATE\n        rp = e.get(\"payload\") if isinstance(e.get(\"payload\"), dict) else {}\n        attrs.update(event=\"sensor-stale\" if etype == \"sensor.stale\" else \"sensor-recovered\",\n                     sensor=rp.get(\"sensor\"), silent_s=rp.get(\"silentS\"))\n```",
+  "sources": [
+   "robot:ros2_ws/src/warotrans_evidence_agent/warotrans_evidence_agent/agent_node.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.staff.scan-rejected",
+  "title": "Evidence event staff.scan-rejected",
+  "kind": "event-type",
+  "subsystem": "staff",
+  "keys": [
+   "staff.scan-rejected"
+  ],
+  "body": "Evidence event type \"staff.scan-rejected\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"staff.scan-rejected\":\n        kind = EvidenceKind.HUMAN_ACTION\n        attrs.update(event=\"scan\", expected=p.get(\"expectedBarcode\") or p.get(\"expectedContainerId\"),\n                     scanned=p.get(\"scannedBarcode\"), step_id=p.get(\"jobStepId\"))\n    elif etype == \"traffic.decision\" and p.get(\"code\") == \"semantic-reject-fingerprint\":\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.traffic.decision",
+  "title": "Evidence event traffic.decision",
+  "kind": "event-type",
+  "subsystem": "traffic",
+  "keys": [
+   "traffic.decision"
+  ],
+  "body": "Evidence event type \"traffic.decision\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"traffic.decision\" and p.get(\"code\") == \"semantic-reject-fingerprint\":\n        # The robot proposed its plan on another map bundle than the one the Host reserves against.\n        kind = EvidenceKind.CONFIG\n        m = _FP_RE.search(str(p.get(\"detail\") or \"\"))\n        attrs.update(event=\"map-fingerprint\", robot_fp=m.group(1) if m else None, host_fp=m.group(2) if m else None,\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.traffic.released_after_clearance",
+  "title": "Evidence event traffic.released_after_clearance",
+  "kind": "event-type",
+  "subsystem": "traffic",
+  "keys": [
+   "traffic.released_after_clearance"
+  ],
+  "body": "Evidence event type \"traffic.released_after_clearance\".\nEmitted by: backend/src/Modules/Fleet/Features/ReconcileTrafficRobot/ReleaseAfterClearanceHandler.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/ReconcileTrafficRobot/ReleaseAfterClearanceHandler.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.traffic.robot_reconciled",
+  "title": "Evidence event traffic.robot_reconciled",
+  "kind": "event-type",
+  "subsystem": "traffic",
+  "keys": [
+   "traffic.robot_reconciled"
+  ],
+  "body": "Evidence event type \"traffic.robot_reconciled\".\nEmitted by: backend/src/Modules/Fleet/Features/ReconcileTrafficRobot/Endpoint.cs\nThe AI's journal mapper has no special handling: it becomes a generic item.",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/ReconcileTrafficRobot/Endpoint.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.traffic.wait-changed",
+  "title": "Evidence event traffic.wait-changed",
+  "kind": "event-type",
+  "subsystem": "traffic",
+  "keys": [
+   "traffic.wait-changed"
+  ],
+  "body": "Evidence event type \"traffic.wait-changed\".\nEmitted by: backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs, backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs\nHow the AI maps it into evidence:\n```\nelif etype == \"traffic.wait-changed\":\n        kind = EvidenceKind.TRAFFIC\n        attrs.update(event=\"snapshot\", waiting_reason=status or p.get(\"waitingReason\"),\n                     previous_reason=p.get(\"previousReason\"), blocking_owner=p.get(\"blockingOwnerCode\"),\n                     blocking_owner_id=p.get(\"blockingOwnerRobotId\"),\n```",
+  "sources": [
+   "backend/src/Modules/EvidenceBridge/Contracts/EvidenceEnvelope.cs",
+   "backend/src/WaroTrans.Evidence/Shared/Contracts/TransportEventEnvelope.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "event.transport-request.progressed",
+  "title": "Evidence event transport-request.progressed",
+  "kind": "event-type",
+  "subsystem": "transport-request",
+  "keys": [
+   "transport-request.progressed"
+  ],
+  "body": "Evidence event type \"transport-request.progressed\".\nEmitted by: (not found in code)\nHow the AI maps it into evidence:\n```\nelif etype in (\"transport-request.progressed\", \"transport-request.closed\"):\n        kind = EvidenceKind.HUMAN_ACTION if etype.endswith(\"closed\") else EvidenceKind.DOMAIN_EVENT\n        attrs.update(event=\"status\", entity=\"TR\", id=env.get(\"requestCode\"), status=status,\n                     delivered=p.get(\"completedDetails\"), failed=p.get(\"failedDetails\"), total=p.get(\"totalDetails\"))\n        subject = env.get(\"requestCode\")\n```",
+  "sources": [],
+  "origin": "generated"
+ }
+]

@@ -1,0 +1,45 @@
+[
+ {
+  "id": "enum.TrafficRobotPhase",
+  "title": "TrafficRobotPhase",
+  "kind": "enum",
+  "subsystem": "traffic",
+  "keys": [
+   "TrafficRobotPhase",
+   "Idle",
+   "Waiting",
+   "Authorized",
+   "Moving",
+   "HoldingService",
+   "Quarantined",
+   "Reconciling"
+  ],
+  "body": "TrafficRobotPhase values: Idle, Waiting, Authorized, Moving, HoldingService, Quarantined, Reconciling. See the curated traffic cards for meaning.",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/SegmentedTrafficModels.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "enum.TrafficWaitingReason",
+  "title": "TrafficWaitingReason",
+  "kind": "enum",
+  "subsystem": "traffic",
+  "keys": [
+   "TrafficWaitingReason",
+   "None",
+   "Capacity",
+   "ExitBlocked",
+   "DeadlockRisk",
+   "QuarantinedPeer",
+   "Overloaded",
+   "Reconciling",
+   "ShadowSingleMover"
+  ],
+  "body": "TrafficWaitingReason values: None, Capacity, ExitBlocked, DeadlockRisk, QuarantinedPeer, Overloaded, Reconciling, ShadowSingleMover. See the curated traffic cards for meaning.",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/SegmentedTrafficModels.cs"
+  ],
+  "origin": "generated"
+ }
+]

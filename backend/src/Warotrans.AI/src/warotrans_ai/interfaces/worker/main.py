@@ -56,7 +56,11 @@ class Worker:
         repo = Repository(s.db_url)
         repo.migrate()
         ledger = make_ledger(s.spend_store, s.spend_ledger, s.total_usd_budget, repo.engine)
-        self.svc = CaseService(repo, OpenAIGateway(s, ledger), s, self.host)
+        from warotrans_ai.application.fleet_context import fleet_factory  # noqa: PLC0415
+        from warotrans_ai.knowledge.service import KnowledgeBase  # noqa: PLC0415
+
+        self.svc = CaseService(repo, OpenAIGateway(s, ledger), s, self.host, KnowledgeBase.from_settings(s, ledger),
+                               fleet_factory(s, self.recorder, self.host))
         self.investigate = investigate
         self.lookback = timedelta(hours=lookback_hours)
         self._token: tuple[str, float] | None = None
@@ -100,13 +104,15 @@ class Worker:
             self._seen[j["id"]] = count
             self._changed_at[j["id"]] = now
             # Rules on every change (cases open as soon as a detector fires); the model only once it settles.
-            found = detect_journal(self.svc, self.recorder, token, j["id"], ACTOR, investigate=False)
+            found = detect_journal(self.svc, self.recorder, token, j["id"], ACTOR, investigate=False,
+                                   patrol=self.settings.patrol)
             if found.case is not None and found.case.status.value in ("DETECTED", "REOPENED", "ANALYSIS_INCOMPLETE"):
                 self._pending[j["id"]] = found.case.id
                 if settled and self._may_investigate():
                     report.append(self._investigate(j, found.case.id, count))
                     continue
             row = {"journal": j.get("requestCode"), "events": count, "detectors": [d["code"] for d in found.detectors],
+                   "patrol": found.patrol[:5],
                    "case": found.case.id if found.case else None, "investigating": False}
             log.info("journal %s", row)
             report.append(row)

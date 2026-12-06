@@ -28,7 +28,7 @@ export function VerificationPanel({ view }: { view: CaseView }) {
             <input className={controlClass()} value={method} onChange={(e) => setMethod(e.target.value)} placeholder={t('e.g. two-robot harness scenario 6, 3 lab runs')} />
           </label>
           <label className="text-xs text-ink-2">{t('Observed result / notes')}
-            <textarea className={controlClass()} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea className={controlClass('area')} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </label>
           <div className="flex justify-end gap-2">
             <Button variant="danger" disabled={!method || verify.isPending} onClick={() => verify.mutate({ method, passed: false, notes, evidence: [] })}>{t('Still failing')}</Button>

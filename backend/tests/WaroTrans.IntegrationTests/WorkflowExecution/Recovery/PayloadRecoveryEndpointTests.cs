@@ -137,4 +137,36 @@ public sealed class PayloadRecoveryEndpointTests(WaroTransWebApplicationFactory 
         Assert.True(asked.IsSuccessStatusCode, await asked.Content.ReadAsStringAsync());
         Assert.Equal("ASSESSMENT_REQUIRED", (await RecoveryAsync(asked)).GetProperty("phase").GetString());
     }
+
+    /// <summary>PR-U25 on PostgreSQL: the "last event" subquery runs on the real database; reported once per quiet spell.</summary>
+    [Fact]
+    public async Task A_case_nobody_worked_on_for_fifteen_minutes_is_reported_once()
+    {
+        var robotId = await SeedRobotAsync();
+        var (jobId, caseId) = await SeedRecoveryAsync(robotId);
+        await using (var seed = Factory.Services.CreateAsyncScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<WorkflowExecutionDbContext>();
+            var old = DateTimeOffset.UtcNow.AddMinutes(-20);
+            var recovery = await db.JobRecoveryCases.FindAsync(caseId);
+            recovery!.CreatedAt = old;
+            db.RecoveryCaseEvents.Add(new RecoveryCaseEvent { Id = Guid.NewGuid(), CaseId = caseId, JobId = jobId, At = old, Kind = RecoveryEventKinds.Opened });
+            await db.SaveChangesAsync();
+        }
+
+        async Task<int> TickAsync()
+        {
+            await using var scope = Factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<JobExecutionEngine>().EscalateIdleRecoveriesAsync();
+        }
+
+        Assert.True(await TickAsync() >= 1);
+        await TickAsync();
+
+        await using var check = Factory.Services.CreateAsyncScope();
+        var events = check.ServiceProvider.GetRequiredService<WorkflowExecutionDbContext>().RecoveryCaseEvents;
+        var stalled = events.Where(e => e.CaseId == caseId && e.Kind == RecoveryEventKinds.Stalled).ToList();
+        Assert.Single(stalled);
+        Assert.Contains("technician has not assessed", stalled[0].Detail);
+    }
 }

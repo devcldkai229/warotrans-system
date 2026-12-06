@@ -199,3 +199,52 @@ def test_one_far_off_clock_anchor_in_a_short_trip_is_a_clock_jump() -> None:
     found = codes([robot_event("clock.anchor", 50, offsetMs=45000.0, errorBoundMs=5.0, synchronized=True)])
     assert found.get("CLOCK_JUMP") == {"RBT-002"}
     assert "CLOCK_JUMP" not in codes([robot_event("clock.anchor", 50, offsetMs=12.0, synchronized=True)])
+
+
+def _decision(t: float, kind: str, code: str, detail: str, robot: str = "RBT-002") -> dict[str, Any]:
+    return core("traffic.decision", t, kind, robot=robot, kind=kind, code=code, detail=detail)
+
+
+def _quarantine_detail(events: list[dict[str, Any]]) -> str:
+    hits = [o for o in run_detectors(manifest(events)) if o.code == "ROBOT_QUARANTINED"]
+    assert len(hits) == 1
+    return hits[0].detail
+
+
+def test_a_quarantine_ends_at_the_hosts_reconcile_not_at_the_end_of_the_window() -> None:
+    # There is no "quarantine-lifted" event: the Host lifts it with recover-online, recover-loc, op-release or a
+    # reconcile. Before, every quarantine lasted to the end of the evidence (here 900 s).
+    q = _decision(100, "quarantined", "quarantine", "OFFLINE")
+    assert "for 45 s; lifted by reconcile" in _quarantine_detail([q, _decision(145, "recovery", "reconcile", "ok")])
+    assert "for 60 s; lifted by recover-online" in _quarantine_detail(
+        [q, _decision(160, "recovery", "recover-online", "OFFLINE")])
+    assert "lifted by reconcile-robot" in _quarantine_detail(
+        [q, _decision(140, "released", "reconcile-robot", "executing"),
+         _decision(150, "released", "reconcile-robot", "released:c1")])
+
+
+def test_an_unlifted_quarantine_is_a_lower_bound_and_another_robots_lift_does_not_count() -> None:
+    q = _decision(100, "quarantined", "quarantine", "OFFLINE")
+    detail = _quarantine_detail([q, _decision(120, "recovery", "recover-online", "", robot="RBT-001")])
+    assert "at least 800 s" in detail and "still quarantined" in detail
+
+
+def test_a_short_quarantine_lifted_in_time_is_not_reported() -> None:
+    events = [_decision(100, "quarantined", "quarantine", "LOCALIZATION_LOSS"),
+              _decision(110, "recovery", "recover-loc", "")]
+    assert "ROBOT_QUARANTINED" not in codes(events)
+
+
+def test_a_gate_failing_closed_on_link_down_is_not_a_gate_fault() -> None:
+    events = [robot_event("gate", 10, open=True, reason="OK", changed=True)]
+    events += [robot_event("gate", 17 + 10 * k, open=False, reason="LINK_DOWN", changed=k == 0) for k in range(10)]
+    assert "GATE_BLOCK_WITH_GRANT" not in codes(events)
+
+
+def test_stale_epoch_is_a_gate_fault_only_when_it_lasts_a_minute() -> None:
+    short = [robot_event("gate", 17 + 10 * k, open=False, reason="STALE_EPOCH", changed=k == 0) for k in range(3)]
+    short.append(robot_event("gate", 50, open=True, reason="OK", changed=True))
+    assert "GATE_BLOCK_WITH_GRANT" not in codes(short)
+    long = [robot_event("gate", 17 + 10 * k, open=False, reason="STALE_EPOCH", changed=k == 0) for k in range(8)]
+    long.append(robot_event("gate", 100, open=True, reason="OK", changed=True))
+    assert codes(long).get("GATE_BLOCK_WITH_GRANT") == {"RBT-002"}

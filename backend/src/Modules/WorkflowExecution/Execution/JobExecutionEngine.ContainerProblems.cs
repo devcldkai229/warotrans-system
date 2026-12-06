@@ -94,6 +94,11 @@ public sealed partial class JobExecutionEngine
             throw new DomainValidationException("That container is not on the robot.", "handover_container_mismatch");
 
         var defects = InspectionDefectsFor(source.Defects);
+        // QI-9 (2026-12-06): the failed container is held at the inspection, so it must be off the robot. Without this the
+        // robot drove on with it while the system believed it was left behind (found only at the drop-off, if at all).
+        if (!source.RemovedFromRobot)
+            throw new DomainValidationException(
+                "Take the failed container off the robot first, then confirm that it is off.", "inspection_removal_required");
         var reason = source.Note!.Trim();
         var failure = await FailContainerCoreAsync(job, step, inspected, defects[0], reason, now, cancellationToken);
 
@@ -101,7 +106,10 @@ public sealed partial class JobExecutionEngine
         var failures = step.OutputValues.TryGetValue(InspectionFailuresKey, out var earlier) && earlier.ValueKind == JsonValueKind.Array
             ? earlier.EnumerateArray().Select(e => e.Clone()).ToList()
             : [];
-        failures.Add(JsonSerializer.SerializeToElement(new { containerId = inspected, defects, note = reason, by = source.UserId, at = now }));
+        failures.Add(JsonSerializer.SerializeToElement(new
+        {
+            containerId = inspected, defects, note = reason, by = source.UserId, at = now, removedFromRobot = true
+        }));
         step.OutputValues = new Dictionary<string, JsonElement>(step.OutputValues)
         {
             [InspectionFailuresKey] = JsonSerializer.SerializeToElement(failures)

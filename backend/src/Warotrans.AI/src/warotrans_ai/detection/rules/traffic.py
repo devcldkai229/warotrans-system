@@ -36,19 +36,34 @@ class GateBlockWithGrant(Detector):
         for i in self.items(manifest, EvidenceKind.ROBOT_STATE, "gate"):
             by_robot[i.robot].append(i)
 
-        def blocked(i) -> bool:  # type: ignore[no-untyped-def]
+        def closed_with_grant(i) -> bool:  # type: ignore[no-untyped-def]
             return bool(i.attributes.get("open") is False and i.attributes.get("has_grant") and i.attributes.get(
                 "reason") not in ("NO_GRANT", "EXPIRED", "AUTHORITY_SILENT", "COMMAND_FINISHED", "NEW_COMMAND"))
+
+        def reason_of(i) -> str:  # type: ignore[no-untyped-def]
+            return str(i.attributes.get("reason") or "").split(":")[0]
 
         for robot, items in by_robot.items():
             # Every gate state counts, the opening ones too: dropping them merged six 1-8 s closures into one "41 s"
             # block (lab 2026-11-25). Held = one closure lasting >= 15 s.
-            runs = held_state(sorted(items, key=lambda i: i.at), blocked, manifest.window_to, timedelta(seconds=15))
-            for run, _start, _end in runs[:1]:
+            ordered = sorted(items, key=lambda i: i.at)
+            # LINK_DOWN is the gate failing closed while the link is down: correct behaviour, the connectivity
+            # detectors own the outage. STALE_EPOCH is the same protection while the robot waits for a grant of the new
+            # epoch: only abnormal when it lasts (the Host re-grants within seconds), so it needs 60 s.
+            runs = held_state(ordered, lambda i: closed_with_grant(i) and reason_of(i) not in PROTECTIVE_GATE_REASONS,
+                              manifest.window_to, timedelta(seconds=15))
+            runs += held_state(ordered, lambda i: closed_with_grant(i) and reason_of(i) == "STALE_EPOCH",
+                               manifest.window_to, timedelta(seconds=60))
+            for run, _start, _end in sorted(runs, key=lambda r: r[1])[:1]:
                 reasons = sorted({str(i.attributes.get("reason")) for i in run})
                 out.append(self.occurrence(run, f"{robot} gate closed {int((_end - _start).total_seconds())} s "
-                                                f"with a grant; reasons {reasons}", keys=(robot or "",)))
+                                                f"with a grant; reasons {reasons}", keys=(robot or "",),
+                                           span=(_start, _end)))
         return out
+
+
+# Gate reasons that are the gate protecting the robot (fail closed), not the gate misbehaving.
+PROTECTIVE_GATE_REASONS = frozenset({"LINK_DOWN", "STALE_EPOCH"})
 
 
 class DeadlockLivelock(Detector):
@@ -109,14 +124,17 @@ class DeadlockRiskPersistent(Detector):
             runs = held_state(_robot_states(manifest, robot),
                               lambda i: i.attributes.get("waiting_reason") == "DeadlockRisk", manifest.window_to,
                               timedelta(seconds=60))
-            run = max(runs, key=lambda r: r[2] - r[1])[0] if runs else []
+            best = max(runs, key=lambda r: r[2] - r[1]) if runs else None
+            run = best[0] if best else []
             # Guard: a cycle that the deadlock resolution acts on (back-offs) is DEADLOCK_LIVELOCK's business.
             if run and any(run[0].at <= r.at <= run[-1].at for r in retreats):
                 continue
             if run:
                 blocker = run[-1].attributes.get("blocking_owner")
-                out.append(self.occurrence(run, f"{robot} in DeadlockRisk for {(run[-1].at - run[0].at).seconds} s, "
-                                                f"blocker {blocker}", robots=[robot, blocker], keys=(robot or "",)))
+                held = int((best[2] - best[1]).total_seconds()) if best else 0
+                out.append(self.occurrence(run, f"{robot} in DeadlockRisk for {held} s, "
+                                                f"blocker {blocker}", robots=[robot, blocker], keys=(robot or "",),
+                                           span=(best[1], best[2]) if best else None))
         return out
 
 
@@ -128,15 +146,41 @@ class RobotQuarantined(Detector):
 
     def detect(self, manifest: EvidenceManifest) -> list[Occurrence]:
         out = []
-        lifted = self.items(manifest, EvidenceKind.TRAFFIC, "quarantine-lifted")
-        for q in self.items(manifest, EvidenceKind.TRAFFIC, "quarantined"):
-            end = next((x for x in lifted if x.robot == q.robot and x.at > q.at), None)
+        traffic = self.items(manifest, EvidenceKind.TRAFFIC)
+        quarantines = [q for q in traffic if q.attributes.get("event") == "quarantined"]
+        for idx, q in enumerate(quarantines):
+            # A second quarantine of the same robot while the first still holds only changes the reason.
+            if any(p.robot == q.robot and p.at < q.at and _lift_after(traffic, p, q.at) is None
+                   for p in quarantines[:idx]):
+                continue
+            end = _lift_after(traffic, q, manifest.window_to)
             lasted = (end.at if end else manifest.window_to) - q.at
             if lasted >= timedelta(seconds=30):
                 items = [q] + ([end] if end else [])
+                how = f"lifted by {end.attributes.get('code')}" if end else "still quarantined at the end of the evidence"
                 out.append(self.occurrence(items, f"{q.robot} quarantined ({q.attributes.get('reason')}) for "
-                                                  f"{int(lasted.total_seconds())} s", keys=(q.robot or "",)))
+                                                  f"{'' if end else 'at least '}{int(lasted.total_seconds())} s; {how}",
+                                           keys=(q.robot or "",)))
         return out
+
+
+def _lifts(item, robot: str | None) -> bool:  # type: ignore[no-untyped-def]
+    """True when this traffic item ends a quarantine of ``robot``. The Host lifts one in six ways
+    (TrafficState.cs: recover-online, recover-loc, op-release, reconcile:ok, reconcile-semantic:ok,
+    reconcile-robot:released); there is no "quarantine-lifted" event. A snapshot outside Quarantined also ends it."""
+    if item.robot != robot:
+        return False
+    a = item.attributes
+    code, detail = str(a.get("code") or ""), str(a.get("detail") or "")
+    if a.get("event") == "snapshot":
+        return bool(a.get("phase")) and a.get("phase") != "Quarantined"
+    return (code in ("recover-online", "recover-loc", "op-release")
+            or (code in ("reconcile", "reconcile-semantic") and detail.startswith("ok"))
+            or (code == "reconcile-robot" and detail.startswith("released")))
+
+
+def _lift_after(traffic, q, until):  # type: ignore[no-untyped-def]
+    return next((x for x in traffic if q.at < x.at <= until and _lifts(x, q.robot)), None)
 
 
 class TrafficWaitTooLong(Detector):
@@ -166,7 +210,7 @@ class TrafficWaitTooLong(Detector):
                            f"stale reservation in the traffic state, not another robot's traffic")
                 out.append(self.occurrence(run, f"{robot} held for cells {int((end - start).total_seconds())} s"
                                                 f"{why} (until {end:%H:%M:%S})",
-                                           robots=[robot, behind], keys=(robot or "",)))
+                                           robots=[robot, behind], keys=(robot or "",), span=(start, end)))
         return out
 
 

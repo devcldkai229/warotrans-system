@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { Series, TimeSeriesSpec } from '@/shared/api/ai'
 import { t } from '@/shared/i18n'
+import { EvidenceChip } from '../components/EvidenceChip'
 import { fmtTime, MARKER_STYLE } from '../model/labels'
 import { extent, linearScale, nearestValue, stepPath, timeScale } from './scales'
 
@@ -118,8 +119,8 @@ export function TimeSeriesChart({ spec, series, cursor, onCursor, onSelectEviden
             <li key={i} className="flex flex-wrap items-baseline gap-2">
               <span className={MARKER_STYLE[m.role]?.className}>{markerGlyph(m.role)} {fmtTime(m.at)}</span>
               <span className="text-ink-2">{m.label}</span>
-              {m.evidence_ids.map((e) => (
-                <button key={e} type="button" className="rounded bg-container px-1.5 font-mono text-[10px] text-ink-2 hover:bg-container-high" onClick={() => onSelectEvidence(e)}>{e}</button>
+              {[...new Set(m.evidence_ids)].map((e) => (
+                <EvidenceChip key={e} id={e} onSelect={onSelectEvidence} />
               ))}
             </li>
           ))}

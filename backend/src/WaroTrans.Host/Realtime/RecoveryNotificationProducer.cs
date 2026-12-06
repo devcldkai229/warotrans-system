@@ -28,7 +28,7 @@ public sealed class RecoveryNotificationProducer(
         RecoveryEventKinds.Opened, RecoveryEventKinds.Assessed, RecoveryEventKinds.Unloaded, RecoveryEventKinds.RescueRequested,
         RecoveryEventKinds.RescuerDispatched, RecoveryEventKinds.RescuerArrived, RecoveryEventKinds.Escalated,
         RecoveryEventKinds.ExceptionRaised, RecoveryEventKinds.DiscrepancyReported, RecoveryEventKinds.OperatorAssigned,
-        RecoveryEventKinds.Decided, RecoveryEventKinds.RescuerFailed, RecoveryEventKinds.RobotRecovered
+        RecoveryEventKinds.Decided, RecoveryEventKinds.RescuerFailed, RecoveryEventKinds.RobotRecovered, RecoveryEventKinds.Stalled
     ];
 
     public async Task HandleAsync(RecoveryCaseChanged e, CancellationToken cancellationToken = default)
@@ -82,6 +82,9 @@ public sealed class RecoveryNotificationProducer(
                 RecoveryEventKinds.Escalated or RecoveryEventKinds.ExceptionRaised or RecoveryEventKinds.DiscrepancyReported
                     or RecoveryEventKinds.RescuerFailed or RecoveryEventKinds.RobotRecovered => (NotificationType.ALERT, $"⚠️ Job {e.JobNo}: recovery needs an administrator",
                     $"Decide how this recovery goes on.{detail}", NotificationAudience.Admins),
+                // PR-U25: nobody did the next step for a while; whoever's step it is keeps their own reminder.
+                RecoveryEventKinds.Stalled => (NotificationType.ALERT, $"⏰ Job {e.JobNo}: recovery stalled",
+                    $"Nobody worked on this recovery for a while.{detail} Assign someone or decide.", NotificationAudience.Admins),
                 _ => null
             };
 
@@ -91,8 +94,8 @@ public sealed class RecoveryNotificationProducer(
                     $"recovery:{e.CaseId}:{e.Kind}", Audience: d.Audience), cancellationToken);
             }
 
-            // What waited for the step before is done.
-            foreach (var kind in Waiting.Where(k => k != e.Kind))
+            // What waited for the step before is done (a STALLED reminder changes no step: nothing is resolved).
+            foreach (var kind in Waiting.Where(k => k != e.Kind && e.Kind != RecoveryEventKinds.Stalled))
                 await notifications.ResolveAsync($"recovery:{e.CaseId}:{kind}", cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

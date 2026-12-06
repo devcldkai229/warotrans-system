@@ -71,3 +71,17 @@ class HostClient:
         r = self._http.get("/api/fleet/traffic/snapshot", headers={"Authorization": f"Bearer {bearer}"})
         r.raise_for_status()
         return dict(r.json())
+
+    def system_info(self, bearer: str) -> dict[str, Any] | None:
+        """Running version and effective robot/workflow configuration (GET /api/system/info); None on an older Host."""
+        r = self._http.get("/api/system/info", headers={"Authorization": f"Bearer {bearer}"})
+        return dict(r.json()) if r.status_code == 200 else None
+
+    def host_logs(self, bearer: str, start: str, end: str, contains: str | None = None,
+                  limit: int = 60) -> list[dict[str, Any]] | None:
+        """The Host's own WARNING+ log lines (GET /api/system/logs, 7 days); None on an older Host."""
+        params: dict[str, Any] = {"from": start, "to": end, "limit": limit}
+        if contains:
+            params["contains"] = contains
+        r = self._http.get("/api/system/logs", params=params, headers={"Authorization": f"Bearer {bearer}"})
+        return list(r.json().get("lines", [])) if r.status_code == 200 else None

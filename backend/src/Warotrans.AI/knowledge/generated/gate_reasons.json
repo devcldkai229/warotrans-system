@@ -1,0 +1,394 @@
+[
+ {
+  "id": "robot.gate.AUTHORITY_SILENT",
+  "title": "Robot motion gate reason AUTHORITY_SILENT",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "AUTHORITY_SILENT"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): AUTHORITY_SILENT. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _grant_block_reason(): \n```\n        if g.epoch < self.known_epoch:\n            return \"STALE_EPOCH\"\n        if self.monotonic() - g.last_heard_mono > self.authority_loss_timeout_sec:\n            return \"AUTHORITY_SILENT\"\n        if self.now() >= g.expires_at:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.BACKUP_DISTANCE_NOT_AUTHORIZED",
+  "title": "Robot motion gate reason BACKUP_DISTANCE_NOT_AUTHORIZED",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "BACKUP_DISTANCE_NOT_AUTHORIZED"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): BACKUP_DISTANCE_NOT_AUTHORIZED. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py clearance_block_reason(): \n```\n        return \"INVALID_REQUEST\"\n    if kind == \"backup\":\n        if amount <= 0.0 or amount > cfg.max_backup_m:\n            return \"BACKUP_DISTANCE_NOT_AUTHORIZED\"\n        return \"REAR_NOT_CLEAR\" if backup_blocking_points(cfg, points, amount) >= cfg.min_points else None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.DUPLICATE_OR_OLDER",
+  "title": "Robot motion gate reason DUPLICATE_OR_OLDER",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "DUPLICATE_OR_OLDER"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): DUPLICATE_OR_OLDER. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n        seq = int(authority.get(\"seq\") or 0)\n        g = self.grant\n        if g is not None and (epoch < g.epoch or (authority_id == g.authority_id and seq <= g.seq)):\n            return \"DUPLICATE_OR_OLDER\"\n        if SemanticGeometry.from_payload(authority.get(\"geometry\")) is None:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.EXPIRED",
+  "title": "Robot motion gate reason EXPIRED",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "EXPIRED"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): EXPIRED. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _grant_block_reason(): \n```\n        if self.monotonic() - g.last_heard_mono > self.authority_loss_timeout_sec:\n            return \"AUTHORITY_SILENT\"\n        if self.now() >= g.expires_at:\n            return \"EXPIRED\"\n        return None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.EXPIRED_ON_ARRIVAL",
+  "title": "Robot motion gate reason EXPIRED_ON_ARRIVAL",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "EXPIRED_ON_ARRIVAL"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): EXPIRED_ON_ARRIVAL. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n        if SemanticGeometry.from_payload(authority.get(\"geometry\")) is None:\n            return \"NO_GEOMETRY\"\n        if _parse_expires_at(authority.get(\"expiresAt\")) <= self.now():\n            return \"EXPIRED_ON_ARRIVAL\"\n        return None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.FINGERPRINT_MISMATCH",
+  "title": "Robot motion gate reason FINGERPRINT_MISMATCH",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "FINGERPRINT_MISMATCH"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): FINGERPRINT_MISMATCH. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n    def _reject_reason(self, authority: dict[str, Any], target_command_id: Optional[str]) -> Optional[str]:\n        fp = str(authority.get(\"semanticMapFingerprint\") or \"\")\n        if not fp or fp != self.fingerprint:\n            return \"FINGERPRINT_MISMATCH\"\n        if not self.command_id or (target_command_id and target_command_id != self.command_id):\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.INVALID_REQUEST",
+  "title": "Robot motion gate reason INVALID_REQUEST",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "INVALID_REQUEST"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): INVALID_REQUEST. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py clearance_block_reason(): \n```\n    if scan_age_sec < 0.0 or scan_age_sec > cfg.scan_max_age_sec:\n        return \"SCAN_STALE\"\n    if not math.isfinite(amount):\n        return \"INVALID_REQUEST\"\n    if kind == \"backup\":\n```\nrecovery_guard.py clearance_block_reason(): \n```\n        if count_in_footprint(cfg, points) >= cfg.min_points:\n            return \"OBSTACLE_IN_FOOTPRINT\"\n        return \"SPIN_NOT_CLEAR\" if spin_blocking_points(cfg, points, amount) >= cfg.min_points else None\n    return \"INVALID_REQUEST\"\n\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.IN_RELEASED_RESOURCE",
+  "title": "Robot motion gate reason IN_RELEASED_RESOURCE",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "IN_RELEASED_RESOURCE"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): IN_RELEASED_RESOURCE. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py motion_block_reason(): \n```\n            footprint_resources(pose[0], pose[1], g.geometry.footprint_radius, self.zones, g.geometry.cell_size, g.geometry)\n            & self.released_resources\n        ):\n            return \"IN_RELEASED_RESOURCE\"\n        return None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.LINK_DOWN",
+  "title": "Robot motion gate reason LINK_DOWN",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "LINK_DOWN"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): LINK_DOWN. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _grant_block_reason(): \n```\n        if g is None:\n            return self.last_block_reason if self.last_block_reason else \"NO_GRANT\"\n        if not self.link_up:\n            return \"LINK_DOWN\"\n        if g.epoch < self.known_epoch:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.NOT_CURRENT_COMMAND",
+  "title": "Robot motion gate reason NOT_CURRENT_COMMAND",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "NOT_CURRENT_COMMAND"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): NOT_CURRENT_COMMAND. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n        if not fp or fp != self.fingerprint:\n            return \"FINGERPRINT_MISMATCH\"\n        if not self.command_id or (target_command_id and target_command_id != self.command_id):\n            return \"NOT_CURRENT_COMMAND\"\n        rev = int(authority.get(\"planRevision\") or 0)\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.NO_AUTHORITY_ID",
+  "title": "Robot motion gate reason NO_AUTHORITY_ID",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "NO_AUTHORITY_ID"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): NO_AUTHORITY_ID. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n            return \"STALE_EPOCH\"\n        authority_id = str(authority.get(\"authorityId\") or \"\")\n        if not authority_id:\n            return \"NO_AUTHORITY_ID\"\n        seq = int(authority.get(\"seq\") or 0)\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.NO_GEOMETRY",
+  "title": "Robot motion gate reason NO_GEOMETRY",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "NO_GEOMETRY"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): NO_GEOMETRY. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n        if g is not None and (epoch < g.epoch or (authority_id == g.authority_id and seq <= g.seq)):\n            return \"DUPLICATE_OR_OLDER\"\n        if SemanticGeometry.from_payload(authority.get(\"geometry\")) is None:\n            return \"NO_GEOMETRY\"\n        if _parse_expires_at(authority.get(\"expiresAt\")) <= self.now():\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.NO_SCAN",
+  "title": "Robot motion gate reason NO_SCAN",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "NO_SCAN"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): NO_SCAN. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py clearance_block_reason(): \n```\n    if not pose_known:\n        return \"POSE_UNKNOWN\"\n    if points is None or scan_age_sec is None or scan_age_sec != scan_age_sec:\n        return \"NO_SCAN\"\n    if scan_age_sec < 0.0 or scan_age_sec > cfg.scan_max_age_sec:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.OBSTACLE_IN_FOOTPRINT",
+  "title": "Robot motion gate reason OBSTACLE_IN_FOOTPRINT",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "OBSTACLE_IN_FOOTPRINT"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): OBSTACLE_IN_FOOTPRINT. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py clearance_block_reason(): \n```\n    if kind == \"spin\":\n        # A turn sweeps all four corners, so anything already inside the polygon blocks it.\n        if count_in_footprint(cfg, points) >= cfg.min_points:\n            return \"OBSTACLE_IN_FOOTPRINT\"\n        return \"SPIN_NOT_CLEAR\" if spin_blocking_points(cfg, points, amount) >= cfg.min_points else None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.OUTSIDE_RESERVATION",
+  "title": "Robot motion gate reason OUTSIDE_RESERVATION",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "OUTSIDE_RESERVATION"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): OUTSIDE_RESERVATION. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py motion_block_reason(): \n```\n        assert g is not None\n        allowed = self.allowed_resources()\n        if not self._body_resources(pose, g.geometry) <= allowed:\n            return \"OUTSIDE_RESERVATION\"\n        # Bare footprint, no margin: a released cell was left with exit_margin_m to spare, so localization jitter at\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.PLAN_HASH_MISMATCH",
+  "title": "Robot motion gate reason PLAN_HASH_MISMATCH",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "PLAN_HASH_MISMATCH"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): PLAN_HASH_MISMATCH. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n        if rev <= 0 or rev != self.plan_revision:\n            return \"STALE_PLAN_REVISION\"\n        if str(authority.get(\"planHash\") or \"\") != self.plan_hash:\n            return \"PLAN_HASH_MISMATCH\"\n        epoch = int(authority.get(\"epoch\") or 0)\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.POSE_UNKNOWN",
+  "title": "Robot motion gate reason POSE_UNKNOWN",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "POSE_UNKNOWN"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): POSE_UNKNOWN. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py motion_block_reason(): \n```\n        if reason is not None:\n            return reason\n        if pose is None:\n            return \"POSE_UNKNOWN\"\n        g = self.grant\n```\nrecovery_guard.py clearance_block_reason(): \n```\n) -> Optional[str]:\n    \"\"\"None when the sensors say this manoeuvre has room. Missing or old data is a refusal, never a pass.\"\"\"\n    if not pose_known:\n        return \"POSE_UNKNOWN\"\n    if points is None or scan_age_sec is None or scan_age_sec != scan_age_sec:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.REAR_NOT_CLEAR",
+  "title": "Robot motion gate reason REAR_NOT_CLEAR",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "REAR_NOT_CLEAR"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): REAR_NOT_CLEAR. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py clearance_block_reason(): \n```\n    if kind == \"backup\":\n        if amount <= 0.0 or amount > cfg.max_backup_m:\n            return \"BACKUP_DISTANCE_NOT_AUTHORIZED\"\n        return \"REAR_NOT_CLEAR\" if backup_blocking_points(cfg, points, amount) >= cfg.min_points else None\n    if kind == \"spin\":\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.RENEW_NOT_APPLIED",
+  "title": "Robot motion gate reason RENEW_NOT_APPLIED",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "RENEW_NOT_APPLIED"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): RENEW_NOT_APPLIED. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py handle_authority_command(): \n```\n                reason = self.last_block_reason\n        elif cmd_type == \"RENEW_AUTHORITY\":\n            if not self.on_renew(payload):\n                reason = \"RENEW_NOT_APPLIED\"\n        else:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.REVERSE_OUTSIDE_RESERVATION",
+  "title": "Robot motion gate reason REVERSE_OUTSIDE_RESERVATION",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "REVERSE_OUTSIDE_RESERVATION"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): REVERSE_OUTSIDE_RESERVATION. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py recovery_block_reason(): \n```\n            d = distance_m * i / steps\n            x, y = pose[0] - d * math.cos(pose[2]), pose[1] - d * math.sin(pose[2])\n            if not self._body_resources((x, y, pose[2]), g.geometry) <= allowed:\n                return \"REVERSE_OUTSIDE_RESERVATION\"\n        return None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.SCAN_STALE",
+  "title": "Robot motion gate reason SCAN_STALE",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "SCAN_STALE"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): SCAN_STALE. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py clearance_block_reason(): \n```\n    if points is None or scan_age_sec is None or scan_age_sec != scan_age_sec:\n        return \"NO_SCAN\"\n    if scan_age_sec < 0.0 or scan_age_sec > cfg.scan_max_age_sec:\n        return \"SCAN_STALE\"\n    if not math.isfinite(amount):\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.SPIN_NOT_CLEAR",
+  "title": "Robot motion gate reason SPIN_NOT_CLEAR",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "SPIN_NOT_CLEAR"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): SPIN_NOT_CLEAR. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py clearance_block_reason(): \n```\n        # A turn sweeps all four corners, so anything already inside the polygon blocks it.\n        if count_in_footprint(cfg, points) >= cfg.min_points:\n            return \"OBSTACLE_IN_FOOTPRINT\"\n        return \"SPIN_NOT_CLEAR\" if spin_blocking_points(cfg, points, amount) >= cfg.min_points else None\n    return \"INVALID_REQUEST\"\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.SPIN_OUTSIDE_RESERVATION",
+  "title": "Robot motion gate reason SPIN_OUTSIDE_RESERVATION",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "SPIN_OUTSIDE_RESERVATION"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): SPIN_OUTSIDE_RESERVATION. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py recovery_block_reason(): \n```\n            assert pose is not None and g is not None\n            radius = g.geometry.footprint_radius + max(0.0, self.stop_margin_m)\n            if not footprint_resources(pose[0], pose[1], radius, self.zones, g.geometry.cell_size, g.geometry) <= self.allowed_resources():\n                return \"SPIN_OUTSIDE_RESERVATION\"\n            return None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.STALE_EPOCH",
+  "title": "Robot motion gate reason STALE_EPOCH",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "STALE_EPOCH"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): STALE_EPOCH. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n            return \"PLAN_HASH_MISMATCH\"\n        epoch = int(authority.get(\"epoch\") or 0)\n        if epoch < self.known_epoch:\n            return \"STALE_EPOCH\"\n        authority_id = str(authority.get(\"authorityId\") or \"\")\n```\nsemantic_traffic_client.py _grant_block_reason(): \n```\n        if not self.link_up:\n            return \"LINK_DOWN\"\n        if g.epoch < self.known_epoch:\n            return \"STALE_EPOCH\"\n        if self.monotonic() - g.last_heard_mono > self.authority_loss_timeout_sec:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.STALE_PLAN_REVISION",
+  "title": "Robot motion gate reason STALE_PLAN_REVISION",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "STALE_PLAN_REVISION"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): STALE_PLAN_REVISION. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py _reject_reason(): \n```\n            return \"NOT_CURRENT_COMMAND\"\n        rev = int(authority.get(\"planRevision\") or 0)\n        if rev <= 0 or rev != self.plan_revision:\n            return \"STALE_PLAN_REVISION\"\n        if str(authority.get(\"planHash\") or \"\") != self.plan_hash:\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.TRAFFIC_AUTHORIZATION_TIMEOUT",
+  "title": "Robot motion gate reason TRAFFIC_AUTHORIZATION_TIMEOUT",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "TRAFFIC_AUTHORIZATION_TIMEOUT"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): TRAFFIC_AUTHORIZATION_TIMEOUT. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py _clearance_reason(): \n```\n                while not future.done():\n                    if self.get_clock().now().nanoseconds / 1e9 > deadline:\n                        future.cancel()\n                        return \"TRAFFIC_AUTHORIZATION_TIMEOUT\"\n                    done.sleep()\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.TRAFFIC_AUTHORIZATION_UNAVAILABLE",
+  "title": "Robot motion gate reason TRAFFIC_AUTHORIZATION_UNAVAILABLE",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "TRAFFIC_AUTHORIZATION_UNAVAILABLE"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): TRAFFIC_AUTHORIZATION_UNAVAILABLE. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nrecovery_guard.py _clearance_reason(): \n```\n                return None\n            client = self._authorize[kind]\n            if not client.service_is_ready():\n                return \"TRAFFIC_AUTHORIZATION_UNAVAILABLE\"\n            future = client.call_async(Trigger.Request())\n```\nrecovery_guard.py _clearance_reason(): \n```\n                self.destroy_rate(done)\n            response = future.result()\n            if response is None:\n                return \"TRAFFIC_AUTHORIZATION_UNAVAILABLE\"\n            return None if response.success else (response.message or \"TRAFFIC_REFUSED\")\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "robot.gate.UNKNOWN_RECOVERY",
+  "title": "Robot motion gate reason UNKNOWN_RECOVERY",
+  "kind": "gate-reason",
+  "subsystem": "robot-gate",
+  "keys": [
+   "UNKNOWN_RECOVERY"
+  ],
+  "body": "Reason the robot's own cmd_vel/motion gate gives for keeping the robot stopped (or refusing a plan): UNKNOWN_RECOVERY. It appears in the robot's `gate` evidence events (payload.reason). Where it is decided:\nsemantic_traffic_client.py recovery_block_reason(): \n```\n                return \"SPIN_OUTSIDE_RESERVATION\"\n            return None\n        if kind != \"backup\" or distance_m < 0.0:\n            return \"UNKNOWN_RECOVERY\"\n        assert pose is not None and self.grant is not None\n```",
+  "sources": [
+   "warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet"
+  ],
+  "origin": "generated"
+ }
+]
