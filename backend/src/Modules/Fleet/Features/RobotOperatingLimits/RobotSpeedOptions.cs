@@ -5,7 +5,7 @@ namespace WaroTrans.Fleet.Features.RobotOperatingLimits;
 /// 2026-12-06); a robot whose drive must stay lower is listed in <see cref="MaxMpsByRobot"/> by code.
 /// RBT-002: 8 V motors on a 12 V pack, never above 70 % of the motor = 70 % of the rated 1.5 rps = 1.05 rps, about
 /// 0.31 m/s on its 97 mm wheels, so 0.30 m/s (operator 2026-12-06). The robot enforces the same figure itself
-/// (robot_gateway_rbt002.yaml cruise_speed_max_mps, the base's max_wheel_rps and the firmware PWM cap).
+/// (robot_gateway_rbt002.yaml cruise_speed_max_mps and the base's max_wheel_rps); the firmware is not changed for it.
 /// </summary>
 public sealed class RobotSpeedOptions
 {
