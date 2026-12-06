@@ -24,6 +24,8 @@ public sealed class AuthorizationBaselineTests(WaroTransWebApplicationFactory fa
     private static readonly Dictionary<string, string> IntentionalChanges = new(StringComparer.Ordinal)
     {
         ["GET /api/workflow-execution/jobs/{id:guid}/recovery/candidates"] = "ADMIN",
+        // 2026-12-06: per-robot minimum battery and speed, set by Admins and the robot's Technicians.
+        ["PUT /api/fleet/robots/{id:guid}/operating-limits"] = "ADMIN+TECHNICIAN",
         ["GET /api/workflow-execution/recovery/cases"] = "AUTHENTICATED",
         ["GET /api/workflow-execution/recovery/cases/{caseId:guid}/history"] = "ADMIN+TECHNICIAN",
         ["GET /api/workflow-execution/recovery/people"] = "ADMIN",
