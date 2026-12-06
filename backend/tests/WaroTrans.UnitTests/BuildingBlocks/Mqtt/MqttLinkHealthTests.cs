@@ -27,6 +27,16 @@ public class MqttLinkHealthTests
     }
 
     [Fact]
+    public void With_the_guard_off_silence_is_judged_although_the_link_was_never_proven()
+    {
+        var link = new MqttLinkHealth(MsOptions.Create(new MqttOptions { SilenceNeedsLink = false }));
+        link.Track();
+
+        Assert.False(link.IsTracked);
+        Assert.True(link.Steady(T0));
+    }
+
+    [Fact]
     public void A_link_never_proven_is_not_steady()
     {
         Assert.False(Tracked().Steady(T0));

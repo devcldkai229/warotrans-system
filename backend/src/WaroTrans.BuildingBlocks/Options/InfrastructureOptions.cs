@@ -46,6 +46,12 @@ public sealed class MqttOptions
     /// </summary>
     public bool PersistentSession { get; set; }
 
+    /// <summary>
+    /// Judge robot silence only while the Host's own broker link is proven (<see cref="Mqtt.MqttLinkHealth"/>). On by
+    /// default; off where the tests drive robot silence themselves and no broker may exist (CI).
+    /// </summary>
+    public bool SilenceNeedsLink { get; set; } = true;
+
     /// <summary>How long the broker keeps that session (MQTT 5 only; AWS IoT Core on MQTT 3.1.1 uses its account setting).</summary>
     public int SessionExpirySeconds { get; set; } = 3600;
 

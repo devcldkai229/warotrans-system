@@ -33,6 +33,11 @@ public sealed class MqttLinkHealth(IOptions<MqttOptions> options)
     /// <summary>The subscriber runs: from now on silence is judged against this link.</summary>
     public void Track()
     {
+        if (!options.Value.SilenceNeedsLink)
+        {
+            return;
+        }
+
         lock (_gate)
         {
             _tracked = true;
