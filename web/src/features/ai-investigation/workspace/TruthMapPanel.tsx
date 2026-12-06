@@ -5,7 +5,7 @@ import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { EvidenceChip } from '../components/EvidenceChip'
 import { fmtTime } from '../model/labels'
 
-const STATUS_TONE: Record<TruthStatus, 'red' | 'amber' | 'green' | 'grey' | 'purple'> = {
+const STATUS_TONE: Record<TruthStatus, 'red' | 'amber' | 'green' | 'grey' | 'purple' | 'rose'> = {
   ROOT: 'red', CONSEQUENCE: 'amber', EXPECTED: 'green', SECONDARY_ANOMALY: 'rose', UNRELATED: 'grey', UNEXPLAINED: 'purple',
 }
 const STATUS_LABEL: Record<TruthStatus, string> = {

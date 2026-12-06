@@ -214,7 +214,7 @@ function Measurements({ items, selected, onSelectEvidence }: { items: Measuremen
             <span className="font-medium">{t(MEASURE_LABEL[m.what] ?? m.what)}</span>
             <span className="text-ink-2">{m.subject}</span>
             <span className="font-mono text-xs text-ink-2">{fmtTime(m.start)}–{m.end ? fmtTime(m.end) : '…'}</span>
-            <StatusBadge tone={m.open ? 'amber' : 'grey'}>{durationText(m.seconds)}{m.open ? ` ${t('or more')}` : ''}</StatusBadge>
+            <StatusBadge tone={m.open ? 'amber' : 'grey'}>{`${durationText(m.seconds)}${m.open ? ` ${t('or more')}` : ''}`}</StatusBadge>
             {m.path.length > 0 && <span className="text-xs text-ink-2">{m.path.join(' → ')}</span>}
             {m.evidence_ids.map((id) => <EvidenceChip key={id} id={id} onSelect={onSelectEvidence} active={id === selected} />)}
           </li>
