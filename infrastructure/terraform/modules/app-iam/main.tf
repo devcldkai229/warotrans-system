@@ -129,6 +129,13 @@ resource "aws_iam_role_policy" "worker" {
   policy = var.worker_policy_json
 }
 
+# --- WaroTrans.AI (API + worker): no AWS permission at all. It calls OpenAI and the System API / Recorder over HTTPS;
+# its secrets (OpenAI key, svc-ai password, database URL) are injected by the execution role.
+resource "aws_iam_role" "ai" {
+  name               = "${var.name}-task-ai"
+  assume_role_policy = local.ecs_tasks_trust
+}
+
 output "node_instance_profile_name" {
   value = aws_iam_instance_profile.node.name
 }
@@ -142,5 +149,6 @@ output "task_role_arns" {
     system   = aws_iam_role.system.arn
     recorder = aws_iam_role.recorder.arn
     worker   = aws_iam_role.worker.arn
+    ai       = aws_iam_role.ai.arn
   }
 }

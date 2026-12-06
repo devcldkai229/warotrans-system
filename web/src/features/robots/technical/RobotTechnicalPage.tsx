@@ -9,7 +9,7 @@ import { useAuth } from '@/features/auth/authContext'
 import { getRobot, getRobotHealth, listRobots, type RobotHealth } from '@/shared/api/fleet'
 import { listJobs } from '@/shared/api/jobs'
 import { listIssues } from '@/shared/api/operations'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { formatDateTimeWithYear } from '@/shared/lib/format'
 import { useNotificationsHub, type RobotHealthUpdatedMessage } from '@/shared/realtime/useNotificationsHub'
@@ -121,7 +121,7 @@ export function RobotTechnicalPage() {
   })
   const robot = robotQuery.data ?? found.data ?? null
 
-  const mayDiagnose = robotId !== null && canActOnRobot(capabilities, PERMISSIONS.robotDiagnostics, robotId)
+  const mayDiagnose = robotId !== null && canActOnRobot(capabilities, ROLES.adminOrTechnician, robotId)
   const healthQuery = useQuery({
     queryKey: ['robot-health', robotId],
     queryFn: () => getRobotHealth(robotId!),
@@ -263,9 +263,6 @@ export function RobotTechnicalPage() {
                   )}
                   <StateChip freshness={battery.freshness} />
                 </Row>
-                <Row label={t('Voltage')}>{battery.voltage ?? <span className="text-muted">{t('Not reported')}</span>}</Row>
-                <Row label={t('Estimated by')}>{battery.mode ? battery.mode : <span className="text-muted">{t('Not reported')}</span>}</Row>
-                <Row label={t('Confidence')}>{battery.confidence ? battery.confidence : <span className="text-muted">{t('Not reported')}</span>}</Row>
                 <Row label={t('Charging')}>{battery.charging ? t('Charging') : t('Not charging')}</Row>
               </dl>
             </Card>

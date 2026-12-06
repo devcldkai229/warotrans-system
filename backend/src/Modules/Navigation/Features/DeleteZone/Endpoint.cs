@@ -18,7 +18,7 @@ public static class DeleteZoneEndpoint
             await handler.HandleAsync(id, cancellationToken);
             return Results.NoContent();
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.zone_deleted", "ZONE", "id")
         .WithName("DeleteZone")
         .WithSummary("Delete a zone from a draft map")

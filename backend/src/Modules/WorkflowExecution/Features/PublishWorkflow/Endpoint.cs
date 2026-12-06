@@ -18,7 +18,7 @@ public static class PublishWorkflowEndpoint
             var response = await handler.HandleAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.WorkflowWrite);
+            .RequireRoles(AppRoles.Admin);
 
         return group;
     }

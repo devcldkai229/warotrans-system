@@ -119,7 +119,7 @@ public sealed partial class JobExecutionEngine
 
         var robotId = AssignedRobot(job);
         var robot = robotId is { } rid ? await fleet.GetRobotAsync(rid, cancellationToken) : null;
-        if (robot is { IsOnline: true, MotionHeld: false })
+        if (!await HoldingStillAsync(robot, cancellationToken))
         {
             throw new ConflictException(
                 $"Robot {robot.Code} is not holding still. Stop it (it holds motion after a STOP) before taking cargo off.",
@@ -156,6 +156,28 @@ public sealed partial class JobExecutionEngine
         jobContainer.FailureCode = CancelHandedOverCode;
         jobContainer.FailureMessage = string.IsNullOrWhiteSpace(note) ? "Unloaded by hand after the request was cancelled." : Trim500(note);
         SetContainerStatus(job, jobContainer, JobContainerStatus.CANCELLED, now);
+        // Mid-recovery the custody record says where it went, like every other move of that cargo.
+        if (await db.JobRecoveryCases.FirstOrDefaultAsync(c => c.JobId == job.Id && c.ResolvedAt == null, cancellationToken) is { } recovery
+            && recovery.ContainerIds.Contains(containerId))
+        {
+            var held = (await RecoveryCustodyAsync(recovery, cancellationToken)).GetValueOrDefault(containerId, (CustodyTypes.Robot, recovery.FromRobotId));
+            db.CargoTransferRecords.Add(new CargoTransferRecord
+            {
+                Id = Guid.NewGuid(), RecoveryCaseId = recovery.Id, JobId = job.Id, ContainerId = containerId,
+                FromCustodyType = held.Item1, FromCustodyId = held.Item2, ToCustodyType = CustodyTypes.WarehouseHold,
+                ConfirmedBy = actor, ConfirmedAt = now, IdempotencyKey = $"{recovery.Id:N}:{containerId:N}:cancel-handover",
+                Note = "CANCEL_HANDOVER"
+            });
+            recovery.ContainerIds = recovery.ContainerIds.Where(id => id != containerId).ToList();
+            if (recovery.ContainerIds.Count == 0)
+            {
+                recovery.Status = JobRecoveryStatuses.Cancelled;
+                recovery.ResolvedAt = now;
+                recovery.ExceptionKind = null;
+                RecordRecovery(job, recovery, RecoveryEventKinds.Closed, actor: actor, detail: "request cancelled; cargo handed over");
+            }
+            recovery.Version++;
+        }
 
         var stillOnboard = job.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD);
         if (stillOnboard)

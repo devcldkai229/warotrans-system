@@ -21,7 +21,7 @@ public static class StreamRobotCameraEndpoint
             await handler.StreamAsync(id, context, cancellationToken);
             return Results.Empty;
         })
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope();
 
         return group;

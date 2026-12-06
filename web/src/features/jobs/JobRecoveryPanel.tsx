@@ -5,37 +5,39 @@ import { ApiError } from '@/shared/api/client'
 import { listRobots, startMaintenance } from '@/shared/api/fleet'
 import {
   assessRecovery,
-  assignRecoveryRobot,
   carryRecoverySource,
   claimRecovery,
   confirmRecoveryTransfer,
   getJobRecovery,
   listRecoveryEndpointCandidates,
-  listRecoveryRobotCandidates,
   releaseRecovery,
+  reportRecoveryRobotRecovered,
   requestRecovery,
-  resolveRecoveryManually,
-  resumeJob,
-  unassignRecoveryRobot,
   unloadRecoveryCargo,
   type JobDetailDto,
   type JobRecovery,
   type RecoveryContainer,
 } from '@/shared/api/jobs'
 import { createTicket } from '@/shared/api/tickets'
-import { t } from '@/shared/i18n'
+import { msg, t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
 import { formatIsoDateTime, formatRelativeTime } from '@/shared/lib/format'
 import { usePaths } from '@/shared/routing/usePaths'
 import { Button } from '@/shared/ui/Button'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { controlClass } from '@/shared/ui/controlClass'
+import { useAuth } from '@/features/auth/authContext'
+import { ROLES } from '@/shared/auth/roles'
+import { RecoveryAdminBox } from './RecoveryAdminBox'
+import { ForRoles } from '@/features/auth/RequireRoles'
 import {
   actionState,
   BROKEN_PARTS,
   HOLDER_LABEL,
   matchScan,
+  PRIORITY_LABEL,
   reasonText,
+  waitingText,
   recoverySteps,
   scansOf,
   type RecoveryStepKey,
@@ -49,11 +51,12 @@ type CaseRef = { caseId: string; version: number }
 type Act = (run: () => Promise<unknown>) => void
 
 /**
- * Payload recovery of one Job, one flow only (lab 2026-11-29): the robot broke down for good with cargo on board.
- * 1 a technician confirms it cannot move (it is held), 2 a person claims the case, 3 scans the cargo off it, 4 carries the
- * robot to a parking place (it sets its place there, so other robots drive on), 5 sends a second robot to the transfer
- * point, 6 scans the cargo onto it and confirms, 7 resumes the Job on the second robot. Each step says who does it and what
- * it means; only the current step has a form. Every button follows what the server allows (availableActions).
+ * Payload recovery of one Job (the robot broke down for good with cargo on board), each step with its owner:
+ * 1 the technician confirms it cannot move (it is held), 2-3 staff take on the case and scan the cargo off it,
+ * 4 the technician carries the robot to a parking place (it sets its place there, so other robots drive on),
+ * 5 the system chooses a rescue robot and the transfer point, 6-7 staff scan the cargo onto it and resume the Job.
+ * The Administrator only assigns people, sets the priority, names another robot and decides exceptions. Staff work on the
+ * mobile app; here their steps are shown, not done. Every button follows what the server allows (availableActions).
  */
 export function JobRecoveryPanel({
   job,
@@ -135,7 +138,8 @@ function RecoveryCase({
   const state = (key: RecoveryStepKey): StepState => steps.find((s) => s.key === key)?.state ?? 'todo'
   const failed = robotCode(recovery.fromRobotId)
   const rescuer = robotCode(recovery.toRobotId)
-  const cancelled = recovery.status === 'CANCELLED' || recovery.status === 'RESOLVED_MANUALLY'
+  const cancelled = ['CANCELLED', 'RESOLVED_MANUALLY', 'DELIVERED_BY_HAND', 'RETURNED_TO_STORAGE', 'QUARANTINED', 'RESUMED_SAME_ROBOT']
+    .includes(recovery.status)
 
   return (
     <section className="mb-6 rounded-md border border-red/30 bg-surface p-4 text-sm">
@@ -161,50 +165,51 @@ function RecoveryCase({
       <CargoStrip recovery={recovery} containerLabel={containerLabel} robotCode={robotCode} />
 
       {cancelled ? (
-        <p className="mt-3 text-xs text-muted">{recovery.note ?? recovery.status.replaceAll('_', ' ')}</p>
+        <p className="mt-3 text-xs text-muted">{t(CLOSED_LABEL[recovery.status] ?? recovery.status.replaceAll('_', ' '))}{recovery.note ? ` · ${recovery.note}` : ''}</p>
       ) : (
         <ol className="mt-4 flex flex-col gap-2">
-          <Step n={1} state={state('ASSESS')} who={t('Technician')} title={t('Confirm the robot cannot move')}
+          <Step n={1} state={state('ASSESS')} who={t('🔧 Technician')} title={t('Confirm the robot cannot move')}
             meaning={t('The technician checks the robot and confirms it cannot drive any more. The system holds it (STOP) so it never moves while people work at it.')}
             done={recovery.assessment ? <>{t('Confirmed')}{recovery.assessment.note ? `: ${recovery.assessment.note}` : ''}</> : null}>
             <AssessStep job={job} recovery={recovery} refCase={ref} act={act} busy={busy} failed={failed} />
           </Step>
+          <RobotRecovered recovery={recovery} refCase={ref} act={act} busy={busy} failed={failed} />
 
-          <Step n={2} state={state('CLAIM')} who={t('Staff')} title={t('Take on the case')}
-            meaning={t('One person handles the floor steps (unload, carry, send, load) so two people never act on the same cargo at once.')}
+          <Step n={2} state={state('CLAIM')} who={t('📦 Staff')} title={t('Take on the case')}
+            meaning={t('One staff member handles the cargo (unload, load, resume) so two people never act on the same cargo at once.')}
             done={<ClaimDone recovery={recovery} refCase={ref} act={act} busy={busy} />}>
             <ClaimStep recovery={recovery} refCase={ref} act={act} busy={busy} />
           </Step>
 
-          <Step n={3} state={state('UNLOAD')} who={t('Staff')} title={t('Take the cargo off the failed robot')}
+          <Step n={3} state={state('UNLOAD')} who={t('📦 Staff')} title={t('Take the cargo off the failed robot')}
             meaning={t('Scan each container as you lift it off {robot}. You hold the cargo from now on; warehouse stock does not change (it is still on its way).', { robot: failed })}
             done={t('All cargo is off {robot}', { robot: failed })}>
             <UnloadStep recovery={recovery} refCase={ref} act={act} busy={busy} containerLabel={containerLabel} job={job} />
           </Step>
 
-          <Step n={4} state={state('CARRY')} who={t('Staff')} title={t('Carry the robot to a parking place')}
-            meaning={t('Carry {robot} to the free parking place you picked, then confirm here. The robot sets its place there (localize), so the way it blocked opens and other robots drive on.', { robot: failed })}
+          <Step n={4} state={state('CARRY')} who={t('🔧 Technician')} title={t('Carry the robot to a parking place')}
+            meaning={t('Carry {robot} to a free parking place, then confirm here. The robot sets its place there (localize), so the way it blocked opens; the system then asks for a rescue robot.', { robot: failed })}
             done={recovery.sourceEndpointId ? t('{robot} stands at {place} (place set)', { robot: failed, place: endpointCode(recovery.sourceEndpointId) }) : null}>
             <CarryStep job={job} recovery={recovery} refCase={ref} act={act} busy={busy} failed={failed} />
           </Step>
 
-          <Step n={5} state={state('SEND')} who={t('Staff')} title={t('Send a second robot')}
-            meaning={t('Pick a free robot and the transfer point. It drives there through traffic like any trip and waits to be loaded.')}
+          <Step n={5} state={state('SEND')} who={t('🤖 System')} title={t('A rescue robot comes')}
+            meaning={t('The system chooses the robot and the transfer point. With NORMAL priority the robot first finishes the work queued before; HIGH sends it first.')}
             done={recovery.toRobotId
               ? recovery.robotArrived
                 ? t('{robot} is waiting at {place}', { robot: rescuer, place: endpointCode(recovery.recoveryEndpointId) })
                 : t('{robot} is on its way to {place}', { robot: rescuer, place: endpointCode(recovery.recoveryEndpointId) })
               : null}>
-            <SendStep job={job} recovery={recovery} refCase={ref} act={act} busy={busy} robotCode={robotCode} endpointCode={endpointCode} />
+            <SystemStep recovery={recovery} robotCode={robotCode} endpointCode={endpointCode} />
           </Step>
 
-          <Step n={6} state={state('LOAD')} who={t('Staff')} title={t('Load the cargo onto the second robot')}
+          <Step n={6} state={state('LOAD')} who={t('📦 Staff')} title={t('Load the cargo onto the second robot')}
             meaning={t('When {robot} stands at the transfer point, put every container on it, scan each one and confirm. The Job then belongs to {robot}.', { robot: recovery.toRobotId ? rescuer : t('the second robot') })}
             done={recovery.status === 'TRANSFERRED' ? t('All cargo is on {robot}', { robot: rescuer }) : null}>
             <LoadStep recovery={recovery} refCase={ref} act={act} busy={busy} containerLabel={containerLabel} rescuer={rescuer} />
           </Step>
 
-          <Step n={7} state={state('RESUME')} who={t('Staff')} title={t('Resume the Job')}
+          <Step n={7} state={state('RESUME')} who={t('📦 Staff')} title={t('Resume the Job')}
             meaning={t('{robot} delivers the cargo to where the Job was going. The failed robot goes to maintenance until a technician returns it to service.', { robot: recovery.toRobotId ? rescuer : t('the second robot') })}
             done={job.status === 'RUNNING' || job.status === 'COMPLETED' ? t('Resumed: {robot} is delivering', { robot: rescuer }) : null}>
             <ResumeStep job={job} recovery={recovery} act={act} busy={busy} rescuer={rescuer} failed={failed}
@@ -213,10 +218,21 @@ function RecoveryCase({
         </ol>
       )}
 
-      {!cancelled && recovery.resolvedAt === null ? <OtherWayOut job={job} recovery={recovery} refCase={ref} act={act} busy={busy} /> : null}
+      {/* Assign people, override the robot, decide: Admin only (the server answers 403 to anyone else). */}
+      {!cancelled && recovery.resolvedAt === null ? <ForRoles roles={ROLES.admin}><RecoveryAdminBox recovery={recovery} act={act} busy={busy} robotCode={robotCode} /></ForRoles> : null}
       {error ? <p className="mt-3 rounded-sm bg-red-soft px-2 py-1 text-xs text-red-ink">{error}</p> : null}
     </section>
   )
+}
+
+/** How a case ended without a second robot: delivered, back on shelves, kept aside, a mix, or the robot carried on. */
+const CLOSED_LABEL: Record<string, string> = {
+  DELIVERED_BY_HAND: msg('✅ Delivered by hand at the destination'),
+  RETURNED_TO_STORAGE: msg('📦 Returned to storage (on its shelves)'),
+  QUARANTINED: msg('🚧 Kept aside under container issues'),
+  RESOLVED_MANUALLY: msg('Closed by hand (part delivered, returned or kept aside)'),
+  RESUMED_SAME_ROBOT: msg('🤖 The robot works again and carries its own cargo on'),
+  CANCELLED: msg('Cancelled'),
 }
 
 // ------------------------------------------------------------------ layout pieces
@@ -264,8 +280,9 @@ function Blocked({ reason }: { reason: string | null }) {
   return reason && reason !== 'forbidden' ? <p className="mt-1 text-[11px] text-amber-ink">{reasonText(reason)}</p> : null
 }
 
+/** A step of another role: shown, not done here (staff work on the mobile app). */
 function NoRight() {
-  return <p className="text-[11px] text-muted">{t('Your account cannot do this step: ask a colleague with the right.')}</p>
+  return <p className="text-[11px] text-muted">{t('Not your role: the person in charge does this step (staff on the mobile app).')}</p>
 }
 
 function CargoStrip({ recovery, containerLabel, robotCode }: {
@@ -367,6 +384,27 @@ function AssessStep({ job, recovery, refCase, act, busy, failed }: {
   )
 }
 
+/** Technician: the failed robot works again before its cargo was taken off: an administrator decides whether it carries on. */
+function RobotRecovered({ recovery, refCase, act, busy, failed }: {
+  recovery: JobRecovery; refCase: CaseRef; act: Act; busy: boolean; failed: string
+}) {
+  const report = actionState(recovery, 'REPORT_RECOVERED')
+  const [note, setNote] = useState('')
+  if (!report.allowed) return null
+  return (
+    <li className="rounded-md border border-outline-soft p-3 text-xs">
+      <p className="font-medium">🔧 {t('{robot} works again? (restarted, localized, cargo still on it)', { robot: failed })}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input className={controlClass('sm', 'w-64')} placeholder={t('What was done')} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+        <Button size="sm" variant="outline" disabled={busy}
+          onClick={() => act(() => reportRecoveryRobotRecovered(recovery.jobId, refCase, note || undefined))}>
+          {t('Report: it works again (an administrator decides)')}
+        </Button>
+      </div>
+    </li>
+  )
+}
+
 function ClaimDone({ recovery, refCase, act, busy }: { recovery: JobRecovery; refCase: CaseRef; act: Act; busy: boolean }) {
   const release = actionState(recovery, 'RELEASE')
   return (
@@ -460,84 +498,29 @@ function CarryStep({ job, recovery, refCase, act, busy, failed }: {
   )
 }
 
-function SendStep({ job, recovery, refCase, act, busy, robotCode, endpointCode }: {
-  job: JobDetailDto; recovery: JobRecovery; refCase: CaseRef; act: Act; busy: boolean
-  robotCode: (id: string | null | undefined) => string; endpointCode: (id: string | null | undefined) => string
+/** Step 5: the system's choice, what it waits for, and who comes (an Administrator may change it in the box below). */
+function SystemStep({ recovery, robotCode, endpointCode }: {
+  recovery: JobRecovery
+  robotCode: (id: string | null | undefined) => string
+  endpointCode: (id: string | null | undefined) => string
 }) {
-  const assign = actionState(recovery, 'ASSIGN')
-  const unassign = actionState(recovery, 'UNASSIGN')
-  const [robotId, setRobotId] = useState('')
-  const [pointId, setPointId] = useState('')
-  const [askBack, setAskBack] = useState(false)
-  const robotCandidates = useQuery({
-    queryKey: ['job', job.id, 'recovery', 'robots'],
-    queryFn: () => listRecoveryRobotCandidates(job.id),
-    enabled: assign.allowed,
-    refetchInterval: assign.allowed ? 5_000 : false,
-  })
-  const points = useQuery({
-    queryKey: ['job', job.id, 'recovery', 'points', 'TARGET'],
-    queryFn: () => listRecoveryEndpointCandidates(job.id, false),
-    enabled: assign.allowed,
-  })
-
-  // On its way: no second "send" (lab 2026-11-29: a double press overwrote the transfer point). Calling it back asks first.
   if (recovery.toRobotId) {
     return (
-      <div className="flex flex-col gap-1.5 text-xs">
-        <p>{t('{robot} is on its way to {place}. Wait for it there.', { robot: robotCode(recovery.toRobotId), place: endpointCode(recovery.recoveryEndpointId) })}</p>
-        {unassign.allowed ? (
-          askBack ? (
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="text-amber-ink">{t('Call it back? It stops where it is; you can send it (or another robot) again.')}</span>
-              <Button size="sm" variant="dangerGhost" disabled={busy} onClick={() => { setAskBack(false); act(() => unassignRecoveryRobot(job.id, refCase)) }}>{t('Yes, call it back')}</Button>
-              <Button size="sm" variant="ghost" onClick={() => setAskBack(false)}>{t('No')}</Button>
-            </span>
-          ) : (
-            <button type="button" className="w-fit text-muted underline underline-offset-2" onClick={() => setAskBack(true)}>{t('Call the second robot back')}</button>
-          )
-        ) : null}
-      </div>
+      <p className="text-xs">
+        🤖 {t('{robot} is on its way to {place}. Wait for it there.', { robot: robotCode(recovery.toRobotId), place: endpointCode(recovery.recoveryEndpointId) })}
+        {recovery.rescue ? <span className="ml-1 text-muted">({recovery.rescue.mode === 'SYSTEM' ? t('chosen by the system') : t('named by an administrator')})</span> : null}
+      </p>
     )
   }
-
-  if (!assign.allowed) return assign.reason === 'forbidden' ? <NoRight /> : <Blocked reason={assign.reason} />
-  const robotsList = robotCandidates.data?.items ?? []
-  const pointsList = points.data?.items ?? []
-  const chosenRobot = robotsList.find((r) => r.robotId === robotId)
-  const chosenPoint = pointsList.find((p) => p.endpointId === pointId)
   return (
-    <div className="flex flex-col gap-2 text-xs">
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="flex flex-col gap-1">
-          <span className="text-muted">{t('Second robot')}</span>
-          <select className={controlClass('sm')} value={robotId} onChange={(e) => setRobotId(e.target.value)}>
-            <option value="">{t('Choose a robot…')}</option>
-            {robotsList.map((r) => (
-              <option key={r.robotId} value={r.robotId} disabled={!r.eligible}>
-                {r.robotCode}{r.eligible ? ` — ${t('ready')}` : ` — ${r.reasons.map((x) => reasonText(x)).join(', ')}`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-muted">{t('Transfer point')}</span>
-          <select className={controlClass('sm')} value={pointId} onChange={(e) => setPointId(e.target.value)}>
-            <option value="">{t('Choose where it waits…')}</option>
-            {pointsList.map((p) => (
-              <option key={p.endpointId} value={p.endpointId} disabled={!!p.unsuitable}>
-                {p.name || p.code} ({p.code}) · {p.pathMeters ?? p.distanceMeters} m{p.unsuitable ? ` — ${reasonText(p.unsuitable)}` : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div>
-        <Button size="sm" variant="primary" disabled={busy || !chosenRobot || !chosenPoint}
-          onClick={() => act(() => assignRecoveryRobot(job.id, refCase, robotId, pointId))}>
-          {chosenRobot && chosenPoint ? t('Send {robot} to {place}', { robot: chosenRobot.robotCode, place: chosenPoint.code }) : t('Choose the robot and the transfer point')}
-        </Button>
-      </div>
+    <div className="flex flex-col gap-1 text-xs">
+      <p className="text-amber-ink">
+        🤖 {recovery.rescue?.mode === 'ROBOT'
+          ? t('Waiting for {robot}: an administrator named it; it comes once it has finished its own work.', { robot: robotCode(recovery.rescue.robotId) })
+          : t('The system is choosing a robot and a transfer point…')}
+      </p>
+      {recovery.waitingReason ? <p className="text-muted">⏳ {waitingText(recovery.waitingReason)}</p> : null}
+      <p className="text-muted">{t('Priority')}: {t(PRIORITY_LABEL[recovery.priority ?? 'NORMAL'])}</p>
     </div>
   )
 }
@@ -569,46 +552,17 @@ function LoadStep({ recovery, refCase, act, busy, containerLabel, rescuer }: {
 function ResumeStep({ job, recovery, act, busy, rescuer, failed, failedInMaintenance }: {
   job: JobDetailDto; recovery: JobRecovery; act: Act; busy: boolean; rescuer: string; failed: string; failedInMaintenance: boolean
 }) {
+  const { isIn } = useAuth()
   if (job.status !== 'PAUSED') return null
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <Button size="sm" variant="primary" disabled={busy} onClick={() => act(() => resumeJob(job.id))}>
-        {t('Resume: {robot} delivers the cargo', { robot: rescuer })}
-      </Button>
-      {recovery.fromRobotId && !failedInMaintenance ? (
+      <span className="text-muted">{t('Staff resume the Job on the mobile app: {robot} then delivers the cargo.', { robot: rescuer })}</span>
+      {recovery.fromRobotId && !failedInMaintenance && isIn(ROLES.adminOrTechnician) ? (
         <Button size="sm" variant="outline" disabled={busy}
           onClick={() => act(() => startMaintenance(recovery.fromRobotId as string, t('Payload recovery {job}: the robot cannot move', { job: job.jobNo })))}>
           {t('Put {robot} in maintenance', { robot: failed })}
         </Button>
       ) : failedInMaintenance ? <span className="text-muted">{t('{robot} is in maintenance', { robot: failed })}</span> : null}
     </div>
-  )
-}
-
-/** Not part of the flow: the cargo is not delivered by a second robot but taken off the Job (returned or quarantined). */
-function OtherWayOut({ job, recovery, refCase, act, busy }: { job: JobDetailDto; recovery: JobRecovery; refCase: CaseRef; act: Act; busy: boolean }) {
-  const resolve = actionState(recovery, 'RESOLVE_MANUALLY')
-  const [disposition, setDisposition] = useState<'RETURN_TO_STORAGE' | 'QUARANTINE_CARGO'>('RETURN_TO_STORAGE')
-  const [scanned, setScanned] = useState<Set<string>>(new Set())
-  if (!resolve.allowed) return null
-  const containers = recovery.containers ?? []
-  return (
-    <details className="mt-3 rounded-md border border-outline-soft p-3 text-xs">
-      <summary className="cursor-pointer text-muted">{t('Not delivering this cargo? Take it off the Job instead')}</summary>
-      <div className="mt-2 flex flex-col gap-2">
-        <p className="text-muted">{t('Each container is held under a container issue; resolving that issue says which shelf it goes back to.')}</p>
-        <ScanBox containers={containers} scanned={scanned} setScanned={setScanned} containerLabel={(id) => containers.find((c) => c.containerId === id)?.barcode ?? id.slice(0, 8)} />
-        <div className="flex flex-wrap items-center gap-2">
-          <select className={controlClass('sm', 'w-auto')} value={disposition} onChange={(e) => setDisposition(e.target.value as 'RETURN_TO_STORAGE' | 'QUARANTINE_CARGO')}>
-            <option value="RETURN_TO_STORAGE">{t('Return to storage')}</option>
-            <option value="QUARANTINE_CARGO">{t('Quarantine')}</option>
-          </select>
-          <Button size="sm" variant="dangerGhost" disabled={busy || scansOf(containers, scanned).length === 0}
-            onClick={() => act(() => resolveRecoveryManually(job.id, refCase, disposition, scansOf(containers, scanned)))}>
-            {t('Take scanned cargo off the Job')}
-          </Button>
-        </div>
-      </div>
-    </details>
   )
 }

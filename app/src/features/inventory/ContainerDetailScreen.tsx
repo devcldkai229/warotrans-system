@@ -26,7 +26,7 @@ import {
 } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { getJobDetail, listJobSummaries } from '../../shared/api/executionApi';
 import { getOperatingContext } from '../../shared/api/operatingContextApi';
@@ -83,7 +83,7 @@ export function ContainerDetailScreen() {
     : typeof params?.container === 'string'
       ? params.container.trim()
       : '';
-  const allowed = sessionCan(session, PERMISSIONS.warehouseRead);
+  const allowed = sessionIs(session, ROLES.everyone);
 
   const [showCode, setShowCode] = useState(false);
   const [shelfScan, setShelfScan] = useState(false);
@@ -161,8 +161,8 @@ export function ContainerDetailScreen() {
 
   const warehouseId = contextQuery.data?.warehouseId ?? '';
   const tasks = contextQuery.data?.tasks ?? [];
-  const canRecover = !!container && canRecoverContainer(container, sessionCan(session, PERMISSIONS.containerRecover));
-  const canMove = !!container && canMoveContainer(container, sessionCan(session, PERMISSIONS.transportCreate));
+  const canRecover = !!container && canRecoverContainer(container, sessionIs(session, ROLES.adminOrStaff));
+  const canMove = !!container && canMoveContainer(container, sessionIs(session, ROLES.adminOrStaff));
 
   const recoverLocationsQuery = useQuery({
     queryKey: ['recover-locations', warehouseId],

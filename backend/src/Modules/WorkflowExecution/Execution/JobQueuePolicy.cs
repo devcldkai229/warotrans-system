@@ -11,6 +11,15 @@ public sealed class JobQueueOptions
     /// <summary>A Job this close to its deadline, or past it, moves up by <see cref="DeadlineBoostMinutes"/>.</summary>
     public double DeadlineWindowMinutes { get; set; } = 30;
     public double DeadlineBoostMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// Queued Jobs this close (in queue score, minutes) to the head of the queue are matched with the free robots together,
+    /// so that all of them drive the least; the head is always given a robot when one can take it.
+    /// </summary>
+    public double SwapWindowMinutes { get; set; } = 10;
+
+    /// <summary>At most this many pieces of work (and free robots) are matched together in one round.</summary>
+    public int BatchMaxJobs { get; set; } = 4;
 }
 
 /// <summary>

@@ -158,7 +158,7 @@ public static class GetRobotPoseHistoryEndpoint
                 GetRobotPoseHistoryHandler handler,
                 CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, new GetRobotPoseHistoryRequest(from, to, jobId, limit), cancellationToken)))
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotPoseHistory")
             .WithSummary("Where a robot went: its movement history, oldest point first")

@@ -40,7 +40,6 @@ import {
   StatusPill,
   Text,
   TextField,
-  ToggleSwitch,
 } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -63,7 +62,7 @@ import {
 } from '../../shared/api';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { MapViewport } from '../../shared/maps/MapViewport';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
@@ -193,7 +192,6 @@ export function TransportComposerScreen() {
   const [placeSelectMode, setPlaceSelectMode] = useState(false);
   const [placeSelectedIds, setPlaceSelectedIds] = useState<string[]>([]);
   const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [startNow, setStartNow] = useState(true);
   const [pending, setPending] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +207,7 @@ export function TransportComposerScreen() {
   const [outboundGate, setOutboundGate] = useState<ComposerPlace | null>(null);
   const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const lock = useRef(false);
-  const canStartJobs = sessionCan(session, PERMISSIONS.jobOperate);
+  const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
 
   const workflow = data?.workflows.find((item) => item.id === workflowId);
   const kind = workflowKindOf(workflow?.code);
@@ -668,10 +666,10 @@ export function TransportComposerScreen() {
           note: null,
           details,
         },
-        true,
+        canStartJobs,
       );
       const started =
-        startNow && canStartJobs && result.queued
+        canStartJobs && result.queued
           ? await startQueuedJobs(result.queued.jobs)
           : [];
       const firstBarcode = selectedItems[0]?.barcode ?? 'Container';
@@ -1974,24 +1972,9 @@ export function TransportComposerScreen() {
                 ) : null}
 
                 {canStartJobs ? (
-                  <View style={styles.startToggle}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="bodyMedium" fontWeight="600">
-                        Auto-dispatch to robots
-                      </Text>
-                      <Text variant="caption" color="textSecondary">
-                        Automatically assign available robots.
-                      </Text>
-                    </View>
-                    <ToggleSwitch
-                      value={startNow}
-                      onValueChange={(next) => {
-                        triggerHaptic('tap');
-                        setStartNow(next);
-                      }}
-                      accessibilityLabel={t('Auto-dispatch to robots')}
-                    />
-                  </View>
+                  <Text variant="caption" color="textSecondary" style={styles.queueNote}>
+                    The first trip waits in the robot queue until the system gives it to a free robot.
+                  </Text>
                 ) : null}
 
                 {error ? (
@@ -2011,7 +1994,7 @@ export function TransportComposerScreen() {
 
               <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
                 <Button
-                  title={startNow && canStartJobs ? 'Create & Dispatch' : 'Create Request'}
+                  title="Create Request"
                   fullWidth
                   loading={pending}
                   disabled={pending}
@@ -2330,26 +2313,28 @@ function ReceiptView({
   const insets = useSafeAreaInsets();
   const jobs = receipt.queued?.jobs ?? [];
   const startedCleanCount = receipt.started.filter((item) => !item.error).length;
+  const sentToRobotQueue = receipt.started.length > 0 && !receipt.started.some((item) => Boolean(item.error));
   const anyStartDeferred = receipt.started.some((item) => Boolean(item.error));
-  const allStarted =
-    Boolean(receipt.queued) && jobs.length > 0 && startedCleanCount === jobs.length;
+  const firstRunningRobot = receipt.started.find((item) => !item.error)?.robot ?? null;
+  const dispatched = Boolean(receipt.queued) && jobs.length > 0 && sentToRobotQueue;
 
-  const headline = allStarted
+  const headline = firstRunningRobot
     ? t('Request Dispatched')
     : receipt.queued
       ? t('Request Queued')
       : t('Request Submitted');
 
-  const firstRunningRobot = receipt.started.find((item) => !item.error)?.robot;
   const statusSubtitle = !receipt.queued
     ? receipt.queueError || t('Submitted — not queued yet.')
-    : allStarted && jobs.length === 1 && firstRunningRobot
+    : firstRunningRobot && jobs.length === 1
       ? t('Running on {robot}', { robot: firstRunningRobot })
       : anyStartDeferred && startedCleanCount === 0
-        ? t('Waiting for an available robot')
-        : jobs.length === 1
-          ? t('1 job queued')
-          : t('{count} jobs queued', { count: jobs.length });
+        ? t('Waiting for a free robot')
+        : sentToRobotQueue && jobs.length === 1
+          ? t('Waiting for a free robot')
+          : jobs.length === 1
+            ? t('1 job queued')
+            : t('{count} jobs queued', { count: jobs.length });
 
   const submittedTime = formatDispatchTimestamp(receipt.created.submittedAt, new Date(), language);
 
@@ -2365,14 +2350,14 @@ function ReceiptView({
           <View
             style={[
               styles.receiptStatusBadge,
-              allStarted
+              dispatched
                 ? styles.receiptBadgeSuccess
                 : receipt.queued
                   ? styles.receiptBadgeNeutral
                   : styles.receiptBadgeWarning,
             ]}
           >
-            {allStarted ? (
+            {dispatched ? (
               <CheckCircle2 size={22} color={colors.successText} strokeWidth={2.2} />
             ) : receipt.queued ? (
               <Clock size={22} color={colors.textPrimary} strokeWidth={2} />
@@ -2454,14 +2439,15 @@ function ReceiptView({
             <View style={styles.groupedSurface}>
               {jobs.map((job, index) => {
                 const start = receipt.started.find((item) => item.jobId === job.jobId);
-                const isRunning = Boolean(start && !start.error);
-                const statusLabel = isRunning ? 'Running' : 'Queued';
+                const isRunning = Boolean(start?.robot && !start.error);
+                const isQueued = Boolean((start && !start.error) || sentToRobotQueue);
+                const statusLabel = isRunning ? 'Running' : isQueued ? 'Queued' : 'Planned';
                 const statusTone = isRunning ? 'info' : 'neutral';
-                const jobSubtitle = isRunning
-                  ? start?.robot
-                    ? t('Running on {robot}', { robot: start.robot })
-                    : t('Running')
-                  : t('Waiting in queue');
+                const jobSubtitle = start?.robot && !start.error
+                  ? t('Running on {robot}', { robot: start.robot })
+                  : isQueued
+                    ? t('Waiting for a free robot')
+                    : t('Planned');
 
                 return (
                   <React.Fragment key={job.jobId}>
@@ -2920,16 +2906,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderColor: colors.border,
       ...shadows.sm,
     },
-    startToggle: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      padding: 14,
-      borderRadius: radii.lg,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      ...shadows.sm,
+    queueNote: {
+      paddingHorizontal: 4,
     },
     errorBox: {
       flexDirection: 'row',

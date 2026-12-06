@@ -1,5 +1,5 @@
 import { apiFetch, getAccessToken, getApiUrl } from './client'
-import type { Robot, RobotStateEventSource, RobotStatus } from './contracts'
+import type { AccountRole, Robot, RobotStateEventSource, RobotStatus } from './contracts'
 
 export interface ListRobotsParams {
   warehouseId?: string
@@ -373,7 +373,8 @@ export interface RobotCommandCatalogItem {
   code: 'STOP' | 'PAUSE' | 'RESUME' | 'MANUAL_DRIVE' | 'RESTART_STACK' | 'REBOOT' | 'SHUTDOWN' | 'LOCALIZE' | 'DOCK' | 'CHARGE'
   supported: boolean
   reason: string | null
-  permission: string
+  /** The roles that may send it. */
+  roles: AccountRole[]
   ackTimeoutSeconds: number | null
   resultTimeoutSeconds: number | null
   acknowledgement: 'ACK_AND_RESULT' | 'STATE_FROM_TELEMETRY' | 'LEASE' | 'NONE'
@@ -389,6 +390,14 @@ export function setRobotCapacity(
   body: { maxPayloadKg: number | null; maxContainers: number | null; lengthM: number | null; widthM: number | null },
 ) {
   return apiFetch(`/api/fleet/robots/${robotId}/capacity`, { method: 'PUT', body: JSON.stringify(body) })
+}
+
+/**
+ * Operating limits: the battery level below which the robot takes no new Job, and its cruise speed (m/s). Null =
+ * the fleet default battery / the robot's own tuned speed; the robot never drives faster than its tuned speed.
+ */
+export function setRobotOperatingLimits(robotId: string, body: { minDispatchBatteryPercent: number | null; maxSpeedMps: number | null }) {
+  return apiFetch(`/api/fleet/robots/${robotId}/operating-limits`, { method: 'PUT', body: JSON.stringify(body) })
 }
 
 /** RB-03: REQUESTED → ACCEPTED → STOPPED_VERIFIED, or REJECTED / UNKNOWN. Never "stopped" without the robot saying so. */
@@ -473,6 +482,25 @@ export interface AutoLocalizeStatus {
 
 export function getAutoLocalize(id: string) {
   return apiFetch<AutoLocalizeStatus>(`/api/fleet/robots/${id}/auto-localize`)
+}
+
+/**
+ * Semantic traffic: whether the robot's pose was confirmed since the Host or the robot restarted (it stands at its home,
+ * its own scan matched, or a person localized it). Until then it takes no new work.
+ */
+export interface LocalizationCheckView {
+  robotId: string
+  check: 'NOT_REQUIRED' | 'VERIFIED' | 'VERIFYING' | 'UNVERIFIED'
+  /** HOME, AUTO_LOCALIZE or LOCALIZE. */
+  method: string | null
+  verifiedAt: string | null
+  lastAttemptAt: string | null
+  lastFailure: string | null
+  hostStartedAt: string
+}
+
+export function getLocalizationCheck(id: string) {
+  return apiFetch<LocalizationCheckView>(`/api/fleet/robots/${id}/localization-check`)
 }
 
 /** The robot sets its pose estimate to this endpoint of its map (where it was placed). Watch localizationStatus. */

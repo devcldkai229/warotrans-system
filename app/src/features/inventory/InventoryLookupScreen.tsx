@@ -37,7 +37,7 @@ import {
   listStorageLocations,
   recoverContainer,
 } from '../../shared/api';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -75,7 +75,7 @@ export function InventoryLookupScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { goBack, navigate, params } = useNavigation();
   const { session } = useAuth();
-  const canMove = sessionCan(session, PERMISSIONS.transportCreate);
+  const canMove = sessionIs(session, ROLES.adminOrStaff);
   const insets = useSafeAreaInsets();
   const screenLayoutRef = useRef({ width: 390, height: 844 });
   const filterBarLayoutRef = useRef({ y: 216, height: 52 });
@@ -475,7 +475,7 @@ export function InventoryLookupScreen() {
           ) : null}
 
           {(verifiedContainer.status === 'IN_TRANSIT' || verifiedContainer.status === 'HOLD') &&
-          sessionCan(session, PERMISSIONS.containerRecover) ? (
+          sessionIs(session, ROLES.adminOrStaff) ? (
             <View style={styles.recoverBlock}>
               <Text variant="caption" color="textSecondary">
                 This container lost its place. Which shelf is it on now? (level 1)

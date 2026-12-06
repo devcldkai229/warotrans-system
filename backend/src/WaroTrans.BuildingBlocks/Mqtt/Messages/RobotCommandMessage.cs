@@ -78,6 +78,12 @@ public sealed class SystemActionPayload
 
 public sealed class NavigateToPosePayload
 {
+    /// <summary>
+    /// The robot's configured cruise speed (m/s, Robot.MaxSpeedMps, at most 0.4). Null = the robot's own tuned speed.
+    /// The robot applies it to its path follower (capped by its own ceiling); an older robot ignores the field.
+    /// </summary>
+    public double? MaxSpeedMps { get; set; }
+
     public string FrameId { get; set; } = "map";
     public double X { get; set; }
     public double Y { get; set; }

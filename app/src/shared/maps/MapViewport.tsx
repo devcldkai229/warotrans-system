@@ -30,7 +30,7 @@ import {
 import type { EndpointDto, MapVersionDetailDto } from '../api/navigationApi';
 import type { RobotResponse } from '../types/contracts';
 import { useAuth } from '../../features/auth/authContext';
-import { PERMISSIONS, sessionCan } from '../auth/permissions';
+import { ROLES, sessionIs } from '../auth/roles';
 import { formatBattery } from '../formatBattery';
 import { t } from '../i18n';
 import { ThemeColors } from '../theme/colors';
@@ -311,7 +311,7 @@ function MapCanvas({
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { session } = useAuth();
-  const canReadTraffic = !onPickEndpoint && sessionCan(session, PERMISSIONS.trafficRead);
+  const canReadTraffic = !onPickEndpoint && sessionIs(session, ROLES.everyone);
   const { now, active, reducedMotion } = useMapEnvironment();
   const [following, setFollowing] = useState(false);
   const stopFollowing = useCallback(() => setFollowing(false), []);
@@ -487,7 +487,7 @@ function MapCanvas({
   });
   // Staff see where a robot is about to drive (its plan), not where it has been: the recorded trail is for Admins
   // and Technicians looking into what happened.
-  const canReadRobot = !onPickEndpoint && session?.role !== 'STAFF' && sessionCan(session, PERMISSIONS.robotRead);
+  const canReadRobot = !onPickEndpoint && session?.role !== 'STAFF' && sessionIs(session, ROLES.everyone);
   const { trailSegments } = useMapJobTrail({
     enabled: canReadRobot && layers.paths && active,
     jobContext,

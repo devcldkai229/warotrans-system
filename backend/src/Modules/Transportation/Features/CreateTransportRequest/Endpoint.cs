@@ -18,7 +18,7 @@ public static class CreateTransportRequestEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Created($"/api/transportation/transport-requests/{response.Id}", response);
         })
-        .RequirePermission(Permissions.TransportCreate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("transport_request.created", "REQUEST", null)
         .WithName("CreateTransportRequest")
         .WithSummary("Submit a TransportRequest with its Container movement Details")

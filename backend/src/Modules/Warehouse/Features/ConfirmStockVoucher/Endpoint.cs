@@ -14,7 +14,7 @@ public static class ConfirmStockVoucherEndpoint
             ConfirmStockVoucherHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, cancellationToken)))
-        .RequirePermission(Permissions.VoucherWrite)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .WithName("ConfirmStockVoucher")
         .WithSummary("Confirm a DRAFT stock voucher")
         .WithDescription("INBOUND admits the received Containers; OUTBOUND reserves Containers on their shelves. No stock moves here: " +

@@ -46,7 +46,7 @@ public static class ListJobsEndpoint
             var (items, total) = await queries.ListAsync(parsed, transportRequestId, limit, cancellationToken, jobIds, search, offset);
             return Results.Ok(new { items = await enricher.EnrichAsync(items, cancellationToken), total });
         })
-        .RequirePermission(Permissions.JobRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListJobs")
         .WithSummary("List Jobs, optionally by status, TransportRequest, robot (the robot's most recent Jobs) and a search term")
         .WithDescription("Newest first. `search` matches part of the Job number, or the exact Job id. Page with `skip` and `take` (default 50, max 200); `total` counts every Job matching the filters.");

@@ -1,5 +1,6 @@
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
+using WaroTrans.Fleet.Features.RobotOperatingLimits;
 
 namespace WaroTrans.Fleet.Features.Shared;
 
@@ -44,9 +45,13 @@ public sealed record RobotResponse(
     double? LengthM = null,
     double? WidthM = null,
     DateTimeOffset? ChargingSince = null,
-    DateTimeOffset? ChargeFullAt = null)
+    DateTimeOffset? ChargeFullAt = null,
+    decimal? MinDispatchBatteryPercent = null,
+    double? MaxSpeedMps = null,
+    // The highest speed this robot may be given (the fleet ceiling, or lower for a robot whose drive needs it).
+    double MaxSpeedLimitMps = RobotSpeedOptions.FleetMaxMps)
 {
-    public static RobotResponse From(Robot robot) => new(
+    public static RobotResponse From(Robot robot, RobotSpeedOptions? speeds = null) => new(
         robot.Id,
         robot.WarehouseId,
         robot.CurrentMapVersionId,
@@ -86,5 +91,8 @@ public sealed record RobotResponse(
         robot.LengthM,
         robot.WidthM,
         robot.ChargingSince,
-        robot.ChargeFullAt);
+        robot.ChargeFullAt,
+        robot.MinDispatchBatteryPercent,
+        robot.MaxSpeedMps,
+        (speeds ?? new RobotSpeedOptions()).CeilingFor(robot.Code));
 }

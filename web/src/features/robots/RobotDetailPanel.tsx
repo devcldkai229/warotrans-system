@@ -9,7 +9,7 @@ import { disableRobot, enableRobot, getRobotHealth, localizeRobot } from '@/shar
 import { listEndpoints, listMapVersionsForWarehouse } from '@/shared/api/navigation'
 import { listJobs, type JobSummaryDto } from '@/shared/api/jobs'
 import { useAuth } from '@/features/auth/authContext'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { RobotControlCard } from './RobotControlCard'
 import { ManualQuickCard } from './manual/ManualQuickCard'
 import { RobotTicketsCard } from '@/features/tickets/RobotTicketsCard'
@@ -19,6 +19,7 @@ import { reportsOtherMap, warehouseMapsKey } from './robotMaps'
 import { RobotFaultCard } from './fault/RobotFaultCard'
 import { RobotHistoryCard } from './history/RobotHistoryCard'
 import { RobotCapacityCard } from './RobotCapacityCard'
+import { RobotOperatingLimitsCard } from './RobotOperatingLimitsCard'
 import { TrafficClearanceCard } from './TrafficClearanceCard'
 import { shownRobotStatus } from './robotStatus'
 import { listWarehouses } from '@/shared/api/warehouses'
@@ -388,9 +389,9 @@ export function RobotDetailPanel({ robot, onBack, onManual, onTechnical }: Robot
   const paths = usePaths()
   const queryClient = useQueryClient()
   const { capabilities } = useAuth()
-  const mayConfigure = canActOnRobot(capabilities, PERMISSIONS.robotConfigure, robot.id)
-  const mayDrive = canActOnRobot(capabilities, PERMISSIONS.robotManualDrive, robot.id)
-  const mayDiagnose = canActOnRobot(capabilities, PERMISSIONS.robotDiagnostics, robot.id)
+  const mayConfigure = canActOnRobot(capabilities, ROLES.adminOrTechnician, robot.id)
+  const mayDrive = canActOnRobot(capabilities, ROLES.adminOrTechnician, robot.id)
+  const mayDiagnose = canActOnRobot(capabilities, ROLES.adminOrTechnician, robot.id)
   const recentQuery = useQuery({
     queryKey: ['jobs', 'by-robot', robot.id],
     queryFn: () => listJobs({ robotId: robot.id, take: 5 }),
@@ -433,8 +434,8 @@ export function RobotDetailPanel({ robot, onBack, onManual, onTechnical }: Robot
   const status = shownRobotStatus(robot)
   const [actionError, setActionError] = useState<string | null>(null)
   const [openPanel, setOpenPanel] = useState<'localize' | 'map' | null>(null)
-  const mayLocalize = canActOnRobot(capabilities, PERMISSIONS.robotLocalize, robot.id)
-  const mayManage = canActOnRobot(capabilities, PERMISSIONS.robotManage, robot.id)
+  const mayLocalize = canActOnRobot(capabilities, ROLES.everyone, robot.id)
+  const mayManage = canActOnRobot(capabilities, ROLES.admin, robot.id)
   const navigationState = robot.telemetry?.navigationState
 
   const enableMutation = useMutation({
@@ -502,13 +503,14 @@ export function RobotDetailPanel({ robot, onBack, onManual, onTechnical }: Robot
         <RobotControlCard robotId={robot.id} robotCode={robot.code} />
         <ManualQuickCard
           robot={robot}
-          mayCommand={canActOnRobot(capabilities, PERMISSIONS.robotCommand, robot.id)}
+          mayCommand={canActOnRobot(capabilities, ROLES.adminOrTechnician, robot.id)}
           mayDrive={mayDrive}
           onFullScreen={onManual}
         />
         <RobotTicketsCard robotId={robot.id} robotCode={robot.code} />
         <TrafficClearanceCard robotId={robot.id} robotCode={robot.code} />
         <RobotCapacityCard key={robot.id} robot={robot} />
+        <RobotOperatingLimitsCard key={`limits-${robot.id}`} robot={robot} />
 
         <RobotFaultCard robot={robot} />
 

@@ -17,6 +17,19 @@ public interface IWarehouseModule
         IReadOnlyCollection<Guid> storageLocationIds,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The active shelf of the Warehouse with this label (code, any case); null when there is none.</summary>
+    Task<StorageLocationSnapshot?> FindStorageLocationByCodeAsync(Guid warehouseId, string code, CancellationToken cancellationToken = default) =>
+        Task.FromResult<StorageLocationSnapshot?>(null);
+
+    /// <summary>
+    /// A person put a container that left its Job (payload recovery) back on this shelf: it is STORED there now and the
+    /// stock counts it, recorded as a movement. Refused when it is held for a problem (its issue decides).
+    /// </summary>
+    Task ReturnContainerToStorageAsync(
+        Guid containerId, Guid storageLocationId, short levelNo, string? note, Guid? actorAccountId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
     /// <summary>The active StorageLocations of the Warehouse that sit on these Endpoints (one per Endpoint at most).</summary>
     Task<IReadOnlyList<StorageLocationSnapshot>> GetStorageLocationsByEndpointsAsync(
         Guid warehouseId,

@@ -21,7 +21,7 @@ public static class GetRobotStatisticsEndpoint
             var range = StatisticsRange.Resolve(from, to, utcOffsetMinutes, clock.GetUtcNow());
             return Results.Ok(await handler.HandleAsync(range, cancellationToken));
         })
-        .RequirePermission(Permissions.StatisticsRead)
+        .RequireRoles(AppRoles.Admin)
         .WithName("GetRobotStatistics")
         .WithSummary("Fleet statistics for the admin dashboard")
         .WithDescription(

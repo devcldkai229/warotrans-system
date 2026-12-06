@@ -56,7 +56,7 @@ public static class GetRouteGraphEndpoint
                 RouteGraphGeoJsonWriter.Write(result.Graph, export.GraphHash),
                 RouteGraphGeoJsonWriter.ContentType);
         })
-        .RequirePermission(Permissions.MapRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetRouteGraph")
         .WithSummary("Nav2 Route Server graph (GeoJSON) built from the map's Edges and Endpoints")
         .WithDescription(

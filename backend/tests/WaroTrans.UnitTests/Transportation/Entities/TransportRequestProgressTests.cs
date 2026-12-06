@@ -22,7 +22,9 @@ public sealed class TransportRequestProgressTests
 
     [Theory]
     [InlineData(new[] { TransportRequestDetailStatus.IN_PROGRESS, TransportRequestDetailStatus.IN_PROGRESS }, TransportRequestStatus.IN_PROGRESS)]
-    [InlineData(new[] { TransportRequestDetailStatus.COMPLETED, TransportRequestDetailStatus.IN_PROGRESS }, TransportRequestStatus.PARTIALLY_COMPLETED)]
+    // Still running: IN_PROGRESS, even with a line delivered or failed (PARTIALLY_COMPLETED only once closed).
+    [InlineData(new[] { TransportRequestDetailStatus.COMPLETED, TransportRequestDetailStatus.IN_PROGRESS }, TransportRequestStatus.IN_PROGRESS)]
+    [InlineData(new[] { TransportRequestDetailStatus.FAILED, TransportRequestDetailStatus.IN_PROGRESS }, TransportRequestStatus.IN_PROGRESS)]
     [InlineData(new[] { TransportRequestDetailStatus.COMPLETED, TransportRequestDetailStatus.COMPLETED }, TransportRequestStatus.COMPLETED)]
     [InlineData(new[] { TransportRequestDetailStatus.FAILED, TransportRequestDetailStatus.FAILED }, TransportRequestStatus.FAILED)]
     [InlineData(new[] { TransportRequestDetailStatus.COMPLETED, TransportRequestDetailStatus.FAILED }, TransportRequestStatus.PARTIALLY_COMPLETED)]

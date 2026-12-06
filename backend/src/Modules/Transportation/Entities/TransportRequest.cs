@@ -61,8 +61,9 @@ public sealed class TransportRequest
     /// Re-aggregates the Request status from its Detail lines (rules/02, WH-04).
     /// Every Detail terminal: all COMPLETED → COMPLETED; some COMPLETED → PARTIALLY_COMPLETED (closed);
     /// none COMPLETED → CANCELLED when the request was being cancelled or all are CANCELLED, otherwise FAILED.
-    /// Some still open: a CANCELLING request stays CANCELLING; some COMPLETED/FAILED → PARTIALLY_COMPLETED;
-    /// any IN_PROGRESS → IN_PROGRESS. CANCELLED / REJECTED requests are not touched.
+    /// Some still open: a CANCELLING request stays CANCELLING; anything started, delivered or failed → IN_PROGRESS (a failed
+    /// line shows on the lines, not in the request status). PARTIALLY_COMPLETED only ever means closed, part delivered
+    /// (2026-12-03: it meant "still running" too, and nobody could tell the two apart). CANCELLED / REJECTED are not touched.
     /// </summary>
     public void ApplyDetailProgress(DateTimeOffset now)
     {
@@ -88,11 +89,8 @@ public sealed class TransportRequest
         {
             // Waiting for the cargo on a robot to be recovered.
         }
-        else if (Any(TransportRequestDetailStatus.COMPLETED) || Any(TransportRequestDetailStatus.FAILED))
-        {
-            next = TransportRequestStatus.PARTIALLY_COMPLETED;
-        }
-        else if (Any(TransportRequestDetailStatus.IN_PROGRESS) || Any(TransportRequestDetailStatus.CANCEL_PENDING_RECOVERY))
+        else if (Any(TransportRequestDetailStatus.COMPLETED) || Any(TransportRequestDetailStatus.FAILED)
+                 || Any(TransportRequestDetailStatus.IN_PROGRESS) || Any(TransportRequestDetailStatus.CANCEL_PENDING_RECOVERY))
         {
             next = TransportRequestStatus.IN_PROGRESS;
         }

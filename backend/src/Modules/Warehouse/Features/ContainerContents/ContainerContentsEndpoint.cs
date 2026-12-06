@@ -112,7 +112,7 @@ public static class ContainerContentsEndpoint
         group.MapPut("/containers/contents", async (
                 SetContainerContentsRequest request, SetContainerContentsHandler handler, CancellationToken cancellationToken) =>
                 Results.Ok(new { items = await handler.HandleAsync(request, cancellationToken) }))
-            .RequirePermission(Permissions.ContainerCreate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .WithName("SetContainerContents")
             .WithSummary("Set how many goods are in Containers that are still being received")
             .WithDescription("Only CREATED Containers not held by a confirmed inbound voucher (container_contents_locked otherwise).");

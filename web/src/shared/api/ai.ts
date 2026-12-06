@@ -30,6 +30,8 @@ export interface AiCase {
   /** Jira ticket made from the IssueReport (code faults only). */
   jira_key?: string | null
   jira_url?: string | null
+  /** The Recorder journal (trip replay with video) the case was opened from. */
+  journal_id?: string | null
   version: number
   created_at: string
   updated_at: string
@@ -70,6 +72,8 @@ export interface Hypothesis {
 export interface DetectorHit { code: string; title: string; group: string; subsystem: string; severity: string; start: string; end: string; robots: string[]; evidence_ids: string[]; detail: string }
 export interface InvestigationResult {
   run_id: string
+  /** The evidence snapshot the analysis read; differs from evidence.manifestSha256 once newer evidence arrived. */
+  manifest_sha256?: string
   status: string
   detectors: DetectorHit[]
   investigation: {
@@ -88,6 +92,44 @@ export interface InvestigationResult {
   cost_usd: number
   tokens: number
   seconds: number
+  /** Truth agent (engine "truth-agent-v1") only; absent on analyses of the earlier pipeline. */
+  engine?: string
+  truth_map?: TruthMap | null
+  layers?: LayerCheck[]
+  critique?: Critique | null
+  knowledge_refs?: string[]
+  tool_trace?: { tool: string; args: string; chars?: number; new?: boolean; repeat?: boolean }[]
+  exploration?: { rounds: number; stop_reason: string; rewrites: number; revision_rejected?: boolean; reranked?: boolean; resolution_by_code?: boolean; knowledge_mode: string | null } | null
+  /** Spans the code measured from the evidence timestamps (UTC ISO): outages, sensor stalls, quarantines, job halts. */
+  measurements?: Measurement[]
+  /** Epistemic status per hypothesis, computed by code; never CONFIRMED (that needs a person's test). */
+  hypothesis_status?: Record<string, HypothesisStatus>
+}
+
+export type HypothesisStatus = 'POSSIBLE' | 'SUPPORTED' | 'CONTRADICTED'
+export interface Measurement {
+  what: 'offline' | 'quarantine' | 'sensor-stale' | 'job-halted' | string
+  subject: string; robot: string | null; start: string; end: string | null; seconds: number; open: boolean
+  path: string[]; evidence_ids: string[]
+}
+
+export type TruthStatus = 'ROOT' | 'CONSEQUENCE' | 'EXPECTED' | 'SECONDARY_ANOMALY' | 'UNRELATED' | 'UNEXPLAINED'
+export interface TruthNode {
+  id: string; first: string; last: string; robot: string | null; signature: string; label: string; severity: string
+  count: number; evidence_ids: string[]; source: 'evidence' | 'detector' | 'derived'; status: TruthStatus
+  hypothesis_id: string; cause_id: string; note: string
+}
+export interface TruthMap {
+  nodes: TruthNode[]
+  coverage: { nodes: number; accounted: number; ratio: number; by_status: Record<string, number>; omitted: number }
+}
+export interface LayerCheck { layer: string; verdict: string; reason: string; evidence_ids: string[] }
+export interface Critique {
+  verdict: string
+  strongest_alternative?: string
+  alternative_layer?: string
+  discriminating_evidence?: string
+  objections: { severity: 'MAJOR' | 'MINOR'; target: string; problem: string; evidence_ids: string[]; fix: string }[]
 }
 
 export interface ChatMessage {
@@ -96,9 +138,12 @@ export interface ChatMessage {
   text?: string
   actor?: string
   answer?: string
-  sentences?: { text: string; evidence_ids: string[] }[]
+  /** FACT cites evidence (or a technician note); EXPLANATION says what codes and mechanisms mean; NEXT_STEP is what to check. Older answers have no kind. */
+  sentences?: { text: string; evidence_ids: string[]; kind?: 'FACT' | 'EXPLANATION' | 'NEXT_STEP'; new_paragraph?: boolean }[]
   insufficient?: boolean
   dropped?: number
+  /** DRAFT_TICKET: the person asked for a ticket; the page opens the draft for them to review (nothing is created). */
+  intent?: 'ANSWER' | 'DRAFT_TICKET'
 }
 
 export interface CaseView {

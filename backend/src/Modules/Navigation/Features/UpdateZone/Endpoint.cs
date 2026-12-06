@@ -18,7 +18,7 @@ public static class UpdateZoneEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("UpdateZone")
         .WithSummary("Update a zone on a draft map")
         .WithDescription("Updates Zone geometry and traffic policy. DRAFT maps only.");

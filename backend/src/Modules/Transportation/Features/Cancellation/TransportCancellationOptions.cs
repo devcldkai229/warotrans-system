@@ -11,6 +11,12 @@ public sealed class TransportCancellationOptions
     /// </summary>
     public bool SendRobotsToParking { get; set; } = true;
 
+    /// <summary>
+    /// A cancellation still not finished after this long (cargo nobody delivered or unloaded) goes to the Administrators as a
+    /// high issue, once. 0: never.
+    /// </summary>
+    public int OverdueMinutes { get; set; } = 15;
+
     /// <summary>A robot that cannot be sent yet (still held, robot busy, every place taken) is tried again for this long.</summary>
     public int ParkingRetrySeconds { get; set; } = 90;
 

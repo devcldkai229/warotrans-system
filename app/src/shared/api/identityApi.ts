@@ -22,7 +22,6 @@ export interface CapabilitiesDto {
   accountId: string;
   role: string;
   mustChangePassword: boolean;
-  permissions: string[];
   robotScope: { allRobots: boolean; robotIds: string[] };
 }
 
@@ -87,7 +86,7 @@ export async function logoutSession(refreshToken?: string | null): Promise<void>
   });
 }
 
-/** `GET /api/identity/me/capabilities`. Works with a temporary password too (then `permissions` is empty). */
+/** `GET /api/identity/me/capabilities`. Works with a temporary password too. */
 export async function getCapabilities(): Promise<CapabilitiesDto> {
   return apiFetch<CapabilitiesDto>('/api/identity/me/capabilities', { method: 'GET' });
 }

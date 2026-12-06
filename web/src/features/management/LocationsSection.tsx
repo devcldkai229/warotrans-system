@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import type { StorageLocationView } from '@/shared/api/contracts'
 import { Button } from '@/shared/ui/Button'
 import { Dialog } from '@/shared/ui/Dialog'
@@ -106,9 +106,9 @@ export function LocationsSection({ listing, setItems, loadState }: LocationsSect
         hint={warehouse?.name}
       >
         {warehouse ? (
-          <Can permission={PERMISSIONS.warehouseWrite}>
+          <ForRoles roles={ROLES.admin}>
             <AddButton onClick={open}>{t('Add location')}</AddButton>
-          </Can>
+          </ForRoles>
         ) : null}
       </SectionHead>
 
@@ -145,7 +145,7 @@ export function LocationsSection({ listing, setItems, loadState }: LocationsSect
               </Td>
               <Td>
                 <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
-                  <Can permission={PERMISSIONS.warehouseWrite}>
+                  <ForRoles roles={ROLES.admin}>
                     <Button
                       size="sm"
                       variant={location.isActive ? 'ghost' : 'tonal'}
@@ -154,7 +154,7 @@ export function LocationsSection({ listing, setItems, loadState }: LocationsSect
                     >
                       {location.isActive ? t('Deactivate') : t('Activate')}
                     </Button>
-                  </Can>
+                  </ForRoles>
                 </div>
               </Td>
             </Tr>

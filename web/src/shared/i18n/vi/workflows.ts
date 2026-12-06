@@ -48,6 +48,13 @@ export const vi_workflows: Record<string, string> = {
   'Save draft': 'Lưu bản nháp',
   'Publishing…': 'Đang xuất bản…',
   'New version': 'Phiên bản mới',
+  'New version from this one': 'Tạo phiên bản mới từ bản này',
+  Replaced: 'Bị thay thế',
+  'Older versions ({count})': 'Phiên bản cũ ({count})',
+  'Replaced when a newer version was published. New transport requests cannot pick them; open one to read it, or create a new version from it to bring it back.':
+    'Bị thay thế khi một phiên bản mới hơn được publish. Yêu cầu vận chuyển mới không chọn được các bản này; mở ra để xem, hoặc tạo phiên bản mới từ một bản để dùng lại.',
+  'This version was replaced when a newer version of the same workflow was published. New transport requests cannot pick it; requests made on it before still run on it. To bring it back, create a new version from it and publish that.':
+    'Phiên bản này đã bị thay thế khi một phiên bản mới hơn của cùng workflow được publish. Yêu cầu vận chuyển mới không chọn được nó; các yêu cầu đã tạo trên nó trước đó vẫn chạy bình thường. Muốn dùng lại, hãy tạo phiên bản mới từ bản này rồi publish.',
   'Deleting…': 'Đang xóa…',
   'NEW DRAFT': 'BẢN NHÁP MỚI',
   'New workflow template': 'Mẫu quy trình mới',
@@ -136,7 +143,7 @@ export const vi_workflows: Record<string, string> = {
   'Constant · {value}': 'Hằng số · {value}',
   'This workflow is published, so it is fixed: Jobs that ran on it can always be traced back to what it said. Everything is open to read below. To change it, create a new version; the new version starts as a draft.': 'Quy trình này đã xuất bản nên không sửa được: các Job đã chạy theo nó luôn truy lại được đúng nội dung của nó. Bên dưới bạn xem được mọi chi tiết. Muốn thay đổi, hãy tạo phiên bản mới; phiên bản mới bắt đầu ở dạng nháp.',
   'This workflow is published, so it is fixed. Everything is open to read below.': 'Quy trình này đã xuất bản nên không sửa được. Bên dưới bạn xem được mọi chi tiết.',
-  'You can read this draft but not change it: changing workflows needs the workflow.write permission.': 'Bạn xem được bản nháp này nhưng không sửa được: sửa quy trình cần quyền workflow.write.',
+  'You can read this draft but not change it: only an administrator changes workflows.': 'Bạn xem được bản nháp này nhưng không sửa được: chỉ quản trị viên được sửa quy trình.',
   'This workflow has no variables.': 'Quy trình này không có biến nào.',
   'Collapse all': 'Thu gọn tất cả',
   'Expand all': 'Mở rộng tất cả',

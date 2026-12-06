@@ -35,6 +35,10 @@ namespace WaroTrans.Fleet.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_id");
 
+                    b.Property<JsonDocument>("Alternatives")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("alternatives");
+
                     b.Property<JsonDocument>("CandidateEvaluations")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -43,6 +47,10 @@ namespace WaroTrans.Fleet.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<JsonDocument>("Explanation")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("explanation");
 
                     b.Property<Guid>("JobId")
                         .HasColumnType("uuid")
@@ -61,6 +69,11 @@ namespace WaroTrans.Fleet.Persistence.Migrations
                     b.Property<Guid?>("RobotId")
                         .HasColumnType("uuid")
                         .HasColumnName("robot_id");
+
+                    b.Property<string>("SelectionSource")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("selection_source");
 
                     b.Property<string>("Trigger")
                         .HasMaxLength(20)
@@ -487,6 +500,14 @@ namespace WaroTrans.Fleet.Persistence.Migrations
                     b.Property<decimal?>("MaxPayloadKg")
                         .HasColumnType("numeric")
                         .HasColumnName("max_payload_kg");
+
+                    b.Property<double?>("MaxSpeedMps")
+                        .HasColumnType("double precision")
+                        .HasColumnName("max_speed_mps");
+
+                    b.Property<decimal?>("MinDispatchBatteryPercent")
+                        .HasColumnType("numeric")
+                        .HasColumnName("min_dispatch_battery_percent");
 
                     b.Property<bool>("MotionHeld")
                         .HasColumnType("boolean")

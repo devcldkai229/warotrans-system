@@ -22,7 +22,7 @@ public static class UpdateWorkflowEndpoint
             var response = await handler.HandleAsync(id, request, cancellationToken);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.WorkflowWrite)
+            .RequireRoles(AppRoles.Admin)
             .Audited("workflow.updated", "WORKFLOW", "id");
 
         return group;

@@ -142,9 +142,9 @@ test('preparation requestId validation and batch allocation permission gate work
   assert.equal(validPreparation({ ...base, requestId: 'req-123' }, 'INBOUND'), true);
   assert.equal(validPreparation({ ...base, requestId: '  ' }, 'INBOUND'), false);
   assert.equal(validPreparation({ ...base, requestId: 123 }, 'INBOUND'), false);
-  const staff = { role: 'STAFF', permissions: ['warehouse.read', 'voucher.write'] };
-  assert.equal(canAllocateInboundBatch(staff), false);
-  assert.equal(canAllocateInboundBatch({ ...staff, permissions: [...staff.permissions, 'container.create'] }), true);
+  assert.equal(canAllocateInboundBatch({ role: 'STAFF' }), true);
+  assert.equal(canAllocateInboundBatch({ role: 'TECHNICIAN' }), false);
+  assert.equal(canAllocateInboundBatch(null), false);
 });
 
 test('missing local preparation on an existing draft inbound voucher can be re-entered with product and quantity', () => {

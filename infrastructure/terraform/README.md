@@ -14,13 +14,19 @@ Three stacks, each with its own state in `s3://warotrans-tfstate-<account>/warot
 | Stack | Holds | Lab off |
 |---|---|---|
 | `persistent` | VPC + S3 gateway endpoint, security groups, ECR, RDS PostgreSQL 17, MongoDB EC2 + EBS, IoT things/policies, secrets (empty containers), IAM (tasks, GitHub OIDC), logs, web bucket, SSM release parameters | kept; RDS and MongoDB **stopped** |
-| `runtime` | NAT Gateway, ECR interface endpoints, ALB, ECS cluster (business t4g.medium + evidence t4g.small), services, migration task | **destroyed** (billed per hour) |
+| `runtime` | NAT Gateway, ECR interface endpoints, ALB, ECS cluster (business t4g.medium + evidence t4g.small), services (System API, Recorder, Worker, WaroTrans.AI API + worker), migration task | **destroyed** (billed per hour) |
 | `edge` | CloudFront `https://<id>.cloudfront.net`: web from S3, `/api` `/hubs` `/map-assets` `/health` to the ALB | kept; origin = placeholder |
 
 What stays the same as on the laptop:
 
 - **Robots and the System API talk MQTT over TLS to AWS IoT Core.** Each uses its own X.509 certificate, the topics
   are unchanged.
+- **The System API runs traffic as in the lab.** `envs/demo/runtime/system-settings.json` holds the RealRobot launch
+  profile's settings (Semantic + Zones, footprints, queue points, corridors, homes); `scripts/check-system-settings.py`
+  (CI) fails when they drift apart. The Fault Injection Lab stays off (`/api/lab` needs no sign-in).
+- **WaroTrans.AI** (`backend/src/Warotrans.AI`, image `warotrans-ai`) runs as two services on the business node: the
+  API behind `/api/ai/*` and the worker. Schema `ai` of the System database (role `warotrans_ai`, `db-bootstrap.sh`),
+  its OpenAI spend in table `ai.model_spend` (the 5 USD cap survives restarts). `-var enable_ai=false` leaves it out.
 - **The System API runs as exactly one task.** It is a singleton because of the traffic lease, the in-memory traffic
   state and SignalR without a backplane.
 - **The System API and the Recorder call each other through CloudFront.** CloudFront adds the secret origin header,
@@ -41,8 +47,9 @@ terraform -chdir=envs/demo/persistent init -backend-config="bucket=$B" && terraf
 # 3. what does not need the VPC: JWT key + service token, the Host's IoT certificate, the semantic bundle,
 #    the Evidence settings of envs/dev, the first images (recorded as the release)
 scripts/demo-secrets.sh
+scripts/ai-secrets.sh                                  # OpenAI key + svc-ai password from backend/src/Warotrans.AI/.env
 scripts/iot-issue-cert.sh warotrans-host
-scripts/upload-semantic-bundle.sh                      # ../warotrans/.../maps/map_one_v013
+scripts/upload-semantic-bundle.sh                      # ../warotrans/.../maps/map_one_v032
 scripts/lab.sh evidence-settings
 scripts/publish-images.sh --release
 # 4. CloudFront (placeholder origin): its address is what robots, the app and the Recorder URL use

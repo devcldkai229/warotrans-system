@@ -34,7 +34,7 @@ internal static class CreateAccountEndpoint
                 httpContext.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Created($"/api/identity/accounts/{result.Value.Account.Id}", result.Value);
             })
-            .RequirePermission(Permissions.UserManage)
+            .RequireRoles(AppRoles.Admin)
             .Audited("account.created", "ACCOUNT", null)
             .WithName("CreateAccount")
             .Produces<CreateAccountResponse>(StatusCodes.Status201Created)

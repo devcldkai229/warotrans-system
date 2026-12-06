@@ -19,7 +19,7 @@ public static class StartJobEndpoint
             var response = await handler.HandleAsync(id, request ?? new StartJobRequest(null), cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.JobOperate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("job.started", "JOB", "id")
         .WithName("StartJob")
         .WithSummary("Assign a robot to a CREATED Job and start executing its steps")

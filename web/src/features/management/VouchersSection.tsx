@@ -1,7 +1,7 @@
 import { printLabelSheet, qrPayload } from '@/features/labels/printLabels'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { Product } from '@/shared/api/contracts'
@@ -134,9 +134,9 @@ export function VouchersSection({ warehouse }: VouchersSectionProps) {
         </select>
         <SearchInput className="w-48" placeholder={t('Search code or reference')} value={query} onChange={setQuery} />
         {warehouseId ? (
-          <Can permission={PERMISSIONS.voucherWrite}>
+          <ForRoles roles={ROLES.adminOrStaff}>
             <AddButton onClick={() => setCreating(true)}>{t('New voucher')}</AddButton>
-          </Can>
+          </ForRoles>
         ) : null}
       </SectionHead>
 
@@ -490,14 +490,14 @@ function VoucherDetailModal({
                   </Td>
                   <Td align="right">
                     {draft ? (
-                      <Can permission={PERMISSIONS.voucherWrite}>
+                      <ForRoles roles={ROLES.adminOrStaff}>
                         <Button
                           size="sm"
                           variant="ghost"
                           disabled={busy}
                           onClick={() => void run(() => removeStockVoucherLine(voucher.id, line.id), t('The Container could not be removed.'))}
                         >{t('Remove')}</Button>
-                      </Can>
+                      </ForRoles>
                     ) : line.done ? (
                       <Icon name="check" size={16} className="ml-auto text-green-ink" />
                     ) : line.closedShort ? (
@@ -532,7 +532,7 @@ function VoucherDetailModal({
           </Button>
         ) : null}
         {draft ? (
-          <Can permission={PERMISSIONS.voucherWrite}>
+          <ForRoles roles={ROLES.adminOrStaff}>
             <Button variant="ghost" disabled={busy} onClick={() => void run(() => cancelStockVoucher(voucher.id), t('The voucher could not be cancelled.'))}>{t('Cancel voucher')}</Button>
             <Button variant="tonal" disabled={busy} onClick={() => setAdding(true)}>
               <Icon name="plus" size={14} />{' '}{t('Add Containers')}</Button>
@@ -541,17 +541,17 @@ function VoucherDetailModal({
               disabled={busy || voucher.lines.length === 0}
               onClick={() => void run(() => confirmStockVoucher(voucher.id), t('The voucher could not be confirmed.'))}
             >{t('Confirm voucher')}</Button>
-          </Can>
+          </ForRoles>
         ) : null}
         {confirmed && remaining > 0 ? (
-          <Can permission={PERMISSIONS.voucherWrite}>
+          <ForRoles roles={ROLES.adminOrStaff}>
             <Button variant="ghost" disabled={busy} onClick={closeShort}>{t('Close short')}</Button>
-          </Can>
+          </ForRoles>
         ) : null}
         {confirmed && dispatchable > 0 ? (
-          <Can permission={PERMISSIONS.transportCreate}>
+          <ForRoles roles={ROLES.adminOrStaff}>
             <Button variant="primary" onClick={() => navigate(`/monitor/requests?voucher=${voucher.id}`)}>{t('Dispatch robots ({remaining})', { remaining: dispatchable })}</Button>
-          </Can>
+          </ForRoles>
         ) : null}
       </footer>
 

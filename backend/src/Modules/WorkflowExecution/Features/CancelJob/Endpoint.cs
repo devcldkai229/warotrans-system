@@ -19,7 +19,7 @@ public static class CancelJobEndpoint
                 var response = await handler.HandleAsync(id, request ?? new CancelJobRequest(null), cancellationToken);
                 return Results.Ok(response);
             })
-            .RequirePermission(Permissions.JobCancel)
+            .RequireRoles(AppRoles.Admin)
             .Audited("job.cancelled", "JOB", "id")
             .WithName("CancelJob")
             .WithSummary("Cancel a running job; traffic occupancy is quarantined until verified clearance")

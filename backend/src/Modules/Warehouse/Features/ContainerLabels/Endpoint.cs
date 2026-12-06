@@ -29,7 +29,7 @@ public static class IssueContainerLabelsEndpoint
             var issued = await codes.NextContainerCodesAsync(request.Count, cancellationToken: cancellationToken);
             return Results.Ok(new IssueContainerLabelsResponse(issued, DateTimeOffset.UtcNow));
         })
-        .RequirePermission(Permissions.ContainerCreate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("container.labels.issued", "CONTAINER", null)
         .Produces<IssueContainerLabelsResponse>(StatusCodes.Status200OK)
         .WithName("IssueContainerLabels")

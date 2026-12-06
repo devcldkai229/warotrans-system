@@ -18,7 +18,7 @@ public static class ListWorkflowsEndpoint
             var response = await handler.HandleAsync(code, status, cancellationToken);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.WorkflowRead);
+            .RequireRoles(AppRoles.Everyone);
 
         return group;
     }

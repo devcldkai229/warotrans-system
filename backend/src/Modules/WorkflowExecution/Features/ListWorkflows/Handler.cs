@@ -36,7 +36,8 @@ public sealed class ListWorkflowsHandler(WorkflowExecutionDbContext db, ICurrent
                 w.Status,
                 w.CreatedAt,
                 w.PublishedAt,
-                w.StaffVisible))
+                w.StaffVisible,
+                w.ArchivedAt))
             .ToListAsync(cancellationToken);
 
         return new { total = items.Count, items };

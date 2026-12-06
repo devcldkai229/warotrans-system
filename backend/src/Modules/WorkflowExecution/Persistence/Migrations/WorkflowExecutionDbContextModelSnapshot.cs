@@ -240,6 +240,18 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("queued_at");
 
+                    b.Property<DateTimeOffset?>("ReservedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reserved_at");
+
+                    b.Property<Guid?>("ReservedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reserved_by");
+
+                    b.Property<Guid?>("ReservedRobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reserved_robot_id");
+
                     b.Property<DateTimeOffset?>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -264,6 +276,9 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                     b.HasIndex("ProvisioningKey")
                         .IsUnique()
                         .HasDatabaseName("i_x_jobs_provisioning_key");
+
+                    b.HasIndex("ReservedRobotId")
+                        .HasDatabaseName("i_x_jobs_reserved_robot_id");
 
                     b.HasIndex("Status")
                         .HasDatabaseName("i_x_jobs_status");
@@ -422,6 +437,38 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("Decision")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("decision_note");
+
+                    b.Property<DateTimeOffset?>("EscalatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("escalated_at");
+
+                    b.Property<string>("EscalationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("escalation_reason");
+
+                    b.Property<string>("ExceptionKind")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("exception_kind");
+
                     b.Property<string>("FaultErrorCode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -480,10 +527,26 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("note");
 
+                    b.Property<Guid?>("ParentCaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_case_id");
+
+                    b.Property<Guid?>("PendingOperatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pending_operator_id");
+
                     b.Property<string>("Phase")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("phase");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("NORMAL")
+                        .HasColumnName("priority");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -499,6 +562,27 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("recovery_mode");
+
+                    b.Property<Guid?>("RescueEndpointId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescue_endpoint_id");
+
+                    b.Property<string>("RescueMode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("rescue_mode");
+
+                    b.Property<DateTimeOffset?>("RescueRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rescue_requested_at");
+
+                    b.Property<Guid?>("RescueRequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescue_requested_by");
+
+                    b.Property<Guid?>("RescueRobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rescue_robot_id");
 
                     b.Property<DateTimeOffset?>("ResolvedAt")
                         .HasColumnType("timestamp with time zone")
@@ -526,9 +610,23 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("status");
 
+                    b.Property<Guid?>("TechnicianId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("technician_id");
+
                     b.Property<Guid?>("ToRobotId")
                         .HasColumnType("uuid")
                         .HasColumnName("to_robot_id");
+
+                    b.Property<string>("TripContainerIds")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("trip_container_ids");
+
+                    b.Property<int>("TripNo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("trip_no");
 
                     b.Property<double?>("VerifiedX")
                         .HasColumnType("double precision")
@@ -542,6 +640,15 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
                         .HasColumnName("version");
+
+                    b.Property<string>("WaitingReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("waiting_reason");
+
+                    b.Property<DateTimeOffset?>("WaitingSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("waiting_since");
 
                     b.HasKey("Id")
                         .HasName("p_k_job_recovery_cases");
@@ -806,6 +913,118 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                     b.ToTable("job_tasks", "execution");
                 });
 
+            modelBuilder.Entity("WaroTrans.WorkflowExecution.Entities.RecoveryCaseEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("ActorRole")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("actor_role");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("detail");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.HasKey("Id")
+                        .HasName("p_k_recovery_case_events");
+
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("i_x_recovery_case_events_job_id");
+
+                    b.HasIndex("CaseId", "At")
+                        .HasDatabaseName("i_x_recovery_case_events_case_id_at");
+
+                    b.ToTable("recovery_case_events", "execution");
+                });
+
+            modelBuilder.Entity("WaroTrans.WorkflowExecution.Entities.RecoveryDiscrepancy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<Guid>("ContainerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("container_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("Decision")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("decision");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateTimeOffset>("ReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reported_at");
+
+                    b.Property<Guid>("ReportedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reported_by");
+
+                    b.HasKey("Id")
+                        .HasName("p_k_recovery_discrepancies");
+
+                    b.HasIndex("CaseId", "ContainerId")
+                        .IsUnique()
+                        .HasDatabaseName("i_x_recovery_discrepancies_case_id_container_id");
+
+                    b.ToTable("recovery_discrepancies", "execution");
+                });
+
             modelBuilder.Entity("WaroTrans.WorkflowExecution.Entities.StockHandover", b =>
                 {
                     b.Property<Guid>("Id")
@@ -869,6 +1088,10 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
 
                     b.Property<string>("Code")
                         .IsRequired()

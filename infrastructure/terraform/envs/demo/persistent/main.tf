@@ -75,7 +75,7 @@ locals {
   account_id        = data.aws_caller_identity.current.account_id
   evidence_bucket   = "arn:aws:s3:::${var.evidence_bucket}"
   state_bucket_name = "warotrans-tfstate-${local.account_id}"
-  secret_names      = ["connection-strings", "app", "iot-host", "mongo"]
+  secret_names      = ["connection-strings", "app", "iot-host", "mongo", "ai"]
 }
 
 module "network" {
@@ -92,15 +92,16 @@ module "sg" {
 
 module "ecr" {
   source       = "../../../modules/ecr"
-  repositories = ["warotrans-system", "warotrans-evidence-recorder", "warotrans-evidence-worker"]
+  repositories = ["warotrans-system", "warotrans-evidence-recorder", "warotrans-evidence-worker", "warotrans-ai"]
 }
 
 # Containers for the secret values; scripts/demo-secrets.sh, db-bootstrap.sh, mongo-bootstrap.sh and
 # iot-issue-cert.sh put the values (JSON) so they never pass through the Terraform state.
-#   connection-strings: system_postgres, system_postgres_migrator, evidence_postgres, mongo
+#   connection-strings: system_postgres, system_postgres_migrator, evidence_postgres, mongo, ai_postgres (SQLAlchemy URL)
 #   app:                jwt_key, evidence_service_token
 #   iot-host:           cert_pem, private_key_pem
 #   mongo:              admin_password, app_password
+#   ai:                 openai_api_key, svc_password (scripts/ai-secrets.sh)
 resource "aws_secretsmanager_secret" "this" {
   for_each                = toset(local.secret_names)
   name                    = "${var.name}/${each.value}"
@@ -192,7 +193,7 @@ module "github" {
 }
 
 # What the runtime stack starts with (no local files needed, so the lab can be started from GitHub Actions):
-#   release:           {"git_sha": ..., "images": {"system": "<repo>@sha256:..", "evidence-recorder": .., "evidence-worker": ..}}
+#   release:           {"git_sha": ..., "images": {"system": "<repo>@sha256:..", "evidence-recorder": .., "evidence-worker": .., "ai": ..}}
 #                      written by deploy-demo.yml after a successful deploy (scripts/publish-images.sh --release once)
 #   evidence-settings: the Evidence__* settings of envs/dev (scripts/lab.sh evidence-settings)
 # Terraform only creates them; their values belong to the release process.
@@ -208,7 +209,7 @@ resource "aws_ssm_parameter" "runtime" {
 
 # Logs outlive the runtime stack (investigate a lab session after it was switched off).
 resource "aws_cloudwatch_log_group" "this" {
-  for_each          = toset(["system", "evidence-recorder", "evidence-worker", "migrate"])
+  for_each          = toset(["system", "evidence-recorder", "evidence-worker", "migrate", "ai-api", "ai-worker"])
   name              = "/${var.name}/${each.value}"
   retention_in_days = 14
 }

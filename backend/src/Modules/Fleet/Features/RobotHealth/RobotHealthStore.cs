@@ -106,7 +106,7 @@ public static class RobotHealthEndpoint
                             ?? throw new NotFoundException($"Robot '{id}' was not found.", "robot_not_found");
                 return Results.Ok(store.Get(robot.Id, robot.Code));
             })
-            .RequirePermission(Permissions.RobotDiagnostics)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .WithName("GetRobotHealth")
             .WithDescription("Latest diagnostics of the robot. STALE when the robot stopped reporting for 15 s; UNKNOWN for anything not measured.");

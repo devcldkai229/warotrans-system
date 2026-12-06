@@ -12,7 +12,6 @@ import { RobotScopeDialog } from '@/features/accounts/RobotScopeDialog'
 import { AccountFormDialog, type AccountFormValues } from '@/features/accounts/AccountFormDialog'
 import { TemporaryPasswordDialog } from '@/features/accounts/TemporaryPasswordDialog'
 import { useAuth } from '@/features/auth/authContext'
-import { useRoles } from '@/features/accounts/useRoles'
 import { ACCOUNT_ROLES } from '@/features/accounts/constants'
 import { AddButton, SectionHead } from './SectionHead'
 import { t } from '@/shared/i18n'
@@ -37,7 +36,8 @@ export function AccountsSection({ accounts, setAccounts, loadState }: AccountsSe
   const [scopeFor, setScopeFor] = useState<Account | null>(null)
   const { account: me } = useAuth()
   // The server says which roles are limited to assigned robots (not a role name written here).
-  const robotScopedRoles = new Set((useRoles().data?.roles ?? []).filter((role) => role.robotScoped).map((role) => role.role))
+  // Only a Technician is limited to the robots assigned to the account.
+  const robotScopedRoles = new Set<string>(['TECHNICIAN'])
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()

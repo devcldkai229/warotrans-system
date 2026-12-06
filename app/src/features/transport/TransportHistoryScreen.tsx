@@ -19,7 +19,7 @@ import {
   type TransportRequestListItem,
 } from '../../shared/api';
 import { useAuth } from '../auth/authContext';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
@@ -66,6 +66,8 @@ export interface TransportOrder {
   containerCount: number;
   completedDetailCount: number;
   showProgress: boolean;
+  /** Lines that failed while the request still runs (it stays IN_PROGRESS until it closes). */
+  failedLineCount: number;
   timeLabel: string;
 }
 
@@ -97,7 +99,7 @@ export function TransportHistoryScreen() {
   const { lastTransportStatus } = useRealtimeEvents();
   const queryClient = useQueryClient();
   const { session } = useAuth();
-  const canQueue = sessionCan(session, PERMISSIONS.transportCreate);
+  const canQueue = sessionIs(session, ROLES.adminOrStaff);
   const insets = useSafeAreaInsets();
   const { language } = useLanguage();
   const places = usePlaceDirectory();
@@ -170,6 +172,7 @@ export function TransportHistoryScreen() {
         containerCount: cargo.total,
         completedDetailCount: cargo.completed,
         showProgress: cargo.showProgress,
+        failedLineCount: details.filter((d) => String(d.status) === 'FAILED').length,
         timeLabel: formatDispatchTimestamp(item.submittedAt, now, language),
       };
     });
@@ -413,11 +416,21 @@ export function TransportHistoryScreen() {
                       >
                         {order.requestCode}
                       </Text>
-                      <StatusPill
-                        status={order.rawStatus}
-                        label={order.statusText}
-                        size="sm"
-                      />
+                      <View style={styles.badgeRow}>
+                        {order.rawStatus === 'IN_PROGRESS' && order.failedLineCount > 0 ? (
+                          <StatusPill
+                            status="FAILED"
+                            label={t('⚠ Failed Line')}
+                            tone="danger"
+                            size="sm"
+                          />
+                        ) : null}
+                        <StatusPill
+                          status={order.rawStatus}
+                          label={order.statusText}
+                          size="sm"
+                        />
+                      </View>
                       <CurvedChevronRight size={15} color={colors.textSecondary} />
                     </View>
 
@@ -643,6 +656,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       fontSize: 15,
     },
     routeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    badgeRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,

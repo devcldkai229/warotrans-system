@@ -23,7 +23,7 @@ public static class ListInventoryEndpoint
             await validator.ValidateAndThrowAsync(request, cancellationToken);
             return Results.Ok(await handler.HandleAsync(request, cancellationToken));
         })
-        .RequirePermission(Permissions.WarehouseRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListInventory")
         .WithSummary("List inventory stock for a warehouse")
         .WithDescription(

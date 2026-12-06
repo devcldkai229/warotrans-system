@@ -70,7 +70,9 @@ public sealed class MultiRobotTripsTests(WaroTransWebApplicationFactory factory)
         var running = Assert.Single(jobs, j => j.Status != JobStatus.QUEUED);
         Assert.Equal(only.Id, (await db.JobRobotAssignments.AsNoTracking().SingleAsync(a => a.JobId == running.Id && a.EndedAt == null)).RobotId);
         var waiting = Assert.Single(jobs, j => j.Status == JobStatus.QUEUED);
-        Assert.Contains("robot_busy", waiting.BlockingReason);
+        // DispatchPlanner (2026-11-30) names the robots that are taken and the Job each one runs.
+        Assert.Contains("robots_taken", waiting.BlockingReason);
+        Assert.Contains(running.JobNo, waiting.BlockingReason);
     }
 
     [Fact]

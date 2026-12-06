@@ -34,7 +34,7 @@ variable "state_bucket" {
 }
 
 variable "images" {
-  description = "Override of the release images (repository@sha256:digest) for system, evidence-recorder, evidence-worker."
+  description = "Override of the release images (repository@sha256:digest) for system, evidence-recorder, evidence-worker, ai."
   type        = map(string)
   default     = null
 }
@@ -42,13 +42,25 @@ variable "images" {
 variable "semantic_bundle_s3_uri" {
   description = "Semantic bundle of the map the robots run (same files as the robots' BUNDLE)."
   type        = string
-  default     = "s3://warotrans-ob-storage/semantic/map_one_v013/"
+  default     = "s3://warotrans-ob-storage/semantic/map_one_v032/" # the lab map since 2026-12-02 (scripts/upload-semantic-bundle.sh)
 }
 
 variable "evidence_settings" {
   description = "Override of the Evidence__* settings (default: SSM /warotrans-demo/evidence-settings)."
   type        = map(string)
   default     = null
+}
+
+variable "enable_ai" {
+  description = "Run WaroTrans.AI (API + worker, OpenAI spend). Needs the image \"ai\" in the release and the secret warotrans-demo/ai."
+  type        = bool
+  default     = true
+}
+
+variable "ai_total_usd_budget" {
+  description = "Hard cap of all OpenAI spend (kept in the database table ai.model_spend, so restarts do not reset it)."
+  type        = string
+  default     = "5"
 }
 
 variable "business_instance_type" {
@@ -94,8 +106,8 @@ locals {
 
 check "release" {
   assert {
-    condition     = alltrue([for k in ["system", "evidence-recorder", "evidence-worker"] : can(local.images[k])])
-    error_message = "No release images: run scripts/publish-images.sh --release (first time) or deploy-demo.yml."
+    condition     = alltrue([for k in concat(["system", "evidence-recorder", "evidence-worker"], var.enable_ai ? ["ai"] : []) : can(local.images[k])])
+    error_message = "No release images: run scripts/publish-images.sh --release (first time) or deploy-demo.yml (or -var enable_ai=false)."
   }
 }
 
@@ -158,7 +170,11 @@ module "cluster" {
 }
 
 locals {
-  system_environment = {
+  # Traffic as tested on the lab robots (RealRobot profile): Semantic + Zones, footprints, queue points, corridors, homes.
+  # Without it the Host falls back to appsettings.json (Traffic:Mode Active). scripts/check-system-settings.py keeps it
+  # in step with the profile.
+  system_lab_settings = jsondecode(file("${path.module}/system-settings.json")).settings
+  system_environment = merge(local.system_lab_settings, {
     ASPNETCORE_FORWARDEDHEADERS_ENABLED = "true"
     Mqtt__Host                          = local.p.iot_endpoint
     Mongo__DatabaseName                 = "warotrans_operations"
@@ -168,7 +184,7 @@ locals {
     Traffic__SemanticMapS3Region        = local.region
     MapAssetStorage__S3__BucketName     = local.p.evidence_bucket
     MapAssetStorage__S3__Region         = local.region
-  }
+  })
   system_secrets = {
     ConnectionStrings__PostgreSQL = format(local.ref["connection-strings"], "system_postgres")
     Postgres__ConnectionString    = format(local.ref["connection-strings"], "system_postgres")
@@ -276,6 +292,68 @@ module "worker" {
   depends_on         = [module.cluster]
 }
 
+# WaroTrans.AI: reads the System API and the Recorder through CloudFront like the Recorder does (the origin header), its
+# own schema `ai` in the System database (role warotrans_ai, scripts/db-bootstrap.sh), OpenAI over the NAT. Read-only
+# toward WaroTrans: no MQTT, no robot command (its CLAUDE.md).
+locals {
+  ai_environment = {
+    AI_HOST_URL         = local.web_url
+    AI_RECORDER_URL     = local.web_url
+    AI_WEB_BASE_URL     = local.web_url
+    AI_PATH_PREFIX      = "/api/ai"
+    AI_SVC_USER         = "svc-ai"
+    AI_SPEND_STORE      = "db"
+    AI_TOTAL_USD_BUDGET = var.ai_total_usd_budget
+    AI_MAX_USD_PER_RUN  = "0.10"
+  }
+  ai_secrets = {
+    OPENAI_API_KEY  = format(local.ref["ai"], "openai_api_key")
+    AI_SVC_PASSWORD = format(local.ref["ai"], "svc_password")
+    AI_DB_URL       = format(local.ref["connection-strings"], "ai_postgres")
+  }
+}
+
+module "ai_api" {
+  count              = var.enable_ai ? 1 : 0
+  source             = "../../../modules/ecs-service"
+  name               = "warotrans-ai-api"
+  cluster_arn        = module.cluster.cluster_arn
+  capacity_provider  = module.cluster.capacity_providers["business"]
+  image              = local.images["ai"]
+  container_port     = 8090
+  cpu                = 256
+  memory_reservation = 384
+  memory             = 768
+  environment        = local.ai_environment
+  secrets            = local.ai_secrets
+  execution_role_arn = local.p.iam.execution_role_arn
+  task_role_arn      = local.p.iam.task_role_arns.ai
+  log_group          = local.p.log_groups["ai-api"]
+  region             = local.region
+  target_group_arn   = module.alb.target_group_arns.ai
+  depends_on         = [module.cluster]
+}
+
+module "ai_worker" {
+  count              = var.enable_ai ? 1 : 0
+  source             = "../../../modules/ecs-service"
+  name               = "warotrans-ai-worker"
+  cluster_arn        = module.cluster.cluster_arn
+  capacity_provider  = module.cluster.capacity_providers["business"]
+  image              = local.images["ai"]
+  command            = ["python", "-m", "warotrans_ai.interfaces.worker.main"]
+  cpu                = 256
+  memory_reservation = 384
+  memory             = 768
+  environment        = local.ai_environment
+  secrets            = local.ai_secrets
+  execution_role_arn = local.p.iam.execution_role_arn
+  task_role_arn      = local.p.iam.task_role_arns.ai
+  log_group          = local.p.log_groups["ai-worker"]
+  region             = local.region
+  depends_on         = [module.cluster]
+}
+
 output "alb_dns_name" {
   value = module.alb.dns_name
 }
@@ -286,9 +364,11 @@ output "cluster_name" {
 
 output "services" {
   value = {
-    system   = module.system.service_name
-    recorder = module.recorder.service_name
-    worker   = module.worker.service_name
+    system    = module.system.service_name
+    recorder  = module.recorder.service_name
+    worker    = module.worker.service_name
+    ai_api    = var.enable_ai ? module.ai_api[0].service_name : null
+    ai_worker = var.enable_ai ? module.ai_worker[0].service_name : null
   }
 }
 

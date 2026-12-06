@@ -135,7 +135,7 @@ internal static class AccountRobotScopeEndpoints
                 var result = await handler.GetAsync(id, cancellationToken);
                 return result.IsSuccess ? TypedResults.Ok(result.Value) : result.Error.ToProblem();
             })
-            .RequirePermission(Permissions.UserManage)
+            .RequireRoles(AppRoles.Admin)
             .WithName("GetAccountRobotScope")
             .Produces<AccountRobotScopeResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -156,7 +156,7 @@ internal static class AccountRobotScopeEndpoints
                 var result = await handler.SetAsync(id, request, cancellationToken);
                 return result.IsSuccess ? TypedResults.Ok(result.Value) : result.Error.ToProblem();
             })
-            .RequirePermission(Permissions.UserManage)
+            .RequireRoles(AppRoles.Admin)
             .WithName("SetAccountRobotScope")
             .Produces<AccountRobotScopeResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

@@ -24,6 +24,9 @@ test('STAFF_INPUT rejects missing required values, invalid numeric/boolean/UUID/
     assert.throws(() => parseStaffInputs([field('value', type)], { value }));
   }
   assert.throws(() => parseStaffInputs([field('required', 'STRING')], {}), /required/);
+  // An unanswered yes/no question asks for the choice, not 'is required'.
+  assert.throws(() => parseStaffInputs([{ key: 'checkQuality', label: 'Check Quality?', dataType: 'BOOLEAN', required: true }], {}),
+    /^Error: Choose Yes or No for: Check Quality\?$/);
 });
 test('map positions honor resolution, translated origin, inverted screen Y and rotated origin', () => {
   const map = { imageWidthPixels: 200, imageHeightPixels: 100, resolution: 0.1, originX: 10, originY: 20, originYaw: 0 };

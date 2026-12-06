@@ -19,7 +19,7 @@ import {
   transitionIssue,
 } from '../../shared/api';
 import { getOperatingContext } from '../../shared/api/operatingContextApi';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -85,9 +85,9 @@ export function BlockPathHazardScreen() {
   const { goBack, params, dockHeight } = useNavigation();
   const client = useQueryClient();
 
-  const canCreate = sessionCan(session, PERMISSIONS.issueCreate);
-  const canRead = sessionCan(session, PERMISSIONS.issueRead);
-  const canManage = sessionCan(session, PERMISSIONS.issueManage);
+  const canCreate = sessionIs(session, ROLES.everyone);
+  const canRead = sessionIs(session, ROLES.everyone);
+  const canManage = sessionIs(session, ROLES.adminOrTechnician);
 
   const initialIssueId = typeof params?.issueId === 'string' ? params.issueId : '';
   const [inspectIssueId, setInspectIssueId] = useState(initialIssueId);

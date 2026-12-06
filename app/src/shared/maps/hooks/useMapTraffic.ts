@@ -7,7 +7,7 @@ import { buildPlannedPaths, type MapPlannedPath } from '../mapTraffic';
 
 /**
  * Polls the authoritative traffic coordinator snapshot ONLY when `enabled` is true
- * (caller has `PERMISSIONS.trafficRead`, i.e., Admin/Technician). Staff users never fire this request.
+ * (caller has `ROLES.everyone`, i.e., Admin/Technician). Staff users never fire this request.
  */
 export function useMapTraffic({
   enabled,

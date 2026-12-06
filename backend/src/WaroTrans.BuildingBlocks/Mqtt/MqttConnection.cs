@@ -22,12 +22,20 @@ public static class MqttConnection
         return mqtt.ClientIdIncludesProcessId ? $"{id}-{processId}" : id;
     }
 
+    /// <summary>
+    /// Whether this connection asks the broker to keep its session (subscriptions and QoS 1 messages) while it is away:
+    /// only the uplink subscriber, only with <see cref="MqttOptions.PersistentSession"/>, and only with a fixed client id
+    /// (a per-process id would leave a kept session behind at every restart, holding messages nobody collects).
+    /// </summary>
+    public static bool UsesPersistentSession(MqttOptions mqtt, string role) =>
+        mqtt.PersistentSession && role == SubscriberRole && !mqtt.ClientIdIncludesProcessId;
+
     public static MqttClientOptionsBuilder Configure(MqttClientOptionsBuilder builder, MqttOptions mqtt, string role)
     {
         builder
             .WithTcpServer(mqtt.Host, mqtt.Port)
             .WithClientId(ClientId(mqtt, role, Environment.ProcessId))
-            .WithCleanSession();
+            .WithCleanSession(!UsesPersistentSession(mqtt, role));
 
         if (!string.IsNullOrWhiteSpace(mqtt.Username))
         {

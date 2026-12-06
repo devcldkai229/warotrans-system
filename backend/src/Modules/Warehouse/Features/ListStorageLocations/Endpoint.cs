@@ -22,7 +22,7 @@ public static class ListStorageLocationsEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.WarehouseRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListStorageLocations")
         .WithSummary("List storage locations for a warehouse")
         .WithDescription("Returns storage locations for Admin Transport Request composer selectors.");

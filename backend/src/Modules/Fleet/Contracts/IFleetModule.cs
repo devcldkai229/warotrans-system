@@ -47,6 +47,17 @@ public interface IFleetModule
     Task<RobotCommandSummary?> GetLatestCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
         Task.FromResult<RobotCommandSummary?>(null);
 
+    /// <summary>The robot's most recent STOP or RESUME (whichever came last). Null when it has none.</summary>
+    Task<RobotCommandSummary?> GetLatestHoldCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<RobotCommandSummary?>(null);
+
+    /// <summary>
+    /// A robot held by STOP still reports a NAVIGATE this backend has closed (it dropped off the network while driving):
+    /// tell it to let go now (CANCEL), instead of after the usual orphan grace. True when a CANCEL went out.
+    /// </summary>
+    Task<bool> CancelClosedCommandOfHeldRobotAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
     /// <summary>Robots that may take new work on a map (FL-01 eligible, ignoring other Jobs); best first.</summary>
     Task<IReadOnlyList<RobotSnapshot>> GetDispatchCandidatesAsync(
         Guid mapVersionId,
@@ -103,7 +114,9 @@ public interface IFleetModule
     /// STEP_BACK that also turns in place by <paramref name="turnRadians"/> (+ = left) once backed off, away from the robot
     /// it parts from (lab 2026-11-29: a straight reverse put the pair back on the same line). Default: no turn.
     /// </summary>
-    Task<Guid?> StepBackAndTurnAsync(Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default) =>
+    /// <param name="thenBackMeters">After the turn, back on this far at the new heading (a sideways shift, lab 2026-11-30).</param>
+    Task<Guid?> StepBackAndTurnAsync(Guid robotId, double distanceMeters, double turnRadians, string reason, CancellationToken cancellationToken = default,
+        double thenBackMeters = 0) =>
         StepBackAsync(robotId, distanceMeters, reason, cancellationToken);
 
     Task<Guid?> StepBackAsync(Guid robotId, double distanceMeters, string reason, CancellationToken cancellationToken = default) =>
@@ -119,8 +132,28 @@ public interface IFleetModule
     /// </summary>
     Task<Guid?> StopRobotAsync(Guid robotId, string mode, string? reason, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// When the robot's latest STOP was issued, or null when it never got one (default for test doubles). A person's
+    /// STOP cancels the running NAVIGATE before the robot reports its motion hold.
+    /// </summary>
+    Task<DateTimeOffset?> GetLastStopIssuedAtAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<DateTimeOffset?>(null);
+
+    /// <summary>
+    /// Whether a CANCEL was sent for this NAVIGATE (POST /robots/{id}/commands/cancel, or the system's own). False by
+    /// default for test doubles.
+    /// </summary>
+    Task<bool> WasNavigationCancelSentAsync(Guid robotId, Guid navigateCommandId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
     /// <summary>Releases the motion hold. Returns the command id, or null when the robot is offline.</summary>
     Task<Guid?> ResumeRobotAsync(Guid robotId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A robot that failed for good (its payload recovery is over) goes into maintenance, so no Job takes it until a
+    /// technician returns it to service. Nothing happens when it already is in maintenance.
+    /// </summary>
+    Task StartRecoveryMaintenanceAsync(Guid robotId, string reason, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     /// <summary>
     /// People put the robot on this endpoint by hand: it sets its pose estimate there (LOCALIZE), so traffic sees its body
@@ -181,6 +214,13 @@ public interface IFleetModule
     Task<IReadOnlySet<Guid>> GetPositioningTargetsAsync(Guid mapVersionId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 
+    /// <summary>
+    /// The parking Endpoint this robot drives to on its own, or gave up for a Job less than <paramref name="within"/> ago
+    /// (not one it arrived at). Null when none.
+    /// </summary>
+    Task<Guid?> GetRecentPositioningTargetAsync(Guid robotId, TimeSpan within, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Guid?>(null);
+
     /// <summary>Claims robot and Endpoint and sends the NAVIGATE. Throws with a code when either is taken or the robot refuses.</summary>
     Task<Guid> StartReturnToParkAsync(Guid robotId, Guid endpointId, double x, double y, double yaw, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("Positioning is not available.");
@@ -191,6 +231,13 @@ public interface IFleetModule
 
     /// <summary>Closes intents whose NAVIGATE ended with no Job waiting (ARRIVED / FAILED).</summary>
     Task<int> SettlePositioningAsync(CancellationToken cancellationToken = default) => Task.FromResult(0);
+
+    /// <summary>
+    /// Synchronizes operational <see cref="RobotStatus"/> when a robot's Job assignment opens or closes:
+    /// EXECUTING while any Job is assigned (unless MAINTENANCE/CHARGING), and AVAILABLE once no Job or command remains.
+    /// </summary>
+    Task SyncRobotJobOccupancyAsync(Guid robotId, bool hasAssignedJob, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }
 
 public sealed record RobotSnapshot(
@@ -212,7 +259,9 @@ public sealed record RobotSnapshot(
     bool InManualMode = false,
     DateTimeOffset? BatteryMeasuredAt = null,
     int? MaxContainers = null,
-    IReadOnlyList<string>? Capabilities = null);
+    IReadOnlyList<string>? Capabilities = null,
+    // The fault the robot reports in its telemetry (ROBOT_DRIVE_FAULT: a broken drive, Fault Injection Lab PR-01); null: none.
+    string? ErrorCode = null);
 
 /// <summary>
 /// FL-06: whether a robot still holds a Job that is going on. Fleet owns this contract and WorkflowExecution implements it, because
@@ -221,6 +270,10 @@ public sealed record RobotSnapshot(
 public interface IRobotWorkQuery
 {
     Task<bool> HasActiveJobAsync(Guid robotId, CancellationToken cancellationToken = default);
+
+    /// <summary>True when the robot holds any open Job assignment (including PAUSED and RECOVERY_REQUIRED).</summary>
+    Task<bool> HasAssignedJobAsync(Guid robotId, CancellationToken cancellationToken = default) =>
+        HasActiveJobAsync(robotId, cancellationToken);
 
     Task<bool> HasOperatorPausedJobAsync(Guid robotId, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);

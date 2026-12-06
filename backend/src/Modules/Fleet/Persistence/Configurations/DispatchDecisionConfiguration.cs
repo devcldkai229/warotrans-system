@@ -17,6 +17,9 @@ public sealed class DispatchDecisionConfiguration : IEntityTypeConfiguration<Dis
         builder.Property(x => x.Trigger).HasMaxLength(20);
         builder.Property(x => x.RefusalCode).HasMaxLength(100);
         builder.Property(x => x.OverrideReason).HasMaxLength(500);
+        builder.Property(x => x.SelectionSource).HasMaxLength(20);
+        builder.Property(x => x.Explanation).HasColumnType("jsonb");
+        builder.Property(x => x.Alternatives).HasColumnType("jsonb");
         builder.HasIndex(x => x.JobId);
     }
 }

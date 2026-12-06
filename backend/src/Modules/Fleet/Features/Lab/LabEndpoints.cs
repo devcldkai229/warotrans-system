@@ -1,15 +1,21 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WaroTrans.BuildingBlocks.Abstractions;
-using WaroTrans.BuildingBlocks.Authorization;
+using WaroTrans.Fleet.Persistence;
 
 namespace WaroTrans.Fleet.Features.Lab;
 
-/// <summary>/api/lab: the Fault Injection Lab. Mapped only when Lab:Enabled (otherwise every route is a 404).</summary>
+/// <summary>
+/// /api/lab: the Fault Injection Lab. Mapped only when Lab:Enabled (otherwise every route is a 404). No sign-in: the Lab
+/// is its own page on a test bench (2026-12-04), so anyone who can reach a Lab-enabled Host can break its robots. Never
+/// enable it on a Host that drives real work.
+/// </summary>
 public static class LabEndpoints
 {
     public static IEndpointRouteBuilder MapLab(this IEndpointRouteBuilder endpoints, bool enabled)
@@ -19,11 +25,17 @@ public static class LabEndpoints
             return endpoints;
         }
 
-        var group = endpoints.MapGroup("/api/lab").RequirePermission(Permissions.LabOperate);
+        var group = endpoints.MapGroup("/api/lab").AllowAnonymous();
         group.MapGet("/scenarios", () => Results.Ok(LabCatalog.All)).WithName("ListLabScenarios");
         group.MapGet("/injections", (LabInjectionService lab) => Results.Ok(lab.List())).WithName("ListLabInjections");
+        group.MapGet("/robots", async (FleetDbContext db, CancellationToken ct) => Results.Ok(await db.Robots.AsNoTracking()
+                .OrderBy(r => r.Code)
+                .Select(r => new LabRobotView(r.Code, r.Name, r.IsOnline, r.Status.ToString(), r.ErrorCode))
+                .ToListAsync(ct)))
+            .WithName("ListLabRobots")
+            .WithDescription("The robots a fault can be injected on (the Lab page has no sign-in, so no fleet route).");
         group.MapPost("/injections", async (LabInjectRequest request, LabInjectionService lab, ICurrentUser user, CancellationToken ct) =>
-                Results.Ok(await lab.InjectAsync(request, user.Username, ct)))
+                Results.Ok(await lab.InjectAsync(request, user.Username ?? "lab page", ct)))
             .WithName("InjectLabFault")
             .WithDescription("Injects one fault (test robots only). Robot faults end by themselves after ttlSeconds.");
         group.MapPost("/injections/{id:guid}/stop", async (Guid id, LabInjectionService lab, CancellationToken ct) =>
@@ -32,6 +44,8 @@ public static class LabEndpoints
         return endpoints;
     }
 }
+
+public sealed record LabRobotView(string Code, string Name, bool IsOnline, string Status, string? ErrorCode);
 
 /// <summary>Ends lab faults whose TTL has passed, once a second.</summary>
 internal sealed class LabExpiryHostedService(

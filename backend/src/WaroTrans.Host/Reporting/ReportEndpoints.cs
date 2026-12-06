@@ -22,7 +22,7 @@ public static class ReportEndpoints
     public static IEndpointRouteBuilder MapReportEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/reports")
-            .RequirePermission(Permissions.StatisticsRead)
+            .RequireRoles(AppRoles.Admin)
             .WithTags("Reports");
 
         group.MapGet("/period", async (

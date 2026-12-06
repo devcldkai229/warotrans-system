@@ -19,7 +19,7 @@ public static class CreateMapVersionEndpoint
             var response = await handler.HandleAsync(warehouseId, request, cancellationToken);
             return Results.Created($"/api/navigation/maps/{response.Id}", response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.created", "MAP", null)
         .WithName("CreateMapVersion")
         .WithSummary("Create a draft map version (metadata)")

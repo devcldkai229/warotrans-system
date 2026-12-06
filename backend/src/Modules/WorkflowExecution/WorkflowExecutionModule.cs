@@ -82,6 +82,7 @@ public static class WorkflowExecutionModule
         services.AddScoped<IHandoverIssueVerifier, HandoverIssueVerifier>();
         services.Configure<Execution.RecoveryOptions>(configuration.GetSection(Execution.RecoveryOptions.SectionName));
         services.AddHostedService<Services.RobotOfflineJobHostedService>();
+        services.AddHostedService<Services.RecoveryCoordinatorHostedService>();
         services.Configure<Services.NavigationBlockedAutoResumeOptions>(
             configuration.GetSection(Services.NavigationBlockedAutoResumeOptions.SectionName));
         services.AddHostedService<Services.NavigationBlockedAutoResumeHostedService>();
@@ -92,15 +93,19 @@ public static class WorkflowExecutionModule
         services.AddScoped<Services.JobQueueProcessor>();
         services.Configure<Features.RobotCare.FleetIdleOptions>(configuration.GetSection(Features.RobotCare.FleetIdleOptions.SectionName));
         services.AddScoped<Services.FreeEndpointSelector>();
+        services.AddSingleton<Services.DispatchPathService>();
+        services.AddScoped<Services.DispatchPlanner>();
         services.AddScoped<Features.RobotCare.RobotCareService>();
         services.AddScoped<Features.RobotCare.EmergencyStopService>();
         services.AddHostedService<Services.JobQueueHostedService>();
+        services.AddHostedService<Services.DeadlockBreakerHostedService>();
 
         // Job execution (GĐ 3)
         services.AddScoped<JobExecutionEngine>();
         services.AddSingleton<StockHandoverDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<StockHandoverDispatcher>());
         services.AddScoped<JobQueries>();
+        services.AddScoped<Features.JobRecovery.RecoveryReader>();
         services.AddScoped<StaffWarehouseScope>();
         services.AddScoped<IStaffOperatingWarehouse>(sp => sp.GetRequiredService<StaffWarehouseScope>());
         services.AddScoped<ITransportRequestJobControl, Services.TransportRequestJobControl>();
@@ -120,6 +125,7 @@ public static class WorkflowExecutionModule
         services.AddScoped<IIntegrationEventHandler<RobotInteractionConfirmed>, RobotInteractionConfirmedHandler>();
         services.AddScoped<IIntegrationEventHandler<RobotConnectivityChanged>, RobotConnectivityRearmHandler>();
         services.AddScoped<IIntegrationEventHandler<RobotGatewayRestarted>, RobotConnectivityRearmHandler>();
+        services.AddScoped<IIntegrationEventHandler<JobRobotAssignmentChanged>, JobRobotAssignmentStatusSyncHandler>();
 
         return services;
     }
@@ -156,6 +162,7 @@ public static class WorkflowExecutionModule
         Features.HumanTasks.HumanTaskEndpoints.Map(group);
         Features.HandoverStops.HandoverStopEndpoints.Map(group);
         Features.JobRecovery.JobRecoveryEndpoints.Map(group);
+        Features.JobRecovery.RecoveryQueryEndpoints.Map(group);
         Features.JobQueue.JobQueueEndpoints.Map(group);
         Features.RobotCare.RobotCareEndpoints.Map(group);
         

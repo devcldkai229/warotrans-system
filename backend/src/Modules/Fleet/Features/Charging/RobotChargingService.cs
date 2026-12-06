@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.Exceptions;
+using WaroTrans.Fleet.Contracts;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
 using WaroTrans.Fleet.Features.Dispatch;
@@ -33,7 +34,8 @@ public sealed class RobotChargingService(
     IIntegrationEventPublisher events,
     IAuditTrail audit,
     TimeProvider clock,
-    IOptions<BatteryOptions> battery)
+    IOptions<BatteryOptions> battery,
+    IRobotWorkQuery? work = null)
 {
     public const string NotFullCode = "charge_not_full";
 
@@ -50,7 +52,7 @@ public sealed class RobotChargingService(
             before = r.Status;
             if (r.Status != RobotStatus.CHARGING)
             {
-                r.StartCharging(clock.GetUtcNow());
+                r.StartCharging(clock.GetUtcNow(), allowAssignedJob: jobId is not null);
             }
         }, cancellationToken);
         if (before == RobotStatus.CHARGING)
@@ -73,6 +75,7 @@ public sealed class RobotChargingService(
     /// <param name="force">Unplug before the battery is full (the robot is needed now).</param>
     public async Task<RobotChargingResponse> EndAsync(Guid robotId, bool force, CancellationToken cancellationToken)
     {
+        var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robotId, cancellationToken);
         var full = false;
         DateTimeOffset? since = null;
         var robot = await SaveWithRetryAsync(robotId, r =>
@@ -92,7 +95,7 @@ public sealed class RobotChargingService(
             }
 
             since = r.ChargingSince;
-            r.EndCharging(clock.GetUtcNow());
+            r.EndCharging(clock.GetUtcNow(), hasAssignedJob);
         }, cancellationToken);
 
         await audit.RecordAsync(

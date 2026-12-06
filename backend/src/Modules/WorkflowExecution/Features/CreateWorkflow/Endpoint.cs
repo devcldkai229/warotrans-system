@@ -21,7 +21,7 @@ public static class CreateWorkflowEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Created($"/api/workflow-execution/workflows/{response.Id}", response);
         })
-            .RequirePermission(Permissions.WorkflowWrite)
+            .RequireRoles(AppRoles.Admin)
             .Audited("workflow.created", "WORKFLOW");
 
         return group;

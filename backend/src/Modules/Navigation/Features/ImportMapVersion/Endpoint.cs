@@ -36,7 +36,7 @@ public static class ImportMapVersionEndpoint
             var response = await handler.HandleAsync(warehouseId, yamlStream, pgmStream, name, cancellationToken);
             return Results.Created($"/api/navigation/maps/{response.Id}", response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.imported", "MAP", null)
         .DisableAntiforgery()
         .WithName("ImportMapVersion")

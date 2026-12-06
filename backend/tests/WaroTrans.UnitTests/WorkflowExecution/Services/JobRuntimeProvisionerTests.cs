@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using WaroTrans.BuildingBlocks.Enums;
 using WaroTrans.BuildingBlocks.Exceptions;
@@ -46,6 +46,20 @@ public class JobRuntimeProvisionerTests
             Assert.Empty(s.OutputValues);
             Assert.Null(s.TargetEndpointId);
         });
+    }
+
+    [Fact]
+    public async Task Provision_runs_a_request_made_on_a_version_archived_since()
+    {
+        await using var db = CreateDb();
+        var workflow = await SeedPublishedInternalRelocationAsync(db);
+        workflow.Status = WorkflowStatus.ARCHIVED; // a newer version was published after the request was made
+        await db.SaveChangesAsync();
+        var (snapshot, batch) = BuildSingleContainerPlan(workflow.Id);
+
+        var result = await new JobRuntimeProvisioner(db, new FakeJobCodeGenerator()).ProvisionAsync(snapshot, [batch]);
+
+        Assert.Single(result.Jobs);
     }
 
     [Fact]

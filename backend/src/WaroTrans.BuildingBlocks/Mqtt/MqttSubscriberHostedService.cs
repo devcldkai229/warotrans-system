@@ -15,6 +15,7 @@ public sealed class MqttSubscriberHostedService(
     IOptions<MqttOptions> options,
     IServiceScopeFactory scopeFactory,
     RobotIngressGate ingressGate,
+    MqttLinkHealth linkHealth,
     ILogger<MqttSubscriberHostedService> logger) : BackgroundService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -22,10 +23,19 @@ public sealed class MqttSubscriberHostedService(
         PropertyNameCaseInsensitive = true
     };
 
+    /// <summary>Nothing came from the broker for this long: ping it, so a link that died silently is noticed.</summary>
+    private static readonly TimeSpan PingWhenQuietFor = TimeSpan.FromSeconds(1);
+
+    /// <summary>An unanswered ping: the link counts as down (robot silence is not judged) until the broker answers again.</summary>
+    private static readonly TimeSpan PingTimeout = TimeSpan.FromSeconds(2);
+
+    private long _lastFromBrokerTicks;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var mqtt = options.Value;
         var factory = new MqttClientFactory();
+        linkHealth.Track();
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -39,8 +49,20 @@ public sealed class MqttSubscriberHostedService(
                 };
 
                 var builder = MqttConnection.Configure(new MqttClientOptionsBuilder(), mqtt, MqttConnection.SubscriberRole);
+                var clientOptions = builder.Build();
+                if (MqttConnection.UsesPersistentSession(mqtt, MqttConnection.SubscriberRole)
+                    && clientOptions.ProtocolVersion == MQTTnet.Formatter.MqttProtocolVersion.V500)
+                {
+                    clientOptions.SessionExpiryInterval = (uint)Math.Max(60, mqtt.SessionExpirySeconds);
+                }
 
-                await client.ConnectAsync(builder.Build(), stoppingToken).ConfigureAwait(false);
+                var connected = await client.ConnectAsync(clientOptions, stoppingToken).ConfigureAwait(false);
+                if (MqttConnection.UsesPersistentSession(mqtt, MqttConnection.SubscriberRole))
+                {
+                    // A kept session: what robots sent (QoS 1) while the Host was away arrives now, ACKs and RESULTs included.
+                    logger.LogInformation("MQTT subscriber session {State}",
+                        connected.IsSessionPresent ? "resumed (messages kept by the broker follow)" : "new");
+                }
 
                 foreach (var batch in SubscriptionBatches(mqtt.TopicPrefix))
                 {
@@ -65,11 +87,20 @@ public sealed class MqttSubscriberHostedService(
                     "MQTT subscribed to robot uplink topics (incl. traffic_progress/traffic_plan/authority_state) on {Host}:{Port}",
                     mqtt.Host,
                     mqtt.Port);
+                ProveLink();
+                if (linkHealth.UpSince is { } upSince)
+                {
+                    logger.LogInformation("Host MQTT link up since {UpSince:O}; robot silence is judged again once it has held for {Settle} s",
+                        upSince, linkHealth.SettleTime.TotalSeconds);
+                }
 
                 while (!stoppingToken.IsCancellationRequested && client.IsConnected)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
+                    await PingIfQuietAsync(client, stoppingToken).ConfigureAwait(false);
                 }
+
+                ReportLinkLost("the connection to the broker closed");
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -77,6 +108,7 @@ public sealed class MqttSubscriberHostedService(
             }
             catch (Exception ex)
             {
+                ReportLinkLost(ex.GetType().Name);
                 logger.LogWarning(ex, "MQTT subscriber disconnected or failed; retrying in 3s");
                 try
                 {
@@ -107,6 +139,49 @@ public sealed class MqttSubscriberHostedService(
                     client.Dispose();
                 }
             }
+        }
+    }
+
+    private void ProveLink()
+    {
+        var now = DateTimeOffset.UtcNow;
+        Interlocked.Exchange(ref _lastFromBrokerTicks, now.UtcTicks);
+        linkHealth.Proven(now);
+    }
+
+    private void ReportLinkLost(string why)
+    {
+        if (linkHealth.Lost())
+        {
+            logger.LogWarning(
+                "Host MQTT link lost ({Why}): robot connectivity, command timeouts and offline recovery are not judged until it is back",
+                why);
+        }
+    }
+
+    /// <summary>
+    /// A link can die without the client noticing for a keep-alive period (TCP half-open, the Host's network gone): robot
+    /// silence would then be read as robots going offline. Nothing from the broker for a second: ask it.
+    /// </summary>
+    private async Task PingIfQuietAsync(IMqttClient client, CancellationToken stoppingToken)
+    {
+        var last = new DateTimeOffset(Interlocked.Read(ref _lastFromBrokerTicks), TimeSpan.Zero);
+        if (DateTimeOffset.UtcNow - last < PingWhenQuietFor || !client.IsConnected)
+        {
+            return;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(PingTimeout);
+        try
+        {
+            await client.PingAsync(timeout.Token).ConfigureAwait(false);
+            ProveLink();
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            // Not a reconnect by itself: the client's keep-alive decides that. Only stop trusting robot silence.
+            ReportLinkLost($"ping unanswered: {ex.GetType().Name}");
         }
     }
 
@@ -143,6 +218,8 @@ public sealed class MqttSubscriberHostedService(
 
     private async Task OnMessageAsync(MqttApplicationMessageReceivedEventArgs e, CancellationToken cancellationToken)
     {
+        // Any message proves the Host's link, whoever sent it: robots publish telemetry at 5 Hz, so no ping is needed then.
+        ProveLink();
         if (!ingressGate.IsActive)
         {
             return; // standby host: the coordinator lease holder handles robot uplink

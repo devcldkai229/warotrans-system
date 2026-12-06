@@ -325,7 +325,8 @@ public static class SemanticReservation
         Func<string, bool>? canTake = null,
         ICollection<string>? blocked = null,
         IReadOnlySet<string>? alreadyGranted = null,
-        Func<string, bool>? passable = null)
+        Func<string, bool>? passable = null,
+        Func<string, double, double, double, bool>? passClear = null)
     {
         // Pass-by (sim V029 2026-11-29): a stop slot a parked robot holds may be brushed by the margin of a robot driving
         // past it, never entered by its body. It is not taken (no zone id, none of its cells), only the passing body's
@@ -333,8 +334,15 @@ public static class SemanticReservation
         // between the two. Without it a robot turning out of QUEUE-B waited for good beside a robot parked at PARKING-A.
         var passBy = new HashSet<string>(StringComparer.Ordinal);
         WindowPath? pathRef = null;
+        // Its bare body may also enter the slot where it stays clear of the robots standing in it (passClear: a disc of
+        // the turning radius at the sample, SlotPassClearance from their padded bodies). Sim PR2 2026-12-01: turning from
+        // EAST-N up to QI the body clipped PARKING-A's corner by 0.1 m, 0.24 m from the failed robot parked there, and
+        // waited for good (a failed robot never leaves).
+        bool BareIntrudes(string code, int sample) =>
+            pathRef is not null && pathRef.BareBodyZones(sample).Contains(code)
+            && !(passClear is not null && pathRef.Point(sample) is var (px, py) && passClear(code, px, py, policy.FootprintRadiusMeters));
         bool Passes(string code, int sample) =>
-            passable is not null && passable(code) && pathRef is not null && !pathRef.BareBodyZones(sample).Contains(code);
+            passable is not null && passable(code) && pathRef is not null && !BareIntrudes(code, sample);
         // Zones its current grant already gives it are not "asked for": no request distance, no cap. Dropping one ahead
         // because the plan moved (pose from a 1 Hz heartbeat, up to 0.4 m stale) handed it to the other robot while this
         // one was already driving in (sim V029 2026-11-29: a nose 15 cm into LANE-DOWN that the other robot then held).
@@ -391,7 +399,7 @@ public static class SemanticReservation
         {
             var need = path.BodyZones(i);
             // A slot passed by: only while the body stays out of it.
-            if (need.Any(c => passBy.Contains(c) && path.BareBodyZones(i).Contains(c)))
+            if (need.Any(c => passBy.Contains(c) && BareIntrudes(c, i)))
             {
                 break;
             }
@@ -444,7 +452,7 @@ public static class SemanticReservation
                     j++;
                     var nj = path.BodyZones(j);
                     if (!Takeable(nj.Where(c => !tentative.Contains(c)).ToList(), j)
-                        || nj.Any(c => passBy.Contains(c) && path.BareBodyZones(j).Contains(c)))
+                        || nj.Any(c => passBy.Contains(c) && BareIntrudes(c, j)))
                     {
                         stop = false;
                         tentative.Clear();
@@ -680,8 +688,111 @@ public static class SemanticReservation
             }
         }
 
+        /// <summary>
+        /// A STEP_BACK maneuver (lab 2026-11-30): backing off, a turn in place, maybe backing on at the new heading. The
+        /// poses carry the body's heading (it drives against it), so the samples take the pose headings and the turn is
+        /// swept where the heading changes on the spot. Null when the plan is not one (driven forwards, or long).
+        /// </summary>
+        private static WindowPath? Maneuver(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses)
+        {
+            if (poses.Length < 2)
+            {
+                return null;
+            }
+
+            var length = 0.0;
+            var backwards = 0.0;
+            for (var i = 1; i < poses.Length; i++)
+            {
+                var dx = poses[i].X - poses[i - 1].X;
+                var dy = poses[i].Y - poses[i - 1].Y;
+                var d = Math.Sqrt(dx * dx + dy * dy);
+                length += d;
+                if (d > 1e-4 && AngleGap(Math.Atan2(dy, dx), poses[i - 1].Yaw) > ReverseMinRad)
+                {
+                    backwards += d;
+                }
+            }
+
+            // Every metre of it driven backwards, and short: a STEP_BACK (a forward plan's yaws follow the way it goes).
+            if (length > ManeuverMaxMeters || length < 0.02 || backwards < length - 0.02)
+            {
+                return null;
+            }
+
+            var pts = new List<(double X, double Y)>();
+            var heading = new List<double>();
+            var turnFrom = new List<double>();
+            var turnTo = new List<double>();
+            var turn = new List<bool>();
+            pts.Add((poses[0].X, poses[0].Y));
+            heading.Add(poses[0].Yaw);
+            turn.Add(false);
+            turnFrom.Add(poses[0].Yaw);
+            turnTo.Add(poses[0].Yaw);
+            for (var i = 1; i < poses.Length; i++)
+            {
+                var (a, b) = (poses[i - 1], poses[i]);
+                var d = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2));
+                if (d < 1e-4)
+                {
+                    if (AngleGap(a.Yaw, b.Yaw) > 1e-3)
+                    {
+                        // Turn on the spot: the sample where it stands sweeps from one heading to the other.
+                        pts.Add((b.X, b.Y));
+                        heading.Add(b.Yaw);
+                        turn.Add(true);
+                        turnFrom.Add(a.Yaw);
+                        turnTo.Add(b.Yaw);
+                    }
+
+                    continue;
+                }
+
+                var steps = Math.Max(1, (int)Math.Ceiling(d / policy.SampleStepMeters));
+                for (var k = 1; k <= steps; k++)
+                {
+                    pts.Add((a.X + (b.X - a.X) * k / steps, a.Y + (b.Y - a.Y) * k / steps));
+                    heading.Add(a.Yaw);
+                    turn.Add(false);
+                    turnFrom.Add(a.Yaw);
+                    turnTo.Add(a.Yaw);
+                }
+            }
+
+            return new WindowPath(policy, pts, [.. heading], [.. turn], [.. turnFrom], [.. turnTo]);
+        }
+
+        /// <summary>The longest plan read as a STEP_BACK maneuver (0.50 m back + a turn + 0.40 m back on).</summary>
+        private const double ManeuverMaxMeters = 0.95;
+
+        private WindowPath(SemanticTrafficPolicy policy, List<(double X, double Y)> pts, double[] heading, bool[] turn,
+            double[] turnFrom, double[] turnTo)
+        {
+            _policy = policy;
+            _pts = pts;
+            var n = pts.Count;
+            Distance = new double[n];
+            for (var i = 1; i < n; i++)
+            {
+                Distance[i] = Distance[i - 1] + Math.Sqrt(Math.Pow(pts[i].X - pts[i - 1].X, 2) + Math.Pow(pts[i].Y - pts[i - 1].Y, 2));
+            }
+
+            _heading = heading;
+            _turn = turn;
+            _turnFrom = turnFrom;
+            _turnTo = turnTo;
+            _startYaw = heading[0];
+            _zones = new HashSet<string>?[n];
+        }
+
         public static WindowPath Of(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses, double? startYaw)
         {
+            if (Maneuver(policy, poses) is { } maneuver)
+            {
+                return maneuver;
+            }
+
             var pts = SamplePath(poses, policy.SampleStepMeters, double.MaxValue);
             if (pts.Count == 0)
             {
@@ -724,6 +835,9 @@ public static class SemanticReservation
         }
 
         /// <summary>The zones the bare body (no margin) touches at sample i, swept where it turns.</summary>
+        /// <summary>The turning centre at sample i.</summary>
+        public (double X, double Y) Point(int i) => _pts[i];
+
         public HashSet<string> BareBodyZones(int i)
         {
             var (x, y) = _pts[i];

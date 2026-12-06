@@ -1,6 +1,7 @@
 /** Vietnamese translations, keyed by the English sentence. One file per area under ./vi/. */
 import { vi_ai_investigation } from './vi/ai-investigation'
 import { vi_dashboard_jobs } from './vi/dashboard-jobs'
+import { vi_dispatch } from './vi/dispatch'
 import { vi_enums } from './vi/enums'
 import { vi_failures } from './vi/failures'
 import { vi_journals } from './vi/journals'
@@ -19,6 +20,7 @@ import { vi_workflows } from './vi/workflows'
 
 export const vi: Record<string, string> = {
   ...vi_dashboard_jobs,
+  ...vi_dispatch,
   ...vi_enums,
   ...vi_failures,
   ...vi_journals,

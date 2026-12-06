@@ -95,6 +95,13 @@ public interface ISegmentedTrafficCoordinator
 
     Task<TrafficOpResult> CancelRequestAsync(Guid robotId, Guid? requestId = null, CancellationToken ct = default);
 
+    /// <summary>
+    /// A robot that will not drive any more (failed, held for a payload recovery) leaves every queue and forgets its route;
+    /// what it stands on stays held, without quarantine. Default: nothing (test doubles).
+    /// </summary>
+    Task<TrafficOpResult> WithdrawRequestsAsync(Guid robotId, string reason, CancellationToken ct = default) =>
+        Task.FromResult(TrafficOpResult.Success());
+
     /// <summary>Wait-for cycle: the robot keeps only what it stands on and gets no grant for a while (it gives way).</summary>
     Task<TrafficOpResult> ReleaseUnenteredReservationAsync(
         Guid robotId, double holdSeconds, string reason, CancellationToken ct = default) =>

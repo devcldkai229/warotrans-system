@@ -13,6 +13,8 @@ source "$(dirname "$0")/demo-lib.sh"
 RUNTIME="$TF_ROOT/envs/demo/runtime"; EDGE="$TF_ROOT/envs/demo/edge"; PERSISTENT="$TF_ROOT/envs/demo/persistent"
 DEV_ENV_DIR="${DEV_ENV_DIR:-$TF_ROOT/envs/dev}"
 SERVICES=(warotrans-system warotrans-evidence-recorder warotrans-evidence-worker)
+# WaroTrans.AI (runtime enable_ai, default on): AI=false when the runtime stack was applied with -var enable_ai=false
+[[ "${AI:-true}" == "true" ]] && SERVICES+=(warotrans-ai-api warotrans-ai-worker)
 CLUSTER=warotrans-demo
 
 init() { terraform -chdir="$1" init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null; }

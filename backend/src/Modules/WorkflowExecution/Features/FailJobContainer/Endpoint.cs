@@ -45,7 +45,7 @@ public static class FailJobContainerEndpoint
             FailJobContainerHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.JobOperate)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("job_container.failed", "JOB_STEP", "id")
         .WithName("FailJobContainer")
         .WithSummary("Report that the container of a waiting handover step cannot go on (WH-10)")

@@ -23,7 +23,7 @@ internal static class GetAccountEndpoint
                     ? IdentityErrors.TargetAccountNotFound.ToProblem()
                     : TypedResults.Ok(AccountResponse.From(account));
             })
-            .RequirePermission(Permissions.UserManage)
+            .RequireRoles(AppRoles.Admin)
             .WithName("GetAccount")
             .Produces<AccountResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)

@@ -14,14 +14,14 @@ public static class EndpointGroupEndpoints
         endpoints.MapGet("/maps/{mapVersionId:guid}/endpoint-groups", async (
                 Guid mapVersionId, EndpointGroupService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.ListAsync(mapVersionId, cancellationToken)))
-            .RequirePermission(Permissions.MapRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ListEndpointGroups")
             .WithSummary("Endpoint groups of a map version with their members");
 
         endpoints.MapGet("/endpoint-groups/{id:guid}", async (
                 Guid id, EndpointGroupService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.GetAsync(id, cancellationToken)))
-            .RequirePermission(Permissions.MapRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("GetEndpointGroup");
 
         endpoints.MapPost("/maps/{mapVersionId:guid}/endpoint-groups", async (
@@ -30,7 +30,7 @@ public static class EndpointGroupEndpoints
                 var created = await service.CreateAsync(mapVersionId, request, cancellationToken);
                 return Results.Created($"/api/navigation/endpoint-groups/{created.Id}", created);
             })
-            .RequirePermission(Permissions.MapWrite)
+            .RequireRoles(AppRoles.Admin)
             .Audited("map.endpoint_group_created", "ENDPOINT_GROUP", null)
             .WithName("CreateEndpointGroup")
             .WithSummary("Create an endpoint group on a DRAFT map version");
@@ -38,7 +38,7 @@ public static class EndpointGroupEndpoints
         endpoints.MapPut("/endpoint-groups/{id:guid}", async (
                 Guid id, UpdateEndpointGroupRequest request, EndpointGroupService service, CancellationToken cancellationToken) =>
             Results.Ok(await service.UpdateAsync(id, request, cancellationToken)))
-            .RequirePermission(Permissions.MapWrite)
+            .RequireRoles(AppRoles.Admin)
             .Audited("map.endpoint_group_updated", "ENDPOINT_GROUP", "id")
             .WithName("UpdateEndpointGroup")
             .WithSummary("Rename, change policy, (de)activate or replace the members of a group (DRAFT map only)");
@@ -49,7 +49,7 @@ public static class EndpointGroupEndpoints
                 await service.DeleteAsync(id, cancellationToken);
                 return Results.NoContent();
             })
-            .RequirePermission(Permissions.MapWrite)
+            .RequireRoles(AppRoles.Admin)
             .Audited("map.endpoint_group_deleted", "ENDPOINT_GROUP", "id")
             .WithName("DeleteEndpointGroup")
             .WithSummary("Delete an endpoint group (DRAFT map only)");

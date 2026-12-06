@@ -41,6 +41,6 @@ internal sealed class CoreApiClient(HttpClient http, IOptions<RecorderOptions> o
     }
 }
 
-internal sealed record CallerCapabilities(Guid AccountId, string Role, IReadOnlyList<string> Permissions, CallerRobotScope RobotScope);
+internal sealed record CallerCapabilities(Guid AccountId, string Role, CallerRobotScope RobotScope);
 
 internal sealed record CallerRobotScope(bool AllRobots, IReadOnlyList<Guid> RobotIds);

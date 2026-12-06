@@ -14,13 +14,16 @@ public sealed record HumanConfirmationSource(
     string? Note = null,
     string? ScannedBarcode = null,
     string? InspectionResult = null,
-    IReadOnlyList<string>? Defects = null)
+    IReadOnlyList<string>? Defects = null,
+    bool RemovedFromRobot = false)
 {
     /// <param name="defects">A FAILED inspection: every problem found (container problem codes).</param>
+    /// <param name="removedFromRobot">A FAILED inspection: the person says they took that container off the robot (QI-9).</param>
     public static HumanConfirmationSource StaffApp(
-        Guid userId, string? note = null, string? scannedBarcode = null, string? inspectionResult = null, IReadOnlyList<string>? defects = null) =>
+        Guid userId, string? note = null, string? scannedBarcode = null, string? inspectionResult = null, IReadOnlyList<string>? defects = null,
+        bool removedFromRobot = false) =>
         new(ConfirmationSource.STAFF_APP, UserId: userId, Note: note, ScannedBarcode: scannedBarcode, InspectionResult: inspectionResult,
-            Defects: defects);
+            Defects: defects, RemovedFromRobot: removedFromRobot);
 
     public static HumanConfirmationSource RobotButton(Guid robotId, Guid messageId) =>
         new(ConfirmationSource.ROBOT_BUTTON, RobotId: robotId, MessageId: messageId);

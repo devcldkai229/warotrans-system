@@ -1,0 +1,643 @@
+[
+ {
+  "id": "code.ACK_TIMEOUT",
+  "title": "Failure / error code ACK_TIMEOUT",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "ACK_TIMEOUT",
+   "ACK_TIMEOUT",
+   "ack_timeout"
+  ],
+  "body": "A Job, Step, command or request can stop with code ACK_TIMEOUT. Where it is set:\nRobotCommand.cs TryMarkAckTimeout(): \n```\n        Status = RobotCommandStatus.TIMEOUT;\n        CompletedAt = utcNow;\n        ErrorCode = \"ACK_TIMEOUT\";\n        return true;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Entities/RobotCommand.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.AUTHORITY_ALREADY_HELD",
+  "title": "Failure / error code AUTHORITY_ALREADY_HELD",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "AUTHORITY_ALREADY_HELD",
+   "AUTHORITY_ALREADY_HELD",
+   "authority_already_held"
+  ],
+  "body": "A Job, Step, command or request can stop with code AUTHORITY_ALREADY_HELD. Where it is set:\nTrafficState.cs EnsureTracked(): \n```\n        if (robot.Authority is not null)\n        {\n            return TrafficOpResult.Fail(\"AUTHORITY_ALREADY_HELD\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.AUTHORITY_MISMATCH",
+  "title": "Failure / error code AUTHORITY_MISMATCH",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "AUTHORITY_MISMATCH",
+   "AUTHORITY_MISMATCH",
+   "authority_mismatch"
+  ],
+  "body": "A Job, Step, command or request can stop with code AUTHORITY_MISMATCH. Where it is set:\nTrafficState.cs CompleteRoute(): \n```\n        {\n            Log($\"route-complete-ignored:{robotId}:{id}\");\n            return TrafficOpResult.Fail(\"AUTHORITY_MISMATCH\");\n        }\n```\nTrafficState.cs RenewAuthority(): \n```\n        if (robot.Authority is null || robot.Authority.AuthorityId != authorityId)\n        {\n            return TrafficOpResult.Fail(\"AUTHORITY_MISMATCH\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.COMMAND_MISMATCH",
+  "title": "Failure / error code COMMAND_MISMATCH",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "COMMAND_MISMATCH",
+   "COMMAND_MISMATCH",
+   "command_mismatch"
+  ],
+  "body": "A Job, Step, command or request can stop with code COMMAND_MISMATCH. Where it is set:\nTrafficState.cs CompleteRoute(): \n```\n        {\n            Log($\"route-complete-ignored:{robotId}:cmd:{cmd}\");\n            return TrafficOpResult.Fail(\"COMMAND_MISMATCH\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.EXIT_UNCERTAIN",
+  "title": "Failure / error code EXIT_UNCERTAIN",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "EXIT_UNCERTAIN",
+   "EXIT_UNCERTAIN",
+   "exit_uncertain"
+  ],
+  "body": "A Job, Step, command or request can stop with code EXIT_UNCERTAIN. Where it is set:\nTrafficState.cs ReportSafeStopReached(): \n```\n        {\n            Quarantine(robot, \"EXIT_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"EXIT_UNCERTAIN\");\n        }\n```\nTrafficState.cs ReportVerifiedExit(): \n```\n        {\n            Quarantine(robot, \"EXIT_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"EXIT_UNCERTAIN\");\n        }\n```\nTrafficState.cs ReportVerifiedExit(): \n```\n        {\n            Quarantine(robot, \"EXIT_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"EXIT_UNCERTAIN\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.LOCALIZATION",
+  "title": "Failure / error code LOCALIZATION",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "LOCALIZATION",
+   "LOCALIZATION",
+   "localization"
+  ],
+  "body": "A Job, Step, command or request can stop with code LOCALIZATION. Where it is set:\nTrafficState.cs ReleaseStaleServiceHolds(): \n```\n        if (!localizationOk)\n        {\n            return TrafficOpResult.Fail(\"LOCALIZATION\");\n        }\n```\nTrafficState.cs ReconcileRobot(): \n```\n            if (robot.OccupiedResourceIds.Count == 0 && robot.Authority is null)\n            {\n                return TrafficOpResult.Fail(\"LOCALIZATION\");\n            }\n```\nTrafficState.cs ReconcileRobot(): \n```\n\n            Quarantine(robot, \"RECONCILE_LOCALIZATION\");\n            return TrafficOpResult.Fail(\"LOCALIZATION\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.LOCALIZATION_LOSS",
+  "title": "Failure / error code LOCALIZATION_LOSS",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "LOCALIZATION_LOSS",
+   "LOCALIZATION_LOSS",
+   "localization_loss"
+  ],
+  "body": "A Job, Step, command or request can stop with code LOCALIZATION_LOSS. Where it is set:\nTrafficState.cs ReportStoppedAwaiting(): \n```\n        {\n            Quarantine(robot, \"LOCALIZATION_LOSS\");\n            return TrafficOpResult.Fail(\"LOCALIZATION_LOSS\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.MQTT_PUBLISH_FAILED",
+  "title": "Failure / error code MQTT_PUBLISH_FAILED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "MQTT_PUBLISH_FAILED",
+   "MQTT_PUBLISH_FAILED",
+   "mqtt_publish_failed"
+  ],
+  "body": "A Job, Step, command or request can stop with code MQTT_PUBLISH_FAILED. Where it is set:\nRobotCommandPublishing.cs (): \n```\npublic static class RobotCommandPublishing\n{\n    public const string PublishFailedErrorCode = \"MQTT_PUBLISH_FAILED\";\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Services/RobotCommandPublishing.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NOT_AT_SAFE_STOP",
+  "title": "Failure / error code NOT_AT_SAFE_STOP",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NOT_AT_SAFE_STOP",
+   "NOT_AT_SAFE_STOP",
+   "not_at_safe_stop"
+  ],
+  "body": "A Job, Step, command or request can stop with code NOT_AT_SAFE_STOP. Where it is set:\nTrafficState.cs ReportStoppedAwaiting(): \n```\n                && Math.Sqrt(Square(goal.X - x) + Square(goal.Y - y)) > ClearRadius)\n            {\n                return TrafficOpResult.Fail(\"NOT_AT_SAFE_STOP\");\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NOT_AUTHORIZED",
+  "title": "Failure / error code NOT_AUTHORIZED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NOT_AUTHORIZED",
+   "NOT_AUTHORIZED",
+   "not_authorized"
+  ],
+  "body": "A Job, Step, command or request can stop with code NOT_AUTHORIZED. Where it is set:\nTrafficState.cs RenewAuthority(): \n```\n        if (robot.Phase is not (TrafficRobotPhase.Authorized or TrafficRobotPhase.Moving))\n        {\n            return TrafficOpResult.Fail(\"NOT_AUTHORIZED\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NOT_AWAITING",
+  "title": "Failure / error code NOT_AWAITING",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NOT_AWAITING",
+   "NOT_AWAITING",
+   "not_awaiting"
+  ],
+  "body": "A Job, Step, command or request can stop with code NOT_AWAITING. Where it is set:\nTrafficState.cs AdvanceRoute(): \n```\n        if (!robot.AwaitingExtension)\n        {\n            return TrafficOpResult.Fail(\"NOT_AWAITING\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NOT_CLEARED",
+  "title": "Failure / error code NOT_CLEARED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NOT_CLEARED",
+   "NOT_CLEARED",
+   "not_cleared"
+  ],
+  "body": "A Job, Step, command or request can stop with code NOT_CLEARED. Where it is set:\nTrafficState.cs ReportVerifiedExit(): \n```\n        if (exits.IsEmpty)\n        {\n            return TrafficOpResult.Fail(\"NOT_CLEARED\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NOT_LEADER",
+  "title": "Failure / error code NOT_LEADER",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NOT_LEADER",
+   "NOT_LEADER",
+   "not_leader"
+  ],
+  "body": "A Job, Step, command or request can stop with code NOT_LEADER. Where it is set:\nTrafficState.cs EnsureTracked(): \n```\n        if (!_open)\n        {\n            return TrafficOpResult.Fail(\"NOT_LEADER\"); // standby host: nothing may start from here\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NOT_SUPPORTED",
+  "title": "Failure / error code NOT_SUPPORTED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NOT_SUPPORTED",
+   "NOT_SUPPORTED",
+   "not_supported"
+  ],
+  "body": "A Job, Step, command or request can stop with code NOT_SUPPORTED. Where it is set:\nISegmentedTrafficCoordinator.cs (): \n```\n    /// <summary>Fault Injection Lab only: a phantom holds (or lets go of) the cells of a disc. Default: unsupported.</summary>\n    Task<TrafficOpResult> LabPhantomHoldAsync(double x, double y, double radius, bool hold, CancellationToken ct = default) =>\n        Task.FromResult(TrafficOpResult.Fail(\"NOT_SUPPORTED\"));\n\n```\nISegmentedTrafficCoordinator.cs (): \n```\n    Task<TrafficOpResult> ReleaseUnenteredReservationAsync(\n        Guid robotId, double holdSeconds, string reason, CancellationToken ct = default) =>\n        Task.FromResult(TrafficOpResult.Fail(\"NOT_SUPPORTED\"));\n\n```\nISegmentedTrafficCoordinator.cs (): \n```\n    Task<TrafficOpResult> SetRobotFootprintAsync(\n        Guid robotId, double halfLength, double halfWidth, double centerOffset, CancellationToken ct = default) =>\n        Task.FromResult(TrafficOpResult.Fail(\"NOT_SUPPORTED\"));\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/ISegmentedTrafficCoordinator.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NO_AUTHORITY",
+  "title": "Failure / error code NO_AUTHORITY",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NO_AUTHORITY",
+   "NO_AUTHORITY",
+   "no_authority"
+  ],
+  "body": "A Job, Step, command or request can stop with code NO_AUTHORITY. Where it is set:\nTrafficState.cs ReportStoppedAwaiting(): \n```\n        if (robot.Authority is not { } auth)\n        {\n            return TrafficOpResult.Fail(\"NO_AUTHORITY\");\n        }\n```\nTrafficState.cs AdvanceRoute(): \n```\n        if (robot.Authority is null)\n        {\n            return TrafficOpResult.Fail(\"NO_AUTHORITY\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NO_GRAPH",
+  "title": "Failure / error code NO_GRAPH",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NO_GRAPH",
+   "NO_GRAPH",
+   "no_graph"
+  ],
+  "body": "A Job, Step, command or request can stop with code NO_GRAPH. Where it is set:\nTrafficState.cs EnsureTracked(): \n```\n        if (_graph is null && _semantic is null)\n        {\n            return TrafficOpResult.Fail(\"NO_GRAPH\");\n        }\n```\nTrafficState.cs ReconcileRobot(): \n```\n        if (_graph is null && _semantic is null)\n        {\n            return TrafficOpResult.Fail(\"NO_GRAPH\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.NO_PENDING_SEGMENT",
+  "title": "Failure / error code NO_PENDING_SEGMENT",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "NO_PENDING_SEGMENT",
+   "NO_PENDING_SEGMENT",
+   "no_pending_segment"
+  ],
+  "body": "A Job, Step, command or request can stop with code NO_PENDING_SEGMENT. Where it is set:\nTrafficState.cs AdvanceRoute(): \n```\n        {\n            robot.AwaitingExtension = false;\n            return TrafficOpResult.Fail(\"NO_PENDING_SEGMENT\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.OPERATOR_REQUIRED",
+  "title": "Failure / error code OPERATOR_REQUIRED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "OPERATOR_REQUIRED",
+   "OPERATOR_REQUIRED",
+   "operator_required"
+  ],
+  "body": "A Job, Step, command or request can stop with code OPERATOR_REQUIRED. Where it is set:\nTrafficState.cs ReleaseAfterPhysicalClearance(): \n```\n        if (string.IsNullOrWhiteSpace(operatorId))\n        {\n            return TrafficOpResult.Fail(\"OPERATOR_REQUIRED\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.OVERLOADED",
+  "title": "Failure / error code OVERLOADED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "OVERLOADED",
+   "OVERLOADED",
+   "overloaded"
+  ],
+  "body": "A Job, Step, command or request can stop with code OVERLOADED. Where it is set:\nSegmentedTrafficCoordinator.cs (): \n```\n            if (typeof(T) == typeof(TrafficOpResult))\n            {\n                return (T)(object)TrafficOpResult.Fail(\"OVERLOADED\");\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/SegmentedTrafficCoordinator.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.PAUSE",
+  "title": "Failure / error code PAUSE",
+  "kind": "failure-code",
+  "subsystem": "WorkflowExecution",
+  "keys": [
+   "PAUSE",
+   "PAUSE",
+   "pause"
+  ],
+  "body": "A Job, Step, command or request can stop with code PAUSE. Where it is set:\nJobActionPolicy.cs (): \n```\n{\n    public const string Start = \"START\";\n    public const string Pause = \"PAUSE\";\n    public const string Resume = \"RESUME\";\n```",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Execution/JobActionPolicy.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.POSE_UNCERTAIN",
+  "title": "Failure / error code POSE_UNCERTAIN",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "POSE_UNCERTAIN",
+   "POSE_UNCERTAIN",
+   "pose_uncertain"
+  ],
+  "body": "A Job, Step, command or request can stop with code POSE_UNCERTAIN. Where it is set:\nTrafficState.cs EnsureTracked(): \n```\n        {\n            Quarantine(robot, \"POSE_UNCERTAIN\");\n            return TrafficOpResult.Fail(\"POSE_UNCERTAIN\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.POSE_UNKNOWN",
+  "title": "Failure / error code POSE_UNKNOWN",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "POSE_UNKNOWN",
+   "POSE_UNKNOWN",
+   "pose_unknown"
+  ],
+  "body": "A Job, Step, command or request can stop with code POSE_UNKNOWN. Where it is set:\nTrafficState.cs ReleaseUnenteredReservation(): \n```\n            || robot.X is not double x || robot.Y is not double y)\n        {\n            return TrafficOpResult.Fail(\"POSE_UNKNOWN\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.QUARANTINED",
+  "title": "Failure / error code QUARANTINED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "QUARANTINED",
+   "QUARANTINED",
+   "quarantined"
+  ],
+  "body": "A Job, Step, command or request can stop with code QUARANTINED. Where it is set:\nTrafficState.cs HoldServiceResource(): \n```\n        if (robot.Phase == TrafficRobotPhase.Quarantined)\n        {\n            return TrafficOpResult.Fail(\"QUARANTINED\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.RECONNECT_UNVERIFIED",
+  "title": "Failure / error code RECONNECT_UNVERIFIED",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "RECONNECT_UNVERIFIED",
+   "RECONNECT_UNVERIFIED",
+   "reconnect_unverified"
+  ],
+  "body": "A Job, Step, command or request can stop with code RECONNECT_UNVERIFIED. Where it is set:\nTrafficState.cs MarkOnline(): \n```\n                StateVersion++;\n                Log($\"mark-online-unverified:{robot.RobotId}\");\n                return TrafficOpResult.Fail(\"RECONNECT_UNVERIFIED\");\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.RESULT_TIMEOUT",
+  "title": "Failure / error code RESULT_TIMEOUT",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "RESULT_TIMEOUT",
+   "RESULT_TIMEOUT",
+   "result_timeout"
+  ],
+  "body": "A Job, Step, command or request can stop with code RESULT_TIMEOUT. Where it is set:\nRobotCommand.cs TryMarkResultTimeout(): \n```\n        Status = RobotCommandStatus.TIMEOUT;\n        CompletedAt = utcNow;\n        ErrorCode = \"RESULT_TIMEOUT\";\n        return true;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Entities/RobotCommand.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.ROBOT_OFFLINE",
+  "title": "Failure / error code ROBOT_OFFLINE",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "ROBOT_OFFLINE",
+   "ROBOT_OFFLINE",
+   "robot_offline"
+  ],
+  "body": "A Job, Step, command or request can stop with code ROBOT_OFFLINE. Where it is set:\nRobotCommand.cs TryAbortOffline(): ROBOT_OFFLINE, or ROBOT_RESTARTED when the gateway came back with a new bootId.\n```\n\n    /// <param name=\"errorCode\">ROBOT_OFFLINE, or ROBOT_RESTARTED when the gateway came back with a new bootId.</param>\n    public bool TryAbortOffline(DateTimeOffset utcNow, string errorCode = \"ROBOT_OFFLINE\")\n    {\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Entities/RobotCommand.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.SEMANTIC_POLICY_UNBOUND",
+  "title": "Failure / error code SEMANTIC_POLICY_UNBOUND",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "SEMANTIC_POLICY_UNBOUND",
+   "SEMANTIC_POLICY_UNBOUND",
+   "semantic_policy_unbound"
+  ],
+  "body": "A Job, Step, command or request can stop with code SEMANTIC_POLICY_UNBOUND. Where it is set:\nTrafficState.cs LabPhantomHold(): \n```\n        if (_semantic is null)\n        {\n            return TrafficOpResult.Fail(\"SEMANTIC_POLICY_UNBOUND\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.STALE_EPOCH",
+  "title": "Failure / error code STALE_EPOCH",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "STALE_EPOCH",
+   "STALE_EPOCH",
+   "stale_epoch"
+  ],
+  "body": "A Job, Step, command or request can stop with code STALE_EPOCH. Where it is set:\nTrafficState.cs ReportStoppedAwaiting(): \n```\n        if (epoch != Epoch)\n        {\n            return TrafficOpResult.Fail(\"STALE_EPOCH\");\n        }\n```\nTrafficState.cs ReportSafeStopReached(): \n```\n        if (epoch != Epoch)\n        {\n            return TrafficOpResult.Fail(\"STALE_EPOCH\");\n        }\n```\nTrafficState.cs ReportProgress(): \n```\n        if (epoch != Epoch)\n        {\n            return TrafficOpResult.Fail(\"STALE_EPOCH\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.STALE_SEQ",
+  "title": "Failure / error code STALE_SEQ",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "STALE_SEQ",
+   "STALE_SEQ",
+   "stale_seq"
+  ],
+  "body": "A Job, Step, command or request can stop with code STALE_SEQ. Where it is set:\nTrafficState.cs ReportStoppedAwaiting(): \n```\n        if (!TryAcceptProgressSeq(robot, seq))\n        {\n            return TrafficOpResult.Fail(\"STALE_SEQ\");\n        }\n```\nTrafficState.cs ReportSafeStopReached(): \n```\n        if (!TryAcceptProgressSeq(robot, seq))\n        {\n            return TrafficOpResult.Fail(\"STALE_SEQ\");\n        }\n```\nTrafficState.cs ReportProgress(): \n```\n        if (!TryAcceptProgressSeq(robot, seq))\n        {\n            return TrafficOpResult.Fail(\"STALE_SEQ\"); // out-of-order ignored (idempotent reject)\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.job_cancelled",
+  "title": "Failure / error code job_cancelled",
+  "kind": "failure-code",
+  "subsystem": "WorkflowExecution",
+  "keys": [
+   "job_cancelled",
+   "JOB_CANCELLED",
+   "job_cancelled"
+  ],
+  "body": "A Job, Step, command or request can stop with code job_cancelled. Where it is set:\nJobExecutionEngine.cs CancelLoadedJobAsync(): \n```\n                         or JobStepStatus.WAITING or JobStepStatus.PAUSED))\n        {\n            step.ErrorCode = \"job_cancelled\";\n            step.ErrorMessage = reason ?? \"Cancelled by operator.\";\n```\nJobExecutionEngine.cs CancelLoadedJobAsync(): \n```\n            task.Status = JobTaskStatus.CANCELLED;\n            task.CompletedAt ??= now;\n            task.FailureCode = \"job_cancelled\";\n        }\n```\nJobExecutionEngine.cs CancelLoadedJobAsync(): \n```\n        job.Status = JobStatus.CANCELLED;\n        job.CompletedAt = now;\n        job.FailureCode = \"job_cancelled\";\n        job.FailureMessage = reason ?? \"Cancelled by operator.\";\n```",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Execution/JobExecutionEngine.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.mapping_import_failed",
+  "title": "Failure / error code mapping_import_failed",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "mapping_import_failed",
+   "MAPPING_IMPORT_FAILED",
+   "mapping_import_failed"
+  ],
+  "body": "A Job, Step, command or request can stop with code mapping_import_failed. Where it is set:\nMappingService.cs ImportAsync(): \n```\n        catch (AppException ex)\n        {\n            session.Fail(\"mapping_import_failed\", ex.Message, now);\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.mapping_import_unavailable",
+  "title": "Failure / error code mapping_import_unavailable",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "mapping_import_unavailable",
+   "MAPPING_IMPORT_UNAVAILABLE",
+   "mapping_import_unavailable"
+  ],
+  "body": "A Job, Step, command or request can stop with code mapping_import_unavailable. Where it is set:\nMappingService.cs ImportAsync(): \n```\n        if (importer is null)\n        {\n            session.Fail(\"mapping_import_unavailable\", \"Map import is not available on this host.\", now);\n            await db.SaveChangesAsync(ct);\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.mapping_lost",
+  "title": "Failure / error code mapping_lost",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "mapping_lost",
+   "MAPPING_LOST",
+   "mapping_lost"
+  ],
+  "body": "A Job, Step, command or request can stop with code mapping_lost. Where it is set:\nMappingService.cs AdvanceMapping(): \n```\n            && !string.Equals(robot.MapVersionCode, ReportedMappingCode, StringComparison.OrdinalIgnoreCase))\n        {\n            session.Fail(\"mapping_lost\", $\"The robot is not mapping any more (it reports map {robot.MapVersionCode ?? \"-\"}).\", now);\n        }\n```\nMappingService.cs AdvanceStop(): \n```\n                break;\n            case RobotCommandStatus.REJECTED when command.RejectReasonCode == \"MAPPING_NOT_ACTIVE\":\n                session.Fail(\"mapping_lost\", \"The robot is not mapping any more.\", now);\n                break;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.mapping_start_timeout",
+  "title": "Failure / error code mapping_start_timeout",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "mapping_start_timeout",
+   "MAPPING_START_TIMEOUT",
+   "mapping_start_timeout"
+  ],
+  "body": "A Job, Step, command or request can stop with code mapping_start_timeout. Where it is set:\nMappingService.cs AdvanceStart(): \n```\n        if (command is null)\n        {\n            if (now - session.StartedAt > StartTimeout) session.Fail(\"mapping_start_timeout\", \"START_MAPPING was never sent.\", now);\n            return;\n```\nMappingService.cs AdvanceStart(): \n```\n                break;\n            case RobotCommandStatus.TIMEOUT or RobotCommandStatus.ABORTED:\n                session.Fail(\"mapping_start_timeout\", $\"No answer to START_MAPPING ({command.ErrorCode ?? command.Status.ToString()}).\", now);\n                break;\n```\nMappingService.cs AdvanceStart(): \n```\n                if (now - session.StartedAt > StartTimeout)\n                {\n                    session.Fail(\"mapping_start_timeout\", \"The robot did not finish starting the mapping in time.\", now);\n                }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.mapping_stop_timeout",
+  "title": "Failure / error code mapping_stop_timeout",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "mapping_stop_timeout",
+   "MAPPING_STOP_TIMEOUT",
+   "mapping_stop_timeout"
+  ],
+  "body": "A Job, Step, command or request can stop with code mapping_stop_timeout. Where it is set:\nMappingService.cs AdvanceStop(): \n```\n        if (command is null)\n        {\n            if (now - asked > StopTimeout) session.Fail(\"mapping_stop_timeout\", \"STOP_MAPPING was never sent.\", now);\n            return;\n```\nMappingService.cs AdvanceStop(): \n```\n                break;\n            case RobotCommandStatus.TIMEOUT or RobotCommandStatus.ABORTED:\n                session.Fail(\"mapping_stop_timeout\", $\"No answer to STOP_MAPPING ({command.ErrorCode ?? command.Status.ToString()}).\", now);\n                break;\n```\nMappingService.cs AdvanceStop(): \n```\n                if (now - asked > StopTimeout)\n                {\n                    session.Fail(\"mapping_stop_timeout\", \"The robot did not finish stopping the mapping in time.\", now);\n                }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.mapping_upload_incomplete",
+  "title": "Failure / error code mapping_upload_incomplete",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "mapping_upload_incomplete",
+   "MAPPING_UPLOAD_INCOMPLETE",
+   "mapping_upload_incomplete"
+  ],
+  "body": "A Job, Step, command or request can stop with code mapping_upload_incomplete. Where it is set:\nMappingService.cs AdvanceStop(): \n```\n                if (command.CompletedAt is { } done && now - done > TimeSpan.FromSeconds(60))\n                {\n                    session.Fail(\"mapping_upload_incomplete\",\n                        $\"The robot sent the map but it did not all arrive. It is kept on the robot at {session.RobotPath ?? \"its mapping folder\"}.\", now);\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.mapping_upload_invalid",
+  "title": "Failure / error code mapping_upload_invalid",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "mapping_upload_invalid",
+   "MAPPING_UPLOAD_INVALID",
+   "mapping_upload_invalid"
+  ],
+  "body": "A Job, Step, command or request can stop with code mapping_upload_invalid. Where it is set:\nMappingService.cs FailUploadAsync(): \n```\n            var session = await db.MappingSessions.FirstOrDefaultAsync(x => x.Id == id && x.RobotCode == robotCode, ct);\n            if (session is null || session.Status != MappingSessionStatus.SAVING) return;\n            session.Fail(\"mapping_upload_invalid\", reason, clock.GetUtcNow());\n            await db.SaveChangesAsync(ct);\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.operator_paused",
+  "title": "Failure / error code operator_paused",
+  "kind": "failure-code",
+  "subsystem": "WorkflowExecution",
+  "keys": [
+   "operator_paused",
+   "OPERATOR_PAUSED",
+   "operator_paused"
+  ],
+  "body": "A Job, Step, command or request can stop with code operator_paused. Where it is set:\nJobExecutionEngine.cs EnsureRobotCanTakeJob(): FailureCode of a Job an operator paused (WFX-03); Resume also releases the robot's motion hold.\n```\n\n    /// <summary>FailureCode of a Job an operator paused (WFX-03); Resume also releases the robot's motion hold.</summary>\n    public const string OperatorPausedCode = \"operator_paused\";\n\n```",
+  "sources": [
+   "backend/src/Modules/WorkflowExecution/Execution/JobExecutionEngine.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.robot_not_found",
+  "title": "Failure / error code robot_not_found",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "robot_not_found",
+   "ROBOT_NOT_FOUND",
+   "robot_not_found"
+  ],
+  "body": "A Job, Step, command or request can stop with code robot_not_found. Where it is set:\nMappingService.cs AdvanceMapping(): \n```\n        if (robot is null)\n        {\n            session.Fail(\"robot_not_found\", \"The robot was removed.\", now);\n            return;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "code.robot_offline",
+  "title": "Failure / error code robot_offline",
+  "kind": "failure-code",
+  "subsystem": "Fleet",
+  "keys": [
+   "robot_offline",
+   "ROBOT_OFFLINE",
+   "robot_offline"
+  ],
+  "body": "A Job, Step, command or request can stop with code robot_offline. Where it is set:\nMappingService.cs CancelAsync(): \n```\n            // Nothing can reach it; a restarted gateway is not mapping anymore anyway.\n            session.Status = MappingSessionStatus.CANCELLED;\n            session.ErrorCode = \"robot_offline\";\n            session.ErrorMessage = \"Cancelled while the robot was offline; if it is still mapping, cancel again when it is back.\";\n```\nMappingService.cs AdvanceMapping(): \n```\n            if (robot.LastHeartbeatAt is { } seen && now - seen > OfflineGiveUpAfter)\n            {\n                session.Fail(\"robot_offline\", \"The robot has been offline too long; the map being built is lost.\", now);\n            }\n```\nJobExecutionEngine.cs HandleOfflineRobotsAsync(): \n```\n\n                job.Status = JobStatus.REASSIGNING;\n                job.FailureCode = \"robot_offline\";\n                job.FailureMessage = $\"Robot {robot.Code} has been offline for over {grace.TotalSeconds:F0} s. Nothing is on board.\";\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Features/Mapping/MappingService.cs",
+   "backend/src/Modules/WorkflowExecution/Execution/JobExecutionEngine.cs"
+  ],
+  "origin": "generated"
+ }
+]

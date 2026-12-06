@@ -91,6 +91,8 @@ jobs:
           done
       - name: shell scripts parse
         run: for f in infrastructure/terraform/scripts/*.sh; do bash -n "$f"; done
+      - name: cloud Host traffic settings = the lab's (RealRobot profile)
+        run: python3 infrastructure/terraform/scripts/check-system-settings.py
 
   images:
     name: Docker images build (linux/arm64)
@@ -98,16 +100,17 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: system, file: src/WaroTrans.Host/Dockerfile, target: "" }
-          - { name: evidence-recorder, file: src/WaroTrans.Evidence/Recorder/Dockerfile, target: "" }
-          - { name: evidence-worker, file: src/WaroTrans.Evidence/Worker/Dockerfile, target: runtime }
+          - { name: system, context: backend, file: src/WaroTrans.Host/Dockerfile, target: "" }
+          - { name: evidence-recorder, context: backend, file: src/WaroTrans.Evidence/Recorder/Dockerfile, target: "" }
+          - { name: evidence-worker, context: backend, file: src/WaroTrans.Evidence/Worker/Dockerfile, target: runtime }
+          - { name: ai, context: backend/src/Warotrans.AI, file: infrastructure/ecs/Dockerfile, target: "" }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
-          context: backend
-          file: backend/${{ matrix.file }}
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/${{ matrix.file }}
           target: ${{ matrix.target }}
           platforms: linux/arm64
           push: false

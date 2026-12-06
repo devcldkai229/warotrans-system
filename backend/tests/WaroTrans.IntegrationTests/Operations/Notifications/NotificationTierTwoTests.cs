@@ -335,7 +335,7 @@ public sealed class NotificationTierTwoTests(WaroTransWebApplicationFactory fact
     {
         var request = await SeedRequestAsync(containers: 3);
 
-        await DeliverAsync(request, 0);                  // PARTIALLY_COMPLETED because one was delivered: healthy, silent
+        await DeliverAsync(request, 0);                  // one delivered, the rest still moving (IN_PROGRESS): healthy, silent
         Assert.Empty((await InboxAsync()).Items);
 
         await FailAsync(request, 1);                     // now something went wrong

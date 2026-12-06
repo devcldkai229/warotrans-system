@@ -14,7 +14,7 @@ import {
   type TicketChecklistItem,
   type TicketResult,
 } from '@/shared/api/tickets'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { formatIsoDateTime } from '@/shared/lib/format'
 import { usePaths } from '@/shared/routing/usePaths'
@@ -67,7 +67,7 @@ export function TicketDetail({ ticketId, onClose }: { ticketId: string; onClose?
   if (ticket.isError) return <p className="p-6 text-sm text-red-ink">{(ticket.error as Error).message}</p>
   const data = ticket.data
   const open = data.status === 'OPEN'
-  const mayWrite = canActOnRobot(capabilities, PERMISSIONS.robotMaintenance, data.robotId) && open
+  const mayWrite = canActOnRobot(capabilities, ROLES.adminOrTechnician, data.robotId) && open
   const byMaintenance = data.maintenanceRecordId !== null
   const dirty = findings !== (data.findings ?? '') || JSON.stringify(checklist) !== JSON.stringify(data.checklist)
   const summary = snapshotSummary(data)

@@ -49,7 +49,7 @@ export function RecoveryInboxPage() {
           <tbody>
             {items.map((job, i) => {
               const recovery = cases[i]?.data?.recovery ?? null
-              const mine = (['ASSESS', 'CLAIM', 'UNLOAD', 'SOURCE_CARRY', 'ASSIGN', 'CONFIRM'] as const)
+              const mine = (['ASSESS', 'CLAIM', 'UNLOAD', 'SOURCE_CARRY', 'CONFIRM', 'TAKE_OVER', 'MANUAL_DELIVERY', 'DECIDE'] as const)
                 .filter((a) => actionState(recovery, a).allowed)
               return (
                 <Tr key={job.id}>

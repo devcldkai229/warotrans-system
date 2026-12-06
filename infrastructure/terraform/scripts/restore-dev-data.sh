@@ -19,8 +19,10 @@ LOCAL="$HOME/.warotrans-restore/$STAMP"; mkdir -p "$LOCAL"; chmod 700 "$LOCAL"
 S3="s3://$BUCKET/backups/laptop/$STAMP"
 
 echo "== 1. dumps of the laptop databases -> $LOCAL"
+# Schema ai (WaroTrans.AI cases of the laptop, test data) stays out: on RDS it belongs to role warotrans_ai, and the
+# --clean restore as warotrans_owner would stop on it.
 for db in warotrans warotrans_evidence; do
-  docker exec warotrans-postgres pg_dump -U warotrans -Fc -f "/tmp/$db.dump" "$db"
+  docker exec warotrans-postgres pg_dump -U warotrans -Fc --exclude-schema=ai -f "/tmp/$db.dump" "$db"
   docker cp "warotrans-postgres:/tmp/$db.dump" "$(winpath "$LOCAL/$db.dump")"
   docker exec warotrans-postgres rm -f "/tmp/$db.dump"
 done

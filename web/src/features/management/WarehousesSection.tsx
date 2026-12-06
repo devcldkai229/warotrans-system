@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '@/shared/api/client'
@@ -80,9 +80,9 @@ export function WarehousesSection() {
   return (
     <>
       <SectionHead title={t('Warehouses')}>
-        <Can permission={PERMISSIONS.warehouseWrite}>
+        <ForRoles roles={ROLES.admin}>
           <AddButton onClick={open}>{t('Add warehouse')}</AddButton>
-        </Can>
+        </ForRoles>
       </SectionHead>
 
       {warehousesQuery.isLoading ? <p className="text-sm text-muted">{t('Loading warehouses…')}</p> : null}

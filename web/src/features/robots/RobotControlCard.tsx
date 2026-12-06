@@ -21,7 +21,7 @@ import {
   stopRobot,
   type StopStateName,
 } from '@/shared/api/fleet'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { Button } from '@/shared/ui/Button'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import type { Tone } from '@/shared/ui/statusTones'
@@ -98,7 +98,7 @@ export function RobotControlCard({ robotId, robotCode }: { robotId: string; robo
   const held = robot.data?.motionHeld ?? stop.data?.motionHeld ?? false
   const inMaintenance = robot.data?.status === 'MAINTENANCE'
   const charging = robot.data?.status === 'CHARGING'
-  const mayCommand = canActOnRobot(capabilities, PERMISSIONS.robotCommand, robotId)
+  const mayCommand = canActOnRobot(capabilities, ROLES.adminOrTechnician, robotId)
   const chargeState = useQuery({
     queryKey: ['robot-charging', robotId],
     queryFn: () => getRobotCharging(robotId),
@@ -121,10 +121,10 @@ export function RobotControlCard({ robotId, robotCode }: { robotId: string; robo
         throw failure
       }
     })
-  const mayStop = canActOnRobot(capabilities, PERMISSIONS.robotStop, robotId)
-  const mayResume = canActOnRobot(capabilities, PERMISSIONS.robotConfigure, robotId)
-  const mayMaintain = canActOnRobot(capabilities, PERMISSIONS.robotMaintenance, robotId)
-  const mayPower = canActOnRobot(capabilities, PERMISSIONS.robotPower, robotId)
+  const mayStop = canActOnRobot(capabilities, ROLES.everyone, robotId)
+  const mayResume = canActOnRobot(capabilities, ROLES.adminOrTechnician, robotId)
+  const mayMaintain = canActOnRobot(capabilities, ROLES.adminOrTechnician, robotId)
+  const mayPower = canActOnRobot(capabilities, ROLES.adminOrTechnician, robotId)
   // A robot that is not reporting can take no command (the server refuses them with robot_offline), and what it last
   // said about a stop is history, not the present. Maintenance is the exception: it is recorded, not sent.
   const offline = robot.data ? !robot.data.isOnline : false

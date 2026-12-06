@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/authContext'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { MapStatus } from '@/shared/api/contracts'
@@ -154,7 +154,7 @@ function formFromVersion(version: MapVersionDto): MetadataFormState {
 export function FacilityPage() {
   const navigate = useNavigate()
   // Reading maps is for everyone with map.read; changing them needs map.write (an Admin).
-  const canWrite = useAuth().can(PERMISSIONS.mapWrite)
+  const canWrite = useAuth().isIn(ROLES.admin)
   const queryClient = useQueryClient()
   const fileYamlRef = useRef<HTMLInputElement>(null)
   const filePgmRef = useRef<HTMLInputElement>(null)

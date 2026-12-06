@@ -21,14 +21,23 @@ public sealed class CreateWorkflowVersionHandler(
             .FirstOrDefaultAsync(w => w.Id == id, cancellationToken)
             ?? throw new NotFoundException($"Workflow '{id}' was not found.", "workflow_not_found");
 
-        if (source.Status != WorkflowStatus.PUBLISHED)
+        // A new version comes from the PUBLISHED one, or from an ARCHIVED one to bring it back.
+        if (source.Status is not (WorkflowStatus.PUBLISHED or WorkflowStatus.ARCHIVED))
         {
             throw new ConflictException(
-                "Only PUBLISHED workflows can be versioned.",
+                "Only PUBLISHED or ARCHIVED workflows can be versioned.",
                 "workflow_not_published");
         }
 
-        var nextVersion = source.VersionNo + 1;
+        if (await db.Workflows.AnyAsync(w => w.Code == source.Code && w.Status == WorkflowStatus.DRAFT, cancellationToken))
+        {
+            throw new ConflictException(
+                $"Workflow '{source.Code}' already has a DRAFT version: finish or delete it first.",
+                "workflow_draft_exists");
+        }
+
+        // After the highest version of the code, not after the source: drafted from v2 while v4 exists gives v5.
+        var nextVersion = await db.Workflows.Where(w => w.Code == source.Code).MaxAsync(w => w.VersionNo, cancellationToken) + 1;
         var exists = await db.Workflows.AnyAsync(
             w => w.Code == source.Code && w.VersionNo == nextVersion,
             cancellationToken);

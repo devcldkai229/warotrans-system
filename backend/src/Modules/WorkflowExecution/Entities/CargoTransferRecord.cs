@@ -35,5 +35,14 @@ public static class CustodyTypes
 
     /// <summary>Taken off the Job by hand (returned to storage or quarantined): held by Warehouse under a CONTAINER issue.</summary>
     public const string WarehouseHold = "WAREHOUSE_HOLD";
+
+    /// <summary>Put back on a shelf by hand (return to storage): stored there, counted in stock.</summary>
+    public const string Stored = "STORED";
+
+    /// <summary>Carried to its destination by hand (manual delivery) and posted there.</summary>
+    public const string Delivered = "DELIVERED";
+
+    /// <summary>Not found when the cargo was taken off the failed robot (an Administrator decided it leaves the Job).</summary>
+    public const string Missing = "MISSING";
     public static readonly string[] Holders = [Staff, RecoveryStation];
 }

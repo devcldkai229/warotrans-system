@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/authContext'
 import { ApiError } from '@/shared/api/client'
 import { releaseTrafficAfterClearance } from '@/shared/api/fleet'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { Button } from '@/shared/ui/Button'
 import { t } from '@/shared/i18n'
 
@@ -12,7 +12,7 @@ import { t } from '@/shared/i18n'
  * it is, so this rests on what the operator checked; the screen says so and the audit trail keeps the reason.
  */
 export function TrafficClearanceCard({ robotId, robotCode }: { robotId: string; robotCode: string }) {
-  const { can } = useAuth()
+  const { isIn } = useAuth()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
@@ -29,7 +29,7 @@ export function TrafficClearanceCard({ robotId, robotCode }: { robotId: string; 
     },
   })
 
-  if (!can(PERMISSIONS.trafficManage)) return null
+  if (!isIn(ROLES.adminOrTechnician)) return null
   if (!open) {
     return (
       <div className="mb-4">

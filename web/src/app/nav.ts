@@ -1,20 +1,20 @@
 import { AI_ENABLED } from '@/shared/api/ai'
 import { LAB_ENABLED } from '@/shared/api/lab'
-import { PERMISSIONS, type Permission } from '@/shared/auth/permissions'
+import { ROLES, type RoleSet } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 
 export interface NavItem {
   label: string
   to: string
-  /** Shown only when the session holds this permission (the API would refuse the screen's calls otherwise). */
-  requires: Permission
+  /** Shown only to these roles (the API would refuse the screen's calls for any other). */
+  requires: RoleSet
 }
 
 export interface NavGroup {
   label: string
   /** Route prefix: the group is active on every screen under it. */
   to: string
-  requires?: Permission
+  requires?: RoleSet
   items?: NavItem[]
 }
 
@@ -23,46 +23,46 @@ export const ADMIN_NAV: NavGroup[] = [
     label: t('Monitor'),
     to: '/monitor',
     items: [
-      { label: t('Fleet'), to: '/monitor/fleet', requires: PERMISSIONS.robotRead },
-      { label: t('Transport requests'), to: '/monitor/requests', requires: PERMISSIONS.transportRead },
-      { label: t('Jobs'), to: '/monitor/jobs', requires: PERMISSIONS.jobRead },
-      { label: t('Transport journals'), to: '/monitor/journals', requires: PERMISSIONS.evidenceRead },
+      { label: t('Fleet'), to: '/monitor/fleet', requires: ROLES.everyone },
+      { label: t('Transport requests'), to: '/monitor/requests', requires: ROLES.everyone },
+      { label: t('Jobs'), to: '/monitor/jobs', requires: ROLES.everyone },
+      { label: t('Transport journals'), to: '/monitor/journals', requires: ROLES.adminOrTechnician },
     ],
   },
   {
     label: t('Configure'),
     to: '/configure',
     items: [
-      { label: t('Facility'), to: '/configure/facility', requires: PERMISSIONS.mapRead },
-      { label: t('Workflows'), to: '/configure/workflows', requires: PERMISSIONS.workflowRead },
+      { label: t('Facility'), to: '/configure/facility', requires: ROLES.everyone },
+      { label: t('Workflows'), to: '/configure/workflows', requires: ROLES.everyone },
     ],
   },
   {
     label: t('Operations'),
     to: '/operations',
     items: [
-      { label: t('Issues'), to: '/operations/issues', requires: PERMISSIONS.issueRead },
-      { label: t('Technical tickets'), to: '/operations/tickets', requires: PERMISSIONS.robotRead },
-      { label: t('Payload recovery'), to: '/operations/recovery', requires: PERMISSIONS.jobRead },
-      { label: t('Notifications'), to: '/operations/notifications', requires: PERMISSIONS.notificationRead },
-      { label: t('Robot history'), to: '/operations/robot-history', requires: PERMISSIONS.robotRead },
-      { label: t('Audit log'), to: '/operations/audit', requires: PERMISSIONS.auditRead },
+      { label: t('Issues'), to: '/operations/issues', requires: ROLES.everyone },
+      { label: t('Technical tickets'), to: '/operations/tickets', requires: ROLES.everyone },
+      { label: t('Payload recovery'), to: '/operations/recovery', requires: ROLES.admin },
+      { label: t('Notifications'), to: '/operations/notifications', requires: ROLES.everyone },
+      { label: t('Robot history'), to: '/operations/robot-history', requires: ROLES.everyone },
+      { label: t('Audit log'), to: '/operations/audit', requires: ROLES.adminOrTechnician },
     ],
   },
-  { label: t('Statistics'), to: '/dashboard', requires: PERMISSIONS.statisticsRead },
+  { label: t('Statistics'), to: '/dashboard', requires: ROLES.admin },
 ]
 
 
-/** Technician portal (/tech): robot screens only. Each item still needs its permission, like the admin menu. */
+/** Technician portal (/tech): robot screens only. Each item is shown only to its roles, like the admin menu. */
 export const TECH_NAV: NavGroup[] = [
-  { label: t('Robots'), to: '/tech/fleet', requires: PERMISSIONS.robotRead },
-  { label: t('Payload recovery'), to: '/tech/recovery', requires: PERMISSIONS.jobRead },
-  { label: t('Technical tickets'), to: '/tech/tickets', requires: PERMISSIONS.robotRead },
-  { label: t('Issues'), to: '/tech/issues', requires: PERMISSIONS.issueRead },
-  { label: t('Robot history'), to: '/tech/robot-history', requires: PERMISSIONS.robotRead },
-  { label: t('Transport journals'), to: '/tech/journals', requires: PERMISSIONS.evidenceRead },
-  ...(AI_ENABLED ? [{ label: t('AI incidents'), to: '/tech/incidents', requires: PERMISSIONS.evidenceRead }] : []),
-  ...(LAB_ENABLED ? [{ label: t('Fault Injection Lab'), to: '/tech/lab', requires: PERMISSIONS.labOperate }] : []),
-  { label: t('Audit log'), to: '/tech/audit', requires: PERMISSIONS.auditRead },
-  { label: t('Notifications'), to: '/tech/notifications', requires: PERMISSIONS.notificationRead },
+  { label: t('Robots'), to: '/tech/fleet', requires: ROLES.everyone },
+  { label: t('Payload recovery'), to: '/tech/recovery', requires: ROLES.everyone },
+  { label: t('Technical tickets'), to: '/tech/tickets', requires: ROLES.everyone },
+  { label: t('Issues'), to: '/tech/issues', requires: ROLES.everyone },
+  { label: t('Robot history'), to: '/tech/robot-history', requires: ROLES.everyone },
+  { label: t('Transport journals'), to: '/tech/journals', requires: ROLES.adminOrTechnician },
+  ...(AI_ENABLED ? [{ label: t('AI incidents'), to: '/tech/incidents', requires: ROLES.adminOrTechnician }] : []),
+  ...(LAB_ENABLED ? [{ label: t('Fault Injection Lab'), to: '/lab', requires: ROLES.admin }] : []),
+  { label: t('Audit log'), to: '/tech/audit', requires: ROLES.adminOrTechnician },
+  { label: t('Notifications'), to: '/tech/notifications', requires: ROLES.everyone },
 ]

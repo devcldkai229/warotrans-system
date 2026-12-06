@@ -137,7 +137,7 @@ public sealed class RobotAssignmentEndpointTests(WaroTransWebApplicationFactory 
     }
 
     [Fact]
-    public async Task A_robot_held_by_another_job_is_refused_and_the_refusal_is_in_the_history()
+    public async Task A_robot_named_while_another_job_holds_it_is_waited_for_not_taken()
     {
         var (jobId, seed) = await QueuedJobAsync();
         var (other, _) = await QueuedJobAsync();
@@ -149,15 +149,17 @@ public sealed class RobotAssignmentEndpointTests(WaroTransWebApplicationFactory 
             await db.SaveChangesAsync();
         }
 
-        var refused = await DispatchAsync(jobId, new { robotId });
+        // DispatchPlanner (2026-11-30): a robot a person names while it is busy is waited for, the Job is queued for
+        // exactly that robot and nothing is taken from the Job that holds it.
+        var named = await DispatchAsync(jobId, new { robotId });
 
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("robot_assigned_to_other_job", await refused.ReadErrorCodeAsync());
-        var decision = (await DecisionsAsync(jobId))[0];
-        Assert.Equal("REFUSED", decision.GetProperty("type").GetString());
-        Assert.Equal(robotId, decision.GetProperty("selectedRobotId").GetGuid());
-        Assert.Equal("robot_assigned_to_other_job", decision.GetProperty("refusalCode").GetString());
+        Assert.Equal(HttpStatusCode.OK, named.StatusCode);
         Assert.Empty(await AssignmentsAsync(jobId));
+        await using var check = Factory.Services.CreateAsyncScope();
+        var job = await check.ServiceProvider.GetRequiredService<WorkflowExecutionDbContext>().Jobs.AsNoTracking()
+            .SingleAsync(j => j.Id == jobId);
+        Assert.Equal(robotId, job.ReservedRobotId);
+        Assert.StartsWith("waits_for_robot", job.BlockingReason);
     }
 
     [Fact]

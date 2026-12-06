@@ -18,7 +18,7 @@ public static class DeleteEdgeEndpoint
             await handler.HandleAsync(id, cancellationToken);
             return Results.NoContent();
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.edge_deleted", "EDGE", "id")
         .WithName("DeleteEdge")
         .WithSummary("Delete an Edge (Lane) from a draft map version")

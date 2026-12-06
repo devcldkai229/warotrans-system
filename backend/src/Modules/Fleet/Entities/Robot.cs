@@ -95,6 +95,15 @@ public sealed class Robot
     public double? LengthM { get; set; }
     public double? WidthM { get; set; }
 
+    /// <summary>
+    /// Per-robot operating limits set by an Admin or Technician. Null = the fleet default: below
+    /// <see cref="MinDispatchBatteryPercent"/> (else Fleet:Battery:MinDispatchPercent) the robot takes no new Job;
+    /// <see cref="MaxSpeedMps"/> is the cruise speed sent with every NAVIGATE, at most 0.4 m/s (else the robot's own tuned
+    /// speed, as it was before this setting existed).
+    /// </summary>
+    public decimal? MinDispatchBatteryPercent { get; set; }
+    public double? MaxSpeedMps { get; set; }
+
     public Guid? LastTelemetryBootId { get; set; }
     public long? LastTelemetrySequence { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -264,7 +273,11 @@ public sealed class Robot
     /// <summary>Backend-owned: reserve robot for an issued navigate command.</summary>
     public void ReserveForCommand(Guid commandId, DateTimeOffset utcNow)
     {
-        Status = RobotStatus.RESERVED;
+        if (Status != RobotStatus.EXECUTING)
+        {
+            Status = RobotStatus.RESERVED;
+        }
+
         CurrentCommandId = commandId;
         UpdatedAt = utcNow;
     }
@@ -278,11 +291,12 @@ public sealed class Robot
     }
 
     /// <summary>
-    /// Operator puts a registered robot into service: OFFLINE (never commissioned) → AVAILABLE.
-    /// Heartbeats deliberately never change <see cref="Status"/>, so without this a newly registered robot could not
-    /// be dispatched at all. Only a connected, enabled robot that is not running a command may be put in service.
+    /// Operator puts a registered robot into service: OFFLINE (never commissioned) → AVAILABLE (or EXECUTING if it
+    /// already holds a Job assignment). Heartbeats deliberately never change <see cref="Status"/>, so without this a
+    /// newly registered robot could not be dispatched at all. Only a connected, enabled robot that is not running a
+    /// command may be put in service.
     /// </summary>
-    public void PutInService(DateTimeOffset utcNow)
+    public void PutInService(DateTimeOffset utcNow, bool hasAssignedJob = false)
     {
         if (Status != RobotStatus.OFFLINE)
         {
@@ -304,7 +318,7 @@ public sealed class Robot
             throw new ConflictException($"Robot {Code} still has command {CurrentCommandId}.", "robot_busy");
         }
 
-        Status = RobotStatus.AVAILABLE;
+        Status = hasAssignedJob ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE;
         UpdatedAt = utcNow;
     }
 
@@ -325,7 +339,7 @@ public sealed class Robot
     }
 
     /// <summary>A person plugged the charger in: CHARGING until a person confirms it is unplugged.</summary>
-    public void StartCharging(DateTimeOffset utcNow)
+    public void StartCharging(DateTimeOffset utcNow, bool allowAssignedJob = false)
     {
         if (Status == RobotStatus.CHARGING)
         {
@@ -337,7 +351,7 @@ public sealed class Robot
             throw new ConflictException($"Robot {Code} is in maintenance.", "robot_in_maintenance");
         }
 
-        if (CurrentCommandId is not null || Status is RobotStatus.RESERVED or RobotStatus.EXECUTING)
+        if (CurrentCommandId is not null || (!allowAssignedJob && Status is RobotStatus.RESERVED or RobotStatus.EXECUTING))
         {
             throw new ConflictException($"Robot {Code} is still moving; it can be plugged in once it stands still.", "robot_busy");
         }
@@ -350,32 +364,59 @@ public sealed class Robot
     }
 
     /// <summary>A person unplugged the charger: the robot is back in service.</summary>
-    public void EndCharging(DateTimeOffset utcNow)
+    public void EndCharging(DateTimeOffset utcNow, bool hasAssignedJob = false)
     {
         if (Status != RobotStatus.CHARGING)
         {
             throw new ConflictException($"Robot {Code} is not charging.", "robot_not_charging");
         }
 
-        Status = RobotStatus.AVAILABLE;
+        Status = hasAssignedJob ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE;
         ChargingSince = null;
         ChargeFullAt = null;
         ChargeReminderAt = null;
         UpdatedAt = utcNow;
     }
 
-    /// <summary>Backend-owned: clear command and return to AVAILABLE.</summary>
-    public void MarkAvailable(DateTimeOffset utcNow)
+    /// <summary>Backend-owned: clear command and return to AVAILABLE, or remain EXECUTING while a Job is assigned.</summary>
+    public void MarkAvailable(DateTimeOffset utcNow, bool hasAssignedJob = false)
     {
         // A command finishing does not end a maintenance session: only an authorized Technician does (RB-08).
         // Nor a charge: the charger is unplugged by a person, who confirms it.
         if (Status is not (RobotStatus.MAINTENANCE or RobotStatus.CHARGING))
         {
-            Status = RobotStatus.AVAILABLE;
+            Status = hasAssignedJob ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE;
         }
 
         CurrentCommandId = null;
         UpdatedAt = utcNow;
+    }
+
+    /// <summary>
+    /// Keeps operational <see cref="Status"/> aligned with whether the robot currently holds any Job assignment.
+    /// MAINTENANCE and CHARGING always win; AVAILABLE is only restored when no Job and no command remain.
+    /// </summary>
+    public bool SyncJobOccupancy(bool hasAssignedJob, DateTimeOffset utcNow)
+    {
+        if (Status is RobotStatus.MAINTENANCE or RobotStatus.CHARGING)
+        {
+            return false;
+        }
+
+        var next = hasAssignedJob
+            ? (Status == RobotStatus.OFFLINE && !IsOnline ? RobotStatus.OFFLINE : RobotStatus.EXECUTING)
+            : (CurrentCommandId is null && Status is RobotStatus.EXECUTING or RobotStatus.RESERVED
+                ? RobotStatus.AVAILABLE
+                : Status);
+
+        if (next == Status)
+        {
+            return false;
+        }
+
+        Status = next;
+        UpdatedAt = utcNow;
+        return true;
     }
 
     public void ClearCurrentCommand(DateTimeOffset utcNow)

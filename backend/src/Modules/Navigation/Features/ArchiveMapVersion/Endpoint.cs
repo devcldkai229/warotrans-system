@@ -18,7 +18,7 @@ public static class ArchiveMapVersionEndpoint
             var response = await handler.HandleAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapWrite)
+        .RequireRoles(AppRoles.Admin)
         .Audited("map.archived", "MAP", "id")
         .WithName("ArchiveMapVersion")
         .WithSummary("Archive a map version")

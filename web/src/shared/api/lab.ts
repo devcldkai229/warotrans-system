@@ -1,6 +1,6 @@
 /**
- * Fault Injection Lab (/api/lab). Test benches only: the Host maps these routes only with Lab:Enabled, and the web
- * shows the page only when built with VITE_LAB_ENABLED=true.
+ * Fault Injection Lab (/api/lab). Test benches only: the Host maps these routes only with Lab:Enabled (no sign-in then),
+ * and the web has the page at /lab when built with VITE_LAB_ENABLED=true or in development (npm run dev).
  */
 import { apiFetch } from './client'
 
@@ -11,6 +11,8 @@ export interface LabScenario {
   /** ROBOT (the gateway does it), HOST (the backend does it) or OPERATOR (a person does it; the Lab records when). */
   executor: 'ROBOT' | 'HOST' | 'OPERATOR'
   defaultTtlSeconds: number
+  /** The longest it may last (900 s; a breakdown 3600 s). */
+  maxTtlSeconds?: number
   /** Detectors the AI should raise: for grading only, never given to the AI. */
   expected: string[]
   defaultParameters: Record<string, string>
@@ -34,6 +36,18 @@ export interface LabInjection {
   injectedBy: string | null
 }
 
+/** A robot as the Lab lists it (the Lab page has no session, so it cannot use the fleet routes). */
+export interface LabRobot {
+  code: string
+  name: string
+  isOnline: boolean
+  status: string
+  errorCode: string | null
+}
+
+/** PR-01: the robot (simulated or real, with LAB_ENABLED) breaks down until the injection is stopped. */
+export const BREAKDOWN_SCENARIO = 'PR-01'
+
 export interface LabInjectRequest {
   scenarioId: string
   robotCode?: string | null
@@ -51,8 +65,9 @@ const post = (body: unknown): RequestInit => ({
 export const labApi = {
   scenarios: () => apiFetch<LabScenario[]>('/api/lab/scenarios'),
   injections: () => apiFetch<LabInjection[]>('/api/lab/injections'),
+  robots: () => apiFetch<LabRobot[]>('/api/lab/robots'),
   inject: (body: LabInjectRequest) => apiFetch<LabInjection>('/api/lab/injections', post(body)),
   stop: (id: string) => apiFetch<LabInjection>(`/api/lab/injections/${id}/stop`, post({})),
 }
 
-export const LAB_ENABLED = import.meta.env.VITE_LAB_ENABLED === 'true'
+export const LAB_ENABLED = import.meta.env.VITE_LAB_ENABLED === 'true' || import.meta.env.DEV

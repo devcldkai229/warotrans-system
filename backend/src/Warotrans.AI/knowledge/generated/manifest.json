@@ -1,0 +1,38 @@
+{
+ "system_sha": "cce8d85e79b498bb1a8144ea9d308cc63ce9a641",
+ "robot_sha": "6f76658b67216954424bff5a00c1190cd1e2a992",
+ "files": {
+  "config": {
+   "cards": 17,
+   "sha256": "1cbf4fcac356dabf"
+  },
+  "traffic_codes": {
+   "cards": 52,
+   "sha256": "5a5e74b4193cc798"
+  },
+  "quarantine_reasons": {
+   "cards": 12,
+   "sha256": "c7af9e7e416e3e3d"
+  },
+  "gate_reasons": {
+   "cards": 28,
+   "sha256": "7a57b3077cdc8a42"
+  },
+  "failure_codes": {
+   "cards": 40,
+   "sha256": "49a7e4ab68b3b532"
+  },
+  "event_types": {
+   "cards": 95,
+   "sha256": "39fc25daaea02a53"
+  },
+  "enums": {
+   "cards": 2,
+   "sha256": "bc4c1e3cf1551b71"
+  },
+  "detectors": {
+   "cards": 24,
+   "sha256": "f755f4084f264de2"
+  }
+ }
+}

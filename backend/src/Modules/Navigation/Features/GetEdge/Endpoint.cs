@@ -17,7 +17,7 @@ public static class GetEdgeEndpoint
             var response = await handler.GetByMapVersionIdAsync(mapVersionId, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetMapVersionEdges")
         .WithSummary("Get all Edges (Lanes) of a map version")
         .WithDescription("Retrieves every Edge drawn on the specified MapVersion, ordered by Code.");
@@ -30,7 +30,7 @@ public static class GetEdgeEndpoint
             var response = await handler.GetByIdAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetEdgeById")
         .WithSummary("Get Edge (Lane) by ID")
         .WithDescription("Retrieves details of a specific navigation Edge by its ID.");

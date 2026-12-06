@@ -97,7 +97,6 @@ else
 builder.Services.AddWaroTransJwtAuthentication(builder.Configuration);
 builder.Services.AddAuthentication()
     .AddScheme<AuthenticationSchemeOptions, RobotAuthenticationHandler>(RobotAuthenticationHandler.SchemeName, null);
-builder.Services.AddPermissionAuthorization();
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(RobotAuthenticationHandler.Policy, policy => policy

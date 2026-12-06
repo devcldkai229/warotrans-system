@@ -17,7 +17,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import {
   BLOCKED_ACTION_TEXT, CANCELLATION_STAGE_TEXT, CANCELLATION_STATUS_TEXT, cancellationTone, cargoStillOnRobot, isCancellationActive,
   matchScannedContainer, openActions, robotNextStep,
@@ -38,8 +38,8 @@ interface CancellationCardProps {
 export function CancellationCard({ requestId, requestStatus, warehouseId, hasCancelledDetails = false, onChanged }: CancellationCardProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
-  const canRecover = sessionCan(session, PERMISSIONS.containerRecover);
-  const canOperateJobs = sessionCan(session, PERMISSIONS.jobOperate);
+  const canRecover = sessionIs(session, ROLES.adminOrStaff);
+  const canOperateJobs = sessionIs(session, ROLES.adminOrStaff);
   const queryClient = useQueryClient();
   const key = ['transport-request-cancellation', requestId];
   const query = useQuery({

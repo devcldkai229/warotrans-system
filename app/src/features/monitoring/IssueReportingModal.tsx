@@ -34,7 +34,8 @@ export type IncidentCategory =
   | 'BARCODE_UNREADABLE'
   | 'UNSAFE_LOAD'
   | 'SHELF_BLOCKED'
-  | 'AMR_PATH_BLOCKED';
+  | 'AMR_PATH_BLOCKED'
+  | 'ROBOT_FAULT';
 
 export interface IssueSubmitInput {
   category: IncidentCategory;
@@ -77,6 +78,7 @@ const CATEGORIES: {
   { id: 'BARCODE_UNREADABLE', title: 'Barcode unreadable' },
   { id: 'SHELF_BLOCKED', title: 'Shelf blocked' },
   { id: 'UNSAFE_LOAD', title: 'Unsafe load' },
+  { id: 'ROBOT_FAULT', title: 'Robot fault' },
   { id: 'AMR_PATH_BLOCKED', title: 'Path blocked' },
 ];
 

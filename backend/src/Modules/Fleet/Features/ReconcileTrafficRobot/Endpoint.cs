@@ -31,7 +31,7 @@ public static class Endpoint
                     .ConfigureAwait(false);
                 return result.Ok ? Results.Ok(result) : Results.Conflict(result);
             })
-            .RequirePermission(Permissions.TrafficManage)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope("robotId")
             .Audited("traffic.robot_reconciled", "ROBOT", "robotId")
             .WithName("ReconcileTrafficRobot")
@@ -43,7 +43,7 @@ public static class Endpoint
                 ReleaseAfterClearanceHandler handler,
                 CancellationToken ct) =>
                 Results.Ok(await handler.HandleAsync(robotId, body, ct).ConfigureAwait(false)))
-            .RequirePermission(Permissions.TrafficManage)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope("robotId")
             .WithName("ReleaseTrafficAfterClearance")
             .WithTags("Traffic");

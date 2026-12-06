@@ -1,0 +1,362 @@
+[
+ {
+  "id": "detector.GATE_BLOCK_WITH_GRANT",
+  "title": "AI detector GATE_BLOCK_WITH_GRANT",
+  "kind": "detector",
+  "subsystem": "ROBOT_GATE",
+  "keys": [
+   "GATE_BLOCK_WITH_GRANT",
+   "gate_block_with_grant"
+  ],
+  "body": "Detector GATE_BLOCK_WITH_GRANT: Robot has a traffic grant but its gate keeps it stopped. Fault group B_NAVIGATION_TRAFFIC, subsystem ROBOT_GATE, severity S3_FUNCTIONAL.\nInputs: traffic snapshot, gate state. Fires when: gate closed >= 15 s while authorized. Guards against false alarms: ignore gate closed because of NO_GRANT / EXPIRED (that is waiting, not a fault).\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Traffic coordinator detectors (group B). Built from failures seen on MAP-ONE V013–V017 (2026-11-15…23).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/traffic.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.DEADLOCK_LIVELOCK",
+  "title": "AI detector DEADLOCK_LIVELOCK",
+  "kind": "detector",
+  "subsystem": "TRAFFIC_COORDINATOR",
+  "keys": [
+   "DEADLOCK_LIVELOCK",
+   "deadlock_livelock"
+  ],
+  "body": "Detector DEADLOCK_LIVELOCK: Two robots keep giving way to each other. Fault group B_NAVIGATION_TRAFFIC, subsystem TRAFFIC_COORDINATOR, severity S3_FUNCTIONAL.\nInputs: traffic.deadlock-retreat. Fires when: >= 3 retreats of one pair within 180 s. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Traffic coordinator detectors (group B). Built from failures seen on MAP-ONE V013–V017 (2026-11-15…23).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/traffic.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.STALE_WAIT_QUEUE",
+  "title": "AI detector STALE_WAIT_QUEUE",
+  "kind": "detector",
+  "subsystem": "TRAFFIC_COORDINATOR",
+  "keys": [
+   "STALE_WAIT_QUEUE",
+   "stale_wait_queue"
+  ],
+  "body": "Detector STALE_WAIT_QUEUE: An idle robot is still queued for traffic resources. Fault group B_NAVIGATION_TRAFFIC, subsystem TRAFFIC_COORDINATOR, severity S3_FUNCTIONAL.\nInputs: traffic snapshot. Fires when: phase Idle and present in waits for >= 10 s. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Traffic coordinator detectors (group B). Built from failures seen on MAP-ONE V013–V017 (2026-11-15…23).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/traffic.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.DEADLOCK_RISK_PERSISTENT",
+  "title": "AI detector DEADLOCK_RISK_PERSISTENT",
+  "kind": "detector",
+  "subsystem": "TRAFFIC_COORDINATOR",
+  "keys": [
+   "DEADLOCK_RISK_PERSISTENT",
+   "deadlock_risk_persistent"
+  ],
+  "body": "Detector DEADLOCK_RISK_PERSISTENT: A robot is refused for a wait-for cycle and nothing breaks it. Fault group B_NAVIGATION_TRAFFIC, subsystem TRAFFIC_COORDINATOR, severity S3_FUNCTIONAL.\nInputs: traffic snapshot, traffic.deadlock-retreat. Fires when: waitingReason DeadlockRisk >= 60 s. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Traffic coordinator detectors (group B). Built from failures seen on MAP-ONE V013–V017 (2026-11-15…23).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/traffic.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.ROBOT_QUARANTINED",
+  "title": "AI detector ROBOT_QUARANTINED",
+  "kind": "detector",
+  "subsystem": "TRAFFIC_COORDINATOR",
+  "keys": [
+   "ROBOT_QUARANTINED",
+   "robot_quarantined"
+  ],
+  "body": "Detector ROBOT_QUARANTINED: Traffic quarantined a robot. Fault group B_NAVIGATION_TRAFFIC, subsystem TRAFFIC_COORDINATOR, severity S3_FUNCTIONAL.\nInputs: traffic.quarantined. Fires when: quarantine lasting >= 30 s. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Traffic coordinator detectors (group B). Built from failures seen on MAP-ONE V013–V017 (2026-11-15…23).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/traffic.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.TRAFFIC_WAIT_TOO_LONG",
+  "title": "AI detector TRAFFIC_WAIT_TOO_LONG",
+  "kind": "detector",
+  "subsystem": "TRAFFIC_COORDINATOR",
+  "keys": [
+   "TRAFFIC_WAIT_TOO_LONG",
+   "traffic_wait_too_long"
+  ],
+  "body": "Detector TRAFFIC_WAIT_TOO_LONG: A robot waits for traffic far longer than expected. Fault group B_NAVIGATION_TRAFFIC, subsystem TRAFFIC_COORDINATOR, severity S4_DEGRADATION.\nInputs: traffic snapshot. Fires when: waitingReason Capacity >= 180 s. Guards against false alarms: goal-queue waits and handovers are excluded: they are expected.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Traffic coordinator detectors (group B). Built from failures seen on MAP-ONE V013–V017 (2026-11-15…23).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/traffic.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.TR_STATUS_INCONSISTENT",
+  "title": "AI detector TR_STATUS_INCONSISTENT",
+  "kind": "detector",
+  "subsystem": "TRANSPORTATION",
+  "keys": [
+   "TR_STATUS_INCONSISTENT",
+   "tr_status_inconsistent"
+  ],
+  "body": "Detector TR_STATUS_INCONSISTENT: Transport Request status disagrees with its Jobs. Fault group A_WORKFLOW, subsystem TRANSPORTATION, severity S3_FUNCTIONAL.\nInputs: TR / Job transitions. Fires when: every Job terminal, TR still open after 60 s. Guards against false alarms: a TR in CANCELLING waits for recovery: excluded.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Workflow / business-state detectors (group A) and custody (group A, S2).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/workflow.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.CUSTODY_MISMATCH",
+  "title": "AI detector CUSTODY_MISMATCH",
+  "kind": "detector",
+  "subsystem": "WORKFLOW_EXECUTION",
+  "keys": [
+   "CUSTODY_MISMATCH",
+   "custody_mismatch"
+  ],
+  "body": "Detector CUSTODY_MISMATCH: Robot reported free while cargo is still on board. Fault group A_WORKFLOW, subsystem WORKFLOW_EXECUTION, severity S2_BUSINESS.\nInputs: robot status, JobContainer status. Fires when: robot AVAILABLE with a container ONBOARD. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Workflow / business-state detectors (group A) and custody (group A, S2).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/workflow.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.MOVE_STUCK",
+  "title": "AI detector MOVE_STUCK",
+  "kind": "detector",
+  "subsystem": "WORKFLOW_EXECUTION",
+  "keys": [
+   "MOVE_STUCK",
+   "move_stuck"
+  ],
+  "body": "Detector MOVE_STUCK: A MOVE is executing but the robot makes no progress. Fault group A_WORKFLOW, subsystem WORKFLOW_EXECUTION, severity S3_FUNCTIONAL.\nInputs: step transitions, speed series. Fires when: EXECUTING > timeout with ~0 speed. Guards against false alarms: WAITING steps (goal queue, retreat hold) are excluded.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Workflow / business-state detectors (group A) and custody (group A, S2).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/workflow.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.NAV_ABORT_LOOP",
+  "title": "AI detector NAV_ABORT_LOOP",
+  "kind": "detector",
+  "subsystem": "NAV2",
+  "keys": [
+   "NAV_ABORT_LOOP",
+   "nav_abort_loop"
+  ],
+  "body": "Detector NAV_ABORT_LOOP: Navigation keeps aborting and being retried. Fault group B_NAVIGATION_TRAFFIC, subsystem NAV2, severity S3_FUNCTIONAL.\nInputs: command lifecycle. Fires when: >= 3 ABORTED/FAILED for one step. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Workflow / business-state detectors (group A) and custody (group A, S2).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/workflow.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.GOAL_WAIT_LIVELOCK",
+  "title": "AI detector GOAL_WAIT_LIVELOCK",
+  "kind": "detector",
+  "subsystem": "WORKFLOW_EXECUTION",
+  "keys": [
+   "GOAL_WAIT_LIVELOCK",
+   "goal_wait_livelock"
+  ],
+  "body": "Detector GOAL_WAIT_LIVELOCK: A MOVE keeps waiting for its goal and never arrives. Fault group B_NAVIGATION_TRAFFIC, subsystem WORKFLOW_EXECUTION, severity S3_FUNCTIONAL.\nInputs: job.step-status-changed. Fires when: >= 10 WAITING entries of one MOVE over >= 60 s without COMPLETED. Guards against false alarms: a single long wait for a busy goal is one WAITING entry, not a loop.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nA MOVE that keeps going back to WAITING (the goal-wait loop re-plans its waiting place every second) and never\narrives. Lab 2026-11-24, MAP-ONE-V017: RBT-002 waited for EP-INBOUND, moved to three different spots, one of them in\nthe way of RBT-001, which then waited for RBT-002: 330 WAITING/READY flips in 12 min, no traffic cycle reported.\nRule family: Workflow / business-state detectors (group A) and custody (group A, S2).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/workflow.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.MAP_FINGERPRINT_MISMATCH",
+  "title": "AI detector MAP_FINGERPRINT_MISMATCH",
+  "kind": "detector",
+  "subsystem": "MAP_CONFIG",
+  "keys": [
+   "MAP_FINGERPRINT_MISMATCH",
+   "map_fingerprint_mismatch"
+  ],
+  "body": "Detector MAP_FINGERPRINT_MISMATCH: Robot and backend use different map bundles. Fault group B_NAVIGATION_TRAFFIC, subsystem MAP_CONFIG, severity S3_FUNCTIONAL.\nInputs: deployment fingerprint. Fires when: robot fingerprint != host. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.WORKFLOW_CONFIG_STALE_MAP",
+  "title": "AI detector WORKFLOW_CONFIG_STALE_MAP",
+  "kind": "detector",
+  "subsystem": "MAP_CONFIG",
+  "keys": [
+   "WORKFLOW_CONFIG_STALE_MAP",
+   "workflow_config_stale_map"
+  ],
+  "body": "Detector WORKFLOW_CONFIG_STALE_MAP: Workflow points at endpoints of another map. Fault group A_WORKFLOW, subsystem MAP_CONFIG, severity S3_FUNCTIONAL.\nInputs: workflow configuration. Fires when: configured endpoint not on map. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.SENSOR_STALE",
+  "title": "AI detector SENSOR_STALE",
+  "kind": "detector",
+  "subsystem": "SENSORS",
+  "keys": [
+   "SENSOR_STALE",
+   "sensor_stale"
+  ],
+  "body": "Detector SENSOR_STALE: A declared sensor stopped reporting. Fault group C_HARDWARE, subsystem SENSORS, severity S3_FUNCTIONAL.\nInputs: diagnostics, capability manifest. Fires when: silent past its SLA. Guards against false alarms: only sensors the robot declares; undeclared signals give NEEDS_MORE_EVIDENCE, not a fault.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.CONNECTIVITY_CHURN",
+  "title": "AI detector CONNECTIVITY_CHURN",
+  "kind": "detector",
+  "subsystem": "MQTT_LINK",
+  "keys": [
+   "CONNECTIVITY_CHURN",
+   "connectivity_churn"
+  ],
+  "body": "Detector CONNECTIVITY_CHURN: Robot keeps dropping off and on the network. Fault group D_CONNECTIVITY_INFRA, subsystem MQTT_LINK, severity S3_FUNCTIONAL.\nInputs: connectivity events. Fires when: >= 3 offline within 10 min. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.CLOCK_JUMP",
+  "title": "AI detector CLOCK_JUMP",
+  "kind": "detector",
+  "subsystem": "CLOCK",
+  "keys": [
+   "CLOCK_JUMP",
+   "clock_jump"
+  ],
+  "body": "Detector CLOCK_JUMP: Robot clock jumped. Fault group D_CONNECTIVITY_INFRA, subsystem CLOCK, severity S3_FUNCTIONAL.\nInputs: clock anchors. Fires when: offset change > 30 s. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.HOST_RESTART_MID_JOB",
+  "title": "AI detector HOST_RESTART_MID_JOB",
+  "kind": "detector",
+  "subsystem": "BACKEND_HOST",
+  "keys": [
+   "HOST_RESTART_MID_JOB",
+   "host_restart_mid_job"
+  ],
+  "body": "Detector HOST_RESTART_MID_JOB: Backend restarted while a Job was running. Fault group D_CONNECTIVITY_INFRA, subsystem BACKEND_HOST, severity S3_FUNCTIONAL.\nInputs: deployment fingerprint, Job transitions. Fires when: host start while any Job RUNNING. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.STALE_COMMAND_RESULT",
+  "title": "AI detector STALE_COMMAND_RESULT",
+  "kind": "detector",
+  "subsystem": "MQTT_LINK",
+  "keys": [
+   "STALE_COMMAND_RESULT",
+   "stale_command_result"
+  ],
+  "body": "Detector STALE_COMMAND_RESULT: A robot result arrived for a command already cancelled or superseded. Fault group D_CONNECTIVITY_INFRA, subsystem MQTT_LINK, severity S3_FUNCTIONAL.\nInputs: command lifecycle. Fires when: RESULT after CANCEL/superseded for the same command. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.WRONG_CONTAINER_SCAN",
+  "title": "AI detector WRONG_CONTAINER_SCAN",
+  "kind": "detector",
+  "subsystem": "STAFF_HANDOVER",
+  "keys": [
+   "WRONG_CONTAINER_SCAN",
+   "wrong_container_scan"
+  ],
+  "body": "Detector WRONG_CONTAINER_SCAN: Staff scanned a container that is not the expected one. Fault group E_HUMAN_OPERATIONS, subsystem STAFF_HANDOVER, severity S2_BUSINESS.\nInputs: handover scans. Fires when: scanned != expected. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.HANDOVER_OVERDUE",
+  "title": "AI detector HANDOVER_OVERDUE",
+  "kind": "detector",
+  "subsystem": "STAFF_HANDOVER",
+  "keys": [
+   "HANDOVER_OVERDUE",
+   "handover_overdue"
+  ],
+  "body": "Detector HANDOVER_OVERDUE: Nobody completed the handover in time. Fault group E_HUMAN_OPERATIONS, subsystem STAFF_HANDOVER, severity S3_FUNCTIONAL.\nInputs: handover offers. Fires when: past work deadline, no re-offer. Guards against false alarms: a handover still inside its deadline is a normal wait.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.HUMAN_STEP_WAITING_TOO_LONG",
+  "title": "AI detector HUMAN_STEP_WAITING_TOO_LONG",
+  "kind": "detector",
+  "subsystem": "STAFF_HANDOVER",
+  "keys": [
+   "HUMAN_STEP_WAITING_TOO_LONG",
+   "human_step_waiting_too_long"
+  ],
+  "body": "Detector HUMAN_STEP_WAITING_TOO_LONG: A staff confirmation step waits far too long. Fault group E_HUMAN_OPERATIONS, subsystem STAFF_HANDOVER, severity S3_FUNCTIONAL.\nInputs: job.step-status-changed. Fires when: HUMAN_INTERACTION step WAITING >= 180 s (until its next status or the end of the window). Guards against false alarms: a step completed within 180 s is a normal handover.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nReal data (Recorder): a confirm step stays WAITING; nobody comes to scan/confirm.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.ROBOT_OFFLINE_DURING_TRIP",
+  "title": "AI detector ROBOT_OFFLINE_DURING_TRIP",
+  "kind": "detector",
+  "subsystem": "MQTT_LINK",
+  "keys": [
+   "ROBOT_OFFLINE_DURING_TRIP",
+   "robot_offline_during_trip"
+  ],
+  "body": "Detector ROBOT_OFFLINE_DURING_TRIP: A robot lost its connection during a trip. Fault group D_CONNECTIVITY_INFRA, subsystem MQTT_LINK, severity S2_BUSINESS.\nInputs: robot.connectivity-changed. Fires when: offline >= 20 s inside a trip. Guards against false alarms: none.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Configuration, hardware, connectivity/infrastructure and human-operation detectors (groups B/C/D/E).",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/platform.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.ROBOT_REPORTED_FAULT",
+  "title": "AI detector ROBOT_REPORTED_FAULT",
+  "kind": "detector",
+  "subsystem": "DRIVE_HARDWARE",
+  "keys": [
+   "ROBOT_REPORTED_FAULT",
+   "robot_reported_fault"
+  ],
+  "body": "Detector ROBOT_REPORTED_FAULT: The robot reported a drive or safety fault. Fault group C_HARDWARE, subsystem DRIVE_HARDWARE, severity S2_BUSINESS.\nInputs: command results, traffic quarantine reasons. Fires when: any command result or quarantine naming a robot drive/safety fault. Guards against false alarms: an operator STOP is not a robot fault (it is not in the list).\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Robot-side detectors: a fault the robot reports itself, and a motion command the robot accepted but never ran.",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/robot.py"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "detector.COMMAND_NOT_STARTED",
+  "title": "AI detector COMMAND_NOT_STARTED",
+  "kind": "detector",
+  "subsystem": "ROBOT_GATE",
+  "keys": [
+   "COMMAND_NOT_STARTED",
+   "command_not_started"
+  ],
+  "body": "Detector COMMAND_NOT_STARTED: The robot accepted a motion command but never started it. Fault group B_NAVIGATION_TRAFFIC, subsystem ROBOT_GATE, severity S3_FUNCTIONAL.\nInputs: command lifecycle, Nav2 goal/plan events, x/y series, gate state. Fires when: ACK_ACCEPTED, then >= 20 s without a Nav2 goal or plan and without moving. Guards against false alarms: a Nav2 goal or a plan for the command means it ran; movement >= 0.10 m means it ran.\nA detector finding is a rule violation verified by code: it says WHAT happened, not WHY; the cause still has to be found in the evidence.\nHelper class that provides a standard way to create an ABC using\ninheritance.\nRule family: Robot-side detectors: a fault the robot reports itself, and a motion command the robot accepted but never ran.",
+  "sources": [
+   "Warotrans.AI/warotrans_ai/detection/rules/robot.py"
+  ],
+  "origin": "generated"
+ }
+]

@@ -112,7 +112,7 @@ public static class HumanTaskEndpoints
     {
         group.MapGet("/human-tasks", async (bool? mine, HumanTaskQueries queries, ICurrentUser currentUser, CancellationToken cancellationToken) =>
                 Results.Ok(new { items = await queries.ListAsync(mine == true ? Actor(currentUser) : null, cancellationToken) }))
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .WithName("ListHumanTasks")
             .WithSummary("Human steps waiting for someone, with who holds each and its deadline")
             .WithTags("Jobs");
@@ -125,7 +125,7 @@ public static class HumanTaskEndpoints
                 await engine.ClaimHumanStepAsync(id, Actor(currentUser), cancellationToken, requireStop: currentUser.Role == AppRoles.Staff);
                 return Results.Ok(await DetailOfStepAsync(id, queries, db, cancellationToken));
             })
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job_step.claimed", "JOB_STEP", "id")
             .WithName("ClaimJobStep")
             .WithSummary("Take a waiting human step, or extend your claim. 409 human_task_claimed when someone else holds it")
@@ -139,7 +139,7 @@ public static class HumanTaskEndpoints
                 await engine.ReleaseHumanStepAsync(id, Actor(currentUser), cancellationToken);
                 return Results.Ok(await DetailOfStepAsync(id, queries, db, cancellationToken));
             })
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job_step.released", "JOB_STEP", "id")
             .WithName("ReleaseJobStep")
             .WithSummary("Give back a step you hold; it is offered to everyone again")
@@ -177,7 +177,7 @@ public static class HumanTaskEndpoints
                     cancellationToken);
                 return Results.Ok(await DetailOfStepAsync(id, queries, db, cancellationToken));
             })
-            .RequirePermission(Permissions.HumanTaskTakeover)
+            .RequireRoles(AppRoles.Admin)
             .WithName("TakeOverJobStep")
             .WithSummary("Take a human step from whoever holds it, with a reason")
             .WithTags("Jobs");
@@ -206,7 +206,7 @@ public static class HumanTaskEndpoints
                     cancellationToken, requireStop: currentUser.Role == AppRoles.Staff);
                 return Results.Ok(new ConfirmHandoverBatchResponse(results, await queries.GetDetailAsync(id, cancellationToken)));
             })
-            .RequirePermission(Permissions.JobOperate)
+            .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job.handover_batch_confirmed", "JOB", "id")
             .WithName("ConfirmHandoverBatch")
             .WithSummary("Confirm several handovers; each container gets its own result")

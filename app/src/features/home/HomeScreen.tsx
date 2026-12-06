@@ -36,7 +36,7 @@ import { useRealtime } from '../../shared/realtime';
 import { getOperatingContext } from '../../shared/api/operatingContextApi';
 import { homeFleetOnMap } from './homeFleet';
 import { listJobs, localizeRobot } from '../../shared/api';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { AppJobItem, JOB_STATUS_PRESENTATION, mapJobDetailToAppJobItem, EMPTY_JOB } from '../jobs/jobData';
 import { HomeMapPanel } from './HomeMapPanel';
 import { dockReservedSpace } from '../../shared/theme/layout';
@@ -69,10 +69,10 @@ export function HomeScreen() {
   const [peekSheetHeight, setPeekSheetHeight] = useState(86);
   const fleetQuery = useMapFleet(session?.id || '');
   // robot.localize: tell a robot where it stands after power-on; the snapshot refresh shows LOCALIZED when it converged.
-  const onLocalizeRobot = sessionCan(session, PERMISSIONS.robotLocalize)
+  const onLocalizeRobot = sessionIs(session, ROLES.everyone)
     ? async (robotId: string, endpointId: string) => { await localizeRobot(robotId, endpointId); toast.success('Localize command accepted.'); void fleetQuery.refetch(); }
     : undefined;
-  const onManualDrive = sessionCan(session, PERMISSIONS.robotManualDrive)
+  const onManualDrive = sessionIs(session, ROLES.adminOrTechnician)
     ? (robotId: string) => navigate('manual_drive', { robotId })
     : undefined;
   const rawFleet = fleetQuery.robots;
@@ -111,7 +111,7 @@ export function HomeScreen() {
     }
   }, [onlineFleet, selectedRobotId]);
 
-  const canCreateTransport = sessionCan(session, PERMISSIONS.transportCreate);
+  const canCreateTransport = sessionIs(session, ROLES.adminOrStaff);
   const hasActiveJob = Boolean(activeJob.id);
 
   const isWaitingHandover = Boolean(activeJob.hasWaitingHandover);

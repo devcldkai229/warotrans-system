@@ -12,8 +12,8 @@ namespace WaroTrans.UnitTests.Transportation.Features;
 /// <summary>BOTH-04: the server decides which actions a TR / Job offers, with a reason when it does not.</summary>
 public sealed class ActionPolicyTests
 {
-    private static readonly Func<string, bool> Admin = p => RolePermissionMatrix.RoleHas(AppRoles.Admin, p);
-    private static readonly Func<string, bool> Staff = p => RolePermissionMatrix.RoleHas(AppRoles.Staff, p);
+    private static readonly Func<string[], bool> Admin = roles => roles.Contains(AppRoles.Admin);
+    private static readonly Func<string[], bool> Staff = roles => roles.Contains(AppRoles.Staff);
 
     private static TransportRequest Request(TransportRequestStatus status)
     {

@@ -11,7 +11,7 @@ const base: JobRecovery = {
     { containerId: 'c2', barcode: null, holderType: 'STAFF', holderId: 'u' },
   ],
   availableActions: [
-    { action: 'ASSIGN', allowed: false, reason: 'recovery_source_not_secured' },
+    { action: 'OVERRIDE_ROBOT', allowed: false, reason: 'recovery_source_not_secured' },
     { action: 'ASSESS', allowed: true, reason: null },
   ],
   buttonArmed: false, confirmedByRobotId: null, phase: 'ASSESSMENT_REQUIRED', recoveryMode: null, fault: null, assessment: null,
@@ -21,7 +21,7 @@ const base: JobRecovery = {
 describe('recoveryModel', () => {
   it('reads what the server allows and why not', () => {
     expect(actionState(base, 'ASSESS')).toEqual({ allowed: true, reason: null })
-    expect(actionState(base, 'ASSIGN')).toEqual({ allowed: false, reason: 'recovery_source_not_secured' })
+    expect(actionState(base, 'OVERRIDE_ROBOT')).toEqual({ allowed: false, reason: 'recovery_source_not_secured' })
     expect(actionState(base, 'UNLOAD')).toEqual({ allowed: false, reason: null })
     expect(reasonText('recovery_source_not_secured')).toBe('Carry the failed robot to a parking place first (step 4)')
     expect(reasonText('some_new_code')).toBe('some new code')
@@ -40,6 +40,12 @@ describe('recoveryModel', () => {
 
     const unloaded: JobRecovery = { ...assessed, containers: base.containers.map((c) => ({ ...c, holderType: 'STAFF', holderId: 'u' })) }
     expect(recoverySteps(unloaded).find((s) => s.state === 'current')?.key).toBe('CARRY')
+
+    // Someone else holds the case (staff), the technician looks: step 2 is done and the carry step is the current one.
+    const othersCase: JobRecovery = {
+      ...unloaded, claimedBy: 'staff', availableActions: [{ action: 'RELEASE', allowed: false, reason: 'recovery_claimed' }],
+    }
+    expect(recoverySteps(othersCase).find((s) => s.state === 'current')?.key).toBe('CARRY')
 
     const carried: JobRecovery = { ...unloaded, phase: 'SOURCE_SECURED', sourceSecuredAt: 'x', sourceEndpointId: 'park' }
     expect(recoverySteps(carried).find((s) => s.state === 'current')?.key).toBe('SEND')

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
@@ -139,34 +138,35 @@ public sealed class PayloadRecoveryEndpointTests(WaroTransWebApplicationFactory 
         Assert.Equal("ASSESSMENT_REQUIRED", (await RecoveryAsync(asked)).GetProperty("phase").GetString());
     }
 
+    /// <summary>PR-U25 on PostgreSQL: the "last event" subquery runs on the real database; reported once per quiet spell.</summary>
     [Fact]
-    public async Task Manual_resolution_is_blocked_until_the_online_failed_robot_holds_motion()
+    public async Task A_case_nobody_worked_on_for_fifteen_minutes_is_reported_once()
     {
         var robotId = await SeedRobotAsync();
         var (jobId, caseId) = await SeedRecoveryAsync(robotId);
-        var (staffClient, staff) = await SignInAsync("pr-stop-staff", AccountRole.STAFF);
-
-        var claimed = await staffClient.SendWithTokenAsync(HttpMethod.Post, $"{Root}/{jobId}/recovery/claim", staff,
-            new { caseId, version = 0 });
-        Assert.True(claimed.IsSuccessStatusCode, await claimed.Content.ReadAsStringAsync());
-
-        var beforeStop = await staffClient.SendWithTokenAsync(HttpMethod.Get, $"{Root}/{jobId}/recovery", staff);
-        Assert.True(beforeStop.IsSuccessStatusCode, await beforeStop.Content.ReadAsStringAsync());
-        var beforeResolve = (await RecoveryAsync(beforeStop)).GetProperty("availableActions").EnumerateArray()
-            .Single(a => a.GetProperty("action").GetString() == "RESOLVE_MANUALLY");
-        Assert.False(beforeResolve.GetProperty("allowed").GetBoolean());
-        Assert.Equal("robot_not_stopped", beforeResolve.GetProperty("reason").GetString());
-
-        await using (var scope = Factory.Services.CreateAsyncScope())
+        await using (var seed = Factory.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
-            await db.Robots.Where(r => r.Id == robotId).ExecuteUpdateAsync(s => s.SetProperty(r => r.MotionHeld, true));
+            var db = seed.ServiceProvider.GetRequiredService<WorkflowExecutionDbContext>();
+            var old = DateTimeOffset.UtcNow.AddMinutes(-20);
+            var recovery = await db.JobRecoveryCases.FindAsync(caseId);
+            recovery!.CreatedAt = old;
+            db.RecoveryCaseEvents.Add(new RecoveryCaseEvent { Id = Guid.NewGuid(), CaseId = caseId, JobId = jobId, At = old, Kind = RecoveryEventKinds.Opened });
+            await db.SaveChangesAsync();
         }
 
-        var afterStop = await staffClient.SendWithTokenAsync(HttpMethod.Get, $"{Root}/{jobId}/recovery", staff);
-        Assert.True(afterStop.IsSuccessStatusCode, await afterStop.Content.ReadAsStringAsync());
-        var afterResolve = (await RecoveryAsync(afterStop)).GetProperty("availableActions").EnumerateArray()
-            .Single(a => a.GetProperty("action").GetString() == "RESOLVE_MANUALLY");
-        Assert.True(afterResolve.GetProperty("allowed").GetBoolean());
+        async Task<int> TickAsync()
+        {
+            await using var scope = Factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<JobExecutionEngine>().EscalateIdleRecoveriesAsync();
+        }
+
+        Assert.True(await TickAsync() >= 1);
+        await TickAsync();
+
+        await using var check = Factory.Services.CreateAsyncScope();
+        var events = check.ServiceProvider.GetRequiredService<WorkflowExecutionDbContext>().RecoveryCaseEvents;
+        var stalled = events.Where(e => e.CaseId == caseId && e.Kind == RecoveryEventKinds.Stalled).ToList();
+        Assert.Single(stalled);
+        Assert.Contains("technician has not assessed", stalled[0].Detail);
     }
 }

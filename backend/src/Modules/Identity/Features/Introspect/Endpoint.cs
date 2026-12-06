@@ -8,14 +8,13 @@ using WaroTrans.BuildingBlocks.Authorization;
 namespace WaroTrans.Identity.Features.Introspect;
 
 /// <param name="Subject">Account id (JWT <c>sub</c>).</param>
-/// <param name="Permissions">Exactly what the server enforces for this token; empty while the password is temporary.</param>
+/// <param name="Role">ADMIN, STAFF or TECHNICIAN: all that decides what the caller may do.</param>
 /// <param name="RobotScope">Robots the caller may see and act on (a Technician is limited to assigned robots).</param>
 /// <param name="ExpiresAt">When this access token stops being accepted (JWT <c>exp</c>).</param>
 internal sealed record IntrospectResponse(
     Guid Subject,
     string Username,
     string Role,
-    IReadOnlyList<string> Permissions,
     IntrospectRobotScope RobotScope,
     DateTimeOffset? ExpiresAt);
 
@@ -40,12 +39,10 @@ internal static class IntrospectEndpoint
                 }
 
                 var scope = await robotAccessScope.GetCurrentAsync(cancellationToken);
-                var permissions = user.IsPasswordChangeRequired() ? [] : RolePermissionMatrix.PermissionsOf(role);
                 return TypedResults.Ok(new IntrospectResponse(
                     accountId,
                     user.FindFirstValue(AppClaimTypes.Name) ?? string.Empty,
                     role,
-                    permissions,
                     new IntrospectRobotScope(scope.AllRobots, scope.RobotIds.Order().ToList()),
                     ExpiresAt(user)));
             })

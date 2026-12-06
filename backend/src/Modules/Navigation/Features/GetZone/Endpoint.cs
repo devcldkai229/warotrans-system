@@ -17,7 +17,7 @@ public static class GetZoneEndpoint
             var response = await handler.HandleByIdAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetZoneById")
         .WithSummary("Get a zone by id");
 
@@ -29,7 +29,7 @@ public static class GetZoneEndpoint
             var response = await handler.HandleByMapAsync(mapVersionId, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.MapRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListZonesByMap")
         .WithSummary("List zones for a map version");
     }

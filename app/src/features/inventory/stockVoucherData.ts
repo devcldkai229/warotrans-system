@@ -1,7 +1,7 @@
 import { ApiError } from '../../shared/api/client';
 import { type StockVoucherLine, type StockVoucherPage } from '../../shared/api/warehouseApi';
 import type { OperatingContext } from '../../shared/api/operatingContextApi';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import type { StockVoucherType, UserSession } from '../../shared/types/contracts';
 
 export function voucherLineLocation(
@@ -18,14 +18,15 @@ export function voucherLineLocation(
   return 'None';
 }
 
+/** Stock vouchers are the warehouse floor's (and its supervisor's): read, create and allocate alike. */
 export function canReadVouchers(session: UserSession | null) {
-  return !!session && ['STAFF', 'ADMIN'].includes(session.role) && sessionCan(session, PERMISSIONS.warehouseRead);
+  return sessionIs(session, ROLES.adminOrStaff);
 }
 export function canCreateVoucher(session: UserSession | null) {
-  return canReadVouchers(session) && sessionCan(session, PERMISSIONS.voucherWrite);
+  return canReadVouchers(session);
 }
 export function canAllocateInboundBatch(session: UserSession | null) {
-  return canCreateVoucher(session) && sessionCan(session, PERMISSIONS.containerCreate);
+  return canCreateVoucher(session);
 }
 export function voucherType(value: unknown): StockVoucherType {
   return value === 'OUTBOUND' ? 'OUTBOUND' : 'INBOUND';

@@ -32,7 +32,7 @@ public static class RobotControlEndpoints
                 Results.Accepted(
                     $"/api/fleet/robots/{id}/stop-state",
                     await control.StopAsync(id, request?.Mode == StopCommandPayload.ModePause ? StopCommandPayload.ModePause : StopCommandPayload.ModeStop, request?.Reason, ct)))
-            .RequirePermission(Permissions.RobotStop)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .Audited("robot.stop_requested", "ROBOT", "id")
             .WithName("StopRobot")
@@ -40,14 +40,14 @@ public static class RobotControlEndpoints
 
         group.MapPost("/robots/{id:guid}/commands/resume", async (Guid id, RobotControlService control, CancellationToken ct) =>
                 Results.Accepted($"/api/fleet/robots/{id}/stop-state", await control.ResumeAsync(id, ct)))
-            .RequirePermission(Permissions.RobotConfigure)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.resume_requested", "ROBOT", "id")
             .WithName("ResumeRobot");
 
         group.MapPost("/robots/{id:guid}/commands/step-back", async (Guid id, StepBackRobotRequest? request, RobotControlService control, CancellationToken ct) =>
                 Results.Accepted($"/api/fleet/robots/{id}", new { commandId = await control.StepBackAsync(id, request?.DistanceMeters ?? 0.30, request?.Reason, ct) }))
-            .RequirePermission(Permissions.RobotConfigure)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.step_back_requested", "ROBOT", "id")
             .WithName("StepBackRobot")
@@ -55,19 +55,19 @@ public static class RobotControlEndpoints
 
         group.MapGet("/robots/{id:guid}/stop-state", async (Guid id, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.GetStopStateAsync(id, ct)))
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotStopState");
 
         group.MapGet("/robots/{id:guid}/manual/lease", async (Guid id, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.GetLeaseAsync(id, ct)))
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetManualLease");
 
         group.MapPost("/robots/{id:guid}/manual/lease", async (Guid id, AcquireLeaseRequest? request, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.AcquireLeaseAsync(id, request ?? new(), ct)))
-            .RequirePermission(Permissions.RobotManualDrive)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .WithName("AcquireManualLease")
             .WithDescription("Grants or renews (30 s) the exclusive right to drive this robot by hand. Renew every ~10 s while driving. 409 manual_lease_held when someone else holds it; an Admin may take over with a reason.");
@@ -77,25 +77,25 @@ public static class RobotControlEndpoints
                 await control.ReleaseLeaseAsync(id, ct, leaseId);
                 return Results.NoContent();
             })
-            .RequirePermission(Permissions.RobotManualDrive)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .WithName("ReleaseManualLease");
 
         group.MapGet("/robots/{id:guid}/maintenance", async (Guid id, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.MaintenanceHistoryAsync(id, ct)))
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("ListRobotMaintenance");
 
         group.MapPost("/robots/{id:guid}/maintenance/start", async (Guid id, StartMaintenanceRequest request, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.StartMaintenanceAsync(id, request.Reason, ct)))
-            .RequirePermission(Permissions.RobotMaintenance)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .WithName("StartRobotMaintenance");
 
         group.MapPost("/robots/{id:guid}/maintenance/complete", async (Guid id, MaintenanceChecklist request, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.CompleteMaintenanceAsync(id, request, ct)))
-            .RequirePermission(Permissions.RobotMaintenance)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .WithName("CompleteRobotMaintenance")
             .WithDescription("Returns the robot to service only when sensorsOk, localizationOk, stopTestOk and trafficClear are all true.");
@@ -110,7 +110,7 @@ public static class RobotControlEndpoints
                             : throw new WaroTrans.BuildingBlocks.Exceptions.DomainValidationException(
                                 "Give an endpoint or a pose.", "localize_target_required")
                 }))
-            .RequirePermission(Permissions.RobotLocalize)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .Audited("robot.localize_requested", "ROBOT", "id")
             .WithName("LocalizeRobot")
@@ -120,7 +120,7 @@ public static class RobotControlEndpoints
                 Results.Accepted(
                     $"/api/fleet/robots/{id}/auto-localize",
                     new { commandId = await control.AutoLocalizeAsync(id, request?.AllowSpin ?? false, AutoLocalizeTriggers.Operator, ct) }))
-            .RequirePermission(Permissions.RobotLocalize)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .Audited("robot.auto_localize_requested", "ROBOT", "id")
             .WithName("AutoLocalizeRobot")
@@ -128,13 +128,13 @@ public static class RobotControlEndpoints
 
         group.MapGet("/robots/{id:guid}/auto-localize", async (Guid id, RobotControlService control, CancellationToken ct) =>
                 Results.Ok(await control.GetAutoLocalizeAsync(id, ct)))
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotAutoLocalize");
 
         group.MapPost("/robots/{id:guid}/system-actions", async (Guid id, SystemActionRequest request, RobotControlService control, CancellationToken ct) =>
                 Results.Accepted(null, new { commandId = await control.SystemActionAsync(id, request.Action, request.ConfirmRobotCode, ct) }))
-            .RequirePermission(Permissions.RobotPower)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.system_action", "ROBOT", "id")
             .WithName("RobotSystemAction")

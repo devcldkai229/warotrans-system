@@ -42,7 +42,7 @@ public static class ListContainersEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.WarehouseRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListContainers")
         .WithSummary("List containers for a warehouse")
         .WithDescription(

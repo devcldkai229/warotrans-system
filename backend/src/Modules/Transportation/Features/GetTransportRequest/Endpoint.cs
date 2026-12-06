@@ -17,7 +17,7 @@ public static class GetTransportRequestEndpoint
             var response = await handler.HandleAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-        .RequirePermission(Permissions.TransportRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("GetTransportRequest")
         .WithSummary("Get TransportRequest by id")
         .WithDescription(

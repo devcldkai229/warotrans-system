@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import type { Product, ProductCategory } from '@/shared/api/contracts'
 import { Dialog } from '@/shared/ui/Dialog'
 import { Field, FieldRow, FormError } from '@/shared/ui/Field'
@@ -75,9 +75,9 @@ export function CategoriesSection({ categories, setCategories, products, setProd
   return (
     <>
       <SectionHead title={t('Categories')}>
-        <Can permission={PERMISSIONS.warehouseWrite}>
+        <ForRoles roles={ROLES.admin}>
           <AddButton onClick={open}>{t('Add category')}</AddButton>
-        </Can>
+        </ForRoles>
       </SectionHead>
 
       <Table>

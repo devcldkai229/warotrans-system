@@ -15,6 +15,7 @@ using WaroTrans.Fleet.Features.StreamRobotCamera;
 using WaroTrans.Fleet.IntegrationEvents;
 using WaroTrans.Operations.Contracts;
 using WaroTrans.Transportation.IntegrationEvents;
+using WaroTrans.Host.Diagnostics;
 using WaroTrans.Host.Extensions;
 using WaroTrans.Host.Hubs;
 using WaroTrans.Host.Realtime;
@@ -42,6 +43,11 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
 });
 
+// The Host's WARNING+ lines also go to logs/host-<day>.jsonl (7 days) for incident investigations (GET /api/system/logs).
+var hostLogFile = new HostLogFile(Path.Combine(builder.Environment.ContentRootPath, "logs"));
+builder.Services.AddSingleton(hostLogFile);
+builder.Logging.AddProvider(new HostLogFileProvider(hostLogFile));
+
 builder.Services.AddBuildingBlocks(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddWarehouseModule(builder.Configuration);
@@ -65,15 +71,8 @@ builder.Services.AddWaroTransJwtAuthentication(builder.Configuration, context =>
                && path.Value!.EndsWith(StreamRobotCameraEndpoint.PathSuffix, StringComparison.Ordinal));
 });
 
-builder.Services.AddPermissionAuthorization();
 builder.Services.AddAuthorization(options =>
 {
-    // Legacy role policies, kept for code that has not moved to RequirePermission(...) yet.
-    options.AddPolicy(AuthorizationPolicies.AdminOnly, policy =>
-        policy.RequireAuthenticatedUser().RequireRole("ADMIN"));
-    options.AddPolicy(AuthorizationPolicies.StaffOrAdmin, policy =>
-        policy.RequireAuthenticatedUser().RequireRole("ADMIN", "STAFF"));
-
     // Secure by default: an endpoint without its own requirement still needs a signed-in user.
     // Public endpoints opt out with AllowAnonymous().
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
@@ -100,6 +99,7 @@ builder.Services.AddScoped<IIntegrationEventHandler<JobStepStatusChanged>, Signa
 builder.Services.AddScoped<IIntegrationEventHandler<NotificationCreated>, SignalRNotificationForwarder>();
 builder.Services.AddScoped<WaroTrans.Host.Realtime.NotificationContext>();
 builder.Services.AddScoped<IIntegrationEventHandler<JobStatusChanged>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<WaroTrans.WorkflowExecution.Contracts.RecoveryCaseChanged>, WaroTrans.Host.Realtime.RecoveryNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<RobotConnectivityChanged>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<RobotCommandLifecycleChanged>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<RobotBatteryLow>, AdminNotificationProducer>();
@@ -116,6 +116,9 @@ builder.Services.AddScoped<IIntegrationEventHandler<HandoverStopNotice>, Handove
 builder.Services.AddScoped<IIntegrationEventHandler<HandoverStopQueueChanged>, HandoverStopRealtime>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestProgressed>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestClosedByOperator>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<RobotLocalizationUnverified>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<RobotLocalizationVerified>, AdminNotificationProducer>();
+builder.Services.AddScoped<IIntegrationEventHandler<DispatchReservationDropped>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestProgressed>, SignalRJobRealtimeForwarder>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestClosedByOperator>, SignalRJobRealtimeForwarder>();
 builder.Services.AddScoped<IIntegrationEventHandler<JobContainerStatusChanged>, AuditEventRecorder>();
@@ -166,7 +169,7 @@ app.UseWhen(
             return;
         }
 
-        if (!RolePermissionMatrix.UserHas(context.User, Permissions.MapRead))
+        if (!context.User.IsIn(AppRoles.Everyone))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
             return;
@@ -206,6 +209,7 @@ app.MapNavigationEndpoints();
 app.MapOperationsEndpoints();
 app.MapEvidenceBridgeEndpoints();
 app.MapReportEndpoints();
+app.MapSystemInfoEndpoints();
 
 app.Run();
 

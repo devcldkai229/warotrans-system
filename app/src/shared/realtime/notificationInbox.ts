@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { markAllNotificationsRead, markNotificationRead } from '../api/notificationsApi';
-import { PERMISSIONS, sessionCan } from '../auth/permissions';
+import { ROLES, sessionIs } from '../auth/roles';
 import type { UserSession } from '../types/contracts';
 import type { LiveNotificationEvent } from './realtimeClient';
 
@@ -58,16 +58,16 @@ export function subscribeInboxUpdates(source: InboxUpdateSource, refresh: () => 
 /** Only navigate to native screens with a verified entity contract and current read permission. */
 export function notificationDestination(item: LiveNotificationEvent, session: UserSession | null) {
   if (!item.entityId) return null;
-  if (item.entityType === 'JOB' && sessionCan(session, PERMISSIONS.jobRead)) {
+  if (item.entityType === 'JOB' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'job_detail' as const, params: { jobId: item.entityId } };
   }
-  if (item.entityType === 'REQUEST' && sessionCan(session, PERMISSIONS.transportRead)) {
+  if (item.entityType === 'REQUEST' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'transport_detail' as const, params: { requestId: item.entityId } };
   }
-  if (item.entityType === 'ISSUE' && sessionCan(session, PERMISSIONS.issueRead)) {
+  if (item.entityType === 'ISSUE' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'block_path' as const, params: { issueId: item.entityId } };
   }
-  if (item.entityType === 'RECOVERY' && sessionCan(session, PERMISSIONS.jobRead)) {
+  if (item.entityType === 'RECOVERY' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'payload_recovery' as const, params: { jobId: item.entityId } };
   }
   return null;

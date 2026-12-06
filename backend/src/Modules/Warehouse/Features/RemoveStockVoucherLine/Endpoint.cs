@@ -15,7 +15,7 @@ public static class RemoveStockVoucherLineEndpoint
             RemoveStockVoucherLineHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, lineId, cancellationToken)))
-        .RequirePermission(Permissions.VoucherWrite)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .WithName("RemoveStockVoucherLine")
         .WithSummary("Take a Container off a DRAFT stock voucher")
         .WithDescription("The Container itself is not changed.");

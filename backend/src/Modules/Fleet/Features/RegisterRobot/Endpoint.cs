@@ -21,7 +21,7 @@ public static class RegisterRobotEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Created($"/api/fleet/robots/{response.Id}", response);
         })
-            .RequirePermission(Permissions.RobotManage)
+            .RequireRoles(AppRoles.Admin)
             .Audited("robot.registered", "ROBOT", null);
 
         return group;

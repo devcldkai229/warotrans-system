@@ -190,6 +190,11 @@ export async function startJob(jobId: string, robotId?: string | null): Promise<
   });
   return (await hydrateJobs([response]))[0];
 }
+/** FL-07: the Job waits in the robot queue; the dispatcher gives it to the best free robot (as the web's Start). */
+export async function enqueueJob(jobId: string): Promise<JobDetailResponse> {
+  const response = await apiFetch<RuntimeJob>(`/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/enqueue`, { method: 'POST' });
+  return (await hydrateJobs([response]))[0];
+}
 export async function pauseJob(jobId: string, reason: string): Promise<JobDetailResponse> {
   requireMobileCapability('pauseJob');
   const trimmed = reason.trim();
@@ -363,11 +368,12 @@ export function confirmJobStep(stepId: string, containerId: string | null, note?
 }
 /**
  * Confirm an INSPECTION_CONFIRM step with its result (the step's declared output inspectionResult). A FAILED result
- * needs a note; the scanned container is compared by the server like a handover scan.
+ * needs a note and the confirmation that the container was taken off the robot (QI-9); the scanned container is
+ * compared by the server like a handover scan.
  */
-export async function confirmInspection(stepId: string, result: 'PASSED' | 'FAILED', note: string | null, scannedBarcode: string | null, containerId: string | null, defects: string[] = []) {
+export async function confirmInspection(stepId: string, result: 'PASSED' | 'FAILED', note: string | null, scannedBarcode: string | null, containerId: string | null, defects: string[] = [], removedFromRobot = false) {
   const response = await apiFetch<RuntimeJob>(`/api/workflow-execution/job-steps/${stepId}/confirm`, {
-    method: 'POST', body: JSON.stringify({ containerId: containerId && UUID.test(containerId) ? containerId : null, note: note?.trim() || null, scannedBarcode, inspectionResult: result, defects: result === 'FAILED' ? defects : null }),
+    method: 'POST', body: JSON.stringify({ containerId: containerId && UUID.test(containerId) ? containerId : null, note: note?.trim() || null, scannedBarcode, inspectionResult: result, defects: result === 'FAILED' ? defects : null, removedFromRobot: result === 'FAILED' ? removedFromRobot : null }),
   });
   return (await hydrateJobs([response]))[0];
 }
@@ -381,6 +387,7 @@ const ISSUE_MAPPING: Record<string, { issueType: string; severity: string; probl
   QUANTITY_MISMATCH: { issueType: 'CONTAINER', severity: 'MEDIUM', problemCode: 'QUANTITY_MISMATCH' },
   SHELF_BLOCKED: { issueType: 'STORAGE', severity: 'MEDIUM' },
   AMR_PATH_BLOCKED: { issueType: 'JOB', severity: 'HIGH' },
+  ROBOT_FAULT: { issueType: 'ROBOT', severity: 'HIGH' },
 };
 
 /**
@@ -394,7 +401,9 @@ export function reportTaskProblem(
   context: { jobId?: string; containerId?: string; robotId?: string } = {},
 ) {
   requireMobileCapability('reportIssue');
-  const mapped = ISSUE_MAPPING[body.reason] ?? { issueType: 'OTHER', severity: 'MEDIUM' };
+  const known = ISSUE_MAPPING[body.reason] ?? { issueType: 'OTHER', severity: 'MEDIUM' };
+  // A ROBOT issue needs its robot; a Job that lost its robot reports the fault on the Job.
+  const mapped = known.issueType === 'ROBOT' && !context.robotId ? { ...known, issueType: 'JOB' } : known;
   const problemCode =
     mapped.problemCode && context.jobId && context.containerId ? mapped.problemCode : null;
   const cleanNote = body.note?.trim();
@@ -560,6 +569,10 @@ export async function resolveRecoveryManually(
   scans: HandoverStopScan[],
   problemCode?: string | null,
   note?: string | null,
+  /** RETURN_TO_STORAGE: the label of the shelf the cargo was put on (any active shelf of the warehouse). */
+  locationCode?: string | null,
+  /** RETURN_TO_STORAGE: the shelf level; null: its own level on its own shelf, else 1. */
+  levelNo?: number | null,
 ): Promise<JobRecoveryResponse> {
   requireMobileCapability('payloadRecovery');
   const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
@@ -567,8 +580,74 @@ export async function resolveRecoveryManually(
     `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/resolve-manually`,
     {
       method: 'POST',
-      body: JSON.stringify({ caseId: trimmedCaseId, version, disposition, scans, problemCode: problemCode ?? null, note: normalizeRecoveryNote(note) }),
+      body: JSON.stringify({
+        caseId: trimmedCaseId, version, disposition, scans, problemCode: problemCode ?? null, note: normalizeRecoveryNote(note),
+        locationCode: locationCode?.trim() || null,
+        levelNo: levelNo ?? null,
+      }),
     },
+    callerToken(),
+  );
+  return validateRecoveryCaseResponse(jobId, data);
+}
+
+/** What a technician may tick as broken when confirming the failed robot cannot move (same list as the web). */
+export const RECOVERY_BROKEN_PARTS = [
+  'Motor or driver',
+  'Wheels or encoders',
+  'Lidar or safety sensors',
+  'Computer or connection',
+  'Battery or power',
+  'Frame or lift',
+] as const;
+
+/**
+ * Step 1 of the payload recovery: a technician confirms the failed robot cannot move. The server holds the robot (STOP)
+ * and opens the floor steps. `broken` are the parts ticked as broken; every listed part goes into the checklist.
+ */
+export async function assessJobRecovery(
+  jobId: string,
+  caseId: string,
+  version: number,
+  broken: readonly string[],
+  note?: string | null,
+): Promise<JobRecoveryResponse> {
+  requireMobileCapability('payloadRecovery');
+  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
+  const checklist = RECOVERY_BROKEN_PARTS.map(item => ({ item, ok: !broken.includes(item) }));
+  const data = await apiFetch<unknown>(
+    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/assessment`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        caseId: trimmedCaseId,
+        version,
+        result: 'MANUAL_RECOVERY_REQUIRED',
+        checklist,
+        note: normalizeRecoveryNote(note),
+      }),
+    },
+    callerToken(),
+  );
+  return validateRecoveryCaseResponse(jobId, data);
+}
+
+/** Step 4: staff carried the failed robot (cargo already off) to this parking / stand-aside point; it localizes there. */
+export async function carryRecoverySource(
+  jobId: string,
+  caseId: string,
+  version: number,
+  endpointId: string,
+  note?: string | null,
+): Promise<JobRecoveryResponse> {
+  requireMobileCapability('payloadRecovery');
+  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
+  if (!endpointId?.trim()) {
+    throw new ApiError(400, 'recovery_point_required', 'Choose the parking place the robot was carried to.');
+  }
+  const data = await apiFetch<unknown>(
+    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/source-carried`,
+    { method: 'POST', body: JSON.stringify({ caseId: trimmedCaseId, version, endpointId, note: normalizeRecoveryNote(note) }) },
     callerToken(),
   );
   return validateRecoveryCaseResponse(jobId, data);
@@ -583,20 +662,6 @@ export async function requestPayloadRecovery(jobId: string, reason?: string | nu
     callerToken(),
   );
   return validateRecoveryCaseResponse(jobId, data);
-}
-
-export async function listRecoveryCandidates(
-  jobId: string,
-  signal?: AbortSignal,
-): Promise<RecoveryRobotCandidateResponse[]> {
-  const data = await apiFetch<{ items?: unknown }>(
-    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/candidates`,
-    { signal },
-  );
-  if (!data || !Array.isArray(data.items)) {
-    throw new ApiError(502, 'recovery_candidates_invalid', 'Could not read rescue robot candidates from the server.');
-  }
-  return data.items as RecoveryRobotCandidateResponse[];
 }
 
 export async function claimJobRecovery(
@@ -623,54 +688,6 @@ export async function releaseJobRecovery(
   const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
   const data = await apiFetch<{ recovery?: unknown }>(
     `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/release`,
-    { method: 'POST', body: JSON.stringify({ caseId: trimmedCaseId, version }) },
-    callerToken(),
-  );
-  return validateRecoveryCaseResponse(jobId, data);
-}
-
-export async function assignRecoveryRobot(
-  jobId: string,
-  caseId: string,
-  version: number,
-  robotId: string,
-  endpointId: string,
-): Promise<JobRecoveryResponse> {
-  requireMobileCapability('payloadRecovery');
-  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
-  const trimmedRobotId = typeof robotId === 'string' ? robotId.trim() : '';
-  const trimmedEndpointId = typeof endpointId === 'string' ? endpointId.trim() : '';
-  if (!trimmedRobotId) {
-    throw new ApiError(400, 'robot_required', 'Select an eligible rescue robot.');
-  }
-  if (!trimmedEndpointId) {
-    throw new ApiError(400, 'recovery_no_target', 'Select an enabled transfer endpoint.');
-  }
-  const data = await apiFetch<{ recovery?: unknown }>(
-    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/assign`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        caseId: trimmedCaseId,
-        version,
-        robotId: trimmedRobotId,
-        endpointId: trimmedEndpointId,
-      }),
-    },
-    callerToken(),
-  );
-  return validateRecoveryCaseResponse(jobId, data);
-}
-
-export async function unassignRecoveryRobot(
-  jobId: string,
-  caseId: string,
-  version: number,
-): Promise<JobRecoveryResponse> {
-  requireMobileCapability('payloadRecovery');
-  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
-  const data = await apiFetch<{ recovery?: unknown }>(
-    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/unassign`,
     { method: 'POST', body: JSON.stringify({ caseId: trimmedCaseId, version }) },
     callerToken(),
   );
@@ -743,3 +760,79 @@ export async function armRecoveryTransferButton(
   return validateRecoveryCaseResponse(jobId, data);
 }
 
+/** A container of the recovery is missing or damaged: only reported; an administrator decides what becomes of it. */
+export async function reportRecoveryDiscrepancy(
+  jobId: string,
+  caseId: string,
+  version: number,
+  items: { containerId: string; kind: 'MISSING' | 'DAMAGED'; note?: string | null }[],
+): Promise<JobRecoveryResponse> {
+  requireMobileCapability('payloadRecovery');
+  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
+  const data = await apiFetch<{ recovery?: unknown }>(
+    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/discrepancy`,
+    { method: 'POST', body: JSON.stringify({ caseId: trimmedCaseId, version, items }) },
+    callerToken(),
+  );
+  return validateRecoveryCaseResponse(jobId, data);
+}
+
+/** The administrator gave this recovery to me: I scan the cargo the current operator holds and take over. */
+export async function confirmRecoveryOperatorHandover(
+  jobId: string,
+  caseId: string,
+  version: number,
+  scans: HandoverStopScan[],
+): Promise<JobRecoveryResponse> {
+  requireMobileCapability('payloadRecovery');
+  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
+  const data = await apiFetch<{ recovery?: unknown }>(
+    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/operator-handover/confirm`,
+    { method: 'POST', body: JSON.stringify({ caseId: trimmedCaseId, version, scans, note: null }) },
+    callerToken(),
+  );
+  return validateRecoveryCaseResponse(jobId, data);
+}
+
+/** MANUAL_DELIVERY decided: I carried these containers to the destination and scanned them there. */
+export async function confirmRecoveryManualDelivery(
+  jobId: string,
+  caseId: string,
+  version: number,
+  scans: HandoverStopScan[],
+  note?: string | null,
+  /** The label scanned where the cargo was set down: its destination shelf or point. */
+  locationCode?: string | null,
+): Promise<JobRecoveryResponse> {
+  requireMobileCapability('payloadRecovery');
+  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
+  const normalizedScans = normalizeManifestScans(scans, 'Scan each container you delivered.');
+  const data = await apiFetch<{ recovery?: unknown }>(
+    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/manual-delivery`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        caseId: trimmedCaseId, version, scans: normalizedScans, note: normalizeRecoveryNote(note), locationCode: locationCode?.trim() || null,
+      }),
+    },
+    callerToken(),
+  );
+  return validateRecoveryCaseResponse(jobId, data);
+}
+
+/** Technician: the failed robot works again with its cargo still on it; an administrator decides whether it carries on. */
+export async function reportRecoveryRobotRecovered(
+  jobId: string,
+  caseId: string,
+  version: number,
+  note?: string | null,
+): Promise<JobRecoveryResponse> {
+  requireMobileCapability('payloadRecovery');
+  const trimmedCaseId = requireRecoveryCaseVersion(caseId, version);
+  const data = await apiFetch<{ recovery?: unknown }>(
+    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/recovery/robot-recovered`,
+    { method: 'POST', body: JSON.stringify({ caseId: trimmedCaseId, version, note: normalizeRecoveryNote(note) }) },
+    callerToken(),
+  );
+  return validateRecoveryCaseResponse(jobId, data);
+}

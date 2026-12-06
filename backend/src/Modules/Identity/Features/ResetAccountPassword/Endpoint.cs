@@ -27,7 +27,7 @@ internal static class ResetAccountPasswordEndpoint
                 httpContext.Response.Headers.CacheControl = "no-store";
                 return TypedResults.Ok(result.Value);
             })
-            .RequirePermission(Permissions.UserManage)
+            .RequireRoles(AppRoles.Admin)
             .Audited("account.password_reset", "ACCOUNT", "id")
             .WithName("ResetAccountPassword")
             .Produces<CreateAccountResponse>()

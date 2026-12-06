@@ -30,7 +30,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   getUserErrorMessage, listHandoverStops, listJobs,
 } from '../../shared/api';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import type { HandoverStopResponse } from '../../shared/types/contracts';
@@ -174,7 +174,7 @@ export function JobsScreen() {
   const [areaPickerOpen, setAreaPickerOpen] = useState(false);
   const places = usePlaceDirectory();
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const canOperate = sessionCan(session, PERMISSIONS.jobOperate);
+  const canOperate = sessionIs(session, ROLES.adminOrStaff);
   const jobsQuery = useQuery({
     queryKey: ['jobs-list', session?.id],
     queryFn: () => listJobs(),

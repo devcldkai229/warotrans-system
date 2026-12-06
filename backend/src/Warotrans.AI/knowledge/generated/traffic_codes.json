@@ -1,0 +1,730 @@
+[
+ {
+  "id": "traffic.code.bind-refused",
+  "title": "Traffic code bind-refused",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "bind-refused"
+  ],
+  "body": "Traffic coordinator log code \"bind-refused\". Reaches the evidence as a traffic.decision of kind \"coordinator\", severity ERROR.\nIn TrafficState.cs BindGraph(): (no comment)\n```\n            && !string.Equals(_graph.GraphHash, graph.GraphHash, StringComparison.Ordinal)\n            && _robots.Values.Any(r => r.OccupiedResourceIds.Count > 0 || r.Authority is not null))\n        {\n            Log($\"bind-refused:{graph.GraphHash}:in-use:{_graph.GraphHash}\");\n            return TrafficOpResult.Fail(\n                $\"GRAPH_IN_USE bound={_graph.GraphHash} requested={graph.GraphHash} mapBound={_mapVersionId} mapReq={mapVersionId}\");\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.bind-semantic",
+  "title": "Traffic code bind-semantic",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "bind-semantic"
+  ],
+  "body": "Traffic coordinator log code \"bind-semantic\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs BindSemanticPolicy(): (no comment)\n```\n        }\n\n        StateVersion++;\n        Log($\"bind-semantic:{policy.SemanticMapFingerprint}:zones={policy.SingleOccupancyZones.Length}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.cancel",
+  "title": "Traffic code cancel",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "cancel"
+  ],
+  "body": "Traffic coordinator log code \"cancel\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs CancelRequest(): (no comment)\n```\n\n        ClearRoute(robot);\n        StateVersion++;\n        Log($\"cancel:{robotId}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.deadlock-reject",
+  "title": "Traffic code deadlock-reject",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "deadlock-reject"
+  ],
+  "body": "Traffic coordinator log code \"deadlock-reject\". Reaches the evidence as a traffic.decision of kind \"plan-rejected\", severity WARNING.\nIn TrafficState.cs AcquireAtomic(): (no comment)\n```\n\n        if (WouldCreateWaitForCycle(robot.RobotId, candidate.ResourceIds))\n        {\n            Log($\"deadlock-reject:{robot.RobotId}\");\n            return Cache(candidate.RequestId, AcquireResult.Reject(\"DEADLOCK_RISK\", TrafficWaitingReason.DeadlockRisk));\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.deadlock-reject-extend",
+  "title": "Traffic code deadlock-reject-extend",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "deadlock-reject-extend"
+  ],
+  "body": "Traffic coordinator log code \"deadlock-reject-extend\". Reaches the evidence as a traffic.decision of kind \"plan-rejected\", severity WARNING.\nIn TrafficState.cs ExtendAtomic(): (no comment)\n```\n        if (WouldCreateWaitForCycle(robot.RobotId, candidate.ResourceIds))\n        {\n            robot.WaitingReason = TrafficWaitingReason.DeadlockRisk;\n            Log($\"deadlock-reject-extend:{robot.RobotId}\");\n            return Cache(candidate.RequestId, AcquireResult.Reject(\"DEADLOCK_RISK\", TrafficWaitingReason.DeadlockRisk));\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.deadlock-reject-semantic",
+  "title": "Traffic code deadlock-reject-semantic",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "deadlock-reject-semantic"
+  ],
+  "body": "Traffic coordinator log code \"deadlock-reject-semantic\". Reaches the evidence as a traffic.decision of kind \"plan-rejected\", severity WARNING.\nIn TrafficState.cs TryGrantSemantic(): (no comment)\n```\n            robot.WaitingReason = TrafficWaitingReason.DeadlockRisk;\n            robot.Phase = TrafficRobotPhase.Waiting;\n            StateVersion++;\n            Log($\"deadlock-reject-semantic:{robot.RobotId}\");\n            return AcquireResult.Reject(\"DEADLOCK_RISK\", TrafficWaitingReason.DeadlockRisk);\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.epoch",
+  "title": "Traffic code epoch",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "epoch"
+  ],
+  "body": "Traffic coordinator log code \"epoch\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs BeginEpoch(): (no comment)\n```\n        _idempotency.Clear();\n        _semanticCapacities.Clear();\n        StateVersion++;\n        Log($\"epoch:{Epoch}:reconciling\");\n    }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.exit",
+  "title": "Traffic code exit",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "exit"
+  ],
+  "body": "Traffic coordinator log code \"exit\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs ReportVerifiedExit(): (no comment)\n```\n\n        StateVersion++;\n        PromoteWaiters(resourceIds);\n        Log($\"exit:{robotId}:{string.Join(\",\", resourceIds)}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.extend",
+  "title": "Traffic code extend",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "extend"
+  ],
+  "body": "Traffic coordinator log code \"extend\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs ExtendAtomic(): (no comment)\n```\n        robot.YawAt = null; // it may turn now: the standing heading is known again once it reports it\n        robot.Phase = TrafficRobotPhase.Authorized;\n        StateVersion++;\n        Log($\"extend:{robot.RobotId}:auth:{authority.AuthorityId}:seq:{authority.Seq}\");\n        EmitSegmentEvent(TrafficEventKind.AuthorityExtended, robot, authority, candidate, isFirstSegment: false);\n        return Cache(candidate.RequestId, AcquireResult.Grant(authority));\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.follow-idle-pose",
+  "title": "Traffic code follow-idle-pose",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "follow-idle-pose"
+  ],
+  "body": "Traffic coordinator log code \"follow-idle-pose\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs FollowIdlePose(): (no comment)\n```\n        }\n\n        StateVersion++;\n        Log($\"follow-idle-pose:{robot.RobotId}:released={released.Count}:taken={(taken ? missing.Count : 0)}\");\n        PromoteWaiters(released);\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.grant",
+  "title": "Traffic code grant",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "grant"
+  ],
+  "body": "Traffic coordinator log code \"grant\". Reaches the evidence as a traffic.decision of kind \"plan-granted\", severity INFO.\nIn TrafficState.cs AcquireAtomic(): (no comment)\n```\n        robot.BlockingOwner = null;\n        RemoveFromAllQueues(robot.RobotId);\n        StateVersion++;\n        Log($\"grant:{robot.RobotId}:auth:{authority.AuthorityId}\");\n        EmitSegmentEvent(TrafficEventKind.AuthorityGranted, robot, authority, candidate, isFirstSegment: true);\n        return Cache(candidate.RequestId, AcquireResult.Grant(authority));\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.grant-narrow-past-standing",
+  "title": "Traffic code grant-narrow-past-standing",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "grant-narrow-past-standing"
+  ],
+  "body": "Traffic coordinator log code \"grant-narrow-past-standing\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs TryGrantSemantic(): Held only by a robot that stands still (waiting for a confirmation at an endpoint, parked): pass it in a band without the drift room. Its body (and every other robot's) still stays outside the grant, and the robot gate stops this one if it drifts out; Nav2 keeps its distance from the standing robot it sees.\n```\n            // Held only by a robot that stands still (waiting for a confirmation at an endpoint, parked): pass it in a\n            // band without the drift room. Its body (and every other robot's) still stays outside the grant, and the\n            // robot gate stops this one if it drifts out; Nav2 keeps its distance from the standing robot it sees.\n            Log($\"grant-narrow-past-standing:{robot.RobotId}:{standing}\");\n            resources = narrow;\n            candidate = candidate with { ResourceIds = narrow };\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.grant-narrow-past-still",
+  "title": "Traffic code grant-narrow-past-still",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "grant-narrow-past-still"
+  ],
+  "body": "Traffic coordinator log code \"grant-narrow-past-still\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs TryGrantSemantic(): The cycle only closes through robots that cannot move (no grant): pass them in the narrow band instead of waiting for each other (sim V024 S3: one robot stood at EP-SHELF-C waiting for ZONE-CENTER, the other held ZONE-CENTER and could not turn into lane BOUND-1 past the first one's turning circle; 3 minutes).\n```\n            // The cycle only closes through robots that cannot move (no grant): pass them in the narrow band instead of\n            // waiting for each other (sim V024 S3: one robot stood at EP-SHELF-C waiting for ZONE-CENTER, the other held\n            // ZONE-CENTER and could not turn into lane BOUND-1 past the first one's turning circle; 3 minutes).\n            Log($\"grant-narrow-past-still:{robot.RobotId}\");\n            resources = passBy;\n            check = passBy;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.grant-semantic",
+  "title": "Traffic code grant-semantic",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "grant-semantic"
+  ],
+  "body": "Traffic coordinator log code \"grant-semantic\". Reaches the evidence as a traffic.decision of kind \"plan-granted\", severity INFO.\nIn TrafficState.cs IssueSemanticAuthority(): (no comment)\n```\n        robot.YawAt = null; // it may turn now: the standing heading is known again once it reports it\n        robot.Phase = TrafficRobotPhase.Authorized;\n        StateVersion++;\n        Log($\"grant-semantic:{robot.RobotId}:auth:{authority.AuthorityId}:rev:{request.PlanRevision}:n={resources.Length}\");\n        EmitSegmentEvent(TrafficEventKind.AuthorityGranted, robot, authority, candidate, isFirstSegment: true);\n        return authority;\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.hold-service",
+  "title": "Traffic code hold-service",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "hold-service"
+  ],
+  "body": "Traffic coordinator log code \"hold-service\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs HoldServiceResource(): (no comment)\n```\n        robot.ServiceHoldIds.Add(resourceId);\n        robot.Phase = TrafficRobotPhase.HoldingService;\n        StateVersion++;\n        Log($\"hold-service:{robotId}:{resourceId}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.mark-online-keep",
+  "title": "Traffic code mark-online-keep",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "mark-online-keep"
+  ],
+  "body": "Traffic coordinator log code \"mark-online-keep\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs MarkOnline(): (no comment)\n```\n            or \"RECONCILE_UNCERTAIN\" or \"EXIT_UNCERTAIN\" or \"RECONNECT_UNVERIFIED\" or \"RECONCILE_IN_MOTION\"\n            || reason.StartsWith(\"BLOCKED:\" + AuthorityRefusedPrefix, StringComparison.Ordinal))\n        {\n            Log($\"mark-online-keep:{robot.RobotId}:{reason}\");\n            return TrafficOpResult.Success();\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.mark-online-unverified",
+  "title": "Traffic code mark-online-unverified",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "mark-online-unverified"
+  ],
+  "body": "Traffic coordinator log code \"mark-online-unverified\". Reaches the evidence as a traffic.decision of kind \"recovery\", severity WARNING.\nIn TrafficState.cs MarkOnline(): (no comment)\n```\n            {\n                robot.QuarantineReason = \"RECONNECT_UNVERIFIED\";\n                StateVersion++;\n                Log($\"mark-online-unverified:{robot.RobotId}\");\n                return TrafficOpResult.Fail(\"RECONNECT_UNVERIFIED\");\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.op-release",
+  "title": "Traffic code op-release",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "op-release"
+  ],
+  "body": "Traffic coordinator log code \"op-release\". Reaches the evidence as a traffic.decision of kind \"released\", severity WARNING.\nIn TrafficState.cs ReleaseAfterPhysicalClearance(): (no comment)\n```\n        robot.QuarantineReason = null;\n        StateVersion++;\n        PromoteWaiters(targets);\n        Log($\"op-release:{robotId}:by:{operatorId}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.quarantine",
+  "title": "Traffic code quarantine",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "quarantine"
+  ],
+  "body": "Traffic coordinator log code \"quarantine\". Reaches the evidence as a traffic.decision of kind \"quarantined\", severity ERROR.\nIn TrafficState.cs Quarantine(): (no comment)\n```\n        }\n\n        StateVersion++;\n        Log($\"quarantine:{robot.RobotId}:{reason}\");\n    }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.queue-full",
+  "title": "Traffic code queue-full",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "queue-full"
+  ],
+  "body": "Traffic coordinator log code \"queue-full\". Reaches the evidence as a traffic.decision of kind \"queue-full\", severity WARNING.\nIn TrafficState.cs Enqueue(): (no comment)\n```\n            q.RemoveAll(w => w.RobotId == robot.RobotId);\n            if (q.Count >= _options.MaxQueueLengthPerResource)\n            {\n                Log($\"queue-full:{rid}\");\n                continue;\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.reconcile",
+  "title": "Traffic code reconcile",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "reconcile"
+  ],
+  "body": "Traffic coordinator log code \"reconcile\". Reaches the evidence as a traffic.decision of kind \"recovery\", severity INFO.\nIn TrafficState.cs CompleteReconciliation(): (no comment)\n```\n                _pendingSemanticSeeds = seeds;\n                Phase = \"AwaitingPolicy\";\n                StateVersion++;\n                Log($\"reconcile:awaiting-policy:seeds={seeds.Count}\");\n                return;\n            }\n```\nIn TrafficState.cs CompleteReconciliation(): (no comment)\n```\n            Phase = \"Ready\";\n            _ready = true;\n            StateVersion++;\n            Log(\"reconcile:complete-semantic\");\n            return;\n        }\n```\nIn TrafficState.cs CompleteReconciliation(): (no comment)\n```\n\n            robot.Phase = TrafficRobotPhase.Idle;\n            robot.QuarantineReason = null;\n            Log($\"reconcile:ok:{robot.RobotId}\");\n        }\n\n```\nIn TrafficState.cs CompleteReconciliation(): (no comment)\n```\n        Phase = \"Ready\";\n        _ready = true;\n        StateVersion++;\n        Log(\"reconcile:complete\");\n    }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.reconcile-robot",
+  "title": "Traffic code reconcile-robot",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "reconcile-robot"
+  ],
+  "body": "Traffic coordinator log code \"reconcile-robot\". Reaches the evidence as a traffic.decision of kind \"released\", severity WARNING.\nIn TrafficState.cs ReconcileRobot(): (no comment)\n```\n        {\n            // Robot still executing what we granted, or only waiting for a grant: nothing to rebuild.\n            StateVersion++;\n            Log($\"reconcile-robot:{robotId}:executing\");\n            return TrafficOpResult.Success();\n        }\n```\nIn TrafficState.cs ReconcileRobot(): (no comment)\n```\n        robot.WaitingReason = TrafficWaitingReason.None;\n        robot.BlockingOwner = null;\n        StateVersion++;\n        Log($\"reconcile-robot:{robotId}:released:{string.Join(\",\", released)}\");\n        PromoteWaiters(released);\n        return TrafficOpResult.Success();\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.reconcile-semantic",
+  "title": "Traffic code reconcile-semantic",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "reconcile-semantic"
+  ],
+  "body": "Traffic coordinator log code \"reconcile-semantic\". Reaches the evidence as a traffic.decision of kind \"recovery\", severity INFO.\nIn TrafficState.cs ApplySemanticSeeds(): (no comment)\n```\n\n            robot.Phase = TrafficRobotPhase.Idle;\n            robot.QuarantineReason = null;\n            Log($\"reconcile-semantic:ok:{robot.RobotId}\");\n        }\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.recover-loc",
+  "title": "Traffic code recover-loc",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "recover-loc"
+  ],
+  "body": "Traffic coordinator log code \"recover-loc\". Reaches the evidence as a traffic.decision of kind \"recovery\", severity WARNING.\nIn TrafficState.cs ReportProgress(): (no comment)\n```\n            robot.WaitingReason = TrafficWaitingReason.None;\n            robot.Phase = TrafficRobotPhase.Moving;\n            StateVersion++;\n            Log($\"recover-loc:{robot.RobotId}\");\n            return TrafficOpResult.Success();\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.recover-online",
+  "title": "Traffic code recover-online",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "recover-online"
+  ],
+  "body": "Traffic coordinator log code \"recover-online\". Reaches the evidence as a traffic.decision of kind \"recovery\", severity INFO.\nIn TrafficState.cs MarkOnline(): (no comment)\n```\n            ? TrafficRobotPhase.Moving\n            : TrafficRobotPhase.Idle;\n        StateVersion++;\n        Log($\"recover-online:{robot.RobotId}:{reason}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.release-stale-holds",
+  "title": "Traffic code release-stale-holds",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "release-stale-holds"
+  ],
+  "body": "Traffic coordinator log code \"release-stale-holds\". Reaches the evidence as a traffic.decision of kind \"released\", severity WARNING.\nIn TrafficState.cs ReleaseStaleServiceHolds(): (no comment)\n```\n        if (released.Count > 0)\n        {\n            StateVersion++;\n            Log($\"release-stale-holds:{robotId}:{string.Join(\",\", released)}\");\n            PromoteWaiters(released);\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.release-unentered",
+  "title": "Traffic code release-unentered",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "release-unentered"
+  ],
+  "body": "Traffic coordinator log code \"release-unentered\". Reaches the evidence as a traffic.decision of kind \"released\", severity INFO.\nIn TrafficState.cs ReleaseUnenteredReservation(): (no comment)\n```\n        robot.HoldGrantsUntil = _clock.GetUtcNow().AddSeconds(Math.Max(0, holdSeconds));\n        ReleaseSemanticOccupancyOutside(robot, ResourcesUnder(robot, x, y, StandingYaw(robot, x, y)));\n        StateVersion++;\n        Log($\"release-unentered:{robotId}:{reason}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.renew",
+  "title": "Traffic code renew",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "renew"
+  ],
+  "body": "Traffic coordinator log code \"renew\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs RenewAuthority(): (no comment)\n```\n            null,\n            expiresAt,\n            IsFirstSegment: false));\n        Log($\"renew:{robot.RobotId}:auth:{renewed.AuthorityId}:seq:{renewed.Seq}\");\n        return TrafficOpResult.Success();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.revoke-keep-occ",
+  "title": "Traffic code revoke-keep-occ",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "revoke-keep-occ"
+  ],
+  "body": "Traffic coordinator log code \"revoke-keep-occ\". Reaches the evidence as a traffic.decision of kind \"revoked\", severity WARNING.\nIn TrafficState.cs RevokeAuthorityKeepOccupancy(): (no comment)\n```\n            return;\n        }\n\n        Log($\"revoke-keep-occ:{robot.RobotId}:{reason}:{robot.Authority.AuthorityId}\");\n        robot.Authority = null;\n        if (robot.Phase is TrafficRobotPhase.Authorized or TrafficRobotPhase.Moving)\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.revoke-replan-wait",
+  "title": "Traffic code revoke-replan-wait",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "revoke-replan-wait"
+  ],
+  "body": "Traffic coordinator log code \"revoke-replan-wait\". Reaches the evidence as a traffic.decision of kind \"revoked\", severity INFO.\nIn TrafficState.cs AcquireSemanticPlan(): (no comment)\n```\n            _pendingEvents.Add(new TrafficEvent(\n                TrafficEventKind.AuthorityRevoked, robot.RobotId, string.Empty, previous, previous.CommandId, null,\n                robot.JobStepId, null, null, null, null, IsFirstSegment: false));\n            Log($\"revoke-replan-wait:{robot.RobotId}:{previous.AuthorityId}:{result.Reason}\");\n        }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.route-complete",
+  "title": "Traffic code route-complete",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "route-complete"
+  ],
+  "body": "Traffic coordinator log code \"route-complete\". Reaches the evidence as a traffic.decision of kind \"route-complete\", severity INFO.\nIn TrafficState.cs CompleteRoute(): (no comment)\n```\n        robot.Phase = robot.ServiceHoldIds.Count > 0 ? TrafficRobotPhase.HoldingService : TrafficRobotPhase.Idle;\n        robot.WaitingReason = TrafficWaitingReason.None;\n        StateVersion++;\n        Log($\"route-complete:{robotId}\");\n        if (previous is not null)\n        {\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.route-complete-ignored",
+  "title": "Traffic code route-complete-ignored",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "route-complete-ignored"
+  ],
+  "body": "Traffic coordinator log code \"route-complete-ignored\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs CompleteRoute(): (no comment)\n```\n        // A late / duplicate result of an older NAVIGATE must not finish (or quarantine) the current route (T12).\n        if (authorityId is Guid id && previous is not null && previous.AuthorityId != id)\n        {\n            Log($\"route-complete-ignored:{robotId}:{id}\");\n            return TrafficOpResult.Fail(\"AUTHORITY_MISMATCH\");\n        }\n```\nIn TrafficState.cs CompleteRoute(): (no comment)\n```\n\n        if (commandId is Guid cmd && robot.ActiveCommandId is Guid active && active != cmd)\n        {\n            Log($\"route-complete-ignored:{robotId}:cmd:{cmd}\");\n            return TrafficOpResult.Fail(\"COMMAND_MISMATCH\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.safe-stop",
+  "title": "Traffic code safe-stop",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "safe-stop"
+  ],
+  "body": "Traffic coordinator log code \"safe-stop\". Reaches the evidence as a traffic.decision of kind \"safe-stop\", severity WARNING.\nIn TrafficState.cs ReportSafeStopReached(): (no comment)\n```\n        }\n\n        StateVersion++;\n        Log($\"safe-stop:{robotId}:released:{string.Join(\",\", cleared)}\");\n        PromoteWaiters(cleared);\n        return TrafficOpResult.Success();\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.seed",
+  "title": "Traffic code seed",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "seed"
+  ],
+  "body": "Traffic coordinator log code \"seed\". Reaches the evidence as a traffic.decision of kind \"recovery\", severity INFO.\nIn TrafficState.cs EnsureTracked(): (no comment)\n```\n                return TrafficOpResult.Fail($\"SEED_CONFLICT:{reason}\");\n            }\n\n            Log($\"seed:{robotId}:{string.Join(\",\", under)}\");\n        }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.seed-online",
+  "title": "Traffic code seed-online",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "seed-online"
+  ],
+  "body": "Traffic coordinator log code \"seed-online\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs SeedIfHoldingNothing(): (no comment)\n```\n        }\n\n        StateVersion++;\n        Log($\"seed-online:{robot.RobotId}:n={under.Length}\");\n    }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.semantic-diff-release",
+  "title": "Traffic code semantic-diff-release",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "semantic-diff-release"
+  ],
+  "body": "Traffic coordinator log code \"semantic-diff-release\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs ReleaseSemanticOccupancyOutside(): (no comment)\n```\n        if (released.Count > 0)\n        {\n            StateVersion++;\n            Log($\"semantic-diff-release:{robot.RobotId}:n={released.Count}\");\n            PromoteWaiters(released);\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.semantic-queue",
+  "title": "Traffic code semantic-queue",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "semantic-queue"
+  ],
+  "body": "Traffic coordinator log code \"semantic-queue\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs TryGrantSemantic(): (no comment)\n```\n\n            Enqueue(robot, candidate, waitReason, b);\n            var detail = b is Guid bb ? $\"{waitReason}:blocker={bb:N}:on={BlockedOn(check, bb)}\" : waitReason.ToString();\n            Log($\"semantic-queue:{robot.RobotId}:{detail}\");\n            return AcquireResult.Queue(waitReason, b, detail);\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.semantic-reject-fingerprint",
+  "title": "Traffic code semantic-reject-fingerprint",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "semantic-reject-fingerprint"
+  ],
+  "body": "Traffic coordinator log code \"semantic-reject-fingerprint\". Reaches the evidence as a traffic.decision of kind \"plan-rejected\", severity ERROR.\nIn TrafficState.cs AcquireSemanticPlan(): Evidence: which bundle the robot runs and which one the Host bound (a robot on another map never moves).\n```\n        if (!string.Equals(request.SemanticMapFingerprint, _semantic.SemanticMapFingerprint, StringComparison.Ordinal))\n        {\n            // Evidence: which bundle the robot runs and which one the Host bound (a robot on another map never moves).\n            Log($\"semantic-reject-fingerprint:{request.RobotId}:robot={request.SemanticMapFingerprint} host={_semantic.SemanticMapFingerprint}\");\n            return AcquireResult.Reject(\"FINGERPRINT_MISMATCH\");\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.semantic-reject-keepout",
+  "title": "Traffic code semantic-reject-keepout",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "semantic-reject-keepout"
+  ],
+  "body": "Traffic coordinator log code \"semantic-reject-keepout\". Reaches the evidence as a traffic.decision of kind \"plan-rejected\", severity WARNING.\nIn TrafficState.cs AcquireSemanticPlan(): (no comment)\n```\n        if (SemanticReservation.PlanHitsKeepout(PolicyFor(robot), request.Poses))\n        {\n            robot.ProposedPath = [];\n            Log($\"semantic-reject-keepout:{robot.RobotId}:rev={request.PlanRevision}\");\n            if (previous is not null)\n            {\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.semantic-reject-quarantined",
+  "title": "Traffic code semantic-reject-quarantined",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "semantic-reject-quarantined"
+  ],
+  "body": "Traffic coordinator log code \"semantic-reject-quarantined\". Reaches the evidence as a traffic.decision of kind \"plan-rejected\", severity WARNING.\nIn TrafficState.cs AcquireSemanticPlan(): (no comment)\n```\n        // progress / health evidence may recover those faults (Stage-3 safety).\n        if (robot.Phase == TrafficRobotPhase.Quarantined)\n        {\n            Log($\"semantic-reject-quarantined:{robot.RobotId}:{robot.QuarantineReason}\");\n            return AcquireResult.Reject(\n                $\"QUARANTINED:{robot.QuarantineReason ?? \"?\"}\",\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.wait",
+  "title": "Traffic code wait",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "wait"
+  ],
+  "body": "Traffic coordinator log code \"wait\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs Enqueue(): (no comment)\n```\n        }\n\n        StateVersion++;\n        Log($\"wait:{robot.RobotId}:{reason}\");\n    }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.withdraw",
+  "title": "Traffic code withdraw",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "withdraw"
+  ],
+  "body": "Traffic coordinator log code \"withdraw\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs WithdrawRequests(): (no comment)\n```\n        }\n\n        StateVersion++;\n        Log($\"withdraw:{robotId}:{reason}\");\n        // What it waited for may now go to the robots behind it.\n        if (_queues.Count > 0) PromoteWaiters(_queues.Keys.ToList());\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zone-chain-keep",
+  "title": "Traffic code zone-chain-keep",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zone-chain-keep"
+  ],
+  "body": "Traffic coordinator log code \"zone-chain-keep\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs AcquireSemanticPlan(): (no comment)\n```\n            robot.Authority = previous;\n            robot.PartialAuthorityId = previous!.AuthorityId;\n            robot.Phase = TrafficRobotPhase.Authorized;\n            Log($\"zone-chain-keep:{robot.RobotId}:{previous.AuthorityId}:{result.Reason}\");\n            return result;\n        }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zone-chain-left",
+  "title": "Traffic code zone-chain-left",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zone-chain-left"
+  ],
+  "body": "Traffic coordinator log code \"zone-chain-left\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs ReportVerifiedExit(): (no comment)\n```\n                .ToList();\n            if (leftZones.Count > 0)\n            {\n                Log($\"zone-chain-left:{robotId}:{string.Join(\",\", leftZones)}\");\n                exits = exits.AddRange(leftZones);\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-no-creep",
+  "title": "Traffic code zones-no-creep",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-no-creep"
+  ],
+  "body": "Traffic coordinator log code \"zones-no-creep\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs WithoutCreep(): (no comment)\n```\n        }).ToImmutableArray();\n        if (dropped > 0)\n        {\n            Log($\"zones-no-creep:{robot.RobotId}:{dropped}\");\n        }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-route",
+  "title": "Traffic code zones-route",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-route"
+  ],
+  "body": "Traffic coordinator log code \"zones-route\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs AcquireSemanticPlan(): (no comment)\n```\n            var route = SemanticReservation.ZoneRoute(policy, request.Poses);\n            if (!robot.ZoneRoute.SequenceEqual(route))\n            {\n                Log($\"zones-route:{robot.RobotId}:{string.Join(\">\", route)}\");\n                robot.ZoneRoute = route;\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-separate",
+  "title": "Traffic code zones-separate",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-separate"
+  ],
+  "body": "Traffic coordinator log code \"zones-separate\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs WithoutSeparatingShared(): (no comment)\n```\n            }\n        }\n\n        Log($\"zones-separate:{robot.RobotId}:{string.Join(\",\", shared)}\");\n        return resources.Where(r => !shared.Contains(r)).ToImmutableArray();\n    }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-separate-refused",
+  "title": "Traffic code zones-separate-refused",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-separate-refused"
+  ],
+  "body": "Traffic coordinator log code \"zones-separate-refused\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs WithoutSeparatingShared(): (no comment)\n```\n\n            if (!left || ReentersAfterLeaving(policy, poses, code))\n            {\n                Log($\"zones-separate-refused:{robot.RobotId}:{rid}\");\n                return resources;\n            }\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-shared-seed",
+  "title": "Traffic code zones-shared-seed",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-shared-seed"
+  ],
+  "body": "Traffic coordinator log code \"zones-shared-seed\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs TryOccupyStanding(): (no comment)\n```\n            var list = resourceIds.Distinct(StringComparer.Ordinal).ToImmutableArray();\n            if (!CanAcquire(list, robot.RobotId, out var other, out _))\n            {\n                Log($\"zones-shared-seed:{robot.RobotId}:with:{other}\");\n            }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-stand-off",
+  "title": "Traffic code zones-stand-off",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-stand-off"
+  ],
+  "body": "Traffic coordinator log code \"zones-stand-off\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs WithStandOff(): (no comment)\n```\n        }).ToImmutableArray();\n        if (dropped > 0)\n        {\n            Log($\"zones-stand-off:{robot.RobotId}:{dropped}\");\n        }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-wait-cycle",
+  "title": "Traffic code zones-wait-cycle",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-wait-cycle"
+  ],
+  "body": "Traffic coordinator log code \"zones-wait-cycle\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs NoteBlockedZones(): (no comment)\n```\n        if (WouldCreateWaitForCycle(robot.RobotId, ids))\n        {\n            robot.WaitingReason = TrafficWaitingReason.DeadlockRisk;\n            Log($\"zones-wait-cycle:{robot.RobotId}:{string.Join(\",\", ids)}\");\n        }\n        else if (!CanAcquire(ids, robot.RobotId, out var blocker, out var reason) || FindPriorWaiter(robot.RobotId, ids, request.Priority) is not null)\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ },
+ {
+  "id": "traffic.code.zones-window",
+  "title": "Traffic code zones-window",
+  "kind": "reason-code",
+  "subsystem": "traffic",
+  "keys": [
+   "zones-window"
+  ],
+  "body": "Traffic coordinator log code \"zones-window\". NOT a decision: it stays in the Host's in-memory log and never reaches the evidence.\nIn TrafficState.cs TryMoveZoneWindow(): (no comment)\n```\n            RemoveFromAllQueues(robot.RobotId);\n            if (newZones.Length > 0 || dropped.Count > 0)\n            {\n                Log($\"zones-window:{robot.RobotId}:+{string.Join(\",\", newZones)}:-{string.Join(\",\", dropped)}\");\n            }\n\n```",
+  "sources": [
+   "backend/src/Modules/Fleet/Traffic/TrafficState.cs"
+  ],
+  "origin": "generated"
+ }
+]

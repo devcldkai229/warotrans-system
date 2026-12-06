@@ -17,7 +17,7 @@ public static class CreateWarehouseEndpoint
             var response = await handler.HandleAsync(request, cancellationToken);
             return Results.Created($"/api/warehouse/warehouses/{response.Id}", response);
         })
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("CreateWarehouse")
         .WithSummary("Create a warehouse")
         .WithDescription("Creates a warehouse master record used by Facility maps, Fleet, and Transport Requests.");

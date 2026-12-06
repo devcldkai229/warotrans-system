@@ -70,7 +70,11 @@ public sealed record JobDetailDto(
     int? TripNo = null,
     int? TripCount = null,
     JobOperatorPauseDto? OperatorPause = null,
-    Guid? ActiveHandoverStopId = null);
+    Guid? ActiveHandoverStopId = null,
+    // A person named this robot while it was busy: the queued Job waits for it.
+    Guid? ReservedRobotId = null,
+    Guid? ReservedBy = null,
+    DateTimeOffset? ReservedAt = null);
 
 public sealed record JobOperatorPauseDto(Guid? PausedBy, DateTimeOffset? PausedAt, string? Reason);
 
@@ -178,10 +182,15 @@ public sealed class JobQueries(
         var pauseDenial = job.Status == JobStatus.RUNNING && currentUser.Role == AppRoles.Technician
             ? JobActionPolicy.PauseRobotScopeReason(await robotAccessScope.GetCurrentAsync(cancellationToken), robotId)
             : warehouseDenial;
+        var isAdministrator = currentUser.Role == AppRoles.Admin;
         var resumeDenial = warehouseDenial
-            ?? JobActionPolicy.ResumeOwnershipReason(job, currentUser.AccountId, currentUser.Role == AppRoles.Admin);
+            ?? JobActionPolicy.ResumeOwnershipReason(job, currentUser.AccountId, isAdministrator)
+            ?? JobActionPolicy.RobotFaultReason(job, isAdministrator);
         if (resumeDenial is null && job.Status == JobStatus.PAUSED)
             resumeDenial = await engine.TransferredRecoveryResumeDenialAsync(job, cancellationToken);
+        var reassignDenial = warehouseDenial
+            ?? JobActionPolicy.RobotFaultReason(job, isAdministrator)
+            ?? (job.Status is JobStatus.PAUSED or JobStatus.REASSIGNING ? await engine.ReassignDenialAsync(job, cancellationToken) : null);
         var operatorPause = job.Status == JobStatus.PAUSED && job.FailureCode == JobExecutionEngine.OperatorPausedCode
             ? new JobOperatorPauseDto(job.OperatorPausedBy, job.OperatorPausedAt, job.FailureMessage)
             : null;
@@ -238,7 +247,7 @@ public sealed class JobQueries(
                         })
                         .ToList()))
                 .ToList(),
-            JobActionPolicy.Evaluate(job.Status, currentUser.Can, pauseDenial, resumeDenial),
+            JobActionPolicy.Evaluate(job.Status, currentUser.IsIn, pauseDenial, resumeDenial, reassignDenial),
             job.Priority,
             job.DeadlineAt,
             job.QueuedAt,
@@ -246,7 +255,10 @@ public sealed class JobQueries(
             Number(job.ContextValues, "batchSequenceNo"),
             tripCount,
             operatorPause,
-            groupedStop?.StopTask.Id);
+            groupedStop?.StopTask.Id,
+            job.Status == JobStatus.QUEUED ? job.ReservedRobotId : null,
+            job.Status == JobStatus.QUEUED ? job.ReservedBy : null,
+            job.Status == JobStatus.QUEUED ? job.ReservedAt : null);
     }
 
     public async Task<(IReadOnlyList<JobSummaryDto> Items, int Total)> ListAsync(

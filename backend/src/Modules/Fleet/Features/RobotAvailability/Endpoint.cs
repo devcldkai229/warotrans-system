@@ -22,7 +22,7 @@ public static class GetRobotAvailabilityEndpoint
             var range = StatisticsRange.Resolve(from, to, utcOffsetMinutes, now);
             return Results.Ok(await handler.HandleAsync(range, now, cancellationToken));
         })
-        .RequirePermission(Permissions.StatisticsRead)
+        .RequireRoles(AppRoles.Admin)
         .WithName("GetRobotAvailability")
         .WithSummary("How much of the window each robot was online and able to take work")
         .WithDescription(

@@ -18,7 +18,7 @@ public static class ListNotificationsEndpoint
             ListNotificationsHandler handler,
             CancellationToken cancellationToken) =>
                 Results.Ok(await handler.HandleAsync(new ListNotificationsQuery(unreadOnly ?? false, type, kind, skip, take), cancellationToken)))
-            .RequirePermission(Permissions.NotificationRead)
+            .RequireRoles(AppRoles.Everyone)
             .WithName("ListNotifications")
             .WithSummary("The signed-in person's notifications, newest first, with the number they have not read")
             .WithDescription(

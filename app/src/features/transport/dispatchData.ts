@@ -152,7 +152,11 @@ export function parseStaffInputs(fields: RequestInputField[], values: Record<str
   for (const field of fields) {
     const value = (values[field.key] || '').trim();
     if (!value) {
-      if (field.required) throw new Error(`${field.label || field.key} is required.`);
+      if (field.required) {
+        // A yes/no question is answered, not filled in: ask for the choice (e.g. "Check Quality?").
+        if (field.dataType === 'BOOLEAN') throw new Error(`Choose Yes or No for: ${field.label || field.key}`);
+        throw new Error(`${field.label || field.key} is required.`);
+      }
       continue;
     }
     switch (field.dataType) {

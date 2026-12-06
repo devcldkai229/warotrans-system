@@ -66,7 +66,9 @@ public class LabFaultTrafficTests
     public void Catalog_ids_are_unique_and_robot_faults_end_by_themselves()
     {
         Assert.Equal(LabCatalog.All.Count, LabCatalog.All.Select(s => s.Id).Distinct().Count());
-        Assert.All(LabCatalog.All, s => Assert.InRange(s.DefaultTtlSeconds, 1, LabInjectionService.MaxTtlSeconds));
+        Assert.All(LabCatalog.All, s => Assert.InRange(s.DefaultTtlSeconds, 1, s.MaxTtlSeconds));
+        Assert.All(LabCatalog.All, s => Assert.InRange(s.MaxTtlSeconds, 1, LabInjectionService.MaxTtlSeconds));
+        Assert.Equal(LabCatalog.BreakdownMaxTtlSeconds, LabCatalog.Find("PR-01")!.MaxTtlSeconds);
         Assert.All(LabCatalog.All, s => Assert.NotEmpty(s.Expected));
         Assert.Equal("TRA-01", LabCatalog.Find("tra-01")!.Id);
     }

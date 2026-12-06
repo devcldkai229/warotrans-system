@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { PERMISSIONS } from '@/shared/auth/permissions'
-import { Can } from '@/features/auth/RequirePermission'
+import { ROLES } from '@/shared/auth/roles'
+import { ForRoles } from '@/features/auth/RequireRoles'
 import { useAuth } from '@/features/auth/authContext'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -199,10 +199,10 @@ export function FleetPage() {
             <header className="flex items-center gap-3 px-4 pt-5">
               <h1 className="text-xl font-book">{t('Fleet')}</h1>
               <span className="text-sm text-muted">{totalForHeader} {t('robots')}</span>
-              <Can permission={PERMISSIONS.robotManage}>
+              <ForRoles roles={ROLES.admin}>
                 <Button variant="primary" size="sm" className="ml-auto" onClick={openRegister}>
                   <Icon name="plus" size={14} /> {t('Register Robot')}</Button>
-              </Can>
+              </ForRoles>
             </header>
 
             {robotNotFound ? (
@@ -210,9 +210,9 @@ export function FleetPage() {
             ) : null}
 
             {publishedMap ? (
-              <Can permission={PERMISSIONS.robotManage}>
+              <ForRoles roles={ROLES.admin}>
                 <OffMapBanner robots={robotsOffMap} published={publishedMap} />
-              </Can>
+              </ForRoles>
             ) : null}
 
             <div className="px-4 pt-3">
@@ -311,10 +311,10 @@ export function FleetPage() {
                           : t('Add a robot to start monitoring the fleet.')}
                     </p>
                   </div>
-                  <Can permission={PERMISSIONS.robotManage}>
+                  <ForRoles roles={ROLES.admin}>
                     <Button type="button" variant="primary" size="sm" onClick={openRegister}>
                       <Icon name="plus" size={14} /> {t('Register Robot')}</Button>
-                  </Can>
+                  </ForRoles>
                 </li>
               ) : null}
             </ul>

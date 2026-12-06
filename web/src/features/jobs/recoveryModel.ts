@@ -1,4 +1,6 @@
-import type { JobDetailDto, JobRecovery, RecoveryAction, RecoveryContainer, RecoveryPhase, RecoveryScan } from '@/shared/api/jobs'
+import type {
+  JobDetailDto, JobRecovery, RecoveryAction, RecoveryContainer, RecoveryDecision, RecoveryExceptionKind, RecoveryPhase, RecoveryScan,
+} from '@/shared/api/jobs'
 import { msg, t } from '@/shared/i18n'
 import type { Tone } from '@/shared/ui/statusTones'
 
@@ -37,6 +39,74 @@ export const HOLDER_LABEL: Record<string, string> = {
   STAFF: msg('Held by a person'),
   RECOVERY_STATION: msg('At a recovery point'),
   WAREHOUSE_HOLD: msg('Taken off the Job (held)'),
+  DELIVERED: msg('Delivered by hand'),
+  MISSING: msg('Missing'),
+}
+
+export const PRIORITY_LABEL: Record<string, string> = {
+  NORMAL: msg('Normal: after the work queued before it'),
+  HIGH: msg('High: before every queued job'),
+}
+
+/** What an administrator has to decide. */
+export const EXCEPTION_LABEL: Record<RecoveryExceptionKind, string> = {
+  NO_ROBOT: msg('No robot could be sent'),
+  NO_POINT: msg('No free transfer point'),
+  DISCREPANCY: msg('A container is missing or damaged'),
+  REQUEST_CANCELLED: msg('The transport request was cancelled'),
+  CAPACITY: msg('No robot can carry all of it'),
+  ESCALATED: msg('Escalated'),
+  ROBOT_RECOVERED: msg('The technician says the robot works again'),
+}
+
+export const DECISION_LABEL: Record<RecoveryDecision, string> = {
+  WAIT_FOR_ROBOT: msg('Wait for a robot (keep the cargo at the recovery point)'),
+  RETURN_TO_STORAGE: msg('Return the cargo to storage'),
+  MANUAL_DELIVERY: msg('Deliver by hand (staff scan at the destination)'),
+  CANCEL_REMAINING: msg('Cancel the rest (after every container is accounted for)'),
+  CONTINUE_WITHOUT: msg('Go on without the reported containers (issue + hold)'),
+  QUARANTINE: msg('Quarantine the cargo'),
+  APPROVE_SPLIT: msg('Several trips (never more than a robot carries)'),
+  RESUME_SAME_ROBOT: msg('The robot carries its own cargo on (no rescue)'),
+}
+
+/** The decisions that fit an exception (any decision is possible when the case was only escalated). */
+export const DECISIONS_FOR: Record<RecoveryExceptionKind, RecoveryDecision[]> = {
+  NO_ROBOT: ['WAIT_FOR_ROBOT', 'MANUAL_DELIVERY', 'RETURN_TO_STORAGE', 'CANCEL_REMAINING'],
+  NO_POINT: ['WAIT_FOR_ROBOT', 'MANUAL_DELIVERY', 'RETURN_TO_STORAGE'],
+  DISCREPANCY: ['CONTINUE_WITHOUT', 'QUARANTINE', 'RETURN_TO_STORAGE'],
+  REQUEST_CANCELLED: ['MANUAL_DELIVERY', 'RETURN_TO_STORAGE', 'QUARANTINE', 'CANCEL_REMAINING'],
+  CAPACITY: ['APPROVE_SPLIT', 'WAIT_FOR_ROBOT', 'MANUAL_DELIVERY', 'RETURN_TO_STORAGE'],
+  ESCALATED: ['WAIT_FOR_ROBOT', 'MANUAL_DELIVERY', 'RETURN_TO_STORAGE', 'QUARANTINE', 'CANCEL_REMAINING', 'APPROVE_SPLIT'],
+  ROBOT_RECOVERED: ['RESUME_SAME_ROBOT', 'WAIT_FOR_ROBOT'],
+}
+
+/** The step of a case in the overview (server's RecoveryQueryEndpoints.StepOf). */
+export const STEP_LABEL: Record<string, string> = {
+  '1_ASSESS': msg('1 · Technician assesses'),
+  '2_CLAIM': msg('2 · Staff take on the case'),
+  '3_UNLOAD': msg('3 · Staff unload the cargo'),
+  '4_CARRY': msg('4 · Technician carries the robot away'),
+  '5_SYSTEM_PICKS_ROBOT': msg('5 · System chooses a robot'),
+  '5_ROBOT_ON_ITS_WAY': msg('5 · Robot on its way'),
+  '6_LOAD': msg('6 · Staff load the rescue robot'),
+  '7_RESUME': msg('7 · Staff resume the job'),
+  ADMIN_DECISION: msg('Administrator decides'),
+  CLOSED: msg('Closed'),
+}
+
+/** Why the system has not sent a robot yet, in words. */
+export function waitingText(reason: string | null | undefined): string {
+  if (!reason) return ''
+  const [head, rest] = reason.split(/:(.*)/s)
+  const what: Record<string, string> = {
+    queued_behind: msg('Waiting its turn: robots finish the work queued before it'),
+    robots_busy: msg('Robots are busy with their own work'),
+    no_robot_eligible: msg('No robot qualifies right now'),
+    no_free_point: msg('No free queue or parking point to bring the cargo to'),
+    capacity: msg('No robot can carry all of it at once'),
+  }
+  return what[head] ? `${t(what[head])}${rest ? ` (${rest.trim()})` : ''}` : reason
 }
 
 /** Why an action or a place cannot be used, in words; a code this list does not know is shown readable. */
@@ -63,7 +133,17 @@ const REASONS: Record<string, string> = {
   map_mismatch: msg('on another map'),
   job_not_in_recovery: msg('The Job is not in recovery'),
   recovery_request_inactive: msg('The transport request is no longer active'),
-  forbidden: msg('You do not have the right for this'),
+  forbidden: msg('Not your role'),
+  recovery_exception_open: msg('Waiting for the administrator to decide'),
+  recovery_decision_required: msg('An administrator has to decide first'),
+  recovery_operator_holds_cargo: msg('You still hold cargo: hand it over first'),
+  recovery_handover_not_pending: msg('Not being handed over to you'),
+  recovery_technician_other: msg('Another technician is in charge'),
+  recovery_no_override: msg('No robot named by an administrator'),
+  recovery_button_armed: msg('The robot button is armed'),
+  recovery_robot_by_system: msg('The system chooses the rescue robot'),
+  recovery_cargo_off_robot: msg('Cargo was already taken off: the rescue goes on'),
+  recovery_decision_not_fitting: msg('This decision does not fit this case'),
   failed_robot_there: msg('the failed robot stands there'),
   taken: msg('taken by another robot'),
   robot_standing_there: msg('a robot stands there'),
@@ -90,8 +170,10 @@ export const ACTION_LABEL: Partial<Record<RecoveryAction, string>> = {
   CLAIM: msg('Take on the case'),
   UNLOAD: msg('Take the cargo off the failed robot'),
   SOURCE_CARRY: msg('Carry the robot to a parking place'),
-  ASSIGN: msg('Send a second robot'),
   CONFIRM: msg('Load the cargo onto the second robot'),
+  TAKE_OVER: msg('Take over the cargo from a colleague'),
+  MANUAL_DELIVERY: msg('Deliver the cargo by hand'),
+  DECIDE: msg('Decide the exception'),
 }
 export type StepState = 'done' | 'current' | 'todo'
 
@@ -107,7 +189,9 @@ export function recoverySteps(recovery: JobRecovery, job?: Pick<JobDetailDto, 's
   const onFailed = (recovery.containers ?? []).some((c) => c.holderType === 'ROBOT' && c.holderId === recovery.fromRobotId)
   const done: Record<RecoveryStepKey, boolean> = {
     ASSESS: closed || recovery.assessment !== null || recovery.phase === null,
-    CLAIM: closed || mine,
+    // Taken on by anyone: someone else's claim is step 2 done too (lab V032 2026-12-02: the technician, who does step 4
+    // without a claim, saw "step 2 now" and never got the carry step because staff held the case).
+    CLAIM: closed || mine || recovery.claimedBy !== null,
     UNLOAD: closed || !onFailed,
     CARRY: closed || recovery.sourceSecuredAt !== null,
     SEND: closed || (recovery.toRobotId !== null && recovery.robotArrived),

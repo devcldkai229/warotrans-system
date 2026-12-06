@@ -2,7 +2,8 @@
 # Certificates are NOT made here (the private key would sit in the state): scripts/iot-issue-cert.sh creates one from a
 # CSR made on the machine that keeps the key, then attaches it to the thing and its policy.
 #
-# Topics are the existing ones (warotrans/v1/robots/<code>/<kind>, warotrans/v1/traffic/epoch). Client ids: a robot
+# Topics are the existing ones (warotrans/v1/robots/<code>/<kind>, warotrans/v1/traffic/epoch, and the Host's broadcast of
+# every robot's pose warotrans/v1/fleet/poses that each robot draws as obstacles, 2026-11-26). Client ids: a robot
 # connects as its thing name (= robot code), the Host as <host_client_id> (subscriber) and <host_client_id>-cmd-pub.
 
 variable "name" {
@@ -45,7 +46,8 @@ resource "aws_iot_thing" "host" {
   name = var.host_client_id
 }
 
-# A robot: connect as its own thing, publish and receive only under its own topics, plus the fleet-wide epoch.
+# A robot: connect as its own thing, publish and receive only under its own topics, plus the fleet-wide epoch and the
+# other robots' poses (read only). A topic left out here is not just lost: IoT Core refuses the SUBSCRIBE.
 resource "aws_iot_policy" "robot" {
   name = "${var.name}-robot"
   policy = jsonencode({
@@ -64,6 +66,7 @@ resource "aws_iot_policy" "robot" {
         Resource = [
           "${local.arn}:topicfilter/${local.own}/*",
           "${local.arn}:topicfilter/${var.topic_prefix}/traffic/epoch",
+          "${local.arn}:topicfilter/${var.topic_prefix}/fleet/poses",
         ]
       },
       {
@@ -72,13 +75,15 @@ resource "aws_iot_policy" "robot" {
         Resource = [
           "${local.arn}:topic/${local.own}/*",
           "${local.arn}:topic/${var.topic_prefix}/traffic/epoch",
+          "${local.arn}:topic/${var.topic_prefix}/fleet/poses",
         ]
       },
     ]
   })
 }
 
-# The Host: its two fixed client ids, every robot's topics, the retained epoch.
+# The Host: its two fixed client ids, every robot's topics, the retained epoch, the fleet pose broadcast. A publish
+# outside these makes IoT Core close the Host's connection (every command and grant with it).
 resource "aws_iot_policy" "host" {
   name = "${var.name}-host"
   policy = jsonencode({
@@ -100,6 +105,7 @@ resource "aws_iot_policy" "host" {
         Resource = [
           "${local.arn}:topic/${var.topic_prefix}/robots/*",
           "${local.arn}:topic/${var.topic_prefix}/traffic/epoch",
+          "${local.arn}:topic/${var.topic_prefix}/fleet/poses",
         ]
       },
       { Effect = "Allow", Action = "iot:RetainPublish", Resource = "${local.arn}:topic/${var.topic_prefix}/traffic/epoch" },

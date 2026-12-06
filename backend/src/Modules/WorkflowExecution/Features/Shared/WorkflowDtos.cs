@@ -14,7 +14,8 @@ public sealed record WorkflowListItemDto(
     WorkflowStatus Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset? PublishedAt,
-    bool StaffVisible = true);
+    bool StaffVisible = true,
+    DateTimeOffset? ArchivedAt = null);
 
 public sealed record WorkflowDetailDto(
     Guid Id,

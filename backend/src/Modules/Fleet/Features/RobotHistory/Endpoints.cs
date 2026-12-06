@@ -182,7 +182,7 @@ public static class RobotHistoryEndpoints
                     .ToList();
                 return Results.Ok(new { items, total, skip = first, take = size });
             })
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotHistory")
             .WithSummary("State changes and commands of a robot, newest first")
@@ -196,7 +196,7 @@ public static class RobotHistoryEndpoints
                     ?? throw new NotFoundException($"Robot '{id}' was not found.", "robot_not_found");
                 return Results.Ok(new { items = RobotControl.RobotCommandCatalog.For(robot, clock.GetUtcNow(), options.Value.CommandAckTimeoutSeconds) });
             })
-            .RequirePermission(Permissions.RobotRead)
+            .RequireRoles(AppRoles.Everyone)
             .RequireRobotScope()
             .WithName("GetRobotCommandCatalog")
             .WithSummary("What this robot can be asked now; unsupported items are not to be offered")

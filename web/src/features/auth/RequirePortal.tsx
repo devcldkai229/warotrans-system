@@ -5,7 +5,7 @@ import { adminRedirectFor, mayUseAdminPortal, mayUseTechPortal, techRedirectFor 
 /**
  * Route guard of a portal. One portal per role: a Technician only in /tech, an Admin only in the admin console; an
  * account that opens the other portal lands on the same screen in its own. UX only, like RequireAuth: the backend
- * still enforces every permission. Must sit below RequireAuth, which waits for the session.
+ * still checks the role on every request. Must sit below RequireAuth, which waits for the session.
  */
 export function RequirePortal({ portal }: { portal: 'admin' | 'tech' }) {
   const { account } = useAuth()

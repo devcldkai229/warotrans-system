@@ -135,7 +135,7 @@ public sealed class GetTransportRequestHandler(
             request.RejectReason,
             request.RejectedAt,
             jobs,
-            TransportRequestActionPolicy.Evaluate(request, jobs, currentUser.Can),
+            TransportRequestActionPolicy.Evaluate(request, jobs, currentUser.IsIn),
             names.GetValueOrDefault(request.RequestedBy));
     }
 

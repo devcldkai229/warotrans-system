@@ -236,9 +236,9 @@ test('voucher warehouse follows the published context and refuses to silently mo
 
 test('draft creation requires the actual voucher permission and the read routes remain Staff/Admin only', () => {
   const { canReadVouchers, canCreateVoucher } = modules(async () => {})('src/features/inventory/stockVoucherData.ts');
-  const session = { role: 'STAFF', permissions: ['warehouse.read'] };
-  assert.equal(canReadVouchers(session), true); assert.equal(canCreateVoucher(session), false);
-  assert.equal(canCreateVoucher({ ...session, permissions: [...session.permissions, 'voucher.write'] }), true);
+  const session = { role: 'STAFF' };
+  assert.equal(canReadVouchers(session), true); assert.equal(canCreateVoucher(session), true);
+  assert.equal(canCreateVoucher({ role: 'ADMIN' }), true);
   assert.equal(canReadVouchers({ ...session, role: 'TECHNICIAN' }), false);
   assert.equal(canReadVouchers(null), false);
 });

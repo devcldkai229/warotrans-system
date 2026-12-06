@@ -22,7 +22,7 @@ import {
   queueTransportRequest,
   rejectTransportRequest,
 } from '../../shared/api';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -174,14 +174,11 @@ export function TransportRequestDetailScreen() {
   const [sheet, setSheet] = useState<'cancel' | 'reject' | null>(null);
   const [busy, setBusy] = useState<'queue' | 'start' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const canStartJobs = sessionCan(session, PERMISSIONS.jobOperate);
-  const canCreateTransport = sessionCan(session, PERMISSIONS.transportCreate);
+  const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
+  const canCreateTransport = sessionIs(session, ROLES.adminOrStaff);
 
-  // Jobs planned but not started yet (queued without "start right away", or a start that found no free robot).
-  const unstarted = (jobs.data?.items || []).filter(
-    (job) => job.status === 'CREATED' || job.status === 'QUEUED',
-  );
-
+  // Start puts the first planned trip in the robot queue; QUEUED trips already wait for a robot.
+  const unstarted = (jobs.data?.items || []).filter((job) => job.status === 'CREATED');
   const afterAction = () => {
     void queryClient.invalidateQueries({ queryKey: requestKey });
     void queryClient.invalidateQueries({ queryKey: jobsKey });
@@ -217,7 +214,7 @@ export function TransportRequestDetailScreen() {
       results
         .filter((item) => !item.error)
         .forEach((item) =>
-          toast.success(`${item.jobNo} started${item.robot ? ` on ${item.robot}` : ''}.`),
+          toast.success(t('{job} is waiting for a free robot.', { job: item.jobNo })),
         );
       if (failed.length) {
         setActionError(failed.map((item) => `${item.jobNo}: ${item.error}`).join(' · '));
@@ -401,11 +398,7 @@ export function TransportRequestDetailScreen() {
 
               {canDispatch ? (
                 <Button
-                  title={
-                    unstarted.length > 1
-                      ? t('Dispatch {count} Jobs', { count: unstarted.length })
-                      : 'Dispatch Robot'
-                  }
+                  title="Start"
                   onPress={startOnRobot}
                   loading={busy === 'start'}
                   disabled={!!busy}

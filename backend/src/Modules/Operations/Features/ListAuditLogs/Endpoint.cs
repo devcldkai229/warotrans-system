@@ -116,7 +116,7 @@ public static class ListAuditLogsEndpoint
                 Results.Ok(await handler.HandleAsync(
                     new ListAuditLogsQuery(actorId, entityType, entityId, action, from, to, skip ?? 0, take ?? 50),
                     cancellationToken)))
-            .RequirePermission(Permissions.AuditRead)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("ListAuditLogs")
             .WithSummary("Who did what, newest first")
             .WithDescription("`action` matches a prefix (e.g. `account.` for every account change). A Technician only sees entries about the robots assigned to them and their own actions.");

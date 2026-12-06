@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Can } from '@/features/auth/RequirePermission'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ForRoles } from '@/features/auth/RequireRoles'
+import { ROLES } from '@/shared/auth/roles'
 import type { Product, ProductCategory } from '@/shared/api/contracts'
 import { Button } from '@/shared/ui/Button'
 import { Dialog } from '@/shared/ui/Dialog'
@@ -130,9 +130,9 @@ export function ProductsSection({ products, setProducts, categories, loadState }
             </option>
           ))}
         </select>
-        <Can permission={PERMISSIONS.warehouseWrite}>
+        <ForRoles roles={ROLES.admin}>
           <AddButton onClick={open}>{t('Add product')}</AddButton>
-        </Can>
+        </ForRoles>
       </SectionHead>
 
       {notice ? (
@@ -170,11 +170,11 @@ export function ProductsSection({ products, setProducts, categories, loadState }
               </Td>
               <Td>
                 <div className="flex justify-end" onClick={(event) => event.stopPropagation()}>
-                  <Can permission={PERMISSIONS.warehouseWrite}>
+                  <ForRoles roles={ROLES.admin}>
                     <Button size="sm" variant={product.isActive ? 'ghost' : 'tonal'} disabled={busyId === product.id} onClick={() => toggle(product)}>
                       {product.isActive ? t('Deactivate') : t('Activate')}
                     </Button>
-                  </Can>
+                  </ForRoles>
                 </div>
               </Td>
             </Tr>

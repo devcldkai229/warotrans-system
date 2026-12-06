@@ -42,12 +42,12 @@ internal static class GetJournalEndpoints
     {
         group.MapGet("/journals/{id:guid}", (Guid id, HttpContext http, EvidenceDbContext db, RobotVisibility scope, AccessAuditWriter audit, CancellationToken ct) =>
                 GetAsync(db.Journals.Where(j => j.Id == id), http, db, scope, audit, ct))
-            .RequirePermission(Permissions.EvidenceRead)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("GetEvidenceJournal");
 
         group.MapGet("/journals/by-transport-request/{transportRequestId:guid}", (Guid transportRequestId, HttpContext http, EvidenceDbContext db, RobotVisibility scope, AccessAuditWriter audit, CancellationToken ct) =>
                 GetAsync(db.Journals.Where(j => j.TransportRequestId == transportRequestId), http, db, scope, audit, ct))
-            .RequirePermission(Permissions.EvidenceRead)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .WithName("GetEvidenceJournalByTransportRequest");
     }
 

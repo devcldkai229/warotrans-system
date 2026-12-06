@@ -26,7 +26,7 @@ public static class ListStockVouchersEndpoint
             await validator.ValidateAndThrowAsync(request, cancellationToken);
             return Results.Ok(await handler.HandleAsync(request, cancellationToken));
         })
-        .RequireAuthorization(AuthorizationPolicies.StaffOrAdmin)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .WithName("ListStockVouchers")
         .WithSummary("List stock vouchers of a warehouse")
         .WithDescription("Newest first. Search matches the voucher code or reference number. Each row carries its delivery progress.");

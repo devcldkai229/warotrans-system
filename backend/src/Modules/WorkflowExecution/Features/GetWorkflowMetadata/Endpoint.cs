@@ -59,7 +59,7 @@ public static class GetWorkflowMetadataEndpoint
 
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.WorkflowRead);
+            .RequireRoles(AppRoles.Everyone);
 
         return group;
     }

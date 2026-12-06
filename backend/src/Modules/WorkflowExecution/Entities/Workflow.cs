@@ -17,6 +17,9 @@ public sealed class Workflow
     public DateTimeOffset? PublishedAt { get; set; }
     public Guid? PublishedBy { get; set; }
 
+    /// <summary>When a newer version of the same code was published and replaced this one.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
+
     /// <summary>
     /// Whether STAFF accounts see this workflow and its Jobs. A setting of the workflow code (every version carries the
     /// same value), changed by an administrator at any time; robot care workflows (charging, return to park) are not

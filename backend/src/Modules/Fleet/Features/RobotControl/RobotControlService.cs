@@ -118,7 +118,7 @@ public sealed partial class RobotControlService(
         var open = await db.RobotCommands.AsNoTracking()
             .Where(c => c.RobotId == robotId && c.Id != keep
                 && (c.Status == RobotCommandStatus.SENT || c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING))
-            .Select(c => new { c.Id, c.Type })
+            .Select(c => new { c.Id, c.Type, c.JobAssignmentId })
             .ToListAsync(cancellationToken);
         var ids = open.Select(c => c.Id).ToList();
         if (ids.Count > 0)
@@ -131,14 +131,29 @@ public sealed partial class RobotControlService(
                     .SetProperty(c => c.Outcome, "CLEARED")
                     .SetProperty(c => c.ErrorCode, "EMERGENCY_STOP")
                     .SetProperty(c => c.CompletedAt, now), cancellationToken);
+
+            // The Job assignments of those commands end with them: one left open kept the Job "on this robot" in Fleet,
+            // so no other robot could be sent for it (lab V030 2026-11-30: the second robot of a payload recovery was
+            // refused with a duplicate active assignment of the failed robot's Job).
+            var assignmentIds = open.Where(c => c.JobAssignmentId is not null).Select(c => c.JobAssignmentId!.Value).Distinct().ToList();
+            if (assignmentIds.Count > 0)
+            {
+                await db.JobAssignments
+                    .Where(a => assignmentIds.Contains(a.Id) && a.Status != JobAssignmentStatus.ENDED)
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(a => a.Status, JobAssignmentStatus.ENDED)
+                        .SetProperty(a => a.EndedAt, now)
+                        .SetProperty(a => a.EndReason, AssignmentEndReason.CANCELLED), cancellationToken);
+            }
         }
 
+        var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robotId, cancellationToken);
         await db.Robots
             .Where(r => r.Id == robotId && r.CurrentCommandId != null && r.CurrentCommandId != keep)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(r => r.CurrentCommandId, (Guid?)null)
                 .SetProperty(r => r.Status, r => r.Status == RobotStatus.EXECUTING
-                    ? (r.IsOnline ? RobotStatus.AVAILABLE : RobotStatus.OFFLINE)
+                    ? (hasAssignedJob ? RobotStatus.EXECUTING : (r.IsOnline ? RobotStatus.AVAILABLE : RobotStatus.OFFLINE))
                     : r.Status)
                 .SetProperty(r => r.UpdatedAt, now), cancellationToken);
 
@@ -241,7 +256,7 @@ public sealed partial class RobotControlService(
                 "manual_lease_held");
         }
 
-        if (heldByOther && (!UserHas(Permissions.RobotManage) || string.IsNullOrWhiteSpace(request.Reason)))
+        if (heldByOther && (!IsAdmin() || string.IsNullOrWhiteSpace(request.Reason)))
         {
             throw new AppException("Only an administrator may take over a lease, and must give a reason.", 403, "manual_takeover_forbidden");
         }
@@ -317,13 +332,13 @@ public sealed partial class RobotControlService(
             return;
         }
 
-        if (robot.ManualLeaseHolderId != me && !UserHas(Permissions.RobotManage))
+        if (robot.ManualLeaseHolderId != me && !IsAdmin())
         {
             throw new AppException("Only the lease holder or an administrator can release it.", 403, "manual_lease_not_yours");
         }
 
         if ((leaseId is not null && leaseId != robot.ManualLeaseId)
-            || (robot.ManualLeaseId is not null && leaseId is null && !UserHas(Permissions.RobotManage)))
+            || (robot.ManualLeaseId is not null && leaseId is null && !IsAdmin()))
             throw new ConflictException("This manual-drive lease has changed or expired.", "manual_lease_changed");
 
         var released = await db.Robots.Where(r => r.Id == robotId && r.ManualLeaseId == robot.ManualLeaseId
@@ -367,7 +382,7 @@ public sealed partial class RobotControlService(
             throw new ConflictException($"Robot {robot.Code} is already in maintenance.", "robot_in_maintenance");
         }
 
-        if (robot.Status is RobotStatus.RESERVED or RobotStatus.EXECUTING || robot.CurrentCommandId is not null)
+        if (robot.CurrentCommandId is not null || (work is null && robot.Status is RobotStatus.RESERVED or RobotStatus.EXECUTING))
         {
             throw new ConflictException($"Robot {robot.Code} is working on a job; finish or cancel it first.", "robot_busy");
         }
@@ -396,7 +411,23 @@ public sealed partial class RobotControlService(
         db.MaintenanceRecords.Add(record);
         // The session has its MAINTENANCE ticket: repair actions are logged on it until the robot returns to service.
         if (tickets is not null) await tickets.OpenForMaintenanceAsync(robot, record, cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 5)
+            {
+                // Telemetry wrote the robot row meanwhile (as in CompleteMaintenanceAsync): read it again, apply again.
+                await db.Entry(robot).ReloadAsync(cancellationToken);
+                robot.Status = RobotStatus.MAINTENANCE;
+                robot.MaintenanceReason = record.Reason;
+                robot.MaintenanceSince = now;
+                robot.UpdatedAt = now;
+            }
+        }
 
         await audit.RecordAsync(
             new AuditEntry("robot.maintenance_started", "ROBOT", robotId,
@@ -431,6 +462,15 @@ public sealed partial class RobotControlService(
                 "maintenance_checklist_failed");
         }
 
+        // It still reports a fault (a broken drive; Fault Injection Lab PR-01 still on): back in service it would refuse
+        // every drive it is sent (2026-12-04).
+        if (robot.IsOnline && !string.IsNullOrWhiteSpace(robot.ErrorCode))
+        {
+            throw new ConflictException(
+                $"Robot {robot.Code} still reports {robot.ErrorCode}: repair it before it returns to service.",
+                "robot_faulted");
+        }
+
         var now = clock.GetUtcNow();
         var record = await db.MaintenanceRecords
             .Where(m => m.RobotId == robotId && m.CompletedAt == null)
@@ -459,11 +499,27 @@ public sealed partial class RobotControlService(
             ], record.Notes, cancellationToken);
         }
 
-        robot.Status = robot.IsOnline ? RobotStatus.AVAILABLE : RobotStatus.OFFLINE;
-        robot.MaintenanceReason = null;
-        robot.MaintenanceSince = null;
-        robot.UpdatedAt = now;
-        await db.SaveChangesAsync(cancellationToken);
+        var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robotId, cancellationToken);
+        for (var attempt = 1; ; attempt++)
+        {
+            robot.Status = !robot.IsOnline
+                ? RobotStatus.OFFLINE
+                : (hasAssignedJob ? RobotStatus.EXECUTING : RobotStatus.AVAILABLE);
+            robot.MaintenanceReason = null;
+            robot.MaintenanceSince = null;
+            robot.UpdatedAt = now;
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 5)
+            {
+                // Telemetry (1-2 Hz) wrote the robot row while the tickets were closed (lab 2026-12-01: 500 on every
+                // try). Read the robot again and apply the return to service on top; the maintenance record is kept.
+                await db.Entry(robot).ReloadAsync(cancellationToken);
+            }
+        }
 
         await audit.RecordAsync(
             new AuditEntry("robot.maintenance_completed", "ROBOT", robotId,
@@ -538,9 +594,9 @@ public sealed partial class RobotControlService(
 
         var robot = await LoadAsync(robotId, cancellationToken);
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
-        if (robot.CurrentCommandId is not null || robot.Status is RobotStatus.EXECUTING)
+        if (robot.CurrentCommandId is not null)
         {
-            throw new ConflictException($"Robot {robot.Code} is running a command; cancel or stop it first.", "robot_busy");
+            throw new ConflictException($"Robot {robot.Code} is running a command ({robot.CurrentCommandId}); cancel or stop it first.", "robot_busy");
         }
 
         var pose = await navigation.GetEndpointPoseAsync(endpointId, cancellationToken)
@@ -562,10 +618,13 @@ public sealed partial class RobotControlService(
     public const double StepBackMaxMeters = 0.50;
 
     /// <summary>Reverse speed of a step back (m/s): slow, the rear has no bumper.</summary>
-    public const double StepBackSpeedMps = 0.08;
+    public const double StepBackSpeedMps = 0.12; // lab 2026-11-30: part faster (was 0.08; the robot accepts up to 0.15, rear LiDAR guard unchanged)
 
     /// <summary>The largest turn after a step back (the robot's guarded spin checks the floor around it).</summary>
     public const double StepBackMaxTurnRadians = 1.2;
+
+    /// <summary>The longest reverse after the turn (thenBackM): a sideways shift out of the other robot's way.</summary>
+    public const double StepBackMaxThenMeters = 0.40;
 
     /// <summary>
     /// STEP_BACK: the robot backs straight off <paramref name="distanceMeters"/> along its heading, slowly. Traffic grants
@@ -574,7 +633,7 @@ public sealed partial class RobotControlService(
     /// </summary>
     public async Task<Guid> StepBackAsync(
         Guid robotId, double distanceMeters, string? reason, CancellationToken cancellationToken, bool allowWhileCommand = false,
-        double turnRadians = 0)
+        double turnRadians = 0, double thenBackMeters = 0)
     {
         var robot = await LoadAsync(robotId, cancellationToken);
         if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
@@ -596,9 +655,21 @@ public sealed partial class RobotControlService(
                 FormattableString.Invariant($"Turn at most {StepBackMaxTurnRadians:F1} rad after stepping back."), "step_back_turn_invalid");
         }
 
+        if (!double.IsFinite(thenBackMeters) || thenBackMeters < 0 || thenBackMeters > StepBackMaxThenMeters)
+        {
+            throw new DomainValidationException(
+                FormattableString.Invariant($"Back on at most {StepBackMaxThenMeters:F2} m after the turn."), "step_back_then_invalid");
+        }
+
         object payload = Math.Abs(turnRadians) < 1e-3
             ? new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator" }
-            : new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator", turnRad = Math.Round(turnRadians, 3) };
+            : thenBackMeters < 1e-3
+                ? new { distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator", turnRad = Math.Round(turnRadians, 3) }
+                : (object)new
+                {
+                    distanceM = Math.Round(distanceMeters, 3), speedMps = StepBackSpeedMps, reason = reason ?? "operator",
+                    turnRad = Math.Round(turnRadians, 3), thenBackM = Math.Round(thenBackMeters, 3)
+                };
         return await SendAsync(robot, RobotCommandType.STEP_BACK, RobotCommandTypes.StepBack, payload, cancellationToken);
     }
 
@@ -642,12 +713,22 @@ public sealed partial class RobotControlService(
 
     internal Task<Robot> LoadRobotAsync(Guid robotId, CancellationToken cancellationToken) => LoadAsync(robotId, cancellationToken);
 
-    private async Task<Robot> LoadAsync(Guid robotId, CancellationToken cancellationToken) =>
-        await db.Robots.FirstOrDefaultAsync(r => r.Id == robotId, cancellationToken)
-        ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
+    private async Task<Robot> LoadAsync(Guid robotId, CancellationToken cancellationToken)
+    {
+        var robot = await db.Robots.FirstOrDefaultAsync(r => r.Id == robotId, cancellationToken)
+                    ?? throw new NotFoundException($"Robot '{robotId}' was not found.", "robot_not_found");
+        // Already tracked by this scope (a retry loop: payload recovery LOCALIZE after STOP), EF hands back the values of
+        // the first read: the robot kept "running" the command it had let go of seconds before, every LOCALIZE answered
+        // robot_busy for the whole retry window (sim PR2 2026-12-01). Unchanged entities are read again.
+        if (db.Entry(robot).State == EntityState.Unchanged)
+        {
+            await db.Entry(robot).ReloadAsync(cancellationToken);
+        }
 
-    private bool UserHas(string permission) =>
-        RolePermissionMatrix.UserHas(httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal(), permission);
+        return robot;
+    }
+
+    private bool IsAdmin() => (httpContextAccessor.HttpContext?.User ?? new ClaimsPrincipal()).IsIn(AppRoles.Admin);
 
     private static string? Trim(string? value, int max) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim() is var t && t.Length > max ? t[..max] : value.Trim();

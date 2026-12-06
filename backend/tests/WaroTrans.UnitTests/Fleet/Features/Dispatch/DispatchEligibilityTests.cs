@@ -170,6 +170,21 @@ public sealed class DispatchEligibilityTests
         Assert.False(candidate.Overridable);
     }
 
+    [Theory]
+    [InlineData(25, null, false)]   // fleet default 30 %
+    [InlineData(25, 20, true)]      // this robot may work down to 20 %
+    [InlineData(45, 50, false)]     // this robot stops taking work at 50 %
+    [InlineData(55, 50, true)]
+    public void A_robots_own_minimum_battery_replaces_the_fleet_default(int battery, int? minimum, bool eligible)
+    {
+        var robot = Ready(battery: battery);
+        robot.MinDispatchBatteryPercent = minimum;
+
+        var candidate = Evaluate(robot);
+
+        Assert.Equal(eligible, !candidate.Reasons.Contains(DispatchReasons.BatteryLow));
+    }
+
     [Fact]
     public void Every_safety_reason_is_listed()
     {
@@ -197,6 +212,9 @@ public sealed class DispatchEligibilityTests
         var ranked = DispatchEligibility.Rank([Evaluate(far, 0, 0), Evaluate(held, 0, 0), Evaluate(near, 0, 0)]);
 
         Assert.Equal(["RBT-NEAR", "RBT-FAR", "RBT-HELD"], ranked.Select(c => c.RobotCode));
-        Assert.Equal(1.0, ranked[0].DistanceMeters);
+        // No map bundle: the straight line times the detour factor, marked as such.
+        Assert.Equal(1.4, ranked[0].DistanceMeters);
+        Assert.Equal(DistanceKinds.Straight, ranked[0].DistanceKind);
+        Assert.Contains(DispatchReasons.DistanceStraightLine, ranked[0].Notes);
     }
 }

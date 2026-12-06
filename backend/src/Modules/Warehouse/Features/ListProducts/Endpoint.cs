@@ -24,7 +24,7 @@ public static class ListProductsEndpoint
             await validator.ValidateAndThrowAsync(request, cancellationToken);
             return Results.Ok(await handler.HandleAsync(request, cancellationToken));
         })
-        .RequirePermission(Permissions.WarehouseRead)
+        .RequireRoles(AppRoles.Everyone)
         .WithName("ListProducts")
         .WithSummary("List products")
         .WithDescription("Product master catalog, ordered by SKU. Filter by category, active flag or a search text.");

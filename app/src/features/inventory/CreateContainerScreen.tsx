@@ -42,7 +42,7 @@ import {
 import { Scanner } from '../../shared/scan/Scanner';
 import { containerLabels, printLabels } from '../../shared/scan/printLabels';
 import { getUserErrorMessage } from '../../shared/api/client';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { ReceivingProductPicker } from './ReceivingProductPicker';
@@ -85,7 +85,7 @@ export function CreateContainerScreen() {
   const [printing, setPrinting] = useState(false);
   const unitsInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const lock = useRef(false);
-  const allowed = sessionCan(session, PERMISSIONS.containerCreate);
+  const allowed = sessionIs(session, ROLES.adminOrStaff);
   const number = Number.parseInt(count, 10) || 0;
   const setNumber = (next: number) => setCount(String(Math.max(1, Math.min(200, next))));
   const blankNumber = Math.max(1, Math.min(200, Number.parseInt(blankCount, 10) || 0));

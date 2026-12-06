@@ -22,7 +22,7 @@ public sealed class ConfirmStockVoucherHandler(
     {
         var accountId = currentUser.AccountId
             ?? throw new AppException("An authenticated account is required.", 401, "unauthenticated");
-        if (!currentUser.Can(Permissions.VoucherWrite))
+        if (!currentUser.IsIn(AppRoles.AdminOrStaff))
             throw new AppException("Voucher confirmation is not allowed.", 403, "forbidden");
 
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(cancellationToken) : null;

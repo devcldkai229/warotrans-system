@@ -11,6 +11,8 @@ export interface ContainerProblemChoice {
   codes: string[]
   note: string
   containerId: string
+  /** Asked with `confirmRemoval`: the person took the container off the robot (QI-9). */
+  removedFromRobot?: boolean
 }
 
 interface ContainerProblemDialogProps {
@@ -26,6 +28,8 @@ interface ContainerProblemDialogProps {
   containers: { id: string; label: string }[]
   busy?: boolean
   error?: string | null
+  /** A failed inspection: the person must confirm they took the container off the robot (QI-9). */
+  confirmRemoval?: boolean
   onClose: () => void
   onSubmit: (choice: ContainerProblemChoice) => void
 }
@@ -43,6 +47,7 @@ export function ContainerProblemDialog({
   containers,
   busy = false,
   error = null,
+  confirmRemoval = false,
   onClose,
   onSubmit,
 }: ContainerProblemDialogProps) {
@@ -51,12 +56,14 @@ export function ContainerProblemDialog({
   const [note, setNote] = useState('')
   const [containerId, setContainerId] = useState(containers.length === 1 ? containers[0].id : '')
   const [tried, setTried] = useState(false)
+  const [removed, setRemoved] = useState(false)
 
   const toggle = (code: string) =>
     setCodes((current) =>
       multiple ? (current.includes(code) ? current.filter((c) => c !== code) : [...current, code]) : [code],
     )
-  const missing = codes.length === 0 ? t('Choose what is wrong.') : !containerId ? t('Choose the container.') : !note.trim() ? t('Say what you saw.') : null
+  const missing = codes.length === 0 ? t('Choose what is wrong.') : !containerId ? t('Choose the container.') : !note.trim() ? t('Say what you saw.')
+    : confirmRemoval && !removed ? t('Take the container off the robot first, then confirm it is off.') : null
 
   return (
     <Dialog
@@ -67,7 +74,7 @@ export function ContainerProblemDialog({
       onClose={onClose}
       onSubmit={() => {
         setTried(true)
-        if (!missing) onSubmit({ codes, note: note.trim(), containerId })
+        if (!missing) onSubmit({ codes, note: note.trim(), containerId, ...(confirmRemoval ? { removedFromRobot: removed } : {}) })
       }}
     >
       <p className="-mt-1 text-sm text-ink-2">{subtitle}</p>
@@ -128,6 +135,13 @@ export function ContainerProblemDialog({
           onChange={(event) => setNote(event.target.value)}
         />
       </Field>
+
+      {confirmRemoval ? (
+        <label className="flex items-center gap-2 rounded-sm border border-red-ink/40 px-3 py-2 text-sm">
+          <input type="checkbox" checked={removed} onChange={(event) => setRemoved(event.target.checked)} />
+          <span className="font-medium">{t('I took this container off the robot')}</span>
+        </label>
+      ) : null}
 
       {tried && missing ? <FormError>{missing}</FormError> : null}
       {error ? <FormError>{error}</FormError> : null}

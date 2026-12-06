@@ -52,7 +52,7 @@ public sealed class PasswordLifecycleEndpointTests(WaroTransWebApplicationFactor
         var capabilities = await client.GetWithTokenAsync("/api/identity/me/capabilities", session.AccessToken);
         var body = await capabilities.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(body.GetProperty("mustChangePassword").GetBoolean());
-        Assert.Equal(0, body.GetProperty("permissions").GetArrayLength());
+        Assert.False(body.TryGetProperty("permissions", out _));
 
         var blocked = await client.GetWithTokenAsync("/api/transportation/transport-requests", session.AccessToken);
         Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);

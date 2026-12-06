@@ -14,7 +14,7 @@ on:
       service:
         description: "Image(s)"
         type: choice
-        options: [all, system, evidence-recorder, evidence-worker]
+        options: [all, system, evidence-recorder, evidence-worker, ai]
         default: all
 
 permissions:
@@ -37,6 +37,15 @@ jobs:
           dotnet-version: "10.0.x"
       - run: dotnet test backend/tests/WaroTrans.UnitTests -c Release
       - run: dotnet test backend/tests/WaroTrans.ArchitectureTests -c Release
+      # WaroTrans.AI: the offline suite (no network, no model, no AWS).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: WaroTrans.AI tests
+        working-directory: backend/src/Warotrans.AI
+        run: |
+          pip install -e ".[dev]"
+          PYTHONPATH=. python -m pytest -q tests/unit tests/contract tests/evals/offline
       - run: dotnet test backend/tests/WaroTrans.Evidence.UnitTests -c Release
 
   publish:
@@ -46,9 +55,11 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: system, repository: warotrans-system, file: src/WaroTrans.Host/Dockerfile, target: "" }
-          - { name: evidence-recorder, repository: warotrans-evidence-recorder, file: src/WaroTrans.Evidence/Recorder/Dockerfile, target: "" }
-          - { name: evidence-worker, repository: warotrans-evidence-worker, file: src/WaroTrans.Evidence/Worker/Dockerfile, target: runtime }
+          - { name: system, repository: warotrans-system, context: backend, file: src/WaroTrans.Host/Dockerfile, target: "" }
+          - { name: evidence-recorder, repository: warotrans-evidence-recorder, context: backend, file: src/WaroTrans.Evidence/Recorder/Dockerfile, target: "" }
+          - { name: evidence-worker, repository: warotrans-evidence-worker, context: backend, file: src/WaroTrans.Evidence/Worker/Dockerfile, target: runtime }
+          # one image, two services (warotrans-ai-api, warotrans-ai-worker)
+          - { name: ai, repository: warotrans-ai, context: backend/src/Warotrans.AI, file: infrastructure/ecs/Dockerfile, target: "" }
     steps:
       - name: selected?
         id: sel
@@ -82,8 +93,8 @@ jobs:
       - uses: docker/build-push-action@v6
         if: steps.sel.outputs.build == 'true' && steps.exists.outputs.skip == 'false'
         with:
-          context: backend
-          file: backend/${{ matrix.file }}
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/${{ matrix.file }}
           target: ${{ matrix.target }}
           platforms: linux/arm64
           provenance: false

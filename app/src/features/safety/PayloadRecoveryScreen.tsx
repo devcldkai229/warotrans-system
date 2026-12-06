@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   AppState,
   KeyboardAvoidingView,
   Platform,
@@ -23,8 +22,11 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import {
   armRecoveryTransferButton,
-  assignRecoveryRobot,
+  assessJobRecovery,
+  carryRecoverySource,
   claimJobRecovery,
+  confirmRecoveryManualDelivery,
+  confirmRecoveryOperatorHandover,
   confirmRecoveryTransfer,
   getJobDetail,
   getJobRecovery,
@@ -33,16 +35,17 @@ import {
   getUserErrorMessage,
   isRecoveryActionAllowed,
   listJobs,
-  listRecoveryCandidates,
   listRecoveryEndpointCandidates,
   listRobots,
+  RECOVERY_BROKEN_PARTS,
   releaseJobRecovery,
+  reportRecoveryDiscrepancy,
+  reportRecoveryRobotRecovered,
   resolveRecoveryManually,
   unloadRecoveryCargo,
-  unassignRecoveryRobot,
   type MapVersionDetailDto,
 } from '../../shared/api';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { t } from '../../shared/i18n';
 import { useRealtime } from '../../shared/realtime';
@@ -64,7 +67,6 @@ import {
   BarcodeScanField,
   Card,
   EmptyState,
-  SegmentedControl,
   StatusPill,
   Text,
   TextField,
@@ -72,11 +74,12 @@ import {
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { humanizeEndpointCode, JOB_STATUS_PRESENTATION } from '../jobs/jobData';
 import {
-  candidateReasonLabel,
   eligibleRecoveryEndpoints,
+  recoveryDecisionLabel,
+  recoveryExceptionLabel,
+  recoveryWaitingLabel,
   rankedRecoveryEndpoints,
   recoveryPhaseLabel,
-  recoveryReasonLabel,
   waitsForTechnician,
   recoveryActionReasonLabel,
   recoveryPhaseFromCase,
@@ -85,13 +88,17 @@ import {
 } from './payloadRecoveryData';
 
 type BusyAction =
+  | 'assess'
+  | 'carry'
   | 'unload'
   | 'resolve'
   | 'load'
   | 'claim'
   | 'release'
-  | 'assign'
-  | 'unassign'
+  | 'report'
+  | 'recovered'
+  | 'takeover'
+  | 'deliver'
   | 'arm_button'
   | 'confirm'
   | 'same_robot'
@@ -111,7 +118,9 @@ export function PayloadRecoveryScreen() {
   const { goBack, replace, switchTab, params, dockHeight } = useNavigation();
   const { lastJobUpdate } = useRealtime();
 
-  const canOperate = sessionCan(session, PERMISSIONS.jobOperate);
+  // The cargo steps are the floor's (staff); the robot steps (1 and 4) the technician's; the rescue robot the system's.
+  const canOperate = sessionIs(session, ROLES.staff);
+  const isTechnician = sessionIs(session, ROLES.technician);
   const requestedJobId = typeof params?.jobId === 'string' ? params.jobId : '';
 
   const [appActive, setAppActive] = useState(
@@ -130,10 +139,10 @@ export function PayloadRecoveryScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<BusyAction>(null);
 
-  const [selectedRobotId, setSelectedRobotId] = useState<string>('');
-  const [selectedEndpointId, setSelectedEndpointId] = useState<string>('');
-  const [assignMode, setAssignMode] = useState<'transfer' | 'remove'>('transfer');
   const [note, setNote] = useState('');
+  // The shelf (return to storage) or destination (delivery by hand) label scanned where the cargo was set down.
+  const [placeCode, setPlaceCode] = useState('');
+  const [placeLevel, setPlaceLevel] = useState('');
 
   const [scannedByContainerId, setScannedByContainerId] = useState<Record<string, string>>({});
   const scansRef = useRef<Record<string, string>>({});
@@ -142,6 +151,12 @@ export function PayloadRecoveryScreen() {
   const [scannerOpen, setScannerOpen] = useState(false);
 
   const [completed, setCompleted] = useState<CompletedRecoveryReceipt | null>(null);
+
+  // Step 1 (technician) and step 4 (failed robot carried to a parking place).
+  const [brokenParts, setBrokenParts] = useState<string[]>([]);
+  const [assessNote, setAssessNote] = useState('');
+  const [sourcePoints, setSourcePoints] = useState<RecoveryEndpointCandidateResponse[]>([]);
+  const [sourcePointId, setSourcePointId] = useState('');
 
   const lastCaseKeyRef = useRef<string>('');
   const loadRequestRef = useRef(0);
@@ -185,9 +200,7 @@ export function PayloadRecoveryScreen() {
         getJobRecovery(loadedJob.id),
         listRobots(),
         getMapVersionDetail(loadedJob.mapVersionId),
-        canOperate && loadedJob.status === 'RECOVERY_REQUIRED'
-          ? listRecoveryCandidates(loadedJob.id)
-          : Promise.resolve<RecoveryRobotCandidateResponse[]>([]),
+        Promise.resolve<RecoveryRobotCandidateResponse[]>([]),
         loadedJob.status === 'RECOVERY_REQUIRED'
           ? listRecoveryEndpointCandidates(loadedJob.id, 'TARGET')
           : Promise.resolve([]),
@@ -223,15 +236,6 @@ export function PayloadRecoveryScreen() {
       }
       lastCaseKeyRef.current = nextCaseKey;
 
-      const eligibleRobots = loadedCandidates.filter(c => c.eligible);
-      setSelectedRobotId((prev) =>
-        eligibleRobots.some(c => c.robotId === prev) ? prev : (eligibleRobots[0]?.robotId ?? ''),
-      );
-
-      const endpoints = rankedRecoveryEndpoints(loadedPoints, loadedMap) ?? eligibleRecoveryEndpoints(loadedMap);
-      setSelectedEndpointId((prev) =>
-        endpoints.some(ep => ep.id === prev) ? prev : (endpoints[0]?.id ?? ''),
-      );
     } catch (failure) {
       if (loadRequestRef.current !== reqId) return;
       const msg = getUserErrorMessage(failure, 'Recovery context could not be loaded.');
@@ -245,7 +249,7 @@ export function PayloadRecoveryScreen() {
         setLoading(false);
       }
     }
-  }, [requestedJobId, canOperate]);
+  }, [requestedJobId]);
 
   useEffect(() => {
     scansRef.current = {};
@@ -262,49 +266,38 @@ export function PayloadRecoveryScreen() {
     void loadRecoveryData({ quiet: true });
   }, [lastJobUpdate, resolvedJobId, loadRecoveryData]);
 
-  const technicianFirst = waitsForTechnician(recovery);
-  const sourceRobot = recovery?.fromRobotId
-    ? robots.find(r => r.id === recovery.fromRobotId) ?? null
-    : null;
-  const sourceRobotNotStopped =
-    getRecoveryAction(recovery, 'RESOLVE_MANUALLY')?.reason === 'robot_not_stopped'
-    || getRecoveryAction(recovery, 'UNLOAD')?.reason === 'robot_not_stopped'
-    || Boolean(sourceRobot && sourceRobot.isOnline && sourceRobot.motionHeld === false);
-
   useEffect(() => {
-    const shouldPollWait =
-      !recovery?.resolvedAt
-      && (
-        technicianFirst
-        || sourceRobotNotStopped
-        || recovery?.status === 'TARGET_ASSIGNED'
-        || Boolean(recovery?.buttonArmed)
-      );
-    if (!appActive || !resolvedJobId || !recovery || !shouldPollWait) {
-      return;
-    }
-    if (recovery.robotArrived && !recovery.buttonArmed && recovery.status === 'TARGET_ASSIGNED') {
+    if (
+      !appActive
+      || !resolvedJobId
+      || !recovery
+      || (recovery.status !== 'TARGET_ASSIGNED' && !recovery.buttonArmed)
+      || (recovery.robotArrived && !recovery.buttonArmed)
+    ) {
       return;
     }
     const timer = setInterval(() => {
       void loadRecoveryData({ quiet: true });
     }, recovery.buttonArmed ? 3_000 : 5_000);
     return () => clearInterval(timer);
-  }, [
-    appActive,
-    resolvedJobId,
-    Boolean(recovery),
-    recovery?.resolvedAt,
-    recovery?.status,
-    recovery?.robotArrived,
-    recovery?.buttonArmed,
-    technicianFirst,
-    sourceRobotNotStopped,
-    loadRecoveryData,
-  ]);
+  }, [appActive, resolvedJobId, recovery?.status, recovery?.robotArrived, recovery?.buttonArmed, loadRecoveryData]);
+
+  const canCarry = isRecoveryActionAllowed(recovery, 'SOURCE_CARRY');
+  useEffect(() => {
+    if (!canCarry || !resolvedJobId) {
+      setSourcePoints([]);
+      return;
+    }
+    let live = true;
+    listRecoveryEndpointCandidates(resolvedJobId, 'SOURCE')
+      .then((items) => { if (live) setSourcePoints(items); })
+      .catch(() => { if (live) setSourcePoints([]); });
+    return () => { live = false; };
+  }, [canCarry, resolvedJobId, recovery?.version]);
 
   // Transfer points as the server ranked them (free, nearest the cargo, never the failed robot's place).
   const endpoints = useMemo(() => rankedRecoveryEndpoints(rankedPoints, map) ?? eligibleRecoveryEndpoints(map), [rankedPoints, map]);
+  const technicianFirst = waitsForTechnician(recovery);
   const phaseText = recoveryPhaseLabel(recovery?.phase);
   const robotCodeFor = useCallback(
     (id: string | null | undefined, fallback = '—') => {
@@ -331,15 +324,22 @@ export function PayloadRecoveryScreen() {
 
   const canClaim = canOperate && isRecoveryActionAllowed(recovery, 'CLAIM');
   const canRelease = canOperate && isRecoveryActionAllowed(recovery, 'RELEASE');
-  const canAssign = canOperate && isRecoveryActionAllowed(recovery, 'ASSIGN');
-  const canUnassign = canOperate && isRecoveryActionAllowed(recovery, 'UNASSIGN');
+  const canReport = canOperate && isRecoveryActionAllowed(recovery, 'REPORT_DISCREPANCY');
+  const canTakeOver = canOperate && isRecoveryActionAllowed(recovery, 'TAKE_OVER');
+  const canDeliverByHand = canOperate && isRecoveryActionAllowed(recovery, 'MANUAL_DELIVERY');
   const canConfirm = canOperate && isRecoveryActionAllowed(recovery, 'CONFIRM');
   const canArmButton = canOperate && isRecoveryActionAllowed(recovery, 'ARM_BUTTON');
-  const canUnloadCargo = canOperate && isRecoveryActionAllowed(recovery, 'UNLOAD') && !sourceRobotNotStopped;
-  const canResolveManually = canOperate && isRecoveryActionAllowed(recovery, 'RESOLVE_MANUALLY') && !sourceRobotNotStopped;
+  const canUnloadCargo = canOperate && isRecoveryActionAllowed(recovery, 'UNLOAD');
+  const canResolveManually = canOperate && isRecoveryActionAllowed(recovery, 'RESOLVE_MANUALLY');
+  // The server decides who may assess (a technician): its availableActions, not a local permission guess.
+  const canAssess = isRecoveryActionAllowed(recovery, 'ASSESS');
+  const assessReason = recoveryActionReasonLabel(getRecoveryAction(recovery, 'ASSESS')?.reason);
+  const carryReason = recoveryActionReasonLabel(getRecoveryAction(recovery, 'SOURCE_CARRY')?.reason);
+  const failedCode = robotCodeFor(recovery?.fromRobotId, t('the failed robot'));
+  // A place the failed robot may be carried to: free, or where it already stands, or one the map has no way to.
+  const carryPlaces = sourcePoints.filter(p => !p.unsuitable || p.unsuitable === 'failed_robot_there' || p.unsuitable === 'no_path');
 
   const requestInactiveReason = [
-    getRecoveryAction(recovery, 'ASSIGN')?.reason,
     getRecoveryAction(recovery, 'CONFIRM')?.reason,
     getRecoveryAction(recovery, 'RESUME_SAME_ROBOT')?.reason,
   ].find(reason => reason === 'recovery_request_inactive');
@@ -348,6 +348,160 @@ export function PayloadRecoveryScreen() {
     recoveryActionReasonLabel(requestInactiveReason)
     || (phase === 'claim' ? recoveryActionReasonLabel(getRecoveryAction(recovery, 'CLAIM')?.reason) : null)
     || (phase === 'en_route' ? recoveryActionReasonLabel(getRecoveryAction(recovery, 'CONFIRM')?.reason) : null);
+
+  // Step 1: a technician confirms the failed robot cannot move (the server holds it with a STOP)
+  const renderAssessCard = () => (!job || !recovery ? null : (
+    <>
+      {recovery.phase && !recovery.assessment ? (
+                  <Card padding="md" gap={10}>
+                    <Text variant="headline">{t('🔧 Step 1 · Robot Cannot Move')}</Text>
+                    {canAssess ? (
+                      <>
+                        <Text variant="body" color="textSecondary">
+                          {t('Tick what is broken on {robot}. Confirming holds it with a STOP.', { robot: failedCode })}
+                        </Text>
+                        <View style={styles.endpointGrid}>
+                          {RECOVERY_BROKEN_PARTS.map((part) => {
+                            const selected = brokenParts.includes(part);
+                            return (
+                              <Pressable
+                                key={part}
+                                disabled={!!busy}
+                                onPress={() => {
+                                  triggerHaptic('tap');
+                                  setBrokenParts(all => (all.includes(part) ? all.filter(p => p !== part) : [...all, part]));
+                                }}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: selected }}
+                                style={({ pressed }) => [styles.endpointChip, selected && styles.pickerOptionSelected, pressed && styles.pressed]}
+                              >
+                                <Text variant="bodyMedium" fontWeight="600" color={selected ? 'primaryText' : 'textPrimary'} numberOfLines={2}>
+                                  {t(part)}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                        <TextField
+                          label={t('Note')}
+                          value={assessNote}
+                          onChangeText={setAssessNote}
+                          placeholder={t('What was seen, what was done')}
+                          maxLength={500}
+                        />
+                        <Button
+                          title={t('{robot} Cannot Move — Confirm', { robot: failedCode })}
+                          variant="danger"
+                          size="lg"
+                          fullWidth
+                          loading={busy === 'assess'}
+                          disabled={!!busy}
+                          onPress={() => {
+                            const parts = brokenParts.map(p => t(p)).join(', ');
+                            const text = [parts, assessNote.trim()].filter(Boolean).join(' — ');
+                            void runRecoveryMutation('assess', () =>
+                              assessJobRecovery(job.id, recovery.id, recovery.version, brokenParts, text.slice(0, 500)),
+                            );
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <Text variant="caption" color="warningText">
+                        {isTechnician ? assessReason : t('🔧 Waiting for the technician to check the robot.')}
+                      </Text>
+                    )}
+                  </Card>
+                ) : null}
+    </>
+  ));
+  // Technician: the robot works again before its cargo was taken off; an administrator decides whether it carries on.
+  const canReportRecovered = isRecoveryActionAllowed(recovery, 'REPORT_RECOVERED');
+  const renderRecoveredCard = () => (!job || !recovery || !canReportRecovered ? null : (
+    <Card padding="md" gap={10}>
+      <Text variant="headline">{t('🔧 Robot Works Again?')}</Text>
+      <Text variant="body" color="textSecondary">
+        {t('If {robot} was restarted and localized and its cargo is still on it, report it: the administrator decides whether it carries on.', { robot: failedCode })}
+      </Text>
+      <Button
+        title={t('It Works Again — Report')}
+        variant="outline"
+        size="md"
+        fullWidth
+        loading={busy === 'recovered'}
+        disabled={!!busy}
+        onPress={() => void runRecoveryMutation('recovered', () =>
+          reportRecoveryRobotRecovered(job.id, recovery.id, recovery.version, assessNote))}
+      />
+    </Card>
+  ));
+
+  // Step 4: the failed robot (cargo off) carried to a parking place: it localizes there
+  const renderCarryCard = () => (!job || !recovery ? null : (
+    <>
+      {recovery.phase && !recovery.sourceSecuredAt && recovery.status === 'OPEN' ? (
+                  <Card padding="md" gap={10}>
+                    <Text variant="headline">{t('🔧 Step 4 · Carry the Robot Away')}</Text>
+                    {canCarry ? (
+                      <>
+                        <Text variant="body" color="textSecondary">
+                          {t('Carry {robot} to a parking place, choose it here and confirm: the robot localizes there.', { robot: failedCode })}
+                        </Text>
+                        {carryPlaces.length === 0 ? (
+                          <View style={styles.noticeWarn}>
+                            <Text variant="caption" color="warningText">{t('No free parking place on this map.')}</Text>
+                          </View>
+                        ) : (
+                          <View style={styles.endpointGrid}>
+                            {carryPlaces.map((p) => {
+                              const selected = p.endpointId === sourcePointId;
+                              return (
+                                <Pressable
+                                  key={p.endpointId}
+                                  disabled={!!busy}
+                                  onPress={() => {
+                                    triggerHaptic('tap');
+                                    setSourcePointId(p.endpointId);
+                                  }}
+                                  accessibilityRole="button"
+                                  accessibilityState={{ selected }}
+                                  style={({ pressed }) => [styles.endpointChip, selected && styles.pickerOptionSelected, pressed && styles.pressed]}
+                                >
+                                  <Text variant="bodyMedium" fontWeight="600" color={selected ? 'primaryText' : 'textPrimary'} numberOfLines={1}>
+                                    {p.name || p.code}
+                                  </Text>
+                                  <Text variant="code" color="textSecondary" numberOfLines={1}>{p.code}</Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        )}
+                        <Button
+                          title={sourcePointId
+                            ? t('{robot} Now Stands There — Confirm', { robot: failedCode })
+                            : t('Choose the Parking Place First')}
+                          variant="primary"
+                          size="lg"
+                          fullWidth
+                          loading={busy === 'carry'}
+                          disabled={!!busy || !sourcePointId}
+                          onPress={() => {
+                            void runRecoveryMutation('carry', () =>
+                              carryRecoverySource(job.id, recovery.id, recovery.version, sourcePointId),
+                            );
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <Text variant="caption" color="warningText">
+                        {isTechnician
+                          ? carryReason || t('Take the cargo off first, then carry the robot away.')
+                          : t('🔧 Waiting for the technician to carry the robot away.')}
+                      </Text>
+                    )}
+                  </Card>
+                ) : null}
+    </>
+  ));
 
   const runRecoveryMutation = async (
     kind: BusyAction,
@@ -361,7 +515,7 @@ export function PayloadRecoveryScreen() {
       const updated = await fn();
       triggerHaptic('success');
       setRecovery(updated);
-      if (kind === 'assign' || kind === 'unassign') {
+      if (kind === 'takeover' || kind === 'deliver') {
         scansRef.current = {};
         setScannedByContainerId({});
         setScanError(null);
@@ -455,20 +609,11 @@ export function PayloadRecoveryScreen() {
     ? (job.contextValues.containerMeta as { containerId: string; code?: string; product?: string; location?: string }[])
     : [];
 
-  const showTransferOption = phase === 'assign' && !technicianFirst;
-  const showRemoveOption = Boolean(recovery) && (phase === 'assign' || technicianFirst) && (canUnloadCargo || canResolveManually);
-  const activeAssignMode =
-    showTransferOption && showRemoveOption
-      ? assignMode
-      : showTransferOption
-        ? 'transfer'
-        : 'remove';
-
   return (
     <View style={styles.container}>
       <SubScreenHeader
-        label={job ? `${job.jobNo} · ${faultedRobotCode}` : 'Recovery'}
-        title="Payload Recovery"
+        label={job ? `${job.jobNo} · Payload Recovery` : 'Payload Recovery'}
+        title="Emergency Cargo Rescue"
         onBack={goBack}
         rightAction={
           <Pressable
@@ -505,12 +650,12 @@ export function PayloadRecoveryScreen() {
           }
         >
         {loading ? (
-          <View style={styles.loadingState}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text variant="caption" color="textSecondary">
-              Loading recovery…
+          <Card padding="md" gap={8}>
+            <Text variant="headline">Loading Recovery Context…</Text>
+            <Text variant="body" color="textSecondary">
+              Fetching recovery case, onboard container manifest, and eligible rescue robots.
             </Text>
-          </View>
+          </Card>
         ) : loadError ? (
           <EmptyState
             icon={AlertTriangle}
@@ -554,7 +699,7 @@ export function PayloadRecoveryScreen() {
               </View>
               <View style={styles.receiptRow}>
                 <Text variant="caption" color="textSecondary">Job Status</Text>
-                <StatusPill status={completed.job.status} size="sm" />
+                <StatusPill status={completed.job.status} size="sm" dot />
               </View>
               <View style={styles.receiptRow}>
                 <Text variant="caption" color="textSecondary">Active Carrier</Text>
@@ -592,7 +737,7 @@ export function PayloadRecoveryScreen() {
               />
               <Button
                 title="Back to Jobs"
-                variant="secondary"
+                variant="outline"
                 size="md"
                 fullWidth
                 onPress={() => switchTab('jobs')}
@@ -613,33 +758,43 @@ export function PayloadRecoveryScreen() {
             <View style={styles.stepperRow}>
               {[
                 {
-                  label: '1. Claim',
+                  label: t('1. Assess 🔧'),
+                  active: !!recovery && !recovery.assessment && !!recovery.phase && phase !== 'resolved',
+                  done: !recovery?.phase || !!recovery?.assessment || phase === 'resolved',
+                },
+                {
+                  label: t('2. Claim 📦'),
                   active: phase === 'claim',
                   done: phase !== 'claim' && phase !== 'claimed_other',
                 },
                 {
-                  label: '2. Rescue',
-                  active: phase === 'assign' || phase === 'en_route',
+                  label: t('3. Carry 🔧'),
+                  active: technicianFirst && phase !== 'claim',
+                  done: !!recovery?.sourceSecuredAt || !recovery?.phase || phase === 'resolved',
+                },
+                {
+                  label: t('4. Robot 🤖'),
+                  active: (phase === 'assign' && !technicianFirst) || phase === 'en_route',
                   done: phase === 'confirm' || phase === 'resolved',
                 },
                 {
-                  label: '3. Confirm',
+                  label: t('5. Load 📦'),
                   active: phase === 'confirm',
                   done: phase === 'resolved',
                 },
               ].map((stepItem) => (
-                <View key={stepItem.label} style={styles.stepperStep}>
-                  <View
-                    style={[
-                      styles.stepperBar,
-                      stepItem.done && styles.stepperBarDone,
-                      stepItem.active && styles.stepperBarActive,
-                    ]}
-                  />
+                <View
+                  key={stepItem.label}
+                  style={[
+                    styles.stepperPill,
+                    stepItem.done && styles.stepperPillDone,
+                    stepItem.active && styles.stepperPillActive,
+                  ]}
+                >
                   <Text
                     variant="caption"
                     fontWeight={stepItem.active || stepItem.done ? '600' : '500'}
-                    color={stepItem.done ? 'successText' : stepItem.active ? 'primaryText' : 'textMuted'}
+                    color={stepItem.done ? 'successText' : stepItem.active ? 'primaryText' : 'textSecondary'}
                     numberOfLines={1}
                   >
                     {stepItem.label}
@@ -648,19 +803,12 @@ export function PayloadRecoveryScreen() {
               ))}
             </View>
 
-            {/* Summary Card: Robots, Transfer Point & Cargo Manifest */}
-            <Card padding="md" gap={12}>
+            {/* Incident Banner */}
+            <Card padding="md" gap={10}>
               <View style={styles.rowBetween}>
-                <View style={styles.diagPair}>
-                  <Text variant="bodyMedium" style={styles.monoText}>{faultedRobotCode}</Text>
-                  <Text variant="caption" color="textMuted">→</Text>
-                  <Text
-                    variant="bodyMedium"
-                    color={recovery.toRobotId ? 'successText' : 'textSecondary'}
-                    style={recovery.toRobotId ? styles.monoText : undefined}
-                  >
-                    {rescueRobotCode}
-                  </Text>
+                <View style={styles.iconRow}>
+                  <LifeBuoy size={20} color={colors.dangerText} />
+                  <Text variant="headline">{t('{robot} · Needs Recovery', { robot: faultedRobotCode })}</Text>
                 </View>
                 <StatusPill
                   status={recovery.status}
@@ -672,59 +820,39 @@ export function PayloadRecoveryScreen() {
                         : 'warning'
                   }
                   size="sm"
+                  dot
                 />
               </View>
 
-              <Text variant="caption" color="textSecondary">
-                {recoveryReasonLabel(recovery.reason) || job.failureMessage || recoveryReasonLabel(job.failureCode) || 'Recovery requested'}
+              <Text variant="body" color="textSecondary">
+                {job.jobNo} · {recovery.reason || job.failureMessage || job.failureCode || 'Recovery requested'}
               </Text>
+
+              <View style={styles.diagRow}>
+                <View style={styles.diagCard}>
+                  <Text variant="caption" color="textSecondary">Faulted Robot</Text>
+                  <Text variant="bodyMedium" style={styles.monoText}>{faultedRobotCode}</Text>
+                </View>
+                <View style={styles.diagCard}>
+                  <Text variant="caption" color="textSecondary">Rescue Robot</Text>
+                  <Text
+                    variant="bodyMedium"
+                    color={recovery.toRobotId ? 'successText' : 'textSecondary'}
+                    style={styles.monoText}
+                  >
+                    {rescueRobotCode}
+                  </Text>
+                </View>
+              </View>
 
               {recovery.recoveryEndpointId ? (
                 <View style={styles.endpointSummary}>
-                  <MapPin size={14} color={colors.primaryText} />
+                  <MapPin size={15} color={colors.primaryText} />
                   <Text variant="caption" color="textPrimary">
                     {t('Transfer Point: {point}', { point: endpointLabelFor(recovery.recoveryEndpointId) })}
                   </Text>
                 </View>
               ) : null}
-
-              <View style={styles.manifestSection}>
-                <View style={styles.rowBetween}>
-                  <Text variant="caption" fontWeight="600" color="textSecondary">
-                    {t('Onboard Cargo ({count})', { count: recovery.containers.length })}
-                  </Text>
-                  <Text variant="caption" color="textSecondary">
-                    {t('Target: {dest}', { dest: destinationLabel })}
-                  </Text>
-                </View>
-
-                {recovery.containers.map((item, idx) => {
-                  const meta = containerMeta.find(m => m.containerId === item.containerId);
-                  const barcode = item.barcode || meta?.code || item.containerId;
-                  const scanned = Boolean(scannedByContainerId[item.containerId]);
-                  return (
-                    <View key={item.containerId} style={[styles.manifestRow, idx > 0 && styles.manifestRowDivider]}>
-                      <View style={styles.manifestLeft}>
-                        <Box size={15} color={colors.textMuted} />
-                        <View style={styles.flexText}>
-                          <Text variant="bodyMedium" style={styles.monoText}>{barcode}</Text>
-                          {meta?.product ? (
-                            <Text variant="caption" color="textSecondary">{meta.product}</Text>
-                          ) : null}
-                        </View>
-                      </View>
-                      {recovery.status === 'TARGET_ASSIGNED' ? (
-                        <StatusPill
-                          status={scanned ? 'CONFIRMED' : 'WAITING'}
-                          label={scanned ? t('Scanned') : t('To Scan')}
-                          tone={scanned ? 'success' : 'neutral'}
-                          size="sm"
-                        />
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
             </Card>
 
             {actionError ? (
@@ -740,10 +868,104 @@ export function PayloadRecoveryScreen() {
             ) : !canOperate ? (
               <View style={styles.noticeWarn}>
                 <Text variant="caption" color="warningText">
-                  You can inspect this recovery case, but job.operate permission is required to execute recovery steps.
+                  {isTechnician
+                    ? t('🔧 You handle the robot (steps 1 and 4). Staff handle the cargo; the system chooses the rescue robot.')
+                    : t('📦 Staff handle the cargo steps on this screen.')}
                 </Text>
               </View>
             ) : null}
+
+            {recovery.exceptionKind && !recovery.resolvedAt ? (
+              <View style={styles.noticeDanger}>
+                <Text variant="caption" color="dangerText">
+                  {t('⚠️ Waiting for the administrator: {what}', { what: t(recoveryExceptionLabel(recovery.exceptionKind) ?? '') })}
+                  {recovery.escalationReason ? ` — ${recovery.escalationReason}` : ''}
+                </Text>
+              </View>
+            ) : recovery.decision && !recovery.resolvedAt ? (
+              <View style={styles.noticeInfo}>
+                <Text variant="caption" color="infoText">
+                  {t('🧭 The administrator decided: {what}', { what: t(recoveryDecisionLabel(recovery.decision.decision) ?? '') })}
+                  {recovery.decision.note ? ` — ${recovery.decision.note}` : ''}
+                </Text>
+              </View>
+            ) : null}
+
+            {canTakeOver ? (
+              <Card padding="md" gap={10}>
+                <Text variant="headline">{t('🤝 Take Over the Cargo')}</Text>
+                <Text variant="body" color="textSecondary">
+                  {t('The administrator gave you this recovery. Scan every container {who} holds, then take over.', {
+                    who: (recovery.claimedBy && recovery.names?.[recovery.claimedBy]) || t('the current operator'),
+                  })}
+                </Text>
+                <BarcodeScanField
+                  value={manualCode}
+                  onChangeText={(text) => { setManualCode(text); if (scanError) setScanError(null); }}
+                  onSubmit={() => { triggerHaptic('tap'); applyRecoveryScan(manualCode); }}
+                  onOpenScanner={() => setScannerOpen(true)}
+                  error={scanError}
+                  disabled={!!busy}
+                />
+                <Button
+                  title={t('Scanned — I Take Over')}
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  loading={busy === 'takeover'}
+                  disabled={!!busy}
+                  onPress={() => {
+                    const held = recovery.containers
+                      .filter(c => c.holderType === 'STAFF' && c.holderId === recovery.claimedBy)
+                      .map(c => c.containerId);
+                    const scans = scanProgress.scans.filter(scan => held.includes(scan.containerId));
+                    void runRecoveryMutation('takeover', () =>
+                      confirmRecoveryOperatorHandover(job.id, recovery.id, recovery.version, scans),
+                    );
+                  }}
+                />
+              </Card>
+            ) : null}
+
+            {/* Onboard Manifest */}
+            <Card padding="md" gap={10}>
+              <View style={styles.rowBetween}>
+                <Text variant="headline">
+                  {t('Onboard Cargo Manifest ({count})', { count: recovery.containers.length })}
+                </Text>
+                <Text variant="caption" color="textSecondary">
+                  {t('Target: {dest}', { dest: destinationLabel })}
+                </Text>
+              </View>
+
+              {recovery.containers.map((item) => {
+                const meta = containerMeta.find(m => m.containerId === item.containerId);
+                const barcode = item.barcode || meta?.code || item.containerId;
+                const scanned = Boolean(scannedByContainerId[item.containerId]);
+                return (
+                  <View key={item.containerId} style={styles.manifestRow}>
+                    <View style={styles.manifestLeft}>
+                      <Box size={16} color={colors.textSecondary} />
+                      <View style={styles.flexText}>
+                        <Text variant="bodyMedium" style={styles.monoText}>{barcode}</Text>
+                        {meta?.product ? (
+                          <Text variant="caption" color="textSecondary">{meta.product}</Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    {recovery.status === 'TARGET_ASSIGNED' ? (
+                      <StatusPill
+                        status={scanned ? 'CONFIRMED' : 'WAITING'}
+                        label={scanned ? t('Scanned') : t('To Scan')}
+                        tone={scanned ? 'success' : 'neutral'}
+                        size="sm"
+                        dot
+                      />
+                    ) : null}
+                  </View>
+                );
+              })}
+            </Card>
 
             {/* Step 1: Claim / Ownership */}
             {phase === 'resolved' || job.status !== 'RECOVERY_REQUIRED' ? (
@@ -768,62 +990,80 @@ export function PayloadRecoveryScreen() {
                 />
               </Card>
             ) : phase === 'claimed_other' ? (
-              <Card padding="md" gap={10}>
-                <Text variant="headline">Held by Another Operator</Text>
-                <Text variant="body" color="textSecondary">
-                  Another operator has claimed this recovery case and must complete or release it before you can modify assignments.
-                </Text>
-              </Card>
+              <>
+                <Card padding="md" gap={10}>
+                  <Text variant="headline">Held by Another Operator</Text>
+                  <Text variant="body" color="textSecondary">
+                    {t('Another staff member handles this cargo. An administrator can give the case to you; you then scan the cargo from them.')}
+                  </Text>
+                </Card>
+                {/* The robot side needs no claim: a technician confirms it cannot move and where it was carried. */}
+                {renderAssessCard()}
+                {renderRecoveredCard()}
+                {renderCarryCard()}
+              </>
             ) : (
               <>
-                {phase === 'claim' ? (
-                  <Card padding="md" gap={10}>
-                    <View style={styles.rowBetween}>
-                      <Text variant="headline">Step 1 · Claim Case</Text>
-                      <StatusPill status="PENDING" label={t('Unclaimed')} tone="neutral" size="sm" />
-                    </View>
-                    <Text variant="body" color="textSecondary">
-                      Claim this recovery case to lock operator ownership before selecting a rescue robot or resuming.
-                    </Text>
-                    {canClaim ? (
-                      <Button
-                        title="Claim Recovery Case"
-                        variant="primary"
-                        size="lg"
-                        loading={busy === 'claim'}
-                        disabled={!!busy || !canClaim}
-                        fullWidth
-                        onPress={() => {
-                          void runRecoveryMutation('claim', () =>
-                            claimJobRecovery(job.id, recovery.id, recovery.version),
-                          );
-                        }}
-                      />
-                    ) : blockingReasonText ? (
-                      <Text variant="caption" color="warningText">{blockingReasonText}</Text>
-                    ) : null}
-                  </Card>
-                ) : (
-                  <View style={styles.claimBar}>
-                    <Text variant="caption" fontWeight="600" color="textSecondary">
-                      Claimed by you
-                    </Text>
-                    {canRelease ? (
-                      <Button
-                        title="Release"
-                        variant="ghost"
-                        size="sm"
-                        loading={busy === 'release'}
-                        disabled={!!busy}
-                        onPress={() => {
-                          void runRecoveryMutation('release', () =>
-                            releaseJobRecovery(job.id, recovery.id, recovery.version),
-                          );
-                        }}
-                      />
-                    ) : null}
+                {renderAssessCard()}
+                {renderRecoveredCard()}
+
+                <Card padding="md" gap={10}>
+                  <View style={styles.rowBetween}>
+                    <Text variant="headline">{t('Step 2 · Case Ownership')}</Text>
+                    <StatusPill
+                      status={recovery.claimedBy === session?.id ? 'ACTIVE' : 'PENDING'}
+                      label={recovery.claimedBy === session?.id ? t('Yours') : t('Unclaimed')}
+                      tone={recovery.claimedBy === session?.id ? 'success' : 'neutral'}
+                      size="sm"
+                      dot
+                    />
                   </View>
-                )}
+
+                  {phase === 'claim' ? (
+                    <>
+                      <Text variant="body" color="textSecondary">
+                        {t('Claim this recovery case: you then handle its cargo (unload, load, resume).')}
+                      </Text>
+                      {canClaim ? (
+                        <Button
+                          title="Claim Recovery Case"
+                          variant="primary"
+                          size="lg"
+                          loading={busy === 'claim'}
+                          disabled={!!busy || !canClaim}
+                          fullWidth
+                          onPress={() => {
+                            void runRecoveryMutation('claim', () =>
+                              claimJobRecovery(job.id, recovery.id, recovery.version),
+                            );
+                          }}
+                        />
+                      ) : blockingReasonText ? (
+                        <Text variant="caption" color="warningText">{blockingReasonText}</Text>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <Text variant="caption" color="textSecondary">
+                        Claimed by you
+                      </Text>
+                      {canRelease ? (
+                        <Button
+                          title="Release Case"
+                          variant="outline"
+                          size="sm"
+                          loading={busy === 'release'}
+                          disabled={!!busy}
+                          onPress={() => {
+                            void runRecoveryMutation('release', () =>
+                              releaseJobRecovery(job.id, recovery.id, recovery.version),
+                            );
+                          }}
+                        />
+                      ) : null}
+                    </>
+                  )}
+                </Card>
 
                 {phaseText && !recovery?.resolvedAt ? (
                   <Card padding="md" gap={6}>
@@ -831,40 +1071,18 @@ export function PayloadRecoveryScreen() {
                     <Text variant="headline">{phaseText}</Text>
                     {technicianFirst ? (
                       <Text variant="body" color="textSecondary">
-                        A technician first assesses the failed robot and confirms it stands safely. Cargo unload and rescue robot dispatch unlock after that.
+                        A technician first assesses the failed robot and confirms it stands safely. The rescue robot can be sent after that.
                       </Text>
                     ) : null}
                   </Card>
                 ) : null}
 
-                {phase === 'assign' && sourceRobotNotStopped && recovery.phase !== 'ASSESSMENT_REQUIRED' ? (
-                  <View style={styles.noticeWarn}>
-                    <Text variant="caption" color="warningText">
-                      Robot is not holding still yet. Wait for the robot to stop before taking cargo off.
-                    </Text>
-                  </View>
-                ) : null}
-
-                {showTransferOption && showRemoveOption ? (
-                  <SegmentedControl
-                    options={[
-                      { label: 'Transfer to Robot', value: 'transfer' },
-                      { label: 'Remove from Job', value: 'remove' },
-                    ]}
-                    value={activeAssignMode}
-                    onChange={(next) => setAssignMode(next as 'transfer' | 'remove')}
-                    accessibilityLabel="Recovery action mode"
-                  />
-                ) : null}
-
                 {/* Take the cargo off the failed robot (unload, or a manual disposition) */}
-                {showRemoveOption && activeAssignMode === 'remove' ? (
+                {(phase === 'assign' || technicianFirst) && recovery && (canUnloadCargo || canResolveManually) ? (
                   <Card padding="md" gap={10}>
-                    <Text variant="headline">Take Cargo Off the Failed Robot</Text>
+                    <Text variant="headline">{t('Step 3 · Take Cargo Off the Failed Robot')}</Text>
                     <Text variant="body" color="textSecondary">
-                      {canUnloadCargo
-                        ? 'Scan each container you take off. Keep it for the rescue robot, or take it off the Job: back to storage or quarantined.'
-                        : 'Scan each container to remove it from this job: return to storage or quarantine.'}
+                      Scan each container you take off. Keep it for the rescue robot, or take it off the Job: back to storage or quarantined.
                     </Text>
                     <BarcodeScanField
                       value={manualCode}
@@ -885,7 +1103,7 @@ export function PayloadRecoveryScreen() {
                     </Text>
                     {canUnloadCargo ? (
                       <Button
-                        title="Taken Off — I Hold It"
+                        title={t('Taken Off — I Hold It')}
                         variant="primary"
                         size="md"
                         fullWidth
@@ -900,22 +1118,40 @@ export function PayloadRecoveryScreen() {
                     {canResolveManually ? (
                       <View style={styles.secondaryDispositionGroup}>
                         <Text variant="caption" color="textSecondary">
-                          {canUnloadCargo ? 'Or remove cargo from this job' : 'Remove cargo from this job'}
+                          {t('The administrator decided: take the scanned cargo off this job')}
                         </Text>
+                        <TextField
+                          label={t('Shelf Label (Return to Storage)')}
+                          value={placeCode}
+                          onChangeText={setPlaceCode}
+                          placeholder={t('Scan the label of the shelf you put it on (any shelf of this warehouse)')}
+                          maxLength={100}
+                          editable={!busy}
+                        />
+                        <TextField
+                          label={t('Shelf Level (Optional)')}
+                          value={placeLevel}
+                          onChangeText={(text) => setPlaceLevel(text.replace(/[^0-9]/g, ''))}
+                          placeholder={t('Empty: its own level on its own shelf, else 1')}
+                          keyboardType="number-pad"
+                          maxLength={2}
+                          editable={!busy}
+                        />
                         <Button
-                          title="Return to Storage"
-                          variant="secondary"
+                          title={t('Return to Storage')}
+                          variant="outline"
                           size="md"
                           fullWidth
-                          disabled={!!busy || scanProgress.scans.length === 0}
+                          disabled={!!busy || scanProgress.scans.length === 0 || !placeCode.trim()}
                           onPress={() =>
                             void runRecoveryMutation('resolve', () =>
-                              resolveRecoveryManually(job.id, recovery.id, recovery.version, 'RETURN_TO_STORAGE', scanProgress.scans, null, note),
+                              resolveRecoveryManually(job.id, recovery.id, recovery.version, 'RETURN_TO_STORAGE', scanProgress.scans, null, note, placeCode,
+                                placeLevel ? Number(placeLevel) : null),
                             )
                           }
                         />
                         <Button
-                          title="Quarantine"
+                          title={t('Quarantine')}
                           variant="danger"
                           size="md"
                           fullWidth
@@ -926,140 +1162,110 @@ export function PayloadRecoveryScreen() {
                             )
                           }
                         />
+                        <Text variant="caption" color="textSecondary">
+                          Containers taken off the Job are held under a container issue; resolving it says which shelf they go back to.
+                        </Text>
                       </View>
                     ) : null}
                   </Card>
                 ) : null}
 
-                {/* Step 2A: Assign Rescue Robot or Resume on Same Robot */}
-                {showTransferOption && activeAssignMode === 'transfer' ? (
-                  <>
-                    <Card padding="md" gap={12}>
-                      <Text variant="headline">Step 2 · Dispatch Rescue Robot</Text>
-                      <Text variant="body" color="textSecondary">
-                        Select an eligible rescue robot with sufficient container capacity and an enabled transfer endpoint on this map.
-                      </Text>
+                {renderCarryCard()}
 
-                      <Text variant="label" color="textSecondary">Candidate Rescue Robots</Text>
-                      {candidates.length === 0 ? (
-                        <View style={styles.noticeWarn}>
-                          <Text variant="caption" color="warningText">
-                            No candidate rescue robots are currently listed. Keep this case open until an eligible robot is available or resume on the original robot.
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={styles.pickerList}>
-                          {candidates.map((candidate) => {
-                            const selected = candidate.robotId === selectedRobotId;
-                            return (
-                              <Pressable
-                                key={candidate.robotId}
-                                disabled={!candidate.eligible || !canAssign || !!busy}
-                                onPress={() => {
-                                  triggerHaptic('tap');
-                                  setSelectedRobotId(candidate.robotId);
-                                }}
-                                accessibilityRole="button"
-                                accessibilityState={{ selected, disabled: !candidate.eligible || !canAssign }}
-                                style={({ pressed }) => [
-                                  styles.pickerOption,
-                                  selected && candidate.eligible && styles.pickerOptionSelected,
-                                  !candidate.eligible && styles.pickerOptionDisabled,
-                                  pressed && candidate.eligible && styles.pressed,
-                                ]}
-                              >
-                                <View style={styles.rowBetween}>
-                                  <View style={styles.iconRow}>
-                                    <Bot
-                                      size={16}
-                                      color={candidate.eligible ? colors.primaryText : colors.textMuted}
-                                    />
-                                    <Text variant="bodyMedium" style={styles.monoText}>
-                                      {candidate.robotCode}
-                                    </Text>
-                                  </View>
-                                  <StatusPill
-                                    status={candidate.eligible ? 'READY' : 'ERROR'}
-                                    label={candidate.eligible ? t('Eligible') : t('Ineligible')}
-                                    tone={candidate.eligible ? 'success' : 'neutral'}
-                                    size="sm"
-                                  />
-                                </View>
-                                <Text variant="caption" color="textSecondary">
-                                  {t('Max {count} containers', { count: candidate.maxContainers })}
-                                </Text>
-                                {!candidate.eligible && candidate.reasons.length > 0 ? (
-                                  <Text variant="caption" color="dangerText">
-                                    {candidate.reasons.map(r => t(candidateReasonLabel(r))).join(' · ')}
-                                  </Text>
-                                ) : null}
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      )}
+                {/* Step 5: the system chooses the rescue robot and the transfer point (an administrator may name another). */}
+                {phase === 'assign' && !technicianFirst ? (
+                  <Card padding="md" gap={10}>
+                    <View style={styles.iconRow}>
+                      <Bot size={18} color={colors.primaryText} />
+                      <Text variant="headline">{t('🤖 Step 5 · The System Sends a Robot')}</Text>
+                    </View>
+                    <Text variant="body" color="textSecondary">
+                      {recovery.rescue?.mode === 'ROBOT'
+                        ? t('An administrator named {robot}: it comes once it has finished its own work. Keep the cargo at hand.', {
+                          robot: robotCodeFor(recovery.rescue.robotId),
+                        })
+                        : t('The system is choosing a rescue robot and a transfer point. Keep the cargo at hand; you will be told when it arrives.')}
+                    </Text>
+                    {recovery.waitingReason ? (
+                      <Text variant="caption" color="warningText">⏳ {t(recoveryWaitingLabel(recovery.waitingReason) ?? '')}</Text>
+                    ) : null}
+                    <Text variant="caption" color="textSecondary">
+                      {recovery.priority === 'HIGH'
+                        ? t('Priority: HIGH (goes before queued jobs)')
+                        : t('Priority: NORMAL (after the jobs queued before it)')}
+                    </Text>
+                  </Card>
+                ) : null}
 
-                      <Text variant="label" color="textSecondary">Transfer Point (Map Endpoint)</Text>
-                      {endpoints.length === 0 ? (
-                        <View style={styles.noticeWarn}>
-                          <Text variant="caption" color="warningText">
-                            No enabled endpoints found on this map version.
-                          </Text>
+                {canReport ? (
+                  <Card padding="md" gap={10}>
+                    <Text variant="headline">{t('❓ A Container Missing or Damaged?')}</Text>
+                    <Text variant="body" color="textSecondary">
+                      {t('Report it here. The container stays on the request; the administrator decides what becomes of it.')}
+                    </Text>
+                    {recovery.containers.map((item) => {
+                      const reported = recovery.discrepancies?.find(d => d.containerId === item.containerId);
+                      return (
+                        <View key={item.containerId} style={styles.rowBetween}>
+                          <Text variant="bodyMedium" style={styles.monoText}>{item.barcode || item.containerId.slice(0, 8)}</Text>
+                          {reported ? (
+                            <StatusPill
+                              status="PENDING"
+                              label={reported.kind === 'MISSING' ? t('Reported Missing') : t('Reported Damaged')}
+                              tone="warning"
+                              size="sm"
+                            />
+                          ) : (
+                            <View style={styles.actionRow}>
+                              <Button title={t('Missing')} variant="outline" size="sm" disabled={!!busy}
+                                onPress={() => void runRecoveryMutation('report', () =>
+                                  reportRecoveryDiscrepancy(job.id, recovery.id, recovery.version, [{ containerId: item.containerId, kind: 'MISSING' }]))}
+                              />
+                              <Button title={t('Damaged')} variant="outline" size="sm" disabled={!!busy}
+                                onPress={() => void runRecoveryMutation('report', () =>
+                                  reportRecoveryDiscrepancy(job.id, recovery.id, recovery.version, [{ containerId: item.containerId, kind: 'DAMAGED' }]))}
+                              />
+                            </View>
+                          )}
                         </View>
-                      ) : (
-                        <View style={styles.endpointGrid}>
-                          {endpoints.map((ep) => {
-                            const selected = ep.id === selectedEndpointId;
-                            return (
-                              <Pressable
-                                key={ep.id}
-                                disabled={!canAssign || !!busy}
-                                onPress={() => {
-                                  triggerHaptic('tap');
-                                  setSelectedEndpointId(ep.id);
-                                }}
-                                accessibilityRole="button"
-                                accessibilityState={{ selected }}
-                                style={({ pressed }) => [
-                                  styles.endpointChip,
-                                  selected && styles.pickerOptionSelected,
-                                  pressed && styles.pressed,
-                                ]}
-                              >
-                                <Text variant="bodyMedium" fontWeight="600" color={selected ? 'primaryText' : 'textPrimary'} numberOfLines={1}>
-                                  {ep.name}
-                                </Text>
-                                <Text variant="code" color="textSecondary" numberOfLines={1}>
-                                  {ep.code}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      )}
+                      );
+                    })}
+                  </Card>
+                ) : null}
 
-                      <Button
-                        title="Assign Rescue Robot"
-                        variant="primary"
-                        size="lg"
-                        loading={busy === 'assign'}
-                        disabled={!!busy || !canAssign || !selectedRobotId || !selectedEndpointId}
-                        fullWidth
-                        onPress={() => {
-                          void runRecoveryMutation('assign', () =>
-                            assignRecoveryRobot(
-                              job.id,
-                              recovery.id,
-                              recovery.version,
-                              selectedRobotId,
-                              selectedEndpointId,
-                            ),
-                          );
-                        }}
-                      />
-                    </Card>
-
-                  </>
+                {canDeliverByHand ? (
+                  <Card padding="md" gap={10}>
+                    <Text variant="headline">{t('🚚 Deliver by Hand')}</Text>
+                    <Text variant="body" color="textSecondary">
+                      {t('The administrator approved delivery by hand. Carry the cargo to {dest}, scan each container there and confirm.', { dest: destinationLabel })}
+                    </Text>
+                    <BarcodeScanField
+                      value={manualCode}
+                      onChangeText={(text) => { setManualCode(text); if (scanError) setScanError(null); }}
+                      onSubmit={() => { triggerHaptic('tap'); applyRecoveryScan(manualCode); }}
+                      onOpenScanner={() => setScannerOpen(true)}
+                      error={scanError}
+                      disabled={!!busy}
+                    />
+                    <TextField
+                      label={t('Destination Label')}
+                      value={placeCode}
+                      onChangeText={setPlaceCode}
+                      placeholder={t('Scan the shelf or point label where you set it down')}
+                      maxLength={100}
+                      editable={!busy}
+                    />
+                    <Button
+                      title={t('Delivered at the Destination — Confirm ({done}/{total})', { done: scanProgress.done, total: scanProgress.total })}
+                      variant="primary"
+                      size="lg"
+                      fullWidth
+                      loading={busy === 'deliver'}
+                      disabled={!!busy || scanProgress.scans.length === 0 || !placeCode.trim()}
+                      onPress={() => void runRecoveryMutation('deliver', () =>
+                        confirmRecoveryManualDelivery(job.id, recovery.id, recovery.version, scanProgress.scans, note, placeCode))}
+                    />
+                  </Card>
                 ) : null}
 
                 {/* Step 2B/3: En route or Confirm Transfer */}
@@ -1068,22 +1274,24 @@ export function PayloadRecoveryScreen() {
                     <View style={styles.rowBetween}>
                       <Text variant="headline">
                         {phase === 'confirm'
-                          ? 'Step 3 · Verify & Confirm Transfer'
-                          : 'Step 2 · Rescue Robot En Route'}
+                          ? t('Step 6 · Verify & Confirm Transfer')
+                          : t('Step 5 · Rescue Robot En Route')}
                       </Text>
                       <StatusPill
                         status={recovery.robotArrived ? 'READY' : 'EN_ROUTE'}
                         label={recovery.robotArrived ? t('Arrived') : t('En Route')}
                         tone={recovery.robotArrived ? 'success' : 'info'}
                         size="sm"
+                        dot
                       />
                     </View>
 
                     <Text variant="body" color="textSecondary">
                       {recovery.robotArrived
-                        ? t('Move all {count} container(s) onto {robot}, scan every container barcode below, then confirm the transfer.', {
+                        ? t('{robot} waits at {point}. Bring all {count} container(s) there, move them onto it, scan every container barcode below, then confirm the transfer.', {
                           count: recovery.containers.length,
                           robot: rescueRobotCode,
+                          point: endpointLabelFor(recovery.recoveryEndpointId, t('the transfer point')),
                         })
                         : t('{robot} is moving to {point}. Wait for arrival before transferring and confirming the payload.', {
                           robot: rescueRobotCode,
@@ -1093,25 +1301,23 @@ export function PayloadRecoveryScreen() {
 
                     {recovery.robotArrived ? (
                       <>
-                        {!scanProgress.complete ? (
-                          <BarcodeScanField
-                            value={manualCode}
-                            onChangeText={(text) => {
-                              setManualCode(text);
-                              if (scanError) setScanError(null);
-                            }}
-                            onSubmit={() => {
-                              triggerHaptic('tap');
-                              applyRecoveryScan(manualCode);
-                            }}
-                            onOpenScanner={() => {
-                              triggerHaptic('tap');
-                              setScannerOpen(true);
-                            }}
-                            error={scanError}
-                            disabled={!!busy}
-                          />
-                        ) : null}
+                        <BarcodeScanField
+                          value={manualCode}
+                          onChangeText={(text) => {
+                            setManualCode(text);
+                            if (scanError) setScanError(null);
+                          }}
+                          onSubmit={() => {
+                            triggerHaptic('tap');
+                            applyRecoveryScan(manualCode);
+                          }}
+                          onOpenScanner={() => {
+                            triggerHaptic('tap');
+                            setScannerOpen(true);
+                          }}
+                          error={scanError}
+                          disabled={!!busy}
+                        />
 
                         <TextField
                           label="Transfer Note (Optional)"
@@ -1139,7 +1345,7 @@ export function PayloadRecoveryScreen() {
                                 done: scanProgress.done,
                                 total: scanProgress.total,
                               })}
-                              variant="secondary"
+                              variant="outline"
                               size="md"
                               loading={busy === 'arm_button'}
                               disabled={!!busy || !scanProgress.complete || !recovery.toRobotId}
@@ -1178,21 +1384,6 @@ export function PayloadRecoveryScreen() {
                       </>
                     ) : null}
 
-                    {canUnassign ? (
-                      <Button
-                        title="Call Back Rescue Robot"
-                        variant="secondary"
-                        size="md"
-                        loading={busy === 'unassign'}
-                        disabled={!!busy}
-                        fullWidth
-                        onPress={() => {
-                          void runRecoveryMutation('unassign', () =>
-                            unassignRecoveryRobot(job.id, recovery.id, recovery.version),
-                          );
-                        }}
-                      />
-                    ) : null}
                   </Card>
                 ) : null}
               </>
@@ -1237,12 +1428,6 @@ const createStyles = (colors: ThemeColors) =>
     pressed: {
       opacity: 0.72,
     },
-    loadingState: {
-      paddingVertical: 48,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 10,
-    },
     scrollContent: {
       padding: 16,
       gap: 14,
@@ -1252,49 +1437,27 @@ const createStyles = (colors: ThemeColors) =>
     },
     stepperRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: 8,
-    },
-    stepperStep: {
-      flex: 1,
-      gap: 5,
-    },
-    stepperBar: {
-      height: 3,
-      borderRadius: 2,
-      backgroundColor: colors.borderStrong,
-      opacity: 0.45,
-    },
-    stepperBarActive: {
-      backgroundColor: colors.primary,
-      opacity: 1,
-    },
-    stepperBarDone: {
-      backgroundColor: colors.success,
-      opacity: 1,
-    },
-    diagPair: {
-      flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      flexShrink: 1,
     },
-    manifestSection: {
-      paddingTop: 10,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
-      gap: 4,
-    },
-    claimBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 14,
-      paddingVertical: 6,
-      borderRadius: radii.md,
-      backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
+    stepperPill: {
+      flex: 1,
+      minHeight: 32,
+      paddingHorizontal: 8,
+      borderRadius: radii.pill,
+      borderWidth: 1,
       borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepperPillActive: {
+      borderColor: colors.primaryBorder,
+      backgroundColor: colors.primaryLight,
+    },
+    stepperPillDone: {
+      borderColor: colors.successBorder,
+      backgroundColor: colors.successBg,
     },
     secondaryDispositionGroup: {
       gap: 8,
@@ -1323,10 +1486,24 @@ const createStyles = (colors: ThemeColors) =>
       fontFamily: typography.fontMono,
       fontWeight: '700',
     },
+    diagRow: {
+      flexDirection: 'row',
+      gap: 10,
+    },
+    diagCard: {
+      flex: 1,
+      padding: 10,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceSubtle,
+      gap: 4,
+    },
     endpointSummary: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
+      paddingTop: 4,
     },
     noticeDanger: {
       padding: 12,
@@ -1354,11 +1531,9 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 10,
-      paddingVertical: 7,
-    },
-    manifestRowDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.rowSeparator,
+      paddingVertical: 8,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
     },
     manifestLeft: {
       flex: 1,

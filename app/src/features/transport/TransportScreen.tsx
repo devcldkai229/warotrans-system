@@ -21,7 +21,7 @@ import { useAuth } from '../auth/authContext';
 import { canReadVouchers } from '../inventory/stockVoucherData';
 import { listPublishedWorkflows, listTransportRequests } from '../../shared/api';
 import { getUserErrorMessage } from '../../shared/api/client';
-import { PERMISSIONS, sessionCan } from '../../shared/auth/permissions';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -85,8 +85,8 @@ export function TransportScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [workflowPickerOpen, setWorkflowPickerOpen] = useState(false);
 
-  const canCreateTransport = sessionCan(session, PERMISSIONS.transportCreate);
-  const canCreateContainer = sessionCan(session, PERMISSIONS.containerCreate);
+  const canCreateTransport = sessionIs(session, ROLES.adminOrStaff);
+  const canCreateContainer = sessionIs(session, ROLES.adminOrStaff);
   const canViewVouchers = canReadVouchers(session);
 
   const workflowsQuery = useQuery({

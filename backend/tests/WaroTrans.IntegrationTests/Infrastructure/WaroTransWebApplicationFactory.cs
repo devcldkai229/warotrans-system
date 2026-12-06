@@ -22,6 +22,8 @@ public sealed class WaroTransWebApplicationFactory : WebApplicationFactory<Progr
         builder.UseSetting("Authentication:Jwt:Key", "warotrans-integration-test-signing-key-0123456789");
         builder.UseSetting("Mqtt:Host", TestConnectionStrings.MqttHost);
         builder.UseSetting("Mqtt:Port", TestConnectionStrings.MqttPort.ToString(CultureInfo.InvariantCulture));
+        // The tests make robots silent on purpose and CI has no broker: robot silence must not wait for a proven link.
+        builder.UseSetting("Mqtt:SilenceNeedsLink", "false");
         builder.UseSetting("Mqtt:ClientId", $"warotrans-test-{Guid.NewGuid():N}");
         // Own topic tree: never the live warotrans/v1 that real robots (RBT-001) listen and publish on.
         builder.UseSetting("Mqtt:TopicPrefix", TestTopicPrefix);

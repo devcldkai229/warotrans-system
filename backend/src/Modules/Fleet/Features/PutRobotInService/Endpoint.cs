@@ -19,7 +19,7 @@ public static class PutRobotInServiceEndpoint
             var response = await handler.HandleAsync(id, cancellationToken);
             return Results.Ok(response);
         })
-            .RequirePermission(Permissions.RobotConfigure)
+            .RequireRoles(AppRoles.AdminOrTechnician)
             .RequireRobotScope()
             .Audited("robot.put_in_service", "ROBOT", "id");
 

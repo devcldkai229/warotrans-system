@@ -43,6 +43,10 @@ public static class TrafficDecisionClassifier
         ("recover-loc", "recovery", "WARNING"),
         ("mark-online-unverified", "recovery", "WARNING"),
         ("recover-online", "recovery", "INFO"),
+        // Reconciles also lift a quarantine; without them the AI measured a quarantine up to the end of its window.
+        ("reconcile", "recovery", "INFO"),
+        ("reconcile-semantic", "recovery", "INFO"),
+        ("reconcile-robot", "released", "WARNING"),
         ("seed", "recovery", "INFO"),
         ("coordinator-closed", "coordinator", "WARNING"),
         ("coordinator-open", "coordinator", "INFO"),
@@ -72,6 +76,17 @@ public static class TrafficDecisionClassifier
         {
             robot = id;
             rest = next < 0 ? string.Empty : rest[(next + 1)..];
+        }
+        else if (next >= 0)
+        {
+            // "reconcile:ok:{robot}": the outcome comes before the robot. The outcome stays the detail.
+            var tail = rest[(next + 1)..];
+            var end = tail.IndexOf(':');
+            if (Guid.TryParse(end < 0 ? tail : tail[..end], out var later))
+            {
+                robot = later;
+                rest = end < 0 ? first : $"{first}:{tail[(end + 1)..]}";
+            }
         }
 
         decision = (code, rule.Kind, rule.Severity, robot, rest);

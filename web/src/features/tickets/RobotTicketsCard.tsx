@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/features/auth/authContext'
 import { listTickets } from '@/shared/api/tickets'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { formatRelativeTime } from '@/shared/lib/format'
 import { usePaths } from '@/shared/routing/usePaths'
@@ -23,7 +23,7 @@ export function RobotTicketsCard({ robotId, robotCode }: { robotId: string; robo
     queryFn: () => listTickets({ robotId, take: 6 }),
     refetchInterval: 30_000,
   })
-  const mayWrite = canActOnRobot(capabilities, PERMISSIONS.robotMaintenance, robotId)
+  const mayWrite = canActOnRobot(capabilities, ROLES.adminOrTechnician, robotId)
   const items = [...(tickets.data?.items ?? [])].sort((a, b) => Number(b.status === 'OPEN') - Number(a.status === 'OPEN'))
   const open = items.filter((ticket) => ticket.status === 'OPEN').length
 

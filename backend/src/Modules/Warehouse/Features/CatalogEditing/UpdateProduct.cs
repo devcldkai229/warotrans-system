@@ -113,7 +113,7 @@ public static class UpdateProductEndpoint
             UpdateProductHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.WarehouseWrite)
+        .RequireRoles(AppRoles.Admin)
         .WithName("UpdateProduct")
         .WithSummary("Edit a product")
         .WithDescription("Changes name, category, supplier barcode and description. The SKU cannot be changed.");

@@ -4,7 +4,7 @@ import { useAuth } from '@/features/auth/authContext'
 import type { Robot } from '@/shared/api/contracts'
 import { getRobotPoseHistory } from '@/shared/api/fleet'
 import { listJobs } from '@/shared/api/jobs'
-import { canActOnRobot, PERMISSIONS } from '@/shared/auth/permissions'
+import { canActOnRobot, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { formatDateTimeFull, formatDateTimeWithYear } from '@/shared/lib/format'
 import { WarehouseMap } from '@/shared/map/WarehouseMap'
@@ -21,7 +21,7 @@ type PathRobot = Pick<Robot, 'id' | 'code' | 'status' | 'warehouseId' | 'current
  */
 export function RobotPathCard({ robot }: { robot: PathRobot }) {
   const { capabilities } = useAuth()
-  const allowed = canActOnRobot(capabilities, PERMISSIONS.robotRead, robot.id)
+  const allowed = canActOnRobot(capabilities, ROLES.everyone, robot.id)
   const [period, setPeriod] = useState<PeriodKey>('1h')
   const [jobId, setJobId] = useState('')
   const [cursor, setCursor] = useState<number | null>(null)

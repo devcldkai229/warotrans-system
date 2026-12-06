@@ -17,7 +17,7 @@ public static class CloseStockVoucherShortEndpoint
             CloseStockVoucherShortHandler handler,
             CancellationToken cancellationToken) =>
             Results.Ok(await handler.HandleAsync(id, request, cancellationToken)))
-        .RequirePermission(Permissions.VoucherWrite)
+        .RequireRoles(AppRoles.AdminOrStaff)
         .WithName("CloseStockVoucherShort")
         .WithSummary("Stop waiting for the Containers of a CONFIRMED voucher that are not done yet")
         .WithDescription(

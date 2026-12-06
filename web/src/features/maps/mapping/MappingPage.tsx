@@ -15,7 +15,7 @@ import {
   type MappingPose,
   type MappingSessionStatus,
 } from '@/shared/api/mapping'
-import { PERMISSIONS } from '@/shared/auth/permissions'
+import { ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
 import { formatDateTime } from '@/shared/lib/format'
@@ -106,8 +106,8 @@ export function MappingPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const auth = useAuth()
-  const canWrite = auth.can(PERMISSIONS.mapWrite)
-  const canDriveByHand = auth.can(PERMISSIONS.robotManualDrive)
+  const canWrite = auth.isIn(ROLES.admin)
+  const canDriveByHand = auth.isIn(ROLES.adminOrTechnician)
 
   const sessionQuery = useQuery({
     queryKey: mappingSessionKey(sessionId),
