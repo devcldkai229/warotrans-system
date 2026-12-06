@@ -6,7 +6,6 @@ import {
   Bot,
   Check,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Circle,
   Clock,
@@ -14,7 +13,6 @@ import {
   Hand,
   Map as MapIcon,
   MapPin,
-  Minus,
   Package,
   PauseCircle,
   Route,
@@ -24,7 +22,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
-import { ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import { CurvedChevronRight, ProgressMeter, SharpMinus, StatusPill, Text } from '../../shared/ui';
 import type { MeterTone } from '../../shared/ui';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import type { PlaceDirectory } from '../../shared/places/placeDirectory';
@@ -34,6 +32,7 @@ import {
   formatHistoryDateHeader,
   formatJobClockTime,
   formatJobDuration,
+  formatJobFailureReason,
   formatPlaceDisplayName,
   humanizeProblemCode,
   isTerminalJobStatus,
@@ -145,7 +144,6 @@ export function JobOverviewCard({
           label={presentation.label}
           tone={presentation.tone}
           size="sm"
-          dot
         />
         {showMapLink ? (
           <Pressable
@@ -202,14 +200,17 @@ export function JobOverviewCard({
             </View>
           ) : null}
 
-          {job.status === 'FAILED' && (job.failureMessage || job.failureCode) ? (
-            <View style={styles.cancelNotice}>
-              <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
-              <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
-                {job.failureMessage || humanizeProblemCode(job.failureCode)}
-              </Text>
-            </View>
-          ) : null}
+          {job.status === 'FAILED' ? (() => {
+            const failureText = formatJobFailureReason(job.failureCode, job.failureMessage);
+            return failureText ? (
+              <View style={styles.cancelNotice}>
+                <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
+                <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
+                  {failureText}
+                </Text>
+              </View>
+            ) : null;
+          })() : null}
         </View>
       ) : (
         <>
@@ -338,7 +339,7 @@ export function JobContainersCard({
 function StepIcon({ status, type, color, mutedColor }: { status: string; type: string; color: string; mutedColor: string }) {
   if (status === 'COMPLETED') return <Check size={14} color="#fff" strokeWidth={3} />;
   if (status === 'FAILED') return <X size={14} color="#fff" strokeWidth={3} />;
-  if (status === 'CANCELLED' || status === 'SKIPPED') return <Minus size={13} color={mutedColor} strokeWidth={2.5} />;
+  if (status === 'CANCELLED' || status === 'SKIPPED') return <SharpMinus size={13} color={mutedColor} strokeWidth={2.5} />;
   if (status === 'PAUSED') return <PauseCircle size={14} color="#fff" />;
   if (status === 'WAITING') return <Hand size={14} color="#fff" />;
   if (type === 'MOVE') return <Route size={13} color={status === 'EXECUTING' ? '#fff' : color} />;
@@ -370,8 +371,8 @@ export function JobStepsAccordion({
       <View style={styles.sectionHeader}>
         <Route size={18} color={colors.textSecondary} />
         <View style={{ flex: 1 }}>
-          <Text variant="headline">Workflow Steps</Text>
-          <Text variant="caption" color="textSecondary">{t('{done} of {total} stops done', { done, total: stops.length })}</Text>
+          <Text variant="headline">Workflow Tasks</Text>
+          <Text variant="caption" color="textSecondary">{t('{done} of {total} tasks done', { done, total: stops.length })}</Text>
         </View>
       </View>
       {stops.map((stop, index) => {
@@ -411,7 +412,7 @@ export function JobStepsAccordion({
                 {status === 'COMPLETED'
                   ? <Check size={14} color="#fff" strokeWidth={3} />
                   : status === 'CANCELLED'
-                    ? <Minus size={14} color="#fff" strokeWidth={2.5} />
+                    ? <SharpMinus size={14} color="#fff" strokeWidth={2.5} />
                     : <Text variant="caption" fontWeight="800" color="#fff">{index + 1}</Text>}
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -420,7 +421,7 @@ export function JobStepsAccordion({
                   {t(STEP_STATUS[status] ?? status)} · {t('{done}/{total} steps', { done: stepsDone, total: stop.steps.length })}
                 </Text>
               </View>
-              {expanded ? <ChevronUp size={18} color={colors.textSecondary} /> : <ChevronDown size={18} color={colors.textSecondary} />}
+              {expanded ? <ChevronUp size={18} color={colors.foregroundStrong} /> : <ChevronDown size={18} color={colors.foregroundStrong} />}
             </Pressable>
             {expanded ? (
               <View style={styles.stepList}>
@@ -507,7 +508,7 @@ export function ReportProblemCard({ onPress }: { onPress: () => void }) {
       <Text variant="bodyMedium" fontWeight="600" color={colors.dangerText} style={{ flex: 1 }}>
         Report an Issue
       </Text>
-      <ChevronRight size={18} color={colors.textMuted} />
+      <CurvedChevronRight size={16} color={colors.textPrimary} />
     </Pressable>
   );
 }

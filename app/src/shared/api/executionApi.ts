@@ -406,6 +406,8 @@ export function reportTaskProblem(
   const mapped = known.issueType === 'ROBOT' && !context.robotId ? { ...known, issueType: 'JOB' } : known;
   const problemCode =
     mapped.problemCode && context.jobId && context.containerId ? mapped.problemCode : null;
+  const cleanNote = body.note?.trim();
+  const readableReason = body.reason.replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
   return apiFetch<{
     id: string;
     code: string;
@@ -417,7 +419,7 @@ export function reportTaskProblem(
     body: JSON.stringify({
       issueType: mapped.issueType,
       severity: mapped.severity,
-      description: `[${body.reason}] ${body.note ?? ''}`.trim(),
+      description: cleanNote || readableReason,
       jobId: context.jobId ?? null,
       jobStepId: jobStepId ?? null,
       containerId: context.containerId ?? null,

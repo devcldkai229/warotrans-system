@@ -89,14 +89,14 @@ test('a request never cancelled answers null, and a hand-over posts the scan and
 });
 
 test('the destination policy says where each robot goes next', () => {
-  assert.equal(robotNextStep({ ...item, phase: 'IN_TRANSIT' }).next, 'Recovery Point, Where The Cargo Is Handled');
-  assert.equal(robotNextStep({ ...item, phase: 'TO_PICKUP' }).next, 'A Wait Point Or Parking, Whichever Is Nearer');
-  assert.equal(robotNextStep({ ...item, phase: 'AT_DROPOFF' }).next, 'Reconcile The Containers First');
+  assert.equal(robotNextStep({ ...item, phase: 'IN_TRANSIT' }).next, 'Move to recovery point');
+  assert.equal(robotNextStep({ ...item, phase: 'TO_PICKUP' }).next, 'Nearest wait point or parking');
+  assert.equal(robotNextStep({ ...item, phase: 'AT_DROPOFF' }).next, 'Reconcile containers first');
   const atPoint = robotNextStep({ ...item, phase: 'AT_RECOVERY', recoveryPointCode: 'EP-WAIT-POINT-1' });
   assert.equal(atPoint.params.code, 'EP-WAIT-POINT-1');
   assert.equal(robotNextStep({ ...item, stage: 'SAFE_STOP' }).warn, true);
   const parked = robotNextStep({ ...item, stage: 'DONE', destinationStatus: 'SENT', destinationEndpointCode: 'EP-PARKING-A' });
-  assert.equal(parked.next, 'Sent To {code}');
+  assert.equal(parked.next, 'Sent to {code}');
   assert.equal(parked.params.code, 'EP-PARKING-A');
 });
 

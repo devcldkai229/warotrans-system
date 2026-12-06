@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  LayoutAnimation,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -41,7 +49,16 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, Card, EmptyState, ScreenHeader, StatusPill, Text } from '../../shared/ui';
+import {
+  Button,
+  CurvedChevronDown,
+  CurvedChevronRight,
+  CurvedChevronUp,
+  EmptyState,
+  ScreenHeader,
+  StatusPill,
+  Text,
+} from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { InspectionSheet } from '../scan/ScanScreen';
 import {
@@ -53,7 +70,7 @@ import {
 import { voucherDate } from './stockVoucherData';
 
 export function ContainerDetailScreen() {
-  const { styles, colors } = useThemedStyles(createStyles);
+  const { styles, colors, isDark } = useThemedStyles(createStyles);
   const { session } = useAuth();
   const { params, goBack, navigate, replace } = useNavigation();
   const insets = useSafeAreaInsets();
@@ -81,7 +98,8 @@ export function ContainerDetailScreen() {
     queryFn: () => (paramBarcode ? getContainerByBarcode(paramBarcode) : getContainer(containerId)),
     enabled: allowed && Boolean(paramBarcode || containerId),
     staleTime: 0,
-    refetchInterval: 15_000,
+    refetchInterval: (q) =>
+      q.state.data && ['ISSUED', 'OUT_OF_SERVICE'].includes(q.state.data.status) ? false : 15_000,
     retry: false,
   });
 
@@ -95,11 +113,20 @@ export function ContainerDetailScreen() {
     retry: false,
     queryFn: async () => {
       const current = rawContainer!;
+      const canHaveRunningTasks = !['ISSUED', 'OUT_OF_SERVICE', 'EMPTY'].includes(current.status);
       const [operating, runningJobs] = await Promise.all([
-        getOperatingContext().catch(() => null),
-        listJobSummaries({ status: 'RUNNING', take: 50 })
-          .then(page => Promise.all(page.items.map(item => getJobDetail(item.id))))
-          .catch(() => []),
+        client
+          .ensureQueryData({
+            queryKey: ['operating-context'],
+            queryFn: () => getOperatingContext(),
+            staleTime: 30_000,
+          })
+          .catch(() => null),
+        canHaveRunningTasks
+          ? listJobSummaries({ status: 'RUNNING', take: 20 })
+              .then((page) => Promise.all(page.items.map((item) => getJobDetail(item.id))))
+              .catch(() => [])
+          : Promise.resolve([]),
       ]);
       const warehouseId = operating?.warehouse.id || '';
       const listHit = warehouseId
@@ -147,6 +174,7 @@ export function ContainerDetailScreen() {
     () => (container ? formatContainerLocation(container, places) : null),
     [container, places],
   );
+  const hasRecordedLocation = Boolean(locationInfo?.isOnShelf || container?.currentEndpointId);
 
   const handlePrint = async () => {
     if (!container) return;
@@ -198,8 +226,8 @@ export function ContainerDetailScreen() {
       ) : !container ? (
         query.isPending ? (
           <View style={styles.state}>
-            <ActivityIndicator color={colors.primary} />
-            <Text variant="body">Loading Container…</Text>
+            <ActivityIndicator color={colors.textPrimary} />
+            <Text variant="body" color="textSecondary">Loading Container…</Text>
           </View>
         ) : (
           <EmptyState
@@ -213,6 +241,7 @@ export function ContainerDetailScreen() {
       ) : (
         <ScrollView
           contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 20 }]}
+          showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={query.isRefetching || contextQuery.isRefetching}
@@ -220,183 +249,65 @@ export function ContainerDetailScreen() {
                 void query.refetch();
                 void contextQuery.refetch();
               }}
-              tintColor={colors.primary}
+              tintColor={colors.textPrimary}
             />
           }
         >
           {query.isError ? (
             <View style={styles.errorBanner}>
-              <Text variant="caption" color="dangerText">
+              <Text variant="caption" color="dangerText" style={styles.flexText}>
                 Could not refresh. Showing the last loaded container.
               </Text>
               <Button title="Retry" variant="outline" size="sm" onPress={() => { void query.refetch(); }} />
             </View>
           ) : null}
 
-          <Card gap={12}>
-            <View style={styles.headRow}>
-              <View style={styles.iconBox}>
-                <Box size={22} color={colors.primaryText} />
-              </View>
-              <View style={styles.flexCol}>
-                <Text variant="code" selectable style={styles.barcodeText}>
-                  {container.barcode}
-                </Text>
-                <Text variant="bodyMedium" numberOfLines={2}>
-                  {container.productName}
-                </Text>
-                <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                  {container.productSku}
+          {/* Priority 0: Waiting job tasks surfaced at top for 1-tap confirmation */}
+          {tasks.length > 0 ? (
+            <View style={styles.priorityCard}>
+              <View style={styles.priorityHeader}>
+                <View style={styles.priorityDot} />
+                <Text variant="caption" fontWeight="700" color="primaryText">
+                  Action Required
                 </Text>
               </View>
-            </View>
-
-            {container.inActiveTransport ? (
-              <View style={styles.noticeWell}>
-                <Truck size={16} color={colors.infoText} />
-                <Text variant="caption" color="infoText" style={{ flex: 1 }}>
-                  In Active Transport
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.metaList}>
-              <View style={styles.metaRow}>
-                <Text variant="caption" color="textSecondary">Contents Quantity</Text>
-                <Text variant="bodyMedium" fontWeight="600" style={styles.tabular}>
-                  {container.contentsQuantity != null ? String(container.contentsQuantity) : t('Quantity not set')}
-                </Text>
-              </View>
-              <View style={styles.metaRow}>
-                <Text variant="caption" color="textSecondary">Supplier Package</Text>
-                <Text variant="bodyMedium" selectable={!!container.supplierPackageBarcode} style={styles.metaValue}>
-                  {container.supplierPackageBarcode || '—'}
-                </Text>
-              </View>
-              {container.createdAt ? (
-                <View style={styles.metaRow}>
-                  <Text variant="caption" color="textSecondary">Created</Text>
-                  <Text variant="caption" style={styles.metaValue}>{voucherDate(container.createdAt)}</Text>
-                </View>
-              ) : null}
-              {container.updatedAt ? (
-                <View style={[styles.metaRow, styles.metaRowLast]}>
-                  <Text variant="caption" color="textSecondary">Last Updated</Text>
-                  <Text variant="caption" style={styles.metaValue}>{voucherDate(container.updatedAt)}</Text>
-                </View>
-              ) : null}
-            </View>
-          </Card>
-
-          <Card gap={12}>
-            <View style={styles.between}>
-              <Text variant="headline">Location</Text>
-              <Button
-                title="Check shelf"
-                icon={ScanLine}
-                variant="outline"
-                size="sm"
-                onPress={() => {
-                  triggerHaptic('tap');
-                  setShelfCheck(null);
-                  setShelfScan(true);
-                }}
-              />
-            </View>
-
-            <View style={styles.locationWell}>
-              <MapPin size={18} color={colors.primaryText} />
-              <View style={styles.flexCol}>
-                <Text variant="bodyMedium" fontWeight="600">
-                  {locationInfo?.primary}
-                </Text>
-                {locationInfo?.shelfCode && locationInfo.shelfCode !== locationInfo.primary ? (
-                  <Text variant="caption" color="textSecondary" mono>
-                    {locationInfo.shelfCode}
-                  </Text>
-                ) : null}
-                {locationInfo?.areas.length ? (
-                  <Text variant="caption" color="textSecondary">
-                    {locationInfo.areas.map(area => area.name).join(' · ')}
-                  </Text>
-                ) : null}
+              <View style={styles.priorityActions}>
+                {tasks.map(task => (
+                  task.operation === 'INSPECTION_CONFIRM' ? (
+                    <Button
+                      key={task.stepId}
+                      title={t('Inspect ({job})', { job: task.jobNo })}
+                      icon={ClipboardCheck}
+                      fullWidth
+                      onPress={() => setInspect(task)}
+                    />
+                  ) : (
+                    <Button
+                      key={task.stepId}
+                      title={
+                        task.operation === 'PICKUP_CONFIRM'
+                          ? t('Confirm loading ({job})', { job: task.jobNo })
+                          : t('Confirm unloading ({job})', { job: task.jobNo })
+                      }
+                      icon={task.operation === 'PICKUP_CONFIRM' ? Truck : PackageCheck}
+                      fullWidth
+                      onPress={() => navigate('job_detail', { jobId: task.jobId, modal: 'verify' })}
+                    />
+                  )
+                ))}
               </View>
             </View>
-
-            {shelfCheck ? (
-              <View style={[styles.checkBanner, shelfCheck.ok ? styles.checkOk : styles.checkBad]}>
-                {shelfCheck.ok
-                  ? <CheckCircle2 size={16} color={colors.successText} />
-                  : <AlertTriangle size={16} color={colors.dangerText} />}
-                <Text
-                  variant="caption"
-                  color={shelfCheck.ok ? 'successText' : 'dangerText'}
-                  style={{ flex: 1 }}
-                >
-                  {shelfCheck.ok
-                    ? t('Matches {shelf}', { shelf: shelfCheck.scanned })
-                    : t('Scanned {scanned}, recorded {recorded}', {
-                        scanned: shelfCheck.scanned,
-                        recorded: container.currentStorageLocationCode || t('Not on a shelf'),
-                      })}
-                </Text>
-              </View>
-            ) : null}
-          </Card>
-
-          {container.voucher ? (
-            <Card gap={10}>
-              <View style={styles.between}>
-                <Text variant="headline">Stock Voucher</Text>
-                <StatusPill status={container.voucher.status} size="sm" />
-              </View>
-              <View style={styles.flexCol}>
-                <Text variant="code" selectable>{container.voucher.code}</Text>
-                <Text variant="caption" color="textSecondary">
-                  {container.voucher.type === 'INBOUND' ? t('Inbound Voucher') : t('Outbound Voucher')}
-                  {` · ${t('Created {date}', { date: voucherDate(container.voucher.createdAt) })}`}
-                </Text>
-              </View>
-              <Button
-                title="Open Voucher"
-                icon={FileText}
-                variant="outline"
-                size="sm"
-                onPress={() => navigate('stock_voucher_detail', { voucherId: container.voucher!.id })}
-              />
-            </Card>
           ) : null}
 
-          <Card gap={10}>
-            <View style={styles.between}>
-              <Text variant="headline">Label & QR Code</Text>
-              <Button
-                title={showCode ? 'Hide Label Code' : 'Show Label Code'}
-                icon={QrCode}
-                variant="ghost"
-                size="sm"
-                onPress={() => setShowCode(value => !value)}
-              />
-            </View>
-            {showCode ? (
-              <View style={styles.labelPreview}>
-                <QrCodeView value={qrPayload('CONTAINER', container.barcode)} size={168} />
-                <Code128View value={container.barcode} width={250} height={50} />
-                <Text variant="code" selectable>{container.barcode}</Text>
-                <Button
-                  title="Print Label"
-                  icon={Printer}
-                  variant="outline"
-                  size="sm"
-                  onPress={() => { void handlePrint(); }}
-                />
-              </View>
-            ) : null}
-          </Card>
-
+          {/* Priority 0b: Recovery banner when container is lost/held */}
           {canRecover ? (
-            <Card gap={10}>
-              <Text variant="headline">Recover Container</Text>
+            <View style={styles.recoverCard}>
+              <View style={styles.recoverHeader}>
+                <AlertTriangle size={16} color={colors.warningText} />
+                <Text variant="bodyMedium" fontWeight="700" color="warningText">
+                  Recover Container
+                </Text>
+              </View>
               <Text variant="caption" color="textSecondary">
                 This container lost its place. Which shelf is it on now? (level 1)
               </Text>
@@ -406,18 +317,24 @@ export function ContainerDetailScreen() {
                 </Text>
               ) : null}
               {!showRecoverPicker ? (
-                <Button
-                  title="Choose Current Shelf"
-                  variant="outline"
-                  size="sm"
+                <Pressable
                   onPress={() => {
+                    triggerHaptic('tap');
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
                     setRecoverError(null);
                     setShowRecoverPicker(true);
                   }}
-                />
+                  style={({ pressed }) => [styles.recoverTrigger, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                >
+                  <Text variant="caption" fontWeight="600" color="textPrimary">
+                    Choose Current Shelf
+                  </Text>
+                  <CurvedChevronRight size={14} color={colors.textPrimary} />
+                </Pressable>
               ) : (
                 <View style={styles.recoverList}>
-                  {recoverLocationsQuery.isPending ? <ActivityIndicator color={colors.primary} /> : null}
+                  {recoverLocationsQuery.isPending ? <ActivityIndicator color={colors.textPrimary} /> : null}
                   {(recoverLocationsQuery.data?.items ?? [])
                     .filter(location => location.isActive)
                     .map(location => (
@@ -433,59 +350,275 @@ export function ContainerDetailScreen() {
                     ))}
                 </View>
               )}
-            </Card>
+            </View>
           ) : null}
 
-          <Card gap={10}>
-            <Text variant="headline">Actions</Text>
-            {tasks.map(task => (
-              task.operation === 'INSPECTION_CONFIRM' ? (
-                <Button
-                  key={task.stepId}
-                  title={t('Inspect ({job})', { job: task.jobNo })}
-                  icon={ClipboardCheck}
-                  fullWidth
-                  onPress={() => setInspect(task)}
-                />
-              ) : (
-                <Button
-                  key={task.stepId}
-                  title={
-                    task.operation === 'PICKUP_CONFIRM'
-                      ? t('Confirm loading ({job})', { job: task.jobNo })
-                      : t('Confirm unloading ({job})', { job: task.jobNo })
-                  }
-                  icon={task.operation === 'PICKUP_CONFIRM' ? Truck : PackageCheck}
-                  fullWidth
-                  onPress={() => navigate('job_detail', { jobId: task.jobId, modal: 'verify' })}
-                />
-              )
-            ))}
+          {/* Block 1: Hero Summary (Product + Qty + Location + Metadata) */}
+          <View style={styles.heroCard}>
+            <View style={styles.heroTop}>
+              <View style={styles.flexCol}>
+                <Text variant="title" numberOfLines={2} style={styles.productTitle}>
+                  {container.productName}
+                </Text>
+                <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.skuText}>
+                  {container.productSku}
+                </Text>
+              </View>
+              <View style={styles.qtyBadge}>
+                <Text variant="caption" color="textMuted" style={styles.qtyLabel}>
+                  QTY
+                </Text>
+                <Text variant="headline" fontWeight="700" style={styles.qtyValue}>
+                  {container.contentsQuantity != null ? String(container.contentsQuantity) : '—'}
+                </Text>
+              </View>
+            </View>
+
+            {container.inActiveTransport ? (
+              <View style={styles.transportStrip}>
+                <Truck size={15} color={colors.infoText} />
+                <Text variant="caption" fontWeight="600" color="infoText" style={styles.flexText}>
+                  In Active Transport
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.locationWell}>
+              <MapPin
+                size={16}
+                color={hasRecordedLocation ? colors.textPrimary : colors.textMuted}
+                strokeWidth={2}
+              />
+              <View style={styles.flexCol}>
+                <Text
+                  variant="bodyMedium"
+                  fontWeight={hasRecordedLocation ? '600' : '500'}
+                  color={hasRecordedLocation ? 'textPrimary' : 'textMuted'}
+                  numberOfLines={1}
+                >
+                  {locationInfo?.primary}
+                </Text>
+                {(locationInfo?.shelfCode && locationInfo.shelfCode !== locationInfo.primary) ||
+                locationInfo?.areas.length ? (
+                  <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                    {[
+                      locationInfo?.shelfCode && locationInfo.shelfCode !== locationInfo.primary
+                        ? locationInfo.shelfCode
+                        : null,
+                      locationInfo?.areas.length
+                        ? locationInfo.areas.map(area => area.name).join(' · ')
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                ) : null}
+              </View>
+              {locationInfo?.isOnShelf ? (
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setShelfCheck(null);
+                    setShelfScan(true);
+                  }}
+                  style={({ pressed }) => [styles.checkShelfChip, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Check shelf"
+                >
+                  <ScanLine size={13} color={colors.primaryText} strokeWidth={2.1} />
+                  <Text variant="caption" fontWeight="600" color="primaryText">
+                    Check shelf
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {shelfCheck ? (
+              <View style={[styles.checkBanner, shelfCheck.ok ? styles.checkOk : styles.checkBad]}>
+                {shelfCheck.ok
+                  ? <CheckCircle2 size={15} color={colors.successText} />
+                  : <AlertTriangle size={15} color={colors.dangerText} />}
+                <Text
+                  variant="caption"
+                  fontWeight="600"
+                  color={shelfCheck.ok ? 'successText' : 'dangerText'}
+                  style={styles.flexText}
+                >
+                  {shelfCheck.ok
+                    ? t('Matches {shelf}', { shelf: shelfCheck.scanned })
+                    : t('Scanned {scanned}, recorded {recorded}', {
+                        scanned: shelfCheck.scanned,
+                        recorded: container.currentStorageLocationCode || t('Not on a shelf'),
+                      })}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.metaSection}>
+              <View style={styles.metaRow}>
+                <Text variant="caption" color="textSecondary">Supplier Package</Text>
+                <Text
+                  variant="caption"
+                  color={container.supplierPackageBarcode ? 'textPrimary' : 'textMuted'}
+                  fontWeight={container.supplierPackageBarcode ? '600' : '400'}
+                  selectable={!!container.supplierPackageBarcode}
+                  style={styles.metaValue}
+                >
+                  {container.supplierPackageBarcode || '—'}
+                </Text>
+              </View>
+              {container.createdAt ? (
+                <>
+                  <View style={styles.metaDivider} />
+                  <View style={styles.metaRow}>
+                    <Text variant="caption" color="textSecondary">Created</Text>
+                    <Text variant="caption" color="textPrimary" style={[styles.metaValue, styles.tabular]}>
+                      {voucherDate(container.createdAt)}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+              {container.updatedAt ? (
+                <>
+                  <View style={styles.metaDivider} />
+                  <View style={styles.metaRow}>
+                    <Text variant="caption" color="textSecondary">Last Updated</Text>
+                    <Text variant="caption" color="textPrimary" style={[styles.metaValue, styles.tabular]}>
+                      {voucherDate(container.updatedAt)}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Block 2: Unified Linked & Label Inset-Grouped Card */}
+          <View style={styles.section}>
+            <Text variant="label" color="textSecondary" style={styles.sectionLabel}>
+              Details
+            </Text>
+            <View style={styles.groupedCard}>
+              {container.voucher ? (
+                <>
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      navigate('stock_voucher_detail', { voucherId: container.voucher!.id });
+                    }}
+                    style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open voucher ${container.voucher.code}`}
+                  >
+                    <FileText size={18} color={colors.textSecondary} strokeWidth={1.9} />
+                    <View style={styles.flexCol}>
+                      <View style={styles.voucherCodeRow}>
+                        <Text variant="code" fontWeight="700" numberOfLines={1} style={styles.voucherCode}>
+                          {container.voucher.code}
+                        </Text>
+                        <StatusPill status={container.voucher.status} size="sm" />
+                      </View>
+                      <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabular}>
+                        {container.voucher.type === 'INBOUND' ? t('Inbound Voucher') : t('Outbound Voucher')}
+                        {` · ${voucherDate(container.voucher.createdAt)}`}
+                      </Text>
+                    </View>
+                    <CurvedChevronRight size={16} color={colors.textPrimary} />
+                  </Pressable>
+                  <View style={styles.insetDivider} />
+                </>
+              ) : null}
+
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('tap');
+                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  setShowCode(value => !value);
+                }}
+                style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showCode }}
+                accessibilityLabel={showCode ? 'Hide label code' : 'Show label code'}
+              >
+                <QrCode size={18} color={colors.textSecondary} strokeWidth={1.9} />
+                <View style={styles.flexCol}>
+                  <Text variant="bodyMedium" fontWeight="600">
+                    Label & QR Code
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    {showCode ? t('Tap to hide') : t('QR & Code 128 barcode')}
+                  </Text>
+                </View>
+                {showCode ? (
+                  <CurvedChevronUp size={16} color={colors.textPrimary} />
+                ) : (
+                  <CurvedChevronDown size={16} color={colors.textPrimary} />
+                )}
+              </Pressable>
+
+              {showCode ? (
+                <View style={styles.codeExpanded}>
+                  <View style={styles.codeTicket}>
+                    <QrCodeView value={qrPayload('CONTAINER', container.barcode)} size={160} />
+                    <Code128View value={container.barcode} width={232} height={46} />
+                    <Text variant="code" color="#121317" selectable style={styles.ticketCode}>
+                      {container.barcode}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      void handlePrint();
+                    }}
+                    style={({ pressed }) => [styles.printBtn, pressed && styles.rowPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Print Label"
+                  >
+                    <Printer size={16} color={colors.textPrimary} strokeWidth={2} />
+                    <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
+                      Print Label
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Block 3: Clean Bottom Actions */}
+          <View style={styles.bottomActions}>
             {canMove ? (
               <Button
                 title="Move To Another Shelf"
                 icon={ArrowUpRight}
-                variant={tasks.length ? 'outline' : 'primary'}
+                variant="primary"
                 fullWidth
-                onPress={() => navigate('transport_create', {
-                  workflow: 'INTERNAL_RELOCATION',
-                  containers: [container.barcode],
-                })}
+                onPress={() => {
+                  triggerHaptic('tap');
+                  navigate('transport_create', {
+                    workflow: 'INTERNAL_RELOCATION',
+                    containers: [container.barcode],
+                  });
+                }}
               />
             ) : null}
-            {!tasks.length ? (
-              <Text variant="caption" color="textSecondary">
-                No job is waiting for this container right now.
+
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                replace('scanner');
+              }}
+              style={({ pressed }) => [
+                styles.scanAnotherBtn,
+                pressed && (isDark ? styles.rowPressedDark : styles.rowPressed),
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Scan Another Code"
+            >
+              <ScanLine size={17} color={colors.textPrimary} strokeWidth={2} />
+              <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
+                Scan Another Code
               </Text>
-            ) : null}
-            <Button
-              title="Scan Another Code"
-              icon={ScanLine}
-              variant="outline"
-              fullWidth
-              onPress={() => replace('scanner')}
-            />
-          </Card>
+            </Pressable>
+          </View>
         </ScrollView>
       )}
 
@@ -526,73 +659,329 @@ export function ContainerDetailScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors, _shadows: ThemeShadows) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, gap: 14, flexGrow: 1 },
-  state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
-  errorBanner: {
-    padding: 12,
-    gap: 8,
-    borderRadius: radii.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.warningBorder,
-  },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  iconBox: {
-    width: 46,
-    height: 46,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primaryLight,
-    flexShrink: 0,
-  },
-  flexCol: { flex: 1, minWidth: 0, gap: 2 },
-  barcodeText: { fontSize: 16, fontWeight: '700' },
-  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  noticeWell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: radii.md,
-    backgroundColor: colors.infoBg,
-    borderWidth: 1,
-    borderColor: colors.infoBorder,
-  },
-  metaList: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  metaRowLast: { borderBottomWidth: 0, paddingBottom: 2 },
-  metaValue: { flexShrink: 1, textAlign: 'right' },
-  tabular: { fontVariant: ['tabular-nums'] },
-  locationWell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceSubtle,
-  },
-  checkBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: radii.md,
-    borderWidth: 1,
-  },
-  checkOk: { backgroundColor: colors.successBg, borderColor: colors.successBorder },
-  checkBad: { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder },
-  labelPreview: { alignItems: 'center', gap: 10, paddingVertical: 8 },
-  recoverList: { gap: 8 },
-});
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    content: {
+      padding: 16,
+      gap: 16,
+      flexGrow: 1,
+    },
+    state: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+      padding: 24,
+    },
+    flexCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    flexText: {
+      flex: 1,
+      minWidth: 0,
+    },
+    tabular: {
+      fontVariant: ['tabular-nums'],
+    },
+    pressed: {
+      opacity: 0.78,
+    },
+    rowPressed: {
+      backgroundColor: colors.surfaceSubtle,
+    },
+    rowPressedDark: {
+      backgroundColor: colors.surfaceMuted,
+    },
+    errorBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+    },
+    priorityCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+      padding: 14,
+      gap: 10,
+      ...shadows.sm,
+    },
+    priorityHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    priorityDot: {
+      width: 7,
+      height: 7,
+      borderRadius: radii.full,
+      backgroundColor: colors.primary,
+    },
+    priorityActions: {
+      gap: 8,
+    },
+    recoverCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+      padding: 14,
+      gap: 10,
+      ...shadows.sm,
+    },
+    recoverHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    recoverTrigger: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: 40,
+      paddingHorizontal: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    recoverList: {
+      gap: 8,
+    },
+    heroCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    heroTop: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 14,
+    },
+    productTitle: {
+      fontSize: 18,
+      lineHeight: 23,
+      fontWeight: '700',
+      letterSpacing: -0.2,
+    },
+    skuText: {
+      marginTop: 2,
+    },
+    qtyBadge: {
+      minWidth: 52,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 1,
+    },
+    qtyLabel: {
+      fontSize: 9.5,
+      lineHeight: 11,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+    },
+    qtyValue: {
+      fontSize: 16,
+      lineHeight: 20,
+      fontVariant: ['tabular-nums'],
+    },
+    transportStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginHorizontal: 16,
+      marginBottom: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.infoBg,
+      borderWidth: 1,
+      borderColor: colors.infoBorder,
+    },
+    locationWell: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginHorizontal: 16,
+      marginBottom: 14,
+      paddingHorizontal: 12,
+      paddingVertical: 11,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+    },
+    checkShelfChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      minHeight: 30,
+      paddingHorizontal: 10,
+      borderRadius: radii.pill,
+      backgroundColor: colors.primaryLight,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+    },
+    checkBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginHorizontal: 16,
+      marginBottom: 14,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+    },
+    checkOk: {
+      backgroundColor: colors.successBg,
+      borderColor: colors.successBorder,
+    },
+    checkBad: {
+      backgroundColor: colors.dangerBg,
+      borderColor: colors.dangerBorder,
+    },
+    metaSection: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+    },
+    metaDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginLeft: 16,
+    },
+    metaValue: {
+      flexShrink: 1,
+      textAlign: 'right',
+    },
+    section: {
+      gap: 8,
+    },
+    sectionLabel: {
+      paddingHorizontal: 4,
+    },
+    groupedCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    groupRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 56,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    insetDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+      marginLeft: 46,
+    },
+    voucherCodeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    voucherCode: {
+      flexShrink: 1,
+    },
+    codeExpanded: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 16,
+      alignItems: 'center',
+      gap: 12,
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.02)' : colors.surfaceSubtle,
+    },
+    codeTicket: {
+      width: '100%',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 16,
+      paddingHorizontal: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: '#ffffff',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.border,
+    },
+    ticketCode: {
+      fontWeight: '700',
+      letterSpacing: 0.4,
+    },
+    printBtn: {
+      width: '100%',
+      minHeight: 42,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    bottomActions: {
+      gap: 10,
+    },
+    scanAnotherBtn: {
+      width: '100%',
+      minHeight: 46,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      ...shadows.sm,
+    },
+  });

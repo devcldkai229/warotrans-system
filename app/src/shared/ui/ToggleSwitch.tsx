@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet } from 'react-native';
 import Animated, {
   cancelAnimation,
   interpolateColor,
@@ -71,7 +71,7 @@ export function ToggleSwitch({
     () => ({
       backgroundColor: interpolateColor(progress.value, [0, 1], [offColor, onColor]),
     }),
-    [offColor, onColor],
+    Platform.OS === 'web' ? [offColor, onColor] : undefined,
   );
 
   const thumbAnimatedStyle = useAnimatedStyle(() => ({

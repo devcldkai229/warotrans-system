@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getUserErrorMessage, resolveOwnHandoverIssue, transitionIssue } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import { Scanner } from '../../shared/scan/Scanner';
 import type { ThemeColors } from '../../shared/theme/colors';
-import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import type { IssueReportResponse } from '../../shared/types/contracts';
@@ -13,7 +13,7 @@ import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { IssuePhotoSection } from '../safety/IssuePhotoSection';
 import { isBlockingHandoverIssue } from './handoverData';
-import { humanizeProblemCode } from './jobData';
+import { formatIssueDescription, humanizeProblemCode } from './jobData';
 
 interface JobIssuesCardProps {
   issues: IssueReportResponse[];
@@ -31,6 +31,7 @@ export function JobIssuesCard({
   onIssueUpdated,
 }: JobIssuesCardProps) {
   const styles = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
   const [scannedBarcode, setScannedBarcode] = useState('');
   const [resolution, setResolution] = useState('');
@@ -108,12 +109,12 @@ export function JobIssuesCard({
   };
 
   return (
-    <Card padding="md" gap={12}>
-      <Text variant="headline">
+    <Card padding="md" gap={0}>
+      <Text variant="headline" style={{ marginBottom: 8 }}>
         {t('Reported Issues ({count})', { count: issues.length })}
       </Text>
 
-      {issues.map((issue) => {
+      {issues.map((issue, index) => {
         const blocking = isBlockingHandoverIssue(issue);
         const canResolve =
           issue.allowedTransitions.includes('RESOLVED') &&
@@ -121,32 +122,37 @@ export function JobIssuesCard({
         const canClose = canManageIssues && issue.allowedTransitions.includes('CLOSED');
         const busy = busyId === issue.id;
         const issueError = errorsById[issue.id];
+        const issueTitle = issue.problemCode ? t(humanizeProblemCode(issue.problemCode)) : issue.code;
+        const formattedDescription = formatIssueDescription(issue.description, issue.problemCode, t);
+        const metaParts = [
+          issue.problemCode ? issue.code : '',
+          issue.containerId ? containerLabel(issue.containerId) : '',
+        ].filter(Boolean);
 
         return (
-          <View key={issue.id} style={[styles.issueBox, blocking && styles.issueBoxBlocking]}>
+          <View key={issue.id} style={[styles.issueRow, index > 0 && styles.issueRowDivider]}>
             <View style={styles.rowBetween}>
-              <Text variant="label" style={styles.monoText}>
-                {issue.code}
+              <Text variant="bodyMedium" fontWeight="700" color="textPrimary" style={{ flex: 1 }}>
+                {issueTitle}
               </Text>
-              <View style={styles.pillGroup}>
-                {blocking ? (
-                  <StatusPill status="WAITING" label="Blocks Handover" tone="danger" size="sm" />
-                ) : null}
-                <StatusPill status={issue.status} size="sm" dot />
-              </View>
+              {blocking ? (
+                <StatusPill status="WAITING" label="Blocks Handover" tone="danger" size="sm" />
+              ) : (
+                <StatusPill status={issue.status} size="sm" />
+              )}
             </View>
 
-            {issue.problemCode || issue.containerId ? (
-              <Text variant="caption" color={blocking ? 'dangerText' : 'textSecondary'}>
-                {issue.problemCode ? t(humanizeProblemCode(issue.problemCode)) : ''}
-                {issue.problemCode && issue.containerId ? ' · ' : ''}
-                {issue.containerId ? containerLabel(issue.containerId) : ''}
+            {metaParts.length > 0 ? (
+              <Text variant="caption" color="textSecondary" style={styles.metaLine}>
+                {metaParts.join(' · ')}
               </Text>
             ) : null}
 
-            <Text variant="body" color="textPrimary">
-              {issue.description}
-            </Text>
+            {formattedDescription && formattedDescription !== issueTitle ? (
+              <Text variant="body" color="textSecondary">
+                {formattedDescription}
+              </Text>
+            ) : null}
 
             {issue.resolution ? (
               <Text variant="caption" color="successText">
@@ -157,6 +163,7 @@ export function JobIssuesCard({
             <IssuePhotoSection
               issue={issue}
               canUpload={canCreateIssue}
+              compact
               onUploaded={onIssueUpdated}
               onRefreshIssue={onIssueUpdated}
             />
@@ -172,7 +179,7 @@ export function JobIssuesCard({
                 {canResolve ? (
                   <Button
                     title="Verify & Resolve"
-                    variant="outline"
+                    variant="secondary"
                     size="sm"
                     disabled={!!busyId}
                     onPress={() => openResolveForm(issue)}
@@ -182,7 +189,7 @@ export function JobIssuesCard({
                 {canClose ? (
                   <Button
                     title="Close Issue"
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
                     loading={busy}
                     disabled={!!busyId}
@@ -206,7 +213,7 @@ export function JobIssuesCard({
           }}
           accessibilityLabel="Verify and resolve issue"
         >
-          <View style={styles.sheetBody}>
+          <View style={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}>
             <View style={{ gap: 2 }}>
               <Text variant="headline">Verify & Resolve</Text>
               <Text variant="caption" color="textSecondary">
@@ -289,17 +296,14 @@ export function JobIssuesCard({
 
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
-    issueBox: {
+    issueRow: {
       gap: 6,
-      padding: 12,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
     },
-    issueBoxBlocking: {
-      borderColor: colors.dangerBorder,
-      backgroundColor: colors.dangerBg,
+    issueRowDivider: {
+      paddingTop: 12,
+      marginTop: 12,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.rowSeparator,
     },
     rowBetween: {
       flexDirection: 'row',
@@ -307,24 +311,20 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'space-between',
       gap: 8,
     },
-    pillGroup: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexWrap: 'wrap',
-      gap: 6,
-    },
-    monoText: {
+    metaLine: {
       fontFamily: typography.fontMono,
-      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
     },
     sheetBody: {
-      padding: 20,
+      paddingHorizontal: 20,
+      paddingTop: 16,
       gap: 12,
     },
     actionsRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 8,
+      paddingTop: 4,
     },
     flexBtn: {
       flexGrow: 1,

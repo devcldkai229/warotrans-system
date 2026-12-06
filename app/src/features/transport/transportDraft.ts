@@ -59,7 +59,7 @@ export function transportDestinations(flow: TransportFlow, locations: StorageLoc
 export function activeContainerIds(requests: TransportRequestListItem[]): Set<string> {
   // Matches the BE detail-level conflict check, including stale parent aggregates.
   return new Set(requests.flatMap(request => request.details.filter(detail =>
-    ['PENDING', 'QUEUED', 'IN_PROGRESS'].includes(detail.status)).map(detail => detail.containerId)));
+    ['PENDING', 'QUEUED', 'IN_PROGRESS', 'CANCEL_PENDING_RECOVERY'].includes(detail.status)).map(detail => detail.containerId)));
 }
 
 export function containerReadiness(container: ContainerListItem, flow: TransportFlow, origin: TransportPlace | null, held: Set<string>, receivingIds: string[]): string | null {

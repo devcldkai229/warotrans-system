@@ -187,9 +187,9 @@ export function LoginScreen() {
                     accessibilityState={{ selected: showPassword }}
                   >
                     {showPassword ? (
-                      <EyeOff size={18} color={colors.textSecondary} />
+                      <EyeOff size={18} color={colors.foregroundStrong} />
                     ) : (
-                      <Eye size={18} color={colors.textSecondary} />
+                      <Eye size={18} color={colors.foregroundStrong} />
                     )}
                   </Pressable>
                 }

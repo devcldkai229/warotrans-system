@@ -1,21 +1,61 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  LayoutAnimation,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Box, CheckCircle2, FileText, MapPin, Printer, QrCode, ScanLine, Truck } from 'lucide-react-native';
-import { Scanner } from '../../shared/scan/Scanner';
-import { Code128View, QrCodeView } from '../../shared/scan/CodeViews';
-import { qrPayload } from '../../shared/scan/scanCodes';
-import { printLabels } from '../../shared/scan/printLabels';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FileText,
+  MapPin,
+  Printer,
+  QrCode,
+  ScanLine,
+  Truck,
+} from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { mobileCapabilities } from '../../shared/api/capabilities';
 import { getActiveMapVersion, getMapVersionDetail } from '../../shared/api/navigationApi';
-import { addStockVoucherLines, cancelStockVoucher, closeStockVoucherShort, confirmStockVoucher, createContainerBatch, getStockVoucher } from '../../shared/api/warehouseApi';
+import {
+  addStockVoucherLines,
+  cancelStockVoucher,
+  closeStockVoucherShort,
+  confirmStockVoucher,
+  createContainerBatch,
+  getStockVoucher,
+} from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
+import { Code128View, QrCodeView } from '../../shared/scan/CodeViews';
+import { printLabels } from '../../shared/scan/printLabels';
+import { qrPayload } from '../../shared/scan/scanCodes';
+import { Scanner } from '../../shared/scan/Scanner';
+import type { ThemeColors } from '../../shared/theme/colors';
+import { radii } from '../../shared/theme/radii';
+import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, Card, EmptyState, ScreenHeader, StatusPill, Text, TextField } from '../../shared/ui';
+import {
+  Button,
+  CurvedChevronDown,
+  CurvedChevronRight,
+  CurvedChevronUp,
+  EmptyState,
+  ProgressMeter,
+  ScreenHeader,
+  StatusPill,
+  Text,
+  TextField,
+} from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   clearPendingBatch,
@@ -26,28 +66,42 @@ import {
   runPersistentBatchAllocation,
 } from './inboundBatch';
 import { preparationDeviceStore } from './preparationDeviceStore';
-import { canAllocateInboundBatch, canCreateVoucher, canReadVouchers, uncertainDraftWrite, voucherDate, voucherLineLocation } from './stockVoucherData';
+import {
+  canAllocateInboundBatch,
+  canCreateVoucher,
+  canReadVouchers,
+  uncertainDraftWrite,
+  voucherDate,
+  voucherLineLocation,
+} from './stockVoucherData';
 import { useVoucherPreparation } from './useVoucherPreparation';
 import { emptyPreparation } from './voucherPreparation';
-import { createVoucherStyles } from './voucherStyles';
 import { VoucherDraftWorkspace } from './VoucherDraftWorkspace';
 
 export function StockVoucherDetailScreen() {
-  const { styles, colors } = useThemedStyles(createVoucherStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
   const { params, goBack, navigate } = useNavigation();
   const insets = useSafeAreaInsets();
   const client = useQueryClient();
   const voucherId = typeof params?.voucherId === 'string' ? params.voucherId : '';
   const allowed = canReadVouchers(session);
+
   const query = useQuery({
-    queryKey: ['stock-voucher', session?.id, voucherId], queryFn: ({ signal }) => getStockVoucher(voucherId, signal),
-    enabled: allowed && !!voucherId, staleTime: 0, refetchInterval: 15_000, retry: false,
+    queryKey: ['stock-voucher', session?.id, voucherId],
+    queryFn: ({ signal }) => getStockVoucher(voucherId, signal),
+    enabled: allowed && !!voucherId,
+    staleTime: 0,
+    refetchInterval: (q) =>
+      q.state.data && ['COMPLETED', 'CANCELLED'].includes(q.state.data.status) ? false : 15_000,
+    retry: false,
   });
+
   const denied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const data = allowed && !denied && query.data?.id === voucherId ? query.data : undefined;
   const inbound = data?.type === 'INBOUND';
   const prep = useVoucherPreparation(session?.id || '', data?.warehouseId || '', voucherId, data?.type || 'INBOUND');
+
   const [acting, setActing] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -55,24 +109,57 @@ export function StockVoucherDetailScreen() {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [closingShort, setClosingShort] = useState(false);
   const [closeReason, setCloseReason] = useState('');
-  const [actionError, setActionError] = useState<string | null>(() => typeof params?.batchError === 'string' ? params.batchError : null);
+  const [actionError, setActionError] = useState<string | null>(() =>
+    typeof params?.batchError === 'string' ? params.batchError : null,
+  );
+
   const alive = useRef(true);
   const pending = useRef(false);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; request.current?.abort(); }; }, [session?.id, voucherId]);
-  useEffect(() => { setActionError(typeof params?.batchError === 'string' ? params.batchError : null); setConfirmingCancel(false); }, [voucherId, params?.batchError]);
-  useEffect(() => { if (data && data.status !== 'DRAFT') setConfirmingCancel(false); }, [data?.status]);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      request.current?.abort();
+    };
+  }, [session?.id, voucherId]);
+
+  useEffect(() => {
+    setActionError(typeof params?.batchError === 'string' ? params.batchError : null);
+    setConfirmingCancel(false);
+  }, [voucherId, params?.batchError]);
+
+  useEffect(() => {
+    if (data && data.status !== 'DRAFT') setConfirmingCancel(false);
+  }, [data?.status]);
 
   /** Lines still waiting for a robot: not done and not dropped when the voucher was closed short. */
-  const openLines = useMemo(() => (data?.lines ?? []).filter(line => !line.done && !line.closedShort), [data?.lines]);
-  /** Open lines whose Container is where the trip starts (received for inbound, on its shelf for outbound). */
-  const dispatchLines = useMemo(() => openLines.filter(line => (data?.type === 'INBOUND'
-    ? line.containerStatus === 'CREATED' || line.containerStatus === 'PACKED' : line.containerStatus === 'STORED')), [openLines, data?.type]);
-  const hasServerBatchLines = !!data && inbound && data.lines.length > 0 && data.lines.every(line => line.contentsQuantity != null);
-  const hasPendingBatch = Boolean(
-    data && inbound && data.status === 'DRAFT' && !data.lines.length && prep.ready
-    && isPendingBatchForVoucher(prep.value.pendingBatch, data.warehouseId, data.id),
+  const openLines = useMemo(
+    () => (data?.lines ?? []).filter(line => !line.done && !line.closedShort),
+    [data?.lines],
   );
+  /** Open lines whose Container is where the trip starts (received for inbound, on its shelf for outbound). */
+  const dispatchLines = useMemo(
+    () =>
+      openLines.filter(line =>
+        data?.type === 'INBOUND'
+          ? line.containerStatus === 'CREATED' || line.containerStatus === 'PACKED'
+          : line.containerStatus === 'STORED',
+      ),
+    [openLines, data?.type],
+  );
+  const hasServerBatchLines =
+    !!data && inbound && data.lines.length > 0 && data.lines.every(line => line.contentsQuantity != null);
+  const hasPendingBatch = Boolean(
+    data &&
+      inbound &&
+      data.status === 'DRAFT' &&
+      !data.lines.length &&
+      prep.ready &&
+      isPendingBatchForVoucher(prep.value.pendingBatch, data.warehouseId, data.id),
+  );
+
   useEffect(() => {
     if (!data || !prep.ready || !prep.value.pendingBatch) return;
     if (data.lines.length > 0 || data.status !== 'DRAFT') {
@@ -81,8 +168,10 @@ export function StockVoucherDetailScreen() {
       void preparationDeviceStore.write(prep.scope, reconciled).catch(() => {});
     }
   }, [data?.lines.length, data?.status, prep.ready, prep.value.pendingBatch]);
+
   const selectedIds = Object.keys(prep.value.selected);
-  const needsEndpointLabels = Boolean(data?.warehouseId) && data!.lines.some(line => !line.currentStorageLocationCode && !!line.currentEndpointId);
+  const needsEndpointLabels =
+    Boolean(data?.warehouseId) && data!.lines.some(line => !line.currentStorageLocationCode && !!line.currentEndpointId);
   const mapEndpointsQuery = useQuery({
     queryKey: ['warehouse-map-endpoints', session?.id, data?.warehouseId],
     queryFn: async ({ signal }) => {
@@ -101,14 +190,27 @@ export function StockVoucherDetailScreen() {
 
   const allocateBatch = async () => {
     const canRetryPending = hasPendingBatch;
-    const canSubmitNew = !!prep.value.groups?.length && !inboundBatchProblem(prep.value.requestedCount, prep.value.groups);
-    if (pending.current || acting || !data || !inbound || data.status !== 'DRAFT' || data.lines.length > 0
-      || !prep.ready || !canAllocateInboundBatch(session) || !mobileCapabilities.createContainer
-      || (!canRetryPending && !canSubmitNew)) {
+    const canSubmitNew =
+      !!prep.value.groups?.length && !inboundBatchProblem(prep.value.requestedCount, prep.value.groups);
+    if (
+      pending.current ||
+      acting ||
+      !data ||
+      !inbound ||
+      data.status !== 'DRAFT' ||
+      data.lines.length > 0 ||
+      !prep.ready ||
+      !canAllocateInboundBatch(session) ||
+      !mobileCapabilities.createContainer ||
+      (!canRetryPending && !canSubmitNew)
+    ) {
       return;
     }
-    pending.current = true; setActing(true); setActionError(null);
-    const controller = new AbortController(); request.current = controller;
+    pending.current = true;
+    setActing(true);
+    setActionError(null);
+    const controller = new AbortController();
+    request.current = controller;
     let nextPrep = prep.value;
     try {
       const outcome = await runPersistentBatchAllocation({
@@ -161,12 +263,24 @@ export function StockVoucherDetailScreen() {
   };
 
   const attachOutboundLines = async () => {
-    if (pending.current || acting || !data || inbound || data.status !== 'DRAFT' || data.lines.length > 0
-      || !prep.ready || !selectedIds.length || !canCreateVoucher(session)) {
+    if (
+      pending.current ||
+      acting ||
+      !data ||
+      inbound ||
+      data.status !== 'DRAFT' ||
+      data.lines.length > 0 ||
+      !prep.ready ||
+      !selectedIds.length ||
+      !canCreateVoucher(session)
+    ) {
       return;
     }
-    pending.current = true; setActing(true); setActionError(null);
-    const controller = new AbortController(); request.current = controller;
+    pending.current = true;
+    setActing(true);
+    setActionError(null);
+    const controller = new AbortController();
+    request.current = controller;
     try {
       const updated = await addStockVoucherLines(data.id, selectedIds, controller.signal);
       if (!alive.current || controller.signal.aborted) return;
@@ -184,12 +298,22 @@ export function StockVoucherDetailScreen() {
   };
 
   const confirmVoucher = async () => {
-    if (pending.current || acting || !data || data.status !== 'DRAFT' || !data.lines.length
-      || !canCreateVoucher(session) || !mobileCapabilities.confirmStockVoucher) {
+    if (
+      pending.current ||
+      acting ||
+      !data ||
+      data.status !== 'DRAFT' ||
+      !data.lines.length ||
+      !canCreateVoucher(session) ||
+      !mobileCapabilities.confirmStockVoucher
+    ) {
       return;
     }
-    pending.current = true; setActing(true); setActionError(null);
-    const controller = new AbortController(); request.current = controller;
+    pending.current = true;
+    setActing(true);
+    setActionError(null);
+    const controller = new AbortController();
+    request.current = controller;
     try {
       const confirmed = await confirmStockVoucher(data.id, data.type, controller.signal);
       if (!alive.current || controller.signal.aborted) return;
@@ -210,15 +334,26 @@ export function StockVoucherDetailScreen() {
 
   /** A CONFIRMED voucher whose remaining Containers will not be moved: close those lines and keep what is done. */
   const closeShort = async () => {
-    if (pending.current || acting || !data || data.status !== 'CONFIRMED' || !closeReason.trim() || !canCreateVoucher(session)) {
+    if (
+      pending.current ||
+      acting ||
+      !data ||
+      data.status !== 'CONFIRMED' ||
+      !closeReason.trim() ||
+      !canCreateVoucher(session)
+    ) {
       return;
     }
-    pending.current = true; setActing(true); setActionError(null);
-    const controller = new AbortController(); request.current = controller;
+    pending.current = true;
+    setActing(true);
+    setActionError(null);
+    const controller = new AbortController();
+    request.current = controller;
     try {
       const closed = await closeStockVoucherShort(data.id, closeReason, controller.signal);
       if (!alive.current || controller.signal.aborted) return;
-      setClosingShort(false); setCloseReason('');
+      setClosingShort(false);
+      setCloseReason('');
       client.setQueryData(['stock-voucher', session?.id, data.id], closed);
       void client.invalidateQueries({ queryKey: ['stock-vouchers', session?.id] });
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
@@ -237,8 +372,11 @@ export function StockVoucherDetailScreen() {
     if (pending.current || acting || !data || data.status !== 'DRAFT' || !canCreateVoucher(session)) {
       return;
     }
-    pending.current = true; setActing(true); setActionError(null);
-    const controller = new AbortController(); request.current = controller;
+    pending.current = true;
+    setActing(true);
+    setActionError(null);
+    const controller = new AbortController();
+    request.current = controller;
     try {
       const cancelled = await cancelStockVoucher(data.id, controller.signal);
       if (!alive.current || controller.signal.aborted) return;
@@ -261,174 +399,999 @@ export function StockVoucherDetailScreen() {
     }
   };
 
-  return <View style={styles.screen}>
-    <ScreenHeader title={data ? inbound ? 'Inbound Voucher' : 'Outbound Voucher' : 'Voucher Details'} subtitle={data?.code} canGoBack onBack={goBack}
-      rightAction={data ? <StatusPill status={data.status} /> : undefined} />
-    {!allowed || !voucherId ? <EmptyState title={!allowed ? 'Voucher Access Unavailable' : 'No Voucher Selected'} />
-      : !data ? query.isPending ? <View style={styles.state}><ActivityIndicator color={colors.primary} /><Text variant="body">Loading Voucher…</Text></View>
-        : <EmptyState icon={FileText} title="Voucher Unavailable" message={getUserErrorMessage(query.error, 'This voucher could not be loaded.')} actionTitle="Retry" onAction={() => { void query.refetch(); }} />
-        : <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.content, data.status !== 'DRAFT' && { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); }} tintColor={colors.primary} />}>
-            {query.isError && <View style={styles.error}><Text variant="caption" color="dangerText">Could not refresh. Showing the last loaded voucher.</Text><Button title="Retry" variant="outline" size="sm" onPress={() => { void query.refetch(); }} /></View>}
-            <Card gap={12} style={styles.reviewCard}>
-              {(data.containerCount > 0 || data.status !== 'DRAFT') && <View style={styles.batchStatBar}>
-                <View style={styles.stat}><Text variant="title" style={styles.tabular}>{data.containerCount}</Text><Text variant="bodyMedium" color="textSecondary">{data.containerCount === 1 ? 'container' : 'containers'}</Text></View>
-              </View>}
-              <View style={styles.row}>
-                <View style={styles.summaryIcon}><MapPin size={18} color={colors.primaryText} /></View>
-                <View style={styles.summaryInfo}>
-                  <Text variant="bodyMedium" numberOfLines={1}>{data.warehouseName || data.warehouseCode || 'Warehouse not reported'}</Text>
-                  <Text variant="caption" color="textSecondary">{t('Created {date}', { date: voucherDate(data.createdAt) })}</Text>
-                </View>
+  const progressPct =
+    data && data.containerCount > 0 ? Math.min(100, Math.round((data.doneCount / data.containerCount) * 100)) : 0;
+
+  const metaRows = useMemo(() => {
+    if (!data) return [];
+    const items: Array<{ key: string; label: string; value: string; selectable?: boolean; tabular?: boolean }> = [
+      {
+        key: 'warehouse',
+        label: 'Warehouse',
+        value: data.warehouseName || data.warehouseCode || t('Warehouse not reported'),
+      },
+    ];
+    if (data.referenceNo) {
+      items.push({ key: 'reference', label: 'Reference', value: data.referenceNo, selectable: true });
+    }
+    if (data.note) {
+      items.push({ key: 'note', label: 'Note', value: data.note });
+    }
+    items.push({ key: 'created', label: 'Created', value: voucherDate(data.createdAt), tabular: true });
+    if (data.confirmedAt) {
+      items.push({ key: 'confirmed', label: 'Confirmed', value: voucherDate(data.confirmedAt), tabular: true });
+    }
+    if (data.completedAt) {
+      items.push({ key: 'completed', label: 'Completed', value: voucherDate(data.completedAt), tabular: true });
+    }
+    if (data.cancelledAt) {
+      items.push({ key: 'cancelled', label: 'Cancelled', value: voucherDate(data.cancelledAt), tabular: true });
+    }
+    return items;
+  }, [data]);
+
+  const showContainersCard =
+    Boolean(data) && (data!.status !== 'DRAFT' || hasServerBatchLines || !inbound) && data!.lines.length > 0;
+  const canCloseShort = Boolean(data && data.status === 'CONFIRMED' && openLines.length > 0 && canCreateVoucher(session));
+  const canCancelDraft = Boolean(data && data.status === 'DRAFT' && canCreateVoucher(session));
+
+  return (
+    <View style={styles.screen}>
+      <ScreenHeader
+        title={data ? (inbound ? 'Inbound Voucher' : 'Outbound Voucher') : 'Voucher Details'}
+        subtitle={data?.code}
+        canGoBack
+        onBack={goBack}
+        rightAction={data ? <StatusPill status={data.status} /> : undefined}
+      />
+
+      {!allowed || !voucherId ? (
+        <EmptyState title={!allowed ? 'Voucher Access Unavailable' : 'No Voucher Selected'} />
+      ) : !data ? (
+        query.isPending ? (
+          <View style={styles.state}>
+            <ActivityIndicator color={colors.textPrimary} />
+            <Text variant="body" color="textSecondary">
+              Loading Voucher…
+            </Text>
+          </View>
+        ) : (
+          <EmptyState
+            icon={FileText}
+            title="Voucher Unavailable"
+            message={getUserErrorMessage(query.error, 'This voucher could not be loaded.')}
+            actionTitle="Retry"
+            onAction={() => { void query.refetch(); }}
+          />
+        )
+      ) : (
+        <KeyboardAvoidingView
+          style={styles.flexOne}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
+        >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.content,
+              data.status !== 'DRAFT' && { paddingBottom: Math.max(insets.bottom, 16) + 20 },
+            ]}
+            refreshControl={
+              <RefreshControl
+                refreshing={query.isRefetching}
+                onRefresh={() => { void query.refetch(); }}
+                tintColor={colors.textPrimary}
+              />
+            }
+          >
+            {query.isError ? (
+              <View style={styles.errorBanner}>
+                <Text variant="caption" color="dangerText" style={styles.flexText}>
+                  Could not refresh. Showing the last loaded voucher.
+                </Text>
+                <Button title="Retry" variant="outline" size="sm" onPress={() => { void query.refetch(); }} />
               </View>
-              {!!data.referenceNo && <View style={styles.flex}><Text variant="caption" color="textSecondary">Reference</Text><Text variant="bodyMedium" selectable>{data.referenceNo}</Text></View>}
-              {!!data.note && <Text variant="body" color="textSecondary">{data.note}</Text>}
-              {!!data.confirmedAt && <Text variant="caption" color="textSecondary">{t('Confirmed {date}', { date: voucherDate(data.confirmedAt) })}</Text>}
-              {data.status === 'CONFIRMED' && <Text variant="caption" color="textSecondary">{t('{done}/{total} done', { done: data.doneCount, total: data.containerCount })} · {inbound
-                ? t('Stock is added as robots put each container on a shelf.')
-                : t('Stock comes off each shelf when a robot delivers the container to an Outbound gate.')}</Text>}
-              {!!data.completedAt && <Text variant="caption" color="textSecondary">{t('Completed {date}', { date: voucherDate(data.completedAt) })}</Text>}
-              {!!data.closedShortAt && <Text variant="caption" color="warningText">{t('Closed short {date}: {reason}', { date: voucherDate(data.closedShortAt), reason: data.closedShortReason ?? '' })}</Text>}
-              {!!data.cancelledAt && <Text variant="caption" color="textSecondary">{t('Cancelled {date}', { date: voucherDate(data.cancelledAt) })}</Text>}
-              {/* A confirmed voucher with containers still to move: dispatch robots (put away, or ship to an Outbound gate). */}
-              {data.status === 'CONFIRMED' && dispatchLines.length ? <Button
-                title={inbound ? 'Dispatch Robots To Put Away' : 'Dispatch Robots To Ship'} icon={Truck} fullWidth
-                onPress={() => navigate('transport_create', { workflow: inbound ? 'inbound' : 'outbound', containers: dispatchLines.filter(line => !checked.length || checked.includes(line.containerBarcode)).map(line => line.containerBarcode) })} /> : null}
-              {data.status === 'CONFIRMED' && openLines.length && canCreateVoucher(session) ? (closingShort ? (
-                <View style={styles.error}>
-                  <Text variant="caption" color="warningText">{t('{count} containers not done will leave this voucher. Containers already done keep their stock.', { count: openLines.length })}</Text>
-                  <TextField accessibilityLabel="Reason for closing short" placeholder="Reason (required)" value={closeReason} onChangeText={setCloseReason} editable={!acting} maxLength={500} />
-                  <View style={styles.row}>
-                    <Button title="Keep Open" variant="outline" size="sm" style={styles.flex} disabled={acting} onPress={() => { setClosingShort(false); setCloseReason(''); }} />
-                    <Button title="Close Short" variant="danger" size="sm" style={styles.flex} loading={acting} disabled={acting || query.isError || !closeReason.trim()} onPress={() => { void closeShort(); }} />
+            ) : null}
+
+            {/* Block 1: Hero Progress / Summary & Primary Dispatch Card */}
+            <View style={styles.heroCard}>
+              <View style={styles.heroTop}>
+                {data.status === 'CONFIRMED' ? (
+                  <>
+                    <View style={styles.progressHeader}>
+                      <View style={styles.progressCountRow}>
+                        <Text variant="title" style={styles.progressPrimary}>
+                          {data.doneCount}
+                          <Text variant="headline" color="textSecondary" style={styles.tabular}>
+                            {` / ${data.containerCount}`}
+                          </Text>
+                        </Text>
+                        <Text variant="bodyMedium" color="textSecondary">
+                          {inbound ? t('put away') : t('shipped')}
+                        </Text>
+                      </View>
+                      <Text variant="caption" fontWeight="700" color="textSecondary" style={styles.tabular}>
+                        {`${progressPct}%`}
+                      </Text>
+                    </View>
+                    <ProgressMeter
+                      value={progressPct}
+                      tone={data.doneCount >= data.containerCount && data.containerCount > 0 ? 'success' : 'primary'}
+                      height={5}
+                    />
+                  </>
+                ) : (
+                  <View style={styles.summaryTopRow}>
+                    <View style={styles.flexCol}>
+                      <Text variant="title" style={styles.summaryCount}>
+                        {`${data.containerCount} ${data.containerCount === 1 ? t('container') : t('containers')}`}
+                      </Text>
+                      <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                        {data.warehouseName || data.warehouseCode || t('Warehouse not reported')}
+                      </Text>
+                    </View>
+                  </View>
+                )}
+              </View>
+
+              {data.closedShortAt ? (
+                <View style={styles.closedShortBanner}>
+                  <AlertTriangle size={15} color={colors.warningText} />
+                  <View style={styles.flexCol}>
+                    <Text variant="caption" fontWeight="600" color="warningText">
+                      {data.closedShortReason
+                        ? `${t('Closed short')}: ${data.closedShortReason}`
+                        : t('Closed short')}
+                    </Text>
+                    <Text variant="caption" color="textSecondary" style={styles.tabular}>
+                      {voucherDate(data.closedShortAt)}
+                    </Text>
                   </View>
                 </View>
-              ) : (
-                <Button title="Close Voucher Short" variant="outline" size="sm" disabled={acting || query.isError} onPress={() => { setActionError(null); setClosingShort(true); }} />
-              )) : null}
-              {data.status !== 'DRAFT' && actionError ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{actionError}</Text> : null}
-              {data.status !== 'CANCELLED' && data.lines.length ? <Button title={checked.length ? t('Scan Containers ({done}/{total} checked)', { done: checked.length, total: data.lines.length }) : 'Scan Containers To Check'}
-                icon={ScanLine} variant="outline" fullWidth onPress={() => setScanning(true)} /> : null}
-              <Button title={showCode ? 'Hide Voucher Code' : 'Show Voucher Code'} icon={QrCode} variant="ghost" size="sm" onPress={() => setShowCode(value => !value)} />
-              {showCode ? <View style={{ alignItems: 'center', gap: 10, paddingVertical: 8 }}>
-                <QrCodeView value={qrPayload('VOUCHER', data.code)} size={170} />
-                <Code128View value={data.code} width={260} height={52} />
-                <Text variant="code" selectable>{data.code}</Text>
-                <Button title="Print Voucher Code" icon={Printer} variant="outline" size="sm" onPress={() => { void printLabels([{ code: data.code, qr: qrPayload('VOUCHER', data.code), title: inbound ? t('Inbound voucher') : t('Outbound voucher'), subtitle: voucherDate(data.createdAt) }], data.code).catch(() => {}); }} />
-              </View> : null}
-              {data.status === 'DRAFT' && canCreateVoucher(session) && (confirmingCancel ? (
-                <View style={styles.error}>
-                  <Text variant="caption" color="dangerText">Cancel this draft voucher? Attached containers will be released.</Text>
-                  <View style={styles.row}>
-                    <Button title="Keep Draft" variant="outline" size="sm" style={styles.flex} disabled={acting} onPress={() => setConfirmingCancel(false)} />
-                    <Button title="Cancel Draft" variant="danger" size="sm" style={styles.flex} loading={acting} disabled={acting || query.isError} onPress={() => { void cancelDraft(); }} />
-                  </View>
+              ) : null}
+
+              {/* Single primary operational CTA when robots can be dispatched */}
+              {data.status === 'CONFIRMED' && dispatchLines.length > 0 ? (
+                <View style={styles.primaryCtaWrap}>
+                  <Button
+                    title={inbound ? 'Dispatch Robots To Put Away' : 'Dispatch Robots To Ship'}
+                    icon={Truck}
+                    fullWidth
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      navigate('transport_create', {
+                        warehouseId: data.warehouseId,
+                        workflow: inbound ? 'inbound' : 'outbound',
+                        containers: dispatchLines
+                          .filter(line => !checked.length || checked.includes(line.containerBarcode))
+                          .map(line => line.containerBarcode),
+                      });
+                    }}
+                  />
                 </View>
-              ) : (
-                <Button title="Cancel Draft Voucher" variant="outline" size="sm" disabled={acting || query.isError} onPress={() => { setActionError(null); setConfirmingCancel(true); }} />
-              ))}
-            </Card>
+              ) : null}
 
-            {params?.preparationCopyFailed && <View style={styles.error}><Text variant="body" color="dangerText">The server draft was created, but preparation could not be copied. Re-enter the products, quantities and units below; do not create another draft.</Text></View>}
-            {data.status === 'DRAFT' && <VoucherDraftWorkspace key={`${session?.id}:${data.id}:${data.type}`} data={data} accountId={session?.id || ''} writable={canCreateVoucher(session) && !query.isError && !acting} preparation={prep} />}
+              {data.status !== 'DRAFT' && actionError ? (
+                <Text variant="caption" color="dangerText" accessibilityRole="alert" style={styles.inlineError}>
+                  {actionError}
+                </Text>
+              ) : null}
 
-            {(data.status !== 'DRAFT' || hasServerBatchLines || !inbound) && !!data.lines.length && <Card gap={8} style={styles.reviewCard}>
-              <Text variant="headline">Containers</Text>
-              {data.lines.map((line, index) => <Pressable
-                key={line.id}
+              <View style={styles.metaSection}>
+                {metaRows.map((row, index) => (
+                  <React.Fragment key={row.key}>
+                    {index > 0 ? <View style={styles.metaDivider} /> : null}
+                    <View style={styles.metaRow}>
+                      <Text variant="caption" color="textSecondary">
+                        {row.label}
+                      </Text>
+                      <Text
+                        variant="caption"
+                        color="textPrimary"
+                        fontWeight={row.key === 'warehouse' || row.key === 'reference' ? '600' : '400'}
+                        selectable={row.selectable}
+                        style={[styles.metaValue, row.tabular && styles.tabular]}
+                      >
+                        {row.value}
+                      </Text>
+                    </View>
+                  </React.Fragment>
+                ))}
+              </View>
+            </View>
+
+            {/* Block 2: Compact Expandable Voucher Code & QR Card */}
+            <View style={styles.groupedCard}>
+              <Pressable
                 onPress={() => {
                   triggerHaptic('tap');
-                  navigate('container_detail', { containerId: line.containerId, barcode: line.containerBarcode });
+                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  setShowCode(value => !value);
                 }}
+                style={({ pressed }) => [styles.accordionRow, pressed && styles.rowPressed]}
                 accessibilityRole="button"
-                accessibilityLabel={`Open container ${line.containerBarcode} details`}
-                style={({ pressed }) => [
-                  styles.summaryRow,
-                  index === 0 && { paddingTop: 4 },
-                  index === data.lines.length - 1 && { borderBottomWidth: 0, paddingBottom: 2 },
-                  pressed && styles.pressed,
-                ]}
+                accessibilityState={{ expanded: showCode }}
+                accessibilityLabel={showCode ? 'Hide Voucher Code' : 'Show Voucher Code'}
               >
-                <View style={styles.summaryIcon}><Box size={18} strokeWidth={1.8} color={colors.primaryText} /></View>
-                <View style={styles.summaryInfo}>
-                  <View style={styles.between}>{checked.includes(line.containerBarcode) ? <CheckCircle2 size={16} color={colors.success} /> : null}<Text variant="code" style={{ flex: 1 }}>{line.containerBarcode}</Text><StatusPill status={line.containerStatus} /></View>
-                  <Text variant="bodyMedium" numberOfLines={1}>{line.productName}</Text>
-                  {line.closedShort ? <Text variant="caption" color="warningText">Closed Short</Text> : null}
-                  <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                    {line.productSku}
-                    {line.contentsQuantity != null ? ` · ${t('Qty {quantity}', { quantity: line.contentsQuantity })}` : ''}
-                    {(() => {
-                      const locationText = voucherLineLocation(line, endpointLabelById);
-                      return locationText ? ` · ${t(locationText)}` : '';
-                    })()}
-                    {line.currentLevelNo != null ? ` ${t('· Level {level}', { level: line.currentLevelNo })}` : ''}
+                <QrCode size={18} color={colors.textSecondary} strokeWidth={1.9} />
+                <View style={styles.flexCol}>
+                  <Text variant="bodyMedium" fontWeight="600">
+                    Voucher Code & QR
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    {showCode ? t('Tap to hide') : t('QR & Code 128 barcode')}
                   </Text>
                 </View>
-              </Pressable>)}
-            </Card>}
+                {showCode ? (
+                  <CurvedChevronUp size={16} color={colors.textPrimary} />
+                ) : (
+                  <CurvedChevronDown size={16} color={colors.textPrimary} />
+                )}
+              </Pressable>
+
+              {showCode ? (
+                <View style={styles.codeExpanded}>
+                  <View style={styles.codeTicket}>
+                    <QrCodeView value={qrPayload('VOUCHER', data.code)} size={160} />
+                    <Code128View value={data.code} width={232} height={46} />
+                    <Text variant="code" color="#121317" selectable style={styles.ticketCode}>
+                      {data.code}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      void printLabels(
+                        [
+                          {
+                            code: data.code,
+                            qr: qrPayload('VOUCHER', data.code),
+                            title: inbound ? t('Inbound voucher') : t('Outbound voucher'),
+                            subtitle: voucherDate(data.createdAt),
+                          },
+                        ],
+                        data.code,
+                      ).catch(() => {});
+                    }}
+                    style={({ pressed }) => [styles.printBtn, pressed && styles.rowPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Print Voucher Code"
+                  >
+                    <Printer size={16} color={colors.textPrimary} strokeWidth={2} />
+                    <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
+                      Print Voucher Code
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+
+            {params?.preparationCopyFailed ? (
+              <View style={styles.errorCard}>
+                <Text variant="body" color="dangerText">
+                  The server draft was created, but preparation could not be copied. Re-enter the products, quantities
+                  and units below; do not create another draft.
+                </Text>
+              </View>
+            ) : null}
+
+            {data.status === 'DRAFT' ? (
+              <VoucherDraftWorkspace
+                key={`${session?.id}:${data.id}:${data.type}`}
+                data={data}
+                accountId={session?.id || ''}
+                writable={canCreateVoucher(session) && !query.isError && !acting}
+                preparation={prep}
+              />
+            ) : null}
+
+            {/* Block 3: Containers Section with Inline Contextual Scan Check */}
+            {showContainersCard ? (
+              <View style={styles.section}>
+                <View style={styles.sectionHeader}>
+                  <Text variant="label" color="textSecondary" style={styles.tabular}>
+                    {t('Containers ({count})', { count: data.lines.length })}
+                  </Text>
+                  {data.status !== 'CANCELLED' ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        setScanning(true);
+                      }}
+                      style={({ pressed }) => [
+                        styles.scanCheckChip,
+                        checked.length > 0 && styles.scanCheckChipDone,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Scan Containers To Check"
+                    >
+                      <ScanLine
+                        size={13}
+                        strokeWidth={2.1}
+                        color={checked.length > 0 ? colors.successText : colors.primaryText}
+                      />
+                      <Text
+                        variant="caption"
+                        fontWeight="600"
+                        color={checked.length > 0 ? 'successText' : 'primaryText'}
+                        style={styles.tabular}
+                      >
+                        {checked.length > 0
+                          ? t('{done}/{total} checked', { done: checked.length, total: data.lines.length })
+                          : t('Scan check')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+
+                <View style={styles.groupedCard}>
+                  {data.lines.map((line, index) => {
+                    const isChecked = checked.includes(line.containerBarcode);
+                    const locationText = voucherLineLocation(line, endpointLabelById);
+                    const fullLocation = locationText
+                      ? `${t(locationText)}${
+                          line.currentLevelNo != null ? ` · ${t('Level {level}', { level: line.currentLevelNo })}` : ''
+                        }`
+                      : null;
+
+                    return (
+                      <React.Fragment key={line.id}>
+                        {index > 0 ? <View style={styles.containerDivider} /> : null}
+                        <Pressable
+                          onPress={() => {
+                            triggerHaptic('tap');
+                            navigate('container_detail', {
+                              containerId: line.containerId,
+                              barcode: line.containerBarcode,
+                            });
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open container ${line.containerBarcode} details`}
+                          style={({ pressed }) => [styles.containerRow, pressed && styles.rowPressed]}
+                        >
+                          <View style={styles.containerBody}>
+                            <View style={styles.containerTop}>
+                              {isChecked ? <CheckCircle2 size={15} color={colors.success} /> : null}
+                              <Text variant="code" fontWeight="700" numberOfLines={1} style={styles.containerCode}>
+                                {line.containerBarcode}
+                              </Text>
+                              <StatusPill status={line.containerStatus} size="sm" />
+                            </View>
+
+                            <Text variant="bodyMedium" numberOfLines={1} style={styles.productLine}>
+                              {line.productName}
+                              <Text variant="caption" color="textSecondary" style={styles.tabular}>
+                                {` · ${line.productSku}`}
+                                {line.contentsQuantity != null
+                                  ? ` · ${t('Qty {quantity}', { quantity: line.contentsQuantity })}`
+                                  : ''}
+                              </Text>
+                            </Text>
+
+                            {fullLocation || line.closedShort ? (
+                              <View style={styles.containerFooterRow}>
+                                {fullLocation ? (
+                                  <View style={styles.locationInline}>
+                                    <MapPin size={12.5} color={colors.textSecondary} />
+                                    <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabular}>
+                                      {fullLocation}
+                                    </Text>
+                                  </View>
+                                ) : null}
+                                {line.closedShort ? (
+                                  <Text variant="caption" fontWeight="600" color="warningText">
+                                    Closed Short
+                                  </Text>
+                                ) : null}
+                              </View>
+                            ) : null}
+                          </View>
+
+                          <CurvedChevronRight size={16} color={colors.textPrimary} />
+                        </Pressable>
+                      </React.Fragment>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Block 4: Separated Exception Actions (Safe distance from primary Dispatch CTA) */}
+            {canCloseShort ? (
+              closingShort ? (
+                <View style={styles.exceptionCard}>
+                  <View style={styles.exceptionHeader}>
+                    <AlertTriangle size={16} color={colors.warningText} />
+                    <Text variant="bodyMedium" fontWeight="700" color="warningText">
+                      Close Voucher Short
+                    </Text>
+                  </View>
+                  <Text variant="caption" color="textSecondary">
+                    {t('{count} containers not done will leave this voucher. Containers already done keep their stock.', {
+                      count: openLines.length,
+                    })}
+                  </Text>
+                  <TextField
+                    accessibilityLabel="Reason for closing short"
+                    placeholder="Reason (required)"
+                    value={closeReason}
+                    onChangeText={setCloseReason}
+                    editable={!acting}
+                    maxLength={500}
+                  />
+                  <View style={styles.confirmRow}>
+                    <Button
+                      title="Keep Open"
+                      variant="outline"
+                      size="sm"
+                      style={styles.flexOne}
+                      disabled={acting}
+                      onPress={() => {
+                        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        setClosingShort(false);
+                        setCloseReason('');
+                      }}
+                    />
+                    <Button
+                      title="Close Short"
+                      variant="danger"
+                      size="sm"
+                      style={styles.flexOne}
+                      loading={acting}
+                      disabled={acting || query.isError || !closeReason.trim()}
+                      onPress={() => { void closeShort(); }}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <Pressable
+                  disabled={acting || query.isError}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setActionError(null);
+                    setClosingShort(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.exceptionBtn,
+                    (acting || query.isError) && styles.disabled,
+                    pressed && styles.rowPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close Voucher Short"
+                >
+                  <Text variant="bodyMedium" fontWeight="600" color="warningText">
+                    Close Voucher Short
+                  </Text>
+                </Pressable>
+              )
+            ) : null}
+
+            {canCancelDraft ? (
+              confirmingCancel ? (
+                <View style={styles.dangerCard}>
+                  <Text variant="caption" fontWeight="600" color="dangerText">
+                    Cancel this draft voucher? Attached containers will be released.
+                  </Text>
+                  <View style={styles.confirmRow}>
+                    <Button
+                      title="Keep Draft"
+                      variant="outline"
+                      size="sm"
+                      style={styles.flexOne}
+                      disabled={acting}
+                      onPress={() => {
+                        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        setConfirmingCancel(false);
+                      }}
+                    />
+                    <Button
+                      title="Cancel Draft"
+                      variant="danger"
+                      size="sm"
+                      style={styles.flexOne}
+                      loading={acting}
+                      disabled={acting || query.isError}
+                      onPress={() => { void cancelDraft(); }}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <Pressable
+                  disabled={acting || query.isError}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setActionError(null);
+                    setConfirmingCancel(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.exceptionBtn,
+                    (acting || query.isError) && styles.disabled,
+                    pressed && styles.rowPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel Draft Voucher"
+                >
+                  <Text variant="bodyMedium" fontWeight="600" color="dangerText">
+                    Cancel Draft Voucher
+                  </Text>
+                </Pressable>
+              )
+            ) : null}
           </ScrollView>
-          <Scanner visible={scanning} continuous expect={['CONTAINER']} title="Check containers of this voucher" manualLabel="Container code"
-            placeholder="Scan or type a container code" onClose={() => setScanning(false)}
+
+          <Scanner
+            visible={scanning}
+            continuous
+            expect={['CONTAINER']}
+            title="Check containers of this voucher"
+            manualLabel="Container code"
+            placeholder="Scan or type a container code"
+            onClose={() => setScanning(false)}
             onScanResult={(_raw, scanned) => {
               const line = data.lines.find(item => item.containerBarcode.toUpperCase() === scanned.code.toUpperCase());
               if (!line) return { ok: false, message: t('Not on this voucher') };
               if (checked.includes(line.containerBarcode)) return { ok: false, message: t('Already checked') };
               setChecked(previous => [...previous, line.containerBarcode]);
               return { ok: true, message: t('On this voucher · {product}', { product: line.productName }) };
-            }} />
-          {data.status === 'DRAFT' && (() => {
-            const canAllocateFromPlan = inbound && !data.lines.length && prep.ready && !!prep.value.groups?.length;
-            const canAttachOutbound = !inbound && !data.lines.length && prep.ready && selectedIds.length > 0;
-            const canConfirmVoucher = !!data.lines.length;
-            const allocateProblem = canAllocateFromPlan ? inboundBatchProblem(prep.value.requestedCount, prep.value.groups!) : null;
-            return <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-              {actionError && <View style={styles.error}><Text variant="body" color="dangerText" accessibilityRole="alert">{actionError}</Text></View>}
-              {hasPendingBatch ? <>
-                <Text variant="caption" color="warningText">
-                  Previous barcode allocation could not be confirmed. Retry the same batch or refresh to load server results.
-                </Text>
-                <View style={styles.row}>
-                  <Button title="Refresh Voucher" variant="outline" style={styles.flex}
-                    loading={query.isRefetching} disabled={acting}
-                    onPress={() => { void query.refetch(); }} />
-                  <Button title="Retry Same Batch" style={styles.flex} loading={acting}
-                    disabled={!canAllocateInboundBatch(session) || !mobileCapabilities.createContainer || acting}
-                    onPress={() => { void allocateBatch(); }} />
-                </View>
-              </> : canAllocateFromPlan ? (() => {
-                const problemIndex = allocateProblem?.groupKey
-                  ? (prep.value.groups ?? []).findIndex(group => group.key === allocateProblem.groupKey)
-                  : -1;
-                const problemText = allocateProblem
-                  ? (problemIndex < 0
-                    ? t(allocateProblem.message)
-                    : t('Group {group}: {message}', { group: problemIndex + 1, message: t(allocateProblem.message) }))
+            }}
+          />
+
+          {data.status === 'DRAFT'
+            ? (() => {
+                const canAllocateFromPlan = inbound && !data.lines.length && prep.ready && !!prep.value.groups?.length;
+                const canAttachOutbound = !inbound && !data.lines.length && prep.ready && selectedIds.length > 0;
+                const canConfirmVoucher = !!data.lines.length;
+                const allocateProblem = canAllocateFromPlan
+                  ? inboundBatchProblem(prep.value.requestedCount, prep.value.groups!)
                   : null;
-                return <>
-                  <Text variant="caption" color={problemText ? 'warningText' : 'textSecondary'}>
-                    {problemText ?? 'Allocate server container barcodes for this batch before confirming inbound stock.'}
-                  </Text>
-                  <Button title="Allocate Container Barcodes" fullWidth loading={acting}
-                    disabled={!canAllocateInboundBatch(session) || !mobileCapabilities.createContainer || acting || query.isError || !!allocateProblem}
-                    onPress={() => { void allocateBatch(); }} />
-                </>;
-              })() : canAttachOutbound ? <>
-                <Text variant="caption" color="textSecondary">Save the selected outbound containers to the server before confirming.</Text>
-                <Button title="Save Selected Containers" fullWidth loading={acting}
-                  disabled={!canCreateVoucher(session) || acting || query.isError}
-                  onPress={() => { void attachOutboundLines(); }} />
-              </> : canConfirmVoucher ? <>
-                {!mobileCapabilities.confirmStockVoucher && <Text variant="caption" color="textSecondary">{inbound ? 'Awaiting server barcode allocation and inbound confirmation.' : 'Awaiting server container lines and outbound confirmation.'}</Text>}
-                <Button title={inbound ? 'Confirm Inbound Voucher' : 'Confirm Outbound Voucher'} fullWidth loading={acting}
-                  disabled={!canCreateVoucher(session) || !mobileCapabilities.confirmStockVoucher || acting || query.isError}
-                  onPress={() => { void confirmVoucher(); }} />
-              </> : <>
-                <Text variant="caption" color="textSecondary">{inbound ? 'Allocate container barcodes on the server before confirming inbound stock.' : 'Select containers on shelves before confirming the outbound voucher.'}</Text>
-                <Button title={inbound ? 'Confirm Inbound Voucher' : 'Confirm Outbound Voucher'} fullWidth disabled onPress={() => {}} />
-              </>}
-            </View>;
-          })()}
-        </KeyboardAvoidingView>}
-  </View>;
+                return (
+                  <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+                    {actionError ? (
+                      <View style={styles.errorCard}>
+                        <Text variant="body" color="dangerText" accessibilityRole="alert">
+                          {actionError}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {hasPendingBatch ? (
+                      <>
+                        <Text variant="caption" color="warningText">
+                          Previous barcode allocation could not be confirmed. Retry the same batch or refresh to load
+                          server results.
+                        </Text>
+                        <View style={styles.confirmRow}>
+                          <Button
+                            title="Refresh Voucher"
+                            variant="outline"
+                            style={styles.flexOne}
+                            loading={query.isRefetching}
+                            disabled={acting}
+                            onPress={() => { void query.refetch(); }}
+                          />
+                          <Button
+                            title="Retry Same Batch"
+                            style={styles.flexOne}
+                            loading={acting}
+                            disabled={!canAllocateInboundBatch(session) || !mobileCapabilities.createContainer || acting}
+                            onPress={() => { void allocateBatch(); }}
+                          />
+                        </View>
+                      </>
+                    ) : canAllocateFromPlan ? (
+                      (() => {
+                        const problemIndex = allocateProblem?.groupKey
+                          ? (prep.value.groups ?? []).findIndex(group => group.key === allocateProblem.groupKey)
+                          : -1;
+                        const problemText = allocateProblem
+                          ? problemIndex < 0
+                            ? t(allocateProblem.message)
+                            : t('Group {group}: {message}', {
+                                group: problemIndex + 1,
+                                message: t(allocateProblem.message),
+                              })
+                          : null;
+                        return (
+                          <>
+                            <Text variant="caption" color={problemText ? 'warningText' : 'textSecondary'}>
+                              {problemText ??
+                                'Allocate server container barcodes for this batch before confirming inbound stock.'}
+                            </Text>
+                            <Button
+                              title="Allocate Container Barcodes"
+                              fullWidth
+                              loading={acting}
+                              disabled={
+                                !canAllocateInboundBatch(session) ||
+                                !mobileCapabilities.createContainer ||
+                                acting ||
+                                query.isError ||
+                                !!allocateProblem
+                              }
+                              onPress={() => { void allocateBatch(); }}
+                            />
+                          </>
+                        );
+                      })()
+                    ) : canAttachOutbound ? (
+                      <>
+                        <Text variant="caption" color="textSecondary">
+                          Save the selected outbound containers to the server before confirming.
+                        </Text>
+                        <Button
+                          title="Save Selected Containers"
+                          fullWidth
+                          loading={acting}
+                          disabled={!canCreateVoucher(session) || acting || query.isError}
+                          onPress={() => { void attachOutboundLines(); }}
+                        />
+                      </>
+                    ) : canConfirmVoucher ? (
+                      <>
+                        {!mobileCapabilities.confirmStockVoucher ? (
+                          <Text variant="caption" color="textSecondary">
+                            {inbound
+                              ? 'Awaiting server barcode allocation and inbound confirmation.'
+                              : 'Awaiting server container lines and outbound confirmation.'}
+                          </Text>
+                        ) : null}
+                        <Button
+                          title={inbound ? 'Confirm Inbound Voucher' : 'Confirm Outbound Voucher'}
+                          fullWidth
+                          loading={acting}
+                          disabled={!canCreateVoucher(session) || !mobileCapabilities.confirmStockVoucher || acting || query.isError}
+                          onPress={() => { void confirmVoucher(); }}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <Text variant="caption" color="textSecondary">
+                          {inbound
+                            ? 'Allocate container barcodes on the server before confirming inbound stock.'
+                            : 'Select containers on shelves before confirming the outbound voucher.'}
+                        </Text>
+                        <Button
+                          title={inbound ? 'Confirm Inbound Voucher' : 'Confirm Outbound Voucher'}
+                          fullWidth
+                          disabled
+                          onPress={() => {}}
+                        />
+                      </>
+                    )}
+                  </View>
+                );
+              })()
+            : null}
+        </KeyboardAvoidingView>
+      )}
+    </View>
+  );
 }
+
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    flexOne: {
+      flex: 1,
+    },
+    flexCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    flexText: {
+      flex: 1,
+      minWidth: 0,
+    },
+    tabular: {
+      fontVariant: ['tabular-nums'],
+    },
+    pressed: {
+      opacity: 0.78,
+    },
+    rowPressed: {
+      backgroundColor: colors.surfaceSubtle,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    content: {
+      padding: 16,
+      gap: 16,
+      flexGrow: 1,
+    },
+    state: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+      padding: 24,
+    },
+    errorBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+    },
+    errorCard: {
+      padding: 14,
+      gap: 10,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+    },
+    heroCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    heroTop: {
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 14,
+      gap: 10,
+    },
+    progressHeader: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    progressCountRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 8,
+    },
+    progressPrimary: {
+      fontSize: 22,
+      lineHeight: 26,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    summaryTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    summaryCount: {
+      fontSize: 20,
+      lineHeight: 25,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    closedShortBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 9,
+      marginHorizontal: 16,
+      marginBottom: 14,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.warningBg,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+    },
+    primaryCtaWrap: {
+      paddingHorizontal: 16,
+      paddingBottom: 14,
+    },
+    inlineError: {
+      paddingHorizontal: 16,
+      paddingBottom: 12,
+    },
+    metaSection: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+    },
+    metaDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 16,
+    },
+    metaValue: {
+      flexShrink: 1,
+      textAlign: 'right',
+    },
+    groupedCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    accordionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 56,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    codeExpanded: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      paddingBottom: 16,
+      alignItems: 'center',
+      gap: 12,
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.02)' : colors.surfaceSubtle,
+    },
+    codeTicket: {
+      width: '100%',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 16,
+      paddingHorizontal: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: '#ffffff',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.border,
+    },
+    ticketCode: {
+      fontWeight: '700',
+      letterSpacing: 0.4,
+    },
+    printBtn: {
+      width: '100%',
+      minHeight: 42,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    section: {
+      gap: 8,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 4,
+      gap: 10,
+    },
+    scanCheckChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      minHeight: 30,
+      paddingHorizontal: 10,
+      borderRadius: radii.pill,
+      backgroundColor: colors.primaryLight,
+      borderWidth: 1,
+      borderColor: colors.primaryBorder,
+    },
+    scanCheckChipDone: {
+      backgroundColor: colors.successBg,
+      borderColor: colors.successBorder,
+    },
+    containerDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 16,
+    },
+    containerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 13,
+    },
+    containerBody: {
+      flex: 1,
+      minWidth: 0,
+      gap: 4,
+    },
+    containerTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    containerCode: {
+      fontSize: 14,
+      lineHeight: 19,
+      fontVariant: ['tabular-nums'],
+    },
+    productLine: {
+      fontWeight: '500',
+    },
+    containerFooterRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    locationInline: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flex: 1,
+      minWidth: 0,
+    },
+    exceptionCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+      padding: 14,
+      gap: 10,
+      ...shadows.sm,
+    },
+    exceptionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    dangerCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      borderColor: colors.dangerBorder,
+      padding: 14,
+      gap: 10,
+      ...shadows.sm,
+    },
+    confirmRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    exceptionBtn: {
+      width: '100%',
+      minHeight: 46,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...shadows.sm,
+    },
+    footer: {
+      padding: 16,
+      gap: 10,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      backgroundColor: colors.surface,
+    },
+  });

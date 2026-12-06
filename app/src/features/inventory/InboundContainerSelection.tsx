@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Box, Check, Plus, ScanLine, Search } from 'lucide-react-native';
+import { Check, Package, ScanLine, Search } from 'lucide-react-native';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { listContainers, type ContainerListItem } from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
+import type { ThemeColors } from '../../shared/theme/colors';
+import { radii } from '../../shared/theme/radii';
+import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, Card, EmptyState, Text, TextField } from '../../shared/ui';
+import { Button, CurvedChevronDown, CurvedChevronUp, EmptyState, SharpPlus, Text, TextField } from '../../shared/ui';
+import { triggerHaptic } from '../../shared/utils/haptics';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { contentsQuantity, type VoucherPreparation } from './voucherPreparation';
-import { createVoucherStyles } from './voucherStyles';
 
 interface Props {
   accountId: string;
@@ -32,11 +35,21 @@ export function inboundQuantityOf(value: VoucherPreparation, item: { id: string;
  * An inbound voucher is made of boxes that were already created (Create Containers): pick them here, grouped by product,
  * and correct how many goods each holds before the voucher is confirmed. No new box is made on this screen.
  */
-export function InboundContainerSelection({ accountId, warehouseId, value, update, editable = true, preselectIds, onCreateContainers, onReadinessChange }: Props) {
-  const { styles, colors } = useThemedStyles(createVoucherStyles);
+export function InboundContainerSelection({
+  accountId,
+  warehouseId,
+  value,
+  update,
+  editable = true,
+  preselectIds,
+  onCreateContainers,
+  onReadinessChange,
+}: Props) {
+  const { styles, colors } = useThemedStyles(createStyles);
   const [search, setSearch] = useState('');
   const [scanner, setScanner] = useState(false);
   const [notFound, setNotFound] = useState<string | null>(null);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const preselected = useRef(false);
   const query = useQuery({
     queryKey: ['inbound-awaiting-containers', accountId, warehouseId],
@@ -53,13 +66,27 @@ export function InboundContainerSelection({ accountId, warehouseId, value, updat
   const ready = usable && !query.isFetching && selected.length > 0 && !missing.length && !badQuantity.length;
   useEffect(() => { onReadinessChange?.(ready); }, [ready, onReadinessChange]);
 
-  const toggle = (item: ContainerListItem, on?: boolean) => update(previous => {
-    const next = { ...previous.selected };
-    const isOn = on ?? !next[item.id];
-    if (!isOn) delete next[item.id];
-    else next[item.id] = { id: item.id, barcode: item.barcode, productName: item.productName, productSku: item.productSku, endpointId: item.currentEndpointId ?? '' };
-    return { ...previous, selected: next };
-  });
+  const toggle = (item: ContainerListItem, on?: boolean) => {
+    triggerHaptic('tap');
+    update(previous => {
+      const next = { ...previous.selected };
+      const isOn = on ?? !next[item.id];
+      if (!isOn) delete next[item.id];
+      else next[item.id] = { id: item.id, barcode: item.barcode, productName: item.productName, productSku: item.productSku, endpointId: item.currentEndpointId ?? '' };
+      return { ...previous, selected: next };
+    });
+  };
+  const toggleGroupSelection = (items: ContainerListItem[], selectAll: boolean) => {
+    triggerHaptic('tap');
+    update(previous => {
+      const next = { ...previous.selected };
+      for (const item of items) {
+        if (selectAll) next[item.id] = { id: item.id, barcode: item.barcode, productName: item.productName, productSku: item.productSku, endpointId: item.currentEndpointId ?? '' };
+        else delete next[item.id];
+      }
+      return { ...previous, selected: next };
+    });
+  };
   const setQuantity = (ids: string[], quantity: string) => update(previous => {
     const contents = { ...previous.contents };
     for (const id of ids) contents[id] = { product: null, quantity };
@@ -97,68 +124,350 @@ export function InboundContainerSelection({ accountId, warehouseId, value, updat
     else setNotFound(t('{code} is not a received container waiting for a voucher.', { code: code.trim() }));
   };
 
-  return <Card gap={14} style={styles.reviewCard}>
-    <View style={styles.between}>
-      <Text variant="headline">Select Containers</Text>
-      <Button title="Refresh" variant="ghost" size="sm" style={styles.editButton} loading={query.isFetching} disabled={!editable || query.isFetching} onPress={() => { void query.refetch(); }} />
-    </View>
-    <View style={styles.row}>
-      <TextField containerStyle={{ flex: 1 }} accessibilityLabel="Search received containers" placeholder="Barcode, Product Or SKU" value={search} onChangeText={setSearch} editable={editable} showClearButton autoCapitalize="none" autoCorrect={false} leftIcon={<Search size={18} color={colors.textMuted} />} />
-      <Pressable disabled={!editable} style={({ pressed }) => [styles.iconButton, pressed && editable && styles.pressed]} accessibilityRole="button" accessibilityState={{ disabled: !editable }} accessibilityLabel={t('Scan container barcode')} onPress={() => setScanner(true)}><ScanLine size={20} color={colors.primaryText} /></Pressable>
-    </View>
-    {notFound && <Text variant="caption" color="dangerText" accessibilityRole="alert">{notFound}</Text>}
-    {query.isPending ? <Text variant="body" color="textSecondary">Loading Containers…</Text> : query.isError ? <EmptyState compact title="Containers Unavailable" message={getUserErrorMessage(query.error, 'Refresh to try again.')} /> : <>
-      <View style={styles.between}>
-        <Text variant="caption" color="textSecondary" style={styles.tabular}>{t('{count} containers waiting for a voucher', { count: candidates.length })}</Text>
-        <View style={[styles.statusPill, !!selected.length && styles.statusPillActive]}>
-          <Text variant="caption" color={selected.length ? 'primaryText' : 'textSecondary'} style={[styles.tabular, { fontWeight: '600' }]}>{t('{count} selected', { count: selected.length })}</Text>
-        </View>
+  const onAccentInk = colors.darkActionText;
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.searchRow}>
+        <TextField
+          containerStyle={styles.searchField}
+          accessibilityLabel="Search received containers"
+          placeholder="Barcode, product or SKU"
+          value={search}
+          onChangeText={setSearch}
+          editable={editable}
+          showClearButton
+          autoCapitalize="none"
+          autoCorrect={false}
+          leftIcon={<Search size={18} color={colors.textMuted} />}
+        />
+        <Pressable
+          disabled={!editable}
+          style={({ pressed }) => [styles.scanButton, !editable && styles.disabled, pressed && editable && styles.pressed]}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !editable }}
+          accessibilityLabel={t('Scan container barcode')}
+          onPress={() => {
+            triggerHaptic('tap');
+            setScanner(true);
+          }}
+        >
+          <ScanLine size={20} color={colors.textPrimary} />
+        </Pressable>
       </View>
-      {!groups.length && <EmptyState compact title={term ? 'No Matching Containers' : 'No Containers Waiting'} message={term ? undefined : 'Create the containers first, then add them to a voucher.'} />}
-      {groups.map(group => {
-        const ids = group.items.map(item => item.id);
-        const chosen = group.items.filter(item => !!value.selected[item.id]);
-        const all = chosen.length === group.items.length;
-        const chosenQuantities = new Set(chosen.map(item => inboundQuantityOf(value, item)));
-        const shared = chosenQuantities.size === 1 ? [...chosenQuantities][0] : '';
-        return <View key={group.productId} style={{ gap: 8 }}>
-          <View style={styles.between}>
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyMedium" fontWeight="700" numberOfLines={1}>{group.productName}</Text>
-              <Text variant="code" color="textSecondary" numberOfLines={1}>{group.productSku}</Text>
-            </View>
-            <Button title={all ? 'Clear' : 'Select All'} variant="ghost" size="sm" disabled={!editable} onPress={() => { for (const item of group.items) toggle(item, !all); }} />
-          </View>
-          {chosen.length > 1 && <TextField label="Goods Per Container (Selected)" value={shared} placeholder={t('Different quantities')} keyboardType="decimal-pad" maxLength={16} editable={editable}
-            onChangeText={quantity => setQuantity(chosen.map(item => item.id), quantity)} />}
-          {group.items.map((item, index) => {
-            const checked = !!value.selected[item.id];
-            const quantity = inboundQuantityOf(value, item);
-            const invalid = checked && contentsQuantity(quantity) === null;
-            return <View key={item.id}>
-              <Pressable disabled={!editable}
-                style={({ pressed }) => [styles.selectableRow, checked && styles.selectableRowActive, index === ids.length - 1 && !checked && { borderBottomWidth: 0 }, pressed && editable && styles.pressed]}
-                accessibilityRole="checkbox" accessibilityState={{ checked }} accessibilityLabel={`${item.barcode}, ${item.productName}`}
-                onPress={() => toggle(item)}>
-                <View style={styles.summaryIcon}><Box size={18} strokeWidth={1.8} color={colors.primaryText} /></View>
-                <View style={styles.summaryInfo}>
-                  <Text variant="code">{item.barcode}</Text>
-                  <Text variant="caption" color="textSecondary" numberOfLines={1}>{quantity ? t('Qty {quantity}', { quantity }) : t('Quantity not set')}</Text>
+
+      {notFound ? (
+        <Text variant="caption" color="dangerText" accessibilityRole="alert">
+          {notFound}
+        </Text>
+      ) : null}
+
+      {query.isPending ? (
+        <View style={styles.groupedSurface}>
+          {[0, 1].map((slot) => (
+            <React.Fragment key={slot}>
+              {slot > 0 ? <View style={styles.containerDivider} /> : null}
+              <View style={styles.skeletonRow}>
+                <View style={styles.skeletonCheck} />
+                <View style={styles.skeletonTextCol}>
+                  <View style={[styles.skeletonBar, styles.skeletonCode]} />
+                  <View style={[styles.skeletonBar, styles.skeletonMeta]} />
                 </View>
-                <View style={[styles.checkCircle, checked && styles.checkCircleActive]}>
-                  {checked && <Check size={14} strokeWidth={2.6} color={colors.textInverse} />}
-                </View>
-              </Pressable>
-              {checked && chosen.length === 1 && <TextField label="Goods Per Container" value={quantity} keyboardType="decimal-pad" maxLength={16} editable={editable}
-                onChangeText={next => setQuantity([item.id], next)} />}
-              {invalid && <Text variant="caption" color="dangerText">Enter a quantity greater than zero.</Text>}
-            </View>;
+              </View>
+            </React.Fragment>
+          ))}
+        </View>
+      ) : query.isError ? (
+        <EmptyState compact title="Containers Unavailable" message={getUserErrorMessage(query.error, 'Refresh to try again.')} />
+      ) : !groups.length ? (
+        <View style={styles.emptyCanvas}>
+          <Package size={36} color={colors.textMuted} />
+          <Text variant="headline" style={styles.emptyTitle}>
+            {term ? 'No Matching Containers' : 'No Containers Waiting'}
+          </Text>
+          {!term ? (
+            <>
+              <Text variant="caption" color="textSecondary" textAlign="center">
+                Create containers first to add them to a voucher.
+              </Text>
+              <Button
+                title="Create Containers"
+                icon={SharpPlus}
+                disabled={!editable}
+                onPress={onCreateContainers}
+                style={styles.emptyAction}
+              />
+            </>
+          ) : null}
+        </View>
+      ) : (
+        <View style={styles.groupsStack}>
+          {groups.map((group) => {
+            const chosen = group.items.filter(item => !!value.selected[item.id]);
+            const all = chosen.length === group.items.length;
+            const chosenQuantities = new Set(chosen.map(item => inboundQuantityOf(value, item)));
+            const shared = chosenQuantities.size === 1 ? [...chosenQuantities][0] : '';
+            const expanded = term ? true : (expandedGroups[group.productId] ?? groups.length <= 2);
+
+            return (
+              <View key={group.productId} style={styles.groupedSurface}>
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setExpandedGroups(prev => ({ ...prev, [group.productId]: !expanded }));
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  accessibilityLabel={`${group.productName}, ${group.items.length}`}
+                  style={({ pressed }) => [styles.accordionHeader, pressed && styles.rowPressed]}
+                >
+                  <View style={styles.accordionTitle}>
+                    <Text variant="bodyMedium" fontWeight="700" numberOfLines={1}>
+                      {group.productName}
+                    </Text>
+                    <Text variant="code" color="textSecondary" numberOfLines={1}>
+                      {group.productSku}
+                    </Text>
+                  </View>
+                  {chosen.length > 0 ? (
+                    <View style={styles.countBadgeActive}>
+                      <Text variant="caption" fontWeight="700" style={[{ color: onAccentInk }, styles.tabularNums]}>
+                        {chosen.length}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
+                    {group.items.length}
+                  </Text>
+                  {expanded ? <CurvedChevronUp size={15} color={colors.textPrimary} /> : <CurvedChevronDown size={15} color={colors.textPrimary} />}
+                </Pressable>
+
+                {expanded ? (
+                  <>
+                    <View style={styles.groupUtilityRow}>
+                      <Pressable
+                        disabled={!editable}
+                        onPress={() => toggleGroupSelection(group.items, !all)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={all ? `Clear ${group.productName}` : `Select all ${group.productName}`}
+                        style={({ pressed }) => [styles.groupUtilityBtn, pressed && editable && { opacity: 0.65 }]}
+                      >
+                        <Text variant="caption" color="textPrimary" fontWeight="600">
+                          {all ? 'Clear' : 'Select All'}
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    {chosen.length > 1 ? (
+                      <View style={styles.batchQtyWrap}>
+                        <TextField
+                          label="Goods Per Container (Selected)"
+                          value={shared}
+                          placeholder={t('Different quantities')}
+                          keyboardType="decimal-pad"
+                          maxLength={16}
+                          editable={editable}
+                          onChangeText={quantity => setQuantity(chosen.map(item => item.id), quantity)}
+                        />
+                      </View>
+                    ) : null}
+
+                    {group.items.map((item) => {
+                      const checked = !!value.selected[item.id];
+                      const quantity = inboundQuantityOf(value, item);
+                      const invalid = checked && contentsQuantity(quantity) === null;
+                      return (
+                        <React.Fragment key={item.id}>
+                          <View style={styles.containerDividerWrap}>
+                            <View style={styles.containerDivider} />
+                          </View>
+                          <Pressable
+                            disabled={!editable}
+                            style={({ pressed }) => [styles.containerRow, checked && styles.containerRowOn, pressed && editable && styles.rowPressed]}
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked }}
+                            accessibilityLabel={`${item.barcode}, ${item.productName}`}
+                            onPress={() => toggle(item)}
+                          >
+                            <View style={[styles.check, checked && styles.checkOn]}>
+                              {checked ? <Check size={14} strokeWidth={2.6} color={onAccentInk} /> : null}
+                            </View>
+                            <Text variant="code" fontWeight="700" numberOfLines={1} style={[styles.barcodeText, styles.tabularNums]}>
+                              {item.barcode}
+                            </Text>
+                            <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
+                              {quantity ? t('Qty {quantity}', { quantity }) : t('Quantity not set')}
+                            </Text>
+                          </Pressable>
+                          {checked && chosen.length === 1 ? (
+                            <View style={styles.inlineQtyWrap}>
+                              <TextField
+                                label="Goods Per Container"
+                                value={quantity}
+                                keyboardType="decimal-pad"
+                                maxLength={16}
+                                editable={editable}
+                                onChangeText={next => setQuantity([item.id], next)}
+                              />
+                              {invalid ? (
+                                <Text variant="caption" color="dangerText">
+                                  Enter a quantity greater than zero.
+                                </Text>
+                              ) : null}
+                            </View>
+                          ) : invalid ? (
+                            <View style={styles.inlineQtyWrap}>
+                              <Text variant="caption" color="dangerText">
+                                Enter a quantity greater than zero.
+                              </Text>
+                            </View>
+                          ) : null}
+                        </React.Fragment>
+                      );
+                    })}
+                  </>
+                ) : null}
+              </View>
+            );
           })}
-        </View>;
-      })}
-    </>}
-    {usable && !!missing.length && <Text variant="caption" color="dangerText" accessibilityRole="alert">{t('{count} selected container(s) are no longer waiting for a voucher. Remove them or refresh.', { count: missing.length })}</Text>}
-    <Button title="Create New Containers" icon={Plus} variant="outline" disabled={!editable} onPress={onCreateContainers} />
-    {scanner && <BarcodeScannerHUD visible onClose={() => setScanner(false)} onScanResult={onScanned} />}
-  </Card>;
+          <Button title="Create Containers" icon={SharpPlus} variant="secondary" disabled={!editable} onPress={onCreateContainers} />
+        </View>
+      )}
+
+      {usable && !!missing.length ? (
+        <Text variant="caption" color="dangerText" accessibilityRole="alert">
+          {t('{count} selected container(s) are no longer waiting for a voucher. Remove them or refresh.', { count: missing.length })}
+        </Text>
+      ) : null}
+
+      {scanner ? <BarcodeScannerHUD visible onClose={() => setScanner(false)} onScanResult={onScanned} /> : null}
+    </View>
+  );
 }
+
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) => StyleSheet.create({
+  root: { gap: 12 },
+  pressed: { opacity: 0.78 },
+  rowPressed: { backgroundColor: colors.surfaceSubtle },
+  disabled: { opacity: 0.45 },
+  tabularNums: { fontVariant: ['tabular-nums'] },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchField: { flex: 1 },
+  scanButton: {
+    width: 48,
+    height: 48,
+    borderRadius: radii.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
+  },
+  groupsStack: { gap: 12 },
+  groupedSurface: {
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    ...shadows.sm,
+  },
+  accordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 54,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  accordionTitle: { flex: 1, minWidth: 0, gap: 2 },
+  countBadgeActive: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.darkAction,
+  },
+  groupUtilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.rowSeparator,
+    backgroundColor: colors.surfaceSubtle,
+  },
+  groupUtilityBtn: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  batchQtyWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.rowSeparator,
+  },
+  containerDividerWrap: { backgroundColor: colors.surface },
+  containerDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.rowSeparator,
+    marginLeft: 46,
+  },
+  containerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 50,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  containerRowOn: {
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : colors.surfaceSubtle,
+  },
+  check: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.8,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  checkOn: {
+    backgroundColor: colors.darkAction,
+    borderColor: colors.darkAction,
+  },
+  barcodeText: { flex: 1, minWidth: 0 },
+  inlineQtyWrap: {
+    paddingLeft: 46,
+    paddingRight: 14,
+    paddingBottom: 12,
+    gap: 6,
+  },
+  emptyCanvas: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    paddingHorizontal: 20,
+    gap: 8,
+  },
+  emptyTitle: { marginTop: 4 },
+  emptyAction: { marginTop: 8 },
+  skeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  skeletonCheck: { width: 22, height: 22, borderRadius: 6, backgroundColor: colors.surfaceMuted },
+  skeletonTextCol: { flex: 1, gap: 6 },
+  skeletonBar: { height: 12, borderRadius: 6, backgroundColor: colors.surfaceMuted },
+  skeletonCode: { width: '48%' },
+  skeletonMeta: { width: '72%' },
+});

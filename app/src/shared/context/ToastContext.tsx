@@ -21,7 +21,7 @@ import {
   Info,
   MapPin,
 } from 'lucide-react-native';
-import { colors, ThemeColors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { useThemedStyles } from '../theme/ThemeContext';
 import { typography } from '../theme/typography';
@@ -83,7 +83,7 @@ export const toast = {
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const [currentToast, setCurrentToast] = useState<ToastOptions | null>(null);
   const animValue = useRef(new Animated.Value(0)).current;
   const isWeb = Platform.OS === 'web';

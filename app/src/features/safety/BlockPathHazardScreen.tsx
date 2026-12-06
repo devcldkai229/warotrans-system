@@ -807,6 +807,6 @@ const createStyles = (colors: ThemeColors) =>
       gap: 10,
       paddingVertical: 10,
       borderTopWidth: 1,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
     },
   });

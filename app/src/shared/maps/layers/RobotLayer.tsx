@@ -1,5 +1,5 @@
 import React, { memo, useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import type { MapVersionDetailDto } from '../../api/navigationApi';
@@ -21,7 +21,7 @@ import {
 import { mapHeading } from '../mapModel';
 import { ROBOT_COLOR } from '../mapStyle';
 import { mapRobotState, type MapUpdateMode } from '../mapTelemetry';
-import { worldToBase, type MapFrame, type MapPoint } from '../mapTransform';
+import { createSvgViewport, worldToBase, type MapFrame, type MapPoint } from '../mapTransform';
 
 interface Props {
   map: MapVersionDetailDto;
@@ -94,7 +94,9 @@ const RobotInteractiveOverlay = memo(function RobotInteractiveOverlay({
         transform: [{ translateX: tx }, { translateY: ty }],
       };
     },
-    [pointX, pointY, halfLength, zoom, camX, camY, placement, tagWidth],
+    Platform.OS === 'web'
+      ? [pointX, pointY, halfLength, zoom, camX, camY, placement, tagWidth]
+      : undefined,
   );
 
   return (
@@ -209,15 +211,16 @@ export function RobotLayer({
 
   if (entries.length === 0) return null;
 
+  const svgViewport = createSvgViewport(frame, camera.sceneCamera);
   const noseH = Math.max(3, l * 0.24);
   const noseW = Math.max(2.6, w * 0.24);
   const strokeUnit = 1 / Math.sqrt(Math.max(1, camera.settledZoom));
   const hitSize = Math.min(96, Math.max(48, Math.round(l * camera.settledZoom)));
 
-  const chassisFill = isDark ? '#ffffff' : '#1e293b';
-  const chassisStroke = isDark ? '#0b0f17' : '#ffffff';
-  const deckFill = isDark ? '#dbe2ec' : '#334155';
-  const deckStroke = isDark ? '#94a3b8' : '#475569';
+  const chassisFill = isDark ? '#edf1f7' : '#1e293b';
+  const chassisStroke = isDark ? '#090b10' : '#ffffff';
+  const deckFill = isDark ? '#cfd8e5' : '#334155';
+  const deckStroke = isDark ? '#8a96a8' : '#475569';
 
   return (
     <>
@@ -226,18 +229,19 @@ export function RobotLayer({
         style={[StyleSheet.absoluteFill, { transformOrigin: '0px 0px' }, camera.sceneStyle]}
       >
         <Svg
-          width={frame.width}
-          height={frame.height}
-          style={StyleSheet.absoluteFill}
+          width={svgViewport.width}
+          height={svgViewport.height}
+          viewBox={svgViewport.viewBox}
+          style={{ position: 'absolute', left: svgViewport.left, top: svgViewport.top }}
           pointerEvents="none"
           accessibilityLabel="Live robots"
         >
           {entries.map(({ robot, point, tone, isSelected, isError, state, heading }) => (
             <G key={`chassis-${robot.id}`} transform={`translate(${point.x} ${point.y})`}>
               <Circle
-                r={l * (isSelected ? 0.68 : 0.58)}
+                r={l * (isSelected ? 0.68 : 0.56)}
                 fill={isError ? ROBOT_COLOR.ERROR : tone}
-                opacity={isSelected ? (isDark ? 0.28 : 0.2) : isDark ? 0.18 : 0.12}
+                opacity={isSelected ? (isDark ? 0.24 : 0.2) : isDark ? 0.13 : 0.12}
               />
               {isSelected ? (
                 <Circle
@@ -356,7 +360,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     tagDefault: {
       backgroundColor: colors.mapLabelBg,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : colors.mapHudBorder,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : colors.mapHudBorder,
     },
     tagSelected: {
       backgroundColor: isDark ? '#F3F4F6' : '#18191B',

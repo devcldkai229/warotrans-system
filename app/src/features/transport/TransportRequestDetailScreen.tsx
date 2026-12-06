@@ -1,25 +1,53 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowDown, Box, ChevronRight, MapPin, Truck } from 'lucide-react-native';
+import { AlertTriangle, ArrowRight, RefreshCw } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import {
-  getTransportRequest, getUserErrorMessage, getWorkflow, isActionAllowed, listJobSummaries, listRobots,
-  queueTransportRequest, rejectTransportRequest,
+  getTransportRequest,
+  getUserErrorMessage,
+  getWorkflow,
+  isActionAllowed,
+  listJobSummaries,
+  listRobots,
+  queueTransportRequest,
+  rejectTransportRequest,
 } from '../../shared/api';
-import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
-import { startQueuedJobs } from './startQueuedJobs';
+import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
+import { useRealtimeEvents } from '../../shared/realtime';
+import type { ThemeColors } from '../../shared/theme/colors';
+import { radii } from '../../shared/theme/radii';
+import type { ThemeShadows } from '../../shared/theme/shadows';
+import { useThemedStyles } from '../../shared/theme/ThemeContext';
+import {
+  Button,
+  CurvedChevronRight,
+  EmptyState,
+  ProgressMeter,
+  ReasonSheet,
+  ScreenHeader,
+  StatusPill,
+  Text,
+} from '../../shared/ui';
+import { triggerHaptic } from '../../shared/utils/haptics';
+import { useAuth } from '../auth/authContext';
+import { formatPlaceDisplayName } from '../jobs/jobData';
 import { CancelImpactSheet } from './CancelImpactSheet';
 import { CancellationCard } from './CancellationCard';
-import { useRealtime } from '../../shared/realtime';
-import { ThemeColors } from '../../shared/theme/colors';
-import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { radii } from '../../shared/theme/radii';
-import { Button, Card, ProgressMeter, ReasonSheet, ScreenHeader, StatusPill, Text } from '../../shared/ui';
+import { formatWorkflowDisplayName, requestStatusLabel } from './dispatchData';
+import { startQueuedJobs } from './startQueuedJobs';
 import {
   detailWarehouseSyncEntries,
   hasPendingWarehouseSync,
@@ -32,24 +60,37 @@ import {
 
 export function TransportRequestDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { params, navigate, goBack } = useNavigation();
+  const { params, navigate, replace, goBack } = useNavigation();
   const requestId = typeof params?.requestId === 'string' ? params.requestId : '';
   const insets = useSafeAreaInsets();
-  const { lastJobUpdate, lastTransportStatus, isConnected } = useRealtime();
+  const { lastJobUpdate, lastTransportStatus, isConnected } = useRealtimeEvents();
+  const places = usePlaceDirectory();
   const queryClient = useQueryClient();
   const requestKey = ['transport-request', requestId];
   const jobsKey = ['transport-request-jobs', requestId];
+
   const request = useQuery({
     queryKey: requestKey,
     queryFn: () => getTransportRequest(requestId),
     enabled: !!requestId,
-    refetchInterval: q => hasPendingWarehouseSync(q.state.data?.details ?? []) ? 3_000 : 5_000,
+    refetchInterval: (q) => {
+      const current = q.state.data;
+      if (!current) return 5_000;
+      if (hasPendingWarehouseSync(current.details ?? [])) return 3_000;
+      if (['COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(current.status)) return false;
+      return 5_000;
+    },
   });
+  const isTerminalRequest = Boolean(
+    request.data &&
+      ['COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(request.data.status) &&
+      !hasPendingWarehouseSync(request.data.details ?? []),
+  );
   const jobs = useQuery({
     queryKey: jobsKey,
     queryFn: () => listJobSummaries({ transportRequestId: requestId, take: 200 }),
     enabled: !!request.data,
-    refetchInterval: 5_000,
+    refetchInterval: isTerminalRequest ? false : 5_000,
   });
   const workflow = useQuery({
     queryKey: ['workflow', request.data?.workflowId],
@@ -59,24 +100,40 @@ export function TransportRequestDetailScreen() {
   const fleet = useQuery({
     queryKey: ['request-fleet', request.data?.warehouseId],
     queryFn: () => listRobots({ warehouseId: request.data!.warehouseId }),
-    enabled: !!request.data && !!jobs.data?.items.some(job => job.assignedRobotId),
+    enabled: !!request.data && !!jobs.data?.items.some((job) => job.assignedRobotId),
   });
+
+  const knownJobIds = useMemo(
+    () => new Set((jobs.data?.items ?? []).map((job) => job.id)),
+    [jobs.data?.items],
+  );
+  const robotById = useMemo(
+    () => new Map((fleet.data?.items ?? []).map((robot) => [robot.id, robot])),
+    [fleet.data?.items],
+  );
 
   useEffect(() => {
     if (!lastJobUpdate || !requestId) return;
+    if (jobs.data && knownJobIds.size > 0 && !knownJobIds.has(lastJobUpdate.jobId)) return;
     void queryClient.invalidateQueries({ queryKey: ['transport-request', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs', requestId] });
-  }, [lastJobUpdate, requestId, queryClient]);
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
+  }, [lastJobUpdate, requestId, queryClient, jobs.data, knownJobIds]);
 
   // RTM-02: this request moved (detail delivered, cancelled, rejected …): refetch it from the API.
   useEffect(() => {
     if (!lastTransportStatus || lastTransportStatus.transportRequestId !== requestId) return;
     void queryClient.invalidateQueries({ queryKey: ['transport-request', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs', requestId] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
   }, [lastTransportStatus, requestId, queryClient]);
 
   const data = request.data;
   const syncSummary = useMemo(() => summarizeWarehouseSync(data?.details ?? []), [data?.details]);
+  const hasAnySyncEntries = useMemo(
+    () => (data?.details ?? []).some((detail) => detailWarehouseSyncEntries(detail).length > 0),
+    [data?.details],
+  );
   const wasSyncPending = useRef(false);
   const previousConnected = useRef(isConnected);
 
@@ -95,7 +152,7 @@ export function TransportRequestDetailScreen() {
 
   useEffect(() => {
     if (!requestId || !syncSummary.needsRefresh) return;
-    const subscription = AppState.addEventListener('change', state => {
+    const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void request.refetch();
     });
     return () => subscription.remove();
@@ -109,248 +166,861 @@ export function TransportRequestDetailScreen() {
     }
   }, [isConnected, requestId, syncSummary.needsRefresh, request.refetch]);
 
-  const refresh = () => { void request.refetch(); void jobs.refetch(); };
+  const refresh = () => {
+    void request.refetch();
+    void jobs.refetch();
+  };
   const { session } = useAuth();
   const [sheet, setSheet] = useState<'cancel' | 'reject' | null>(null);
   const [busy, setBusy] = useState<'queue' | 'start' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
-  // Jobs planned but not started yet (queued without "start right away", or a start that found no free robot).
+  const canCreateTransport = sessionIs(session, ROLES.adminOrStaff);
+
   // Start puts the first planned trip in the robot queue; QUEUED trips already wait for a robot.
-  const unstarted = (jobs.data?.items || []).filter(job => job.status === 'CREATED');
+  const unstarted = (jobs.data?.items || []).filter((job) => job.status === 'CREATED');
   const afterAction = () => {
     void queryClient.invalidateQueries({ queryKey: requestKey });
     void queryClient.invalidateQueries({ queryKey: jobsKey });
-    void queryClient.invalidateQueries({ queryKey: ['transport-requests'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
+    void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-history'] });
   };
+
   const queue = async () => {
     if (busy || !data) return;
-    setBusy('queue'); setActionError(null);
-    try { await queueTransportRequest(data.id); toast.success(`${data.requestCode} queued.`); afterAction(); }
-    catch (failure) { setActionError(getUserErrorMessage(failure, 'The request could not be queued.')); }
-    finally { setBusy(null); }
+    setBusy('queue');
+    setActionError(null);
+    try {
+      await queueTransportRequest(data.id);
+      toast.success(t('{code} queued.', { code: data.requestCode }));
+      afterAction();
+    } catch (failure) {
+      setActionError(getUserErrorMessage(failure, 'The request could not be queued.'));
+    } finally {
+      setBusy(null);
+    }
   };
+
   const startOnRobot = async () => {
     if (busy || !unstarted.length) return;
-    setBusy('start'); setActionError(null);
+    setBusy('start');
+    setActionError(null);
     try {
-      const results = await startQueuedJobs(unstarted.map(job => ({ jobId: job.id, jobNo: job.jobNo })));
-      const failed = results.filter(item => item.error);
-      results.filter(item => !item.error).forEach(item => toast.success(t('{job} is waiting for a free robot.', { job: item.jobNo })));
-      if (failed.length) setActionError(failed.map(item => `${item.jobNo}: ${item.error}`).join(' · '));
+      const results = await startQueuedJobs(
+        unstarted.map((job) => ({ jobId: job.id, jobNo: job.jobNo })),
+      );
+      const failed = results.filter((item) => item.error);
+      results
+        .filter((item) => !item.error)
+        .forEach((item) =>
+          toast.success(t('{job} is waiting for a free robot.', { job: item.jobNo })),
+        );
+      if (failed.length) {
+        setActionError(failed.map((item) => `${item.jobNo}: ${item.error}`).join(' · '));
+      }
       afterAction();
-    } finally { setBusy(null); }
+    } finally {
+      setBusy(null);
+    }
   };
+
   const progress = transportRequestProgress(data?.details || []);
+  const workflowTitle = workflow.data
+    ? formatWorkflowDisplayName(workflow.data.name, workflow.data.code)
+    : undefined;
+
+  const sortedDetails = useMemo(
+    () => [...(data?.details ?? [])].sort((a, b) => a.sequenceNo - b.sequenceNo),
+    [data?.details],
+  );
+
+  const metaRows = useMemo(() => {
+    if (!data) return [];
+    const rows: { key: string; label: string; value: string; tone?: 'success' | 'default'; tabular?: boolean }[] = [];
+    const submittedText = transportDate(data.submittedAt);
+    rows.push({ key: 'submitted', label: 'Submitted', value: submittedText, tabular: true });
+    if (data.queuedAt) {
+      const queuedText = transportDate(data.queuedAt);
+      if (queuedText !== submittedText) {
+        rows.push({ key: 'queued', label: 'Queued', value: queuedText, tabular: true });
+      }
+    }
+    if (data.completedAt) {
+      rows.push({ key: 'completed', label: 'Completed', value: transportDate(data.completedAt), tabular: true });
+    }
+    if (hasAnySyncEntries && syncSummary.retrying === 0 && syncSummary.pending === 0) {
+      rows.push({ key: 'sync', label: 'Stock sync', value: t('Synced'), tone: 'success' });
+    }
+    if (data.note) {
+      rows.push({ key: 'note', label: 'Note', value: data.note });
+    }
+    return rows;
+  }, [data, hasAnySyncEntries, syncSummary.retrying, syncSummary.pending]);
+
+  const canQueue = Boolean(data && isActionAllowed(data, 'QUEUE'));
+  const canDispatch = Boolean(data && canStartJobs && unstarted.length > 0);
+  const canCancel = Boolean(data && isActionAllowed(data, 'CANCEL'));
+  const canReject = Boolean(data && isActionAllowed(data, 'REJECT'));
+  const canRepeat = Boolean(
+    data &&
+      canCreateTransport &&
+      ['COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(data.status),
+  );
+
+  const meterTone =
+    progress.total > 0 && progress.completed === progress.total
+      ? 'success'
+      : data?.status === 'FAILED'
+        ? 'danger'
+        : data?.status === 'IN_PROGRESS'
+          ? 'info'
+          : 'neutral';
 
   return (
-    <View style={styles.root}>
-      <ScreenHeader title="Transport Request" subtitle={data?.requestCode || 'Request Details'} canGoBack onBack={goBack} />
+    <View style={styles.screen}>
+      <ScreenHeader
+        title={workflowTitle || 'Transport Request'}
+        subtitle={data?.requestCode || undefined}
+        canGoBack
+        onBack={goBack}
+        rightAction={
+          data ? (
+            <StatusPill
+              status={data.status}
+              label={requestStatusLabel(data.status)}
+              size="sm"
+            />
+          ) : undefined
+        }
+      />
+
       {!requestId || !data ? (
-        <View style={styles.state}>
-          {requestId && request.isPending ? <ActivityIndicator color={colors.primary} /> : null}
-          <Text variant="headline">{!requestId ? 'No Request Selected' : request.isPending ? 'Loading Request…' : 'Request Unavailable'}</Text>
-          {request.error ? <Text variant="body" color={colors.dangerText}>{request.error.message}</Text> : null}
-          {requestId && request.isError ? <Button title="Retry" onPress={() => { void request.refetch(); }} /> : null}
-          <Button title="Back To Transport History" variant="outline" onPress={() => navigate('transport_history')} />
+        <View style={styles.stateWrap}>
+          {requestId && request.isPending ? (
+            <ActivityIndicator color={colors.textSecondary} />
+          ) : null}
+          <EmptyState
+            compact
+            title={!requestId ? 'No Request Selected' : request.isPending ? 'Loading Request…' : 'Request Unavailable'}
+            message={request.error?.message}
+            actionTitle={requestId && request.isError ? 'Retry' : 'Back To Transport History'}
+            actionVariant={requestId && request.isError ? 'primary' : 'secondary'}
+            onAction={
+              requestId && request.isError
+                ? () => {
+                    void request.refetch();
+                  }
+                : () => replace('transport_history')
+            }
+          />
         </View>
       ) : (
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) }]}
-          refreshControl={<RefreshControl refreshing={request.isRefetching || jobs.isRefetching} onRefresh={refresh} tintColor={colors.primary} />}
+          contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={request.isRefetching || jobs.isRefetching}
+              onRefresh={() => {
+                triggerHaptic('tap');
+                refresh();
+              }}
+              tintColor={colors.textPrimary}
+              colors={[colors.textPrimary]}
+            />
+          }
         >
-          {request.isError ? <Card><Text variant="body" color={colors.dangerText}>Request could not be refreshed. Showing the last loaded data.</Text><Button title="Retry" variant="outline" onPress={refresh} /></Card> : null}
-
-          {/* BOTH-04: the buttons follow the server's availableActions for this user, as on the web console. */}
-          {isActionAllowed(data, 'QUEUE') || (canStartJobs && unstarted.length > 0) || isActionAllowed(data, 'CANCEL') || isActionAllowed(data, 'REJECT') ? (
-            <Card gap={10}>
-              {isActionAllowed(data, 'QUEUE') ? <Button title="Queue Request" onPress={queue} loading={busy === 'queue'} disabled={!!busy} fullWidth /> : null}
-              {canStartJobs && unstarted.length > 0 ? <Button title="Start"
-                onPress={startOnRobot} loading={busy === 'start'} disabled={!!busy} fullWidth /> : null}
-              {isActionAllowed(data, 'CANCEL') ? <Button title="Cancel Request" variant="outline" onPress={() => setSheet('cancel')} disabled={!!busy} fullWidth /> : null}
-              {isActionAllowed(data, 'REJECT') ? <Button title="Reject Request" variant="outline" onPress={() => setSheet('reject')} disabled={!!busy} fullWidth /> : null}
-              {actionError ? <Text variant="body" color={colors.dangerText}>{actionError}</Text> : null}
-            </Card>
+          {request.isError ? (
+            <View style={styles.dangerCallout}>
+              <Text variant="caption" color="dangerText" style={styles.flexOne}>
+                Could not refresh request. Showing cached data.
+              </Text>
+              <Pressable
+                onPress={refresh}
+                style={({ pressed }) => [styles.inlineChipBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+              >
+                <Text variant="caption" fontWeight="600" color="textPrimary">
+                  Retry
+                </Text>
+              </Pressable>
+            </View>
           ) : null}
 
-          <CancellationCard requestId={data.id} requestStatus={data.status} warehouseId={data.warehouseId} onChanged={afterAction} />
+          <CancellationCard
+            requestId={data.id}
+            requestStatus={data.status}
+            warehouseId={data.warehouseId}
+            hasCancelledDetails={data.details.some(
+              (detail) => detail.status === 'CANCELLED' || detail.status === 'CANCEL_PENDING_RECOVERY',
+            )}
+            onChanged={afterAction}
+          />
 
-          <Card gap={12}>
-            <StatusPill status={data.status} dot />
-            <Text variant="headline" selectable>{data.requestCode}</Text>
-            <Text variant="bodyMedium">{workflow.data?.name || 'Workflow Name Unavailable'}</Text>
-            {!workflow.data ? <Text variant="code">Workflow ID: {data.workflowId}</Text> : null}
-            <View style={styles.summaryRow}>
-              <View style={styles.summaryCell}><Text variant="title">{progress.total}</Text><Text variant="caption">Containers To Move</Text></View>
-              <View style={styles.summaryCell}><Text variant="title">{progress.completed}/{progress.total}</Text><Text variant="caption">Movements Completed</Text></View>
+          {/* Block 1: Hero Progress & Metadata Card */}
+          <View style={styles.groupedSurface}>
+            <View style={styles.heroBody}>
+              <View style={styles.heroProgressRow}>
+                <View style={styles.heroCountWrap}>
+                  <Text variant="title" fontWeight="700" style={styles.tabularNums}>
+                    {progress.completed} / {progress.total}
+                  </Text>
+                  <Text variant="body" color="textSecondary">
+                    {t('completed')}
+                  </Text>
+                </View>
+                <Text variant="caption" fontWeight="600" color="textSecondary" style={styles.tabularNums}>
+                  {progress.percent}%
+                </Text>
+              </View>
+
+              {progress.total > 0 ? (
+                <ProgressMeter
+                  value={progress.percent}
+                  tone={meterTone}
+                  height={5}
+                  accessibilityLabel="Transport request movement completion"
+                />
+              ) : null}
+
+              {canQueue ? (
+                <Button
+                  title="Queue Request"
+                  onPress={queue}
+                  loading={busy === 'queue'}
+                  disabled={!!busy}
+                  fullWidth
+                />
+              ) : null}
+
+              {canDispatch ? (
+                <Button
+                  title="Start"
+                  onPress={startOnRobot}
+                  loading={busy === 'start'}
+                  disabled={!!busy}
+                  fullWidth
+                />
+              ) : null}
+
+              {actionError ? (
+                <View style={styles.dangerCallout}>
+                  <Text variant="caption" color="dangerText" style={styles.flexOne}>
+                    {actionError}
+                  </Text>
+                </View>
+              ) : null}
+
+              {data.failureCode || data.failureMessage ? (
+                <View style={styles.dangerCallout}>
+                  <AlertTriangle size={15} color={colors.dangerText} strokeWidth={2} style={styles.calloutIcon} />
+                  <Text variant="caption" color="dangerText" style={styles.flexOne}>
+                    {[data.failureCode, data.failureMessage].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+              ) : null}
+
+              {syncSummary.retrying > 0 ? (
+                <View style={styles.dangerCallout}>
+                  <View style={styles.flexOne}>
+                    <Text variant="caption" fontWeight="700" color="dangerText">
+                      Stock Sync Retrying
+                    </Text>
+                    <Text variant="caption" color="dangerText">
+                      Stock update retrying — inventory will sync automatically.
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={refresh}
+                    disabled={request.isRefetching}
+                    style={({ pressed }) => [styles.inlineChipBtn, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                  >
+                    <Text variant="caption" fontWeight="600" color="textPrimary">
+                      Refresh
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : syncSummary.pending > 0 ? (
+                <View style={styles.warnCallout}>
+                  <View style={styles.flexOne}>
+                    <Text variant="caption" fontWeight="700" color="warningText">
+                      Stock Sync Pending
+                    </Text>
+                    <Text variant="caption" color="warningText">
+                      Stock update pending — inventory is syncing.
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={refresh}
+                    disabled={request.isRefetching}
+                    style={({ pressed }) => [styles.inlineChipBtn, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                  >
+                    <Text variant="caption" fontWeight="600" color="textPrimary">
+                      Refresh
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
             </View>
-            <ProgressMeter value={progress.percent} accessibilityLabel="Transport request movement completion" />
-            <Text variant="caption">Submitted: {transportDate(data.submittedAt)}</Text>
-            {data.queuedAt ? <Text variant="caption">Queued: {transportDate(data.queuedAt)}</Text> : null}
-            {data.completedAt ? <Text variant="caption">Completed: {transportDate(data.completedAt)}</Text> : null}
-            {data.note ? <View style={styles.note}><Text variant="label">Request Note</Text><Text variant="body">{data.note}</Text></View> : null}
-            {data.failureCode || data.failureMessage ? <View style={styles.error}><Text variant="body" color={colors.dangerText}>{[data.failureCode, data.failureMessage].filter(Boolean).join(' · ')}</Text></View> : null}
-            {syncSummary.retrying > 0 ? (
-              <View style={styles.syncErrorBanner}>
-                <View style={styles.flex}>
-                  <Text variant="label" color="dangerText">Warehouse Sync Retrying</Text>
-                  <Text variant="caption" color="dangerText">
-                    {t('{count} handover posting(s) failed and the server is retrying. Job completion does not confirm inventory has updated.', { count: syncSummary.retrying })}
-                  </Text>
-                </View>
-                <Button title="Refresh" variant="outline" size="sm" loading={request.isRefetching} onPress={refresh} />
-              </View>
-            ) : syncSummary.pending > 0 ? (
-              <View style={styles.syncWarningBanner}>
-                <View style={styles.flex}>
-                  <Text variant="label" color="warningText">Warehouse Sync Pending</Text>
-                  <Text variant="caption" color="warningText">
-                    {t('{count} handover posting(s) recorded and waiting for Warehouse stock update. Job completion does not confirm inventory has updated.', { count: syncSummary.pending })}
-                  </Text>
-                </View>
-                <Button title="Refresh" variant="outline" size="sm" loading={request.isRefetching} onPress={refresh} />
-              </View>
-            ) : null}
-          </Card>
 
-          <View style={styles.sectionHeading}><Box size={18} color={colors.primaryText} /><Text variant="headline">Movement Details ({data.details.length})</Text></View>
-          {!data.details.length ? <Card><Text variant="body">No movement details are available for this request.</Text></Card> : null}
-          {[...data.details].sort((a, b) => a.sequenceNo - b.sequenceNo).map(detail => {
-            const syncEntries = detailWarehouseSyncEntries(detail);
-            return (
-              <Card key={detail.id} gap={12}>
-                <View style={styles.detailHeading}>
-                  <View style={styles.flex}><Text variant="caption">Movement {detail.sequenceNo} · 1 Container</Text><Text variant="bodyMedium" selectable>{detail.containerBarcode || detail.containerId}</Text></View>
-                  <StatusPill status={detail.status} size="sm" dot />
+            {metaRows.length > 0 ? (
+              <>
+                <View style={styles.fullDivider} />
+                {metaRows.map((row, index) => (
+                  <React.Fragment key={row.key}>
+                    {index > 0 ? <View style={styles.insetDivider} /> : null}
+                    <View style={styles.metaRow}>
+                      <Text variant="caption" color="textSecondary" style={styles.metaLabel}>
+                        {row.label}
+                      </Text>
+                      <Text
+                        variant="caption"
+                        fontWeight={row.tone === 'success' ? '600' : '500'}
+                        color={row.tone === 'success' ? 'successText' : 'textPrimary'}
+                        style={[styles.metaValue, row.tabular && styles.tabularNums]}
+                      >
+                        {row.value}
+                      </Text>
+                    </View>
+                  </React.Fragment>
+                ))}
+              </>
+            ) : null}
+          </View>
+
+          {/* Block 2: Movements (Flat Inset-Grouped List, Humanized Routes) */}
+          <View style={styles.sectionBlock}>
+            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+              {t('Movements ({count})', { count: sortedDetails.length })}
+            </Text>
+
+            {!sortedDetails.length ? (
+              <View style={styles.groupedSurface}>
+                <View style={styles.emptyRow}>
+                  <Text variant="caption" color="textSecondary">
+                    No movements in this request.
+                  </Text>
                 </View>
-                <View style={styles.route}>
-                  <View style={styles.routeRow}><MapPin size={16} color={colors.primaryText} /><View style={styles.flex}>
-                    <Text variant="caption">Pickup</Text>
-                    <Text variant="bodyMedium">{detail.sourceEndpointCode || detail.sourceEndpointName || detail.sourceEndpointId}</Text>
-                    {detail.sourceStorageLocationId || detail.sourceLevelNo != null ? <Text variant="caption">{[detail.sourceStorageLocationCode || detail.sourceStorageLocationId, detail.sourceLevelNo != null ? `Level ${detail.sourceLevelNo}` : null].filter(Boolean).join(' · ')}</Text> : null}
-                  </View></View>
-                  <ArrowDown size={14} color={colors.textMuted} style={styles.routeArrow} />
-                  <View style={styles.routeRow}><MapPin size={16} color={colors.successText} /><View style={styles.flex}>
-                    <Text variant="caption">Destination</Text>
-                    <Text variant="bodyMedium">{detail.destinationEndpointCode || detail.destinationEndpointName || detail.destinationEndpointId}</Text>
-                    {detail.destinationStorageLocationId || detail.destinationLevelNo != null ? <Text variant="caption">{[detail.destinationStorageLocationCode || detail.destinationStorageLocationId, detail.destinationLevelNo != null ? `Level ${detail.destinationLevelNo}` : null].filter(Boolean).join(' · ')}</Text> : null}
-                  </View></View>
-                </View>
-                {syncEntries.length > 0 ? (
-                  <View style={styles.syncSection}>
-                    <Text variant="label" color="textSecondary">Warehouse Sync</Text>
-                    {syncEntries.map(({ stage, posting }) => {
-                      const matchedJob = jobs.data?.items.find(item => item.id === posting.jobId);
-                      const stageTitle = stage === 'pickup' ? t('Pickup Sync') : t('Delivery Sync');
-                      return (
-                        <View key={stage} style={styles.syncRow}>
-                          <View style={styles.flex}>
-                            <Text variant="caption" color="textPrimary">
-                              {matchedJob ? `${stageTitle} · ${matchedJob.jobNo}` : stageTitle}
-                            </Text>
-                            {posting.status === 'POSTED' && posting.postedAt ? (
-                              <Text variant="caption" color="textSecondary">
-                                {t('Synced: {date}', { date: transportDate(posting.postedAt) })}
-                              </Text>
-                            ) : (
-                              <>
-                                <Text variant="caption" color="textSecondary">
-                                  {t('Recorded: {date}', { date: transportDate(posting.recordedAt) })}
-                                </Text>
-                                {posting.nextAttemptAt ? (
-                                  <Text variant="caption" color="textSecondary">
-                                    {t('Next retry: {date}', { date: transportDate(posting.nextAttemptAt) })}
-                                  </Text>
-                                ) : null}
-                              </>
-                            )}
-                          </View>
-                          <StatusPill
-                            status={posting.status}
-                            label={warehouseSyncLabel(posting.status)}
-                            tone={warehouseSyncTone(posting.status)}
-                            size="sm"
-                            dot
-                          />
+              </View>
+            ) : (
+              <View style={styles.groupedSurface}>
+                {sortedDetails.map((detail, index) => {
+                  const sourceName = formatPlaceDisplayName(
+                    places,
+                    detail.sourceEndpointCode || detail.sourceEndpointName || detail.sourceEndpointId,
+                    t('Pick-up'),
+                  );
+                  const destName = formatPlaceDisplayName(
+                    places,
+                    detail.destinationEndpointCode || detail.destinationEndpointName || detail.destinationEndpointId,
+                    t('Drop-off'),
+                  );
+                  const sourceFull =
+                    detail.sourceLevelNo != null
+                      ? `${sourceName} · L${detail.sourceLevelNo}`
+                      : sourceName;
+                  const destFull =
+                    detail.destinationLevelNo != null
+                      ? `${destName} · L${detail.destinationLevelNo}`
+                      : destName;
+                  const pendingSyncEntries = detailWarehouseSyncEntries(detail).filter(
+                    ({ posting }) => posting.status !== 'POSTED',
+                  );
+
+                  return (
+                    <React.Fragment key={detail.id}>
+                      {index > 0 ? <View style={styles.insetDivider} /> : null}
+                      <View style={styles.movementRow}>
+                        <View style={styles.rowTop}>
+                          <Text
+                            variant="code"
+                            fontWeight="700"
+                            color="textPrimary"
+                            selectable
+                            numberOfLines={1}
+                            style={[styles.codeText, styles.tabularNums]}
+                          >
+                            {detail.containerBarcode || detail.containerId}
+                          </Text>
+                          <StatusPill status={detail.status} size="sm" />
                         </View>
+
+                        <View style={styles.routeRow}>
+                          <Text
+                            variant="bodyMedium"
+                            fontWeight="500"
+                            color="textSecondary"
+                            numberOfLines={1}
+                            style={styles.routeStop}
+                          >
+                            {sourceFull}
+                          </Text>
+                          <ArrowRight size={13} color={colors.textMuted} style={styles.routeArrow} />
+                          <Text
+                            variant="bodyMedium"
+                            fontWeight="600"
+                            color="textPrimary"
+                            numberOfLines={1}
+                            style={styles.routeStop}
+                          >
+                            {destFull}
+                          </Text>
+                        </View>
+
+                        {pendingSyncEntries.length > 0 ? (
+                          <View style={styles.pendingSyncList}>
+                            {pendingSyncEntries.map(({ stage, posting }) => {
+                              const stageTitle = stage === 'pickup' ? t('Pick-up Sync') : t('Drop-off Sync');
+                              return (
+                                <View key={stage} style={styles.pendingSyncRow}>
+                                  <Text variant="caption" color="textSecondary" style={styles.flexOne}>
+                                    {stageTitle}
+                                    {posting.nextAttemptAt
+                                      ? ` · ${t('Next retry: {date}', { date: transportDate(posting.nextAttemptAt) })}`
+                                      : ''}
+                                  </Text>
+                                  <StatusPill
+                                    status={posting.status}
+                                    label={warehouseSyncLabel(posting.status)}
+                                    tone={warehouseSyncTone(posting.status)}
+                                    size="sm"
+                                  />
+                                </View>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+                      </View>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+
+          {/* Block 3: Jobs (Clean Inset-Grouped Tappable Rows) */}
+          <View style={styles.sectionBlock}>
+            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+              {jobs.data ? t('Jobs ({count})', { count: jobs.data.total }) : t('Jobs')}
+            </Text>
+
+            {jobs.isPending ? (
+              <View style={styles.loadingWrap}>
+                <ActivityIndicator color={colors.textSecondary} />
+              </View>
+            ) : jobs.isError ? (
+              <View style={styles.dangerCallout}>
+                <Text variant="caption" color="dangerText" style={styles.flexOne}>
+                  {t('Could not load jobs. {message}', { message: jobs.error.message })}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    void jobs.refetch();
+                  }}
+                  style={({ pressed }) => [styles.inlineChipBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                >
+                  <Text variant="caption" fontWeight="600" color="textPrimary">
+                    Retry
+                  </Text>
+                </Pressable>
+              </View>
+            ) : jobs.data ? (
+              <>
+                {jobs.data.total > jobs.data.items.length ? (
+                  <Text variant="caption" color="warningText" style={styles.sectionNote}>
+                    {t('Showing latest {shown} of {total} jobs.', {
+                      shown: jobs.data.items.length,
+                      total: jobs.data.total,
+                    })}
+                  </Text>
+                ) : null}
+
+                {!jobs.data.items.length ? (
+                  <View style={styles.groupedSurface}>
+                    <View style={styles.emptyRow}>
+                      <Text variant="caption" color="textSecondary">
+                        No jobs created yet.
+                      </Text>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.groupedSurface}>
+                    {jobs.data.items.map((job, index) => {
+                      const robot = job.assignedRobotId ? robotById.get(job.assignedRobotId) : undefined;
+                      const robotLabel = robot?.code || job.assignedRobotId || t('Unassigned');
+                      const containerText =
+                        job.containerCount === 1
+                          ? t('1 Container')
+                          : t('{count} Containers', { count: job.containerCount });
+                      const stepsText = t('{done}/{total} steps', {
+                        done: job.completedSteps,
+                        total: job.totalSteps,
+                      });
+
+                      return (
+                        <React.Fragment key={job.id}>
+                          {index > 0 ? <View style={styles.insetDivider} /> : null}
+                          <Pressable
+                            onPress={() => {
+                              triggerHaptic('tap');
+                              navigate('job_detail', { jobId: job.id });
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`View job ${job.jobNo}`}
+                            style={({ pressed }) => [styles.jobRow, pressed && styles.rowPressed]}
+                          >
+                            <View style={styles.rowTop}>
+                              <Text
+                                variant="code"
+                                fontWeight="700"
+                                color="textPrimary"
+                                numberOfLines={1}
+                                style={[styles.codeText, styles.tabularNums]}
+                              >
+                                {job.jobNo}
+                              </Text>
+                              <StatusPill status={job.status} size="sm" />
+                              <CurvedChevronRight size={15} color={colors.textSecondary} />
+                            </View>
+                            <Text
+                              variant="caption"
+                              color="textSecondary"
+                              numberOfLines={1}
+                              style={styles.tabularNums}
+                            >
+                              {`${robotLabel} · ${containerText} · ${stepsText}`}
+                            </Text>
+                            {job.failureCode ? (
+                              <Text variant="caption" color="dangerText" numberOfLines={1}>
+                                {job.failureCode}
+                              </Text>
+                            ) : null}
+                          </Pressable>
+                        </React.Fragment>
                       );
                     })}
                   </View>
-                ) : null}
-              </Card>
-            );
-          })}
+                )}
+              </>
+            ) : null}
+          </View>
 
-          <View style={styles.sectionHeading}><Truck size={18} color={colors.primaryText} /><Text variant="headline">Related Jobs{jobs.data ? ` (${jobs.data.total})` : ''}</Text></View>
-          <Text variant="caption">Select a job to view its robot, tasks and execution steps.</Text>
-          {jobs.isPending ? <ActivityIndicator color={colors.primary} /> : null}
-          {jobs.isError ? <Card gap={12}><Text variant="body" color={colors.dangerText}>Related jobs could not be loaded. {jobs.error.message}</Text><Button title="Retry Jobs" variant="outline" onPress={() => { void jobs.refetch(); }} /></Card> : null}
-          {jobs.data && !jobs.isError ? (
-            <>
-              {jobs.data.total > jobs.data.items.length ? <Card><Text variant="body" color={colors.warningText}>Showing {jobs.data.items.length} of {jobs.data.total} jobs. The server currently returns up to 200 jobs per request.</Text></Card> : null}
-              {!jobs.data.items.length ? <Card><Text variant="body">No jobs have been created for this request.</Text></Card> : null}
-              {jobs.data.items.map(job => {
-                const robot = fleet.data?.items.find(robot => robot.id === job.assignedRobotId);
-                return (
-                  <Pressable key={job.id} onPress={() => navigate('job_detail', { jobId: job.id })} accessibilityRole="button" accessibilityLabel={`View job ${job.jobNo}`} style={({ pressed }) => [styles.jobCard, pressed && styles.pressed]}>
-                    <View style={styles.detailHeading}><Text variant="bodyMedium" style={styles.flex}>{job.jobNo}</Text><StatusPill status={job.status} size="sm" dot /><ChevronRight size={18} color={colors.textMuted} /></View>
-                    <Text variant="caption">{job.containerCount} Containers · {job.completedSteps}/{job.totalSteps} Steps Completed</Text>
-                    <ProgressMeter value={job.totalSteps ? job.completedSteps / job.totalSteps * 100 : 0} accessibilityLabel={`${job.jobNo} step completion`} />
-                    <Text variant="caption">Robot: {robot?.code || job.assignedRobotId || 'Unassigned'}</Text>
-                    {job.failureCode ? <Text variant="caption" color={colors.dangerText}>{job.failureCode}</Text> : null}
-                    <Text variant="caption">Created: {transportDate(job.createdAt)}</Text>
-                  </Pressable>
-                );
-              })}
-            </>
+          {/* Block 4: Secondary & Destructive Exception Actions at Bottom */}
+          {canRepeat || canCancel || canReject ? (
+            <View style={styles.bottomActions}>
+              {canRepeat ? (
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    navigate('transport_create', {
+                      workflow: data.workflowId,
+                      repeatRequestId: data.id,
+                    });
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Repeat Request')}
+                  style={({ pressed }) => [styles.secondaryActionBtn, pressed && styles.rowPressed]}
+                >
+                  <RefreshCw size={16} color={colors.textPrimary} strokeWidth={2} />
+                  <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
+                    Repeat Request
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              {canCancel ? (
+                <Pressable
+                  disabled={!!busy}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setSheet('cancel');
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Cancel Request')}
+                  style={({ pressed }) => [
+                    styles.dangerOutlineBtn,
+                    !!busy && styles.disabled,
+                    pressed && styles.dangerOutlinePressed,
+                  ]}
+                >
+                  <Text variant="bodyMedium" fontWeight="600" color="dangerText">
+                    Cancel Request
+                  </Text>
+                </Pressable>
+              ) : null}
+
+              {canReject ? (
+                <Pressable
+                  disabled={!!busy}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setSheet('reject');
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Reject Request')}
+                  style={({ pressed }) => [
+                    styles.dangerOutlineBtn,
+                    !!busy && styles.disabled,
+                    pressed && styles.dangerOutlinePressed,
+                  ]}
+                >
+                  <Text variant="bodyMedium" fontWeight="600" color="dangerText">
+                    Reject Request
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
         </ScrollView>
       )}
-      {sheet === 'cancel' && data ? <CancelImpactSheet requestId={data.id} requestCode={data.requestCode}
-        onClose={() => setSheet(null)}
-        onCancelled={() => {
-          setSheet(null);
-          toast.success(t('{code}: cancellation started.', { code: data.requestCode }));
-          afterAction();
-          void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', data.id] });
-        }} /> : null}
-      {sheet === 'reject' && data ? <ReasonSheet title="Reject Request" danger required confirmTitle="Reject Request"
-        message="Only before any of its Jobs ran. The requester is notified with your reason."
-        onClose={() => setSheet(null)}
-        onSubmit={async reason => { await rejectTransportRequest(data.id, reason); setSheet(null); toast.success(`${data.requestCode} rejected.`); afterAction(); }} /> : null}
+
+      {sheet === 'cancel' && data ? (
+        <CancelImpactSheet
+          requestId={data.id}
+          requestCode={data.requestCode}
+          onClose={() => setSheet(null)}
+          onCancelled={() => {
+            setSheet(null);
+            toast.success(t('{code}: cancellation started.', { code: data.requestCode }));
+            afterAction();
+            void queryClient.invalidateQueries({
+              queryKey: ['transport-request-cancellation', data.id],
+            });
+          }}
+        />
+      ) : null}
+
+      {sheet === 'reject' && data ? (
+        <ReasonSheet
+          title="Reject Request"
+          danger
+          required
+          confirmTitle="Reject Request"
+          message="The requester will be notified with your reason."
+          onClose={() => setSheet(null)}
+          onSubmit={async (reason) => {
+            await rejectTransportRequest(data.id, reason);
+            setSheet(null);
+            toast.success(`${data.requestCode} rejected.`);
+            afterAction();
+          }}
+        />
+      ) : null}
     </View>
   );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  state: { padding: 24, gap: 16 },
-  scroll: { flex: 1 },
-  content: { padding: 16, gap: 14 },
-  flex: { flex: 1, minWidth: 0, gap: 4 },
-  summaryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
-  summaryCell: { flex: 1, minWidth: 100, gap: 4 },
-  note: { backgroundColor: colors.surfaceSubtle, borderRadius: radii.sm, padding: 12, gap: 6 },
-  error: { backgroundColor: colors.dangerBg, borderRadius: radii.sm, padding: 12 },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-  detailHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  route: { backgroundColor: colors.surfaceSubtle, borderRadius: radii.md, padding: 12, gap: 8 },
-  routeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  routeArrow: { marginLeft: 1 },
-  syncWarningBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12,
-    backgroundColor: colors.warningBg, borderColor: colors.warningBorder, borderWidth: 1, borderRadius: radii.md,
-  },
-  syncErrorBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12,
-    backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder, borderWidth: 1, borderRadius: radii.md,
-  },
-  syncSection: {
-    backgroundColor: colors.surfaceSubtle, borderRadius: radii.md, padding: 12, gap: 8,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
-  },
-  syncRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  jobCard: { backgroundColor: colors.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 12, minHeight: 44 },
-  pressed: { opacity: 0.75 },
-});
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    flexOne: {
+      flex: 1,
+      minWidth: 0,
+    },
+    tabularNums: {
+      fontVariant: ['tabular-nums'],
+    },
+    stateWrap: {
+      padding: 24,
+      gap: 12,
+      alignItems: 'center',
+    },
+    scroll: {
+      flex: 1,
+    },
+    content: {
+      padding: 16,
+      gap: 18,
+    },
+    sectionBlock: {
+      gap: 8,
+    },
+    sectionEyebrow: {
+      paddingLeft: 4,
+    },
+    sectionNote: {
+      paddingLeft: 4,
+    },
+    groupedSurface: {
+      borderRadius: radii.lg,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    heroBody: {
+      padding: 16,
+      gap: 12,
+    },
+    heroProgressRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    heroCountWrap: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 6,
+    },
+    fullDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+    },
+    insetDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 16,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      gap: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+    },
+    metaLabel: {
+      flexShrink: 0,
+    },
+    metaValue: {
+      flex: 1,
+      textAlign: 'right',
+    },
+    movementRow: {
+      paddingHorizontal: 16,
+      paddingVertical: 13,
+      gap: 6,
+    },
+    jobRow: {
+      paddingHorizontal: 16,
+      paddingVertical: 13,
+      gap: 4,
+      backgroundColor: colors.surface,
+    },
+    rowTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    codeText: {
+      flex: 1,
+      fontSize: 15,
+    },
+    routeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    routeStop: {
+      flexShrink: 1,
+    },
+    routeArrow: {
+      flexShrink: 0,
+    },
+    pendingSyncList: {
+      marginTop: 4,
+      paddingTop: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.rowSeparator,
+      gap: 6,
+    },
+    pendingSyncRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    emptyRow: {
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+    },
+    loadingWrap: {
+      paddingVertical: 16,
+      alignItems: 'center',
+    },
+    dangerCallout: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.dangerBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.dangerBorder,
+    },
+    warnCallout: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.warningBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.warningBorder,
+    },
+    calloutIcon: {
+      flexShrink: 0,
+    },
+    inlineChipBtn: {
+      height: 30,
+      paddingHorizontal: 12,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    bottomActions: {
+      gap: 10,
+      paddingTop: 4,
+    },
+    secondaryActionBtn: {
+      minHeight: 48,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      ...shadows.sm,
+    },
+    dangerOutlineBtn: {
+      minHeight: 48,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.dangerBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    dangerOutlinePressed: {
+      backgroundColor: colors.dangerBg,
+    },
+    rowPressed: {
+      backgroundColor: colors.surfaceSubtle,
+    },
+    pressed: {
+      opacity: 0.76,
+    },
+    disabled: {
+      opacity: 0.45,
+    },
+  });

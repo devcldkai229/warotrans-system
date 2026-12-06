@@ -13,15 +13,22 @@ export interface WorkflowRequestInputSchema {
   workflowId: string;
   workflowInputs: RequestInputField[];
   movementInputs: RequestInputField[];
+  fixedPickupEndpointId?: string | null;
+  fixedDropoffEndpointId?: string | null;
 }
 
 export interface WorkflowListItem {
   id: string;
   code: string;
   name: string;
-  version: number;
+  versionNo?: number;
+  version?: number;
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' | string;
-  updatedAt: string;
+  description?: string | null;
+  staffVisible?: boolean;
+  createdAt?: string;
+  publishedAt?: string | null;
+  updatedAt?: string;
 }
 
 export interface ListWorkflowsResponse {
@@ -33,12 +40,16 @@ export interface WorkflowDetail {
   id: string;
   code: string;
   name: string;
-  version: number;
+  versionNo?: number;
+  version?: number;
   status: string;
+  description?: string | null;
+  staffVisible?: boolean;
   variables: Record<string, unknown>[];
   tasks: Record<string, unknown>[];
   createdAt: string;
-  updatedAt: string;
+  publishedAt?: string | null;
+  updatedAt?: string;
 }
 
 export async function listPublishedWorkflows(params?: { code?: string }) {
@@ -66,8 +77,9 @@ export async function getWorkflow(id: string) {
   return res ? { ...res, name: normalizeWorkflowDisplayName(res.code, res.name) } : res;
 }
 
-export function getWorkflowRequestInputSchema(id: string) {
+export function getWorkflowRequestInputSchema(id: string, mapVersionId?: string | null) {
+  const query = mapVersionId ? `?mapVersionId=${encodeURIComponent(mapVersionId)}` : '';
   return apiFetch<WorkflowRequestInputSchema>(
-    `/api/workflow-execution/workflows/${id}/request-input-schema`,
+    `/api/workflow-execution/workflows/${id}/request-input-schema${query}`,
   );
 }

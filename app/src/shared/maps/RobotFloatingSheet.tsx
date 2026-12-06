@@ -200,7 +200,7 @@ export function RobotFloatingSheet({
             accessibilityLabel={t('Close robot details')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
-            <X size={16} color={colors.textSecondary} />
+            <X size={16} color={colors.foregroundStrong} />
           </Pressable>
         </View>
       </View>
@@ -353,8 +353,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       borderRadius: 22,
       borderCurve: 'continuous',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(21, 23, 28, 0.92)' : 'rgba(255, 255, 255, 0.94)',
       paddingHorizontal: 16,
       paddingTop: 6,
       paddingBottom: 14,

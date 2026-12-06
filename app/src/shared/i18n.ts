@@ -174,30 +174,44 @@ function escapeRegex(str: string): string {
   templateRules.sort((a, b) => b.literalLength - a.literalLength);
 })();
 
+const TRANSLATE_CACHE_LIMIT = 4000;
+const translateCache = new Map<string, string>();
+
+function cacheTranslation(key: string, value: string): string {
+  if (translateCache.size >= TRANSLATE_CACHE_LIMIT) {
+    translateCache.clear();
+  }
+  translateCache.set(key, value);
+  return value;
+}
+
 export function translateText(text: string): string {
   if (current !== 'vi' || !text) return text;
 
   // Direct fast-path
   if (vi[text] !== undefined) return vi[text];
 
+  const cached = translateCache.get(text);
+  if (cached !== undefined) return cached;
+
   // Preserve leading and trailing whitespace
   const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
-  if (!match) return text;
+  if (!match) return cacheTranslation(text, text);
   const [, leading, core, trailing] = match;
-  if (!core) return text;
+  if (!core) return cacheTranslation(text, text);
 
   if (vi[core] !== undefined) {
-    return `${leading}${vi[core]}${trailing}`;
+    return cacheTranslation(text, `${leading}${vi[core]}${trailing}`);
   }
 
   const normalizedCore = core.replace(/\s+/g, ' ');
   if (vi[normalizedCore] !== undefined) {
-    return `${leading}${vi[normalizedCore]}${trailing}`;
+    return cacheTranslation(text, `${leading}${vi[normalizedCore]}${trailing}`);
   }
 
   const lowerCore = core.toLowerCase();
   if (viLower[lowerCore] !== undefined) {
-    return `${leading}${viLower[lowerCore]}${trailing}`;
+    return cacheTranslation(text, `${leading}${viLower[lowerCore]}${trailing}`);
   }
 
   // Match against parameterized templates
@@ -211,11 +225,11 @@ export function translateText(text: string): string {
         const trimmedCapture = rawCapture.trim();
         values[rule.keys[k]] = vi[trimmedCapture] ?? rawCapture;
       }
-      return `${leading}${fill(rule.target, values)}${trailing}`;
+      return cacheTranslation(text, `${leading}${fill(rule.target, values)}${trailing}`);
     }
   }
 
-  return text;
+  return cacheTranslation(text, text);
 }
 
 export function translateNode(node: unknown): unknown {

@@ -1,12 +1,12 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ArrowLeft } from 'lucide-react-native';
-import { colors, ThemeColors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
 import { useTopInset } from '../theme/layout';
 import { useThemedStyles } from '../theme/ThemeContext';
+import { CurvedArrowLeft } from '../ui/icons/CurvedArrow';
 import { Text } from '../ui/Text';
 
 interface SubScreenHeaderProps {
@@ -25,13 +25,14 @@ export function SubScreenHeader({
   rightAction,
 }: SubScreenHeaderProps) {
   const topInset = useTopInset();
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
 
   return (
     <View style={[styles.header, { paddingTop: topInset, minHeight: topInset + HEADER_CONTENT }]}>
       <View style={styles.leftGroup}>
         <Pressable
           onPress={onBack}
+          hitSlop={6}
           style={({ pressed }) => [
             styles.backBtn,
             pressed && styles.backBtnPressed,
@@ -39,7 +40,7 @@ export function SubScreenHeader({
           accessibilityRole="button"
           accessibilityLabel={translateText('Go back')}
         >
-          <ArrowLeft size={20} color={colors.textPrimary} />
+          <CurvedArrowLeft size={20} color={colors.textPrimary} />
         </Pressable>
 
         <View style={styles.titleGroup}>
@@ -59,19 +60,19 @@ export function SubScreenHeader({
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
   StyleSheet.create({
     header: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: colors.surface,
-      borderBottomWidth: 1,
+      backgroundColor: isDark ? colors.background : colors.surface,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: colors.border,
       paddingHorizontal: 16,
       paddingBottom: 10,
       zIndex: 30,
-      ...shadows.sm,
+      ...(isDark ? null : shadows.sm),
     },
     leftGroup: {
       flexDirection: 'row',
@@ -83,15 +84,14 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     backBtn: {
       width: 38,
       height: 38,
-      borderRadius: radii.sm,
-      backgroundColor: colors.surfaceSubtle,
-      borderWidth: 1,
-      borderColor: colors.border,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
       alignItems: 'center',
       justifyContent: 'center',
     },
     backBtnPressed: {
-      backgroundColor: colors.surfaceMuted,
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
     },
     titleGroup: {
       flex: 1,

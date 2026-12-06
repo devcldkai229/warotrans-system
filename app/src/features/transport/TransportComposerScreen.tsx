@@ -1,43 +1,121 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowDown, ArrowRight, Box, Check, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, List, Map as MapIcon, MapPin, Package, ScanLine, Search, Warehouse } from 'lucide-react-native';
+import {
+  ArrowRight,
+  Box,
+  Check,
+  CheckCircle2,
+  CircleAlert,
+  Clock,
+  Map as MapIcon,
+  MapPin,
+  ScanLine,
+  Search,
+  X,
+} from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
-import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
-import { Button, EmptyState, SegmentedControl, Text, TextField } from '../../shared/ui';
+import {
+  Button,
+  CurvedArrowRight,
+  CurvedChevronDown,
+  CurvedChevronRight,
+  CurvedChevronUp,
+  EmptyState,
+  ScreenHeader,
+  SegmentedControl,
+  StatusPill,
+  Text,
+  TextField,
+} from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
+import { ThemeShadows } from '../../shared/theme/shadows';
+import { typography } from '../../shared/theme/typography';
 import {
-  getContainerByBarcode, getMapVersionDetail, getOperatingContext, getTransportRequest, getWorkflowRequestInputSchema,
-  listContainers, listPublishedWorkflows, listStorageLocations, listTransportRequests,
-  type ContainerListItem, type CreateTransportRequestResponse, type QueueTransportRequestResponse,
+  getContainerByBarcode,
+  getMapVersionDetail,
+  getOperatingContext,
+  getTransportRequest,
+  getWorkflowRequestInputSchema,
+  listContainers,
+  listPublishedWorkflows,
+  listStorageLocations,
+  listTransportRequests,
+  type ContainerListItem,
+  type CreateTransportRequestResponse,
+  type QueueTransportRequestResponse,
 } from '../../shared/api';
-import { ApiError, getUserErrorMessage } from '../../shared/api/client';
+import { getUserErrorMessage } from '../../shared/api/client';
 import { MapViewport } from '../../shared/maps/MapViewport';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
+import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { parseStaffInputs } from './dispatchData';
+import {
+  formatDispatchTimestamp,
+  formatPlaceLabel,
+  formatWorkflowDisplayName,
+  parseStaffInputs,
+  staffInputDefaults,
+} from './dispatchData';
 import { submitDispatch } from './dispatchSubmission';
 import { startQueuedJobs, type JobStartResult } from './startQueuedJobs';
 import { activeContainerIds } from './transportDraft';
 import {
-  allowedPlaces, buildDetails, composerPlaces, defaultDestination, defaultSource, groupContainers, ineligibleReason, movementProblem,
-  outboundGates, outboundMovementProblem, placeForEndpoint, searchPlaces, suggestedPlaces, workflowKindOf,
-  type ComposerPlace, type Movement, type WorkflowKind,
+  allowedPlaces,
+  availablePlacesForPick,
+  buildDetails,
+  composerPlaces,
+  countEligibleByWorkflow,
+  defaultDestination,
+  defaultSource,
+  excludedEndpointsForPick,
+  groupContainers,
+  groupContainersByProduct,
+  ineligibleReason,
+  movementProblem,
+  outboundGates,
+  outboundMovementProblem,
+  placeForEndpoint,
+  searchPlaces,
+  suggestedPlaces,
+  workflowKindOf,
+  type ComposerPlace,
+  type Movement,
+  type WorkflowKind,
 } from './composerData';
+import {
+  WORKFLOW_KIND_TITLE,
+  WorkflowPickerSheet,
+  workflowKindIcon,
+} from './WorkflowPickerSheet';
 
 type Step = 'containers' | 'places' | 'review';
-type PickTarget = { end: 'source' | 'destination'; containerId: string | null } | null;
+type GroupMode = 'default' | 'product';
+type PickTarget = { end: 'source' | 'destination'; containerIds: string[] | null } | null;
+type NoticeBanner = { text: string; tone: 'success' | 'warning' } | null;
 
-const KIND_TITLE: Record<WorkflowKind, string> = {
-  INBOUND: 'Put away received containers', OUTBOUND: 'Bring containers to shipping', INTERNAL: 'Move containers between shelves', OTHER: 'Move containers',
-};
+interface ReceiptSummary {
+  workflowLabel: string;
+  cargoLabel: string;
+  routeLabel: string;
+}
+
 const KIND_HINT: Record<WorkflowKind, string> = {
   INBOUND: 'Containers on a confirmed receiving voucher that are not on a shelf yet.',
   OUTBOUND: 'Containers of a confirmed shipping voucher, still on their shelves.',
@@ -45,593 +123,3019 @@ const KIND_HINT: Record<WorkflowKind, string> = {
   OTHER: 'Containers ready for transport.',
 };
 
-async function loadComposer(repeatId: string, barcodes: string[]) {
-  const [workflows, previous] = await Promise.all([listPublishedWorkflows(), repeatId ? getTransportRequest(repeatId) : Promise.resolve(null)]);
-  const operating = await getOperatingContext(previous?.warehouseId);
+async function loadComposer(repeatId: string, barcodes: string[], preferredWarehouseId?: string) {
+  const [workflows, previous] = await Promise.all([
+    listPublishedWorkflows(),
+    repeatId ? getTransportRequest(repeatId) : Promise.resolve(null),
+  ]);
+  const operating = await getOperatingContext(previous?.warehouseId || preferredWarehouseId || undefined);
   const [containers, locations, map, requests] = await Promise.all([
     listContainers({ warehouseId: operating.warehouse.id, eligibleOnly: false, take: 500 }),
     listStorageLocations({ warehouseId: operating.warehouse.id, activeOnly: true }),
     getMapVersionDetail(operating.map.id),
     listTransportRequests({ take: 200 }),
   ]);
-  const missing = barcodes.filter(code => !containers.items.some(item => item.barcode === code));
-  const extra = (await Promise.allSettled(missing.map(code => getContainerByBarcode(code)))).flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-  return { ...operating, map, previous, workflows: workflows.items, containers: [...containers.items, ...extra], locations: locations.items, held: activeContainerIds(requests.items) };
+  const missing = barcodes.filter((code) => !containers.items.some((item) => item.barcode === code));
+  const extra = (await Promise.allSettled(missing.map((code) => getContainerByBarcode(code))))
+    .flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+  return {
+    ...operating,
+    map,
+    previous,
+    workflows: workflows.items.filter((item) => item.staffVisible !== false),
+    containers: [...containers.items, ...extra],
+    locations: locations.items,
+    held: activeContainerIds(requests.items),
+  };
 }
 
 export function TransportComposerScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, goBack, params } = useNavigation();
+  const { replace, goBack, params } = useNavigation();
   const { session } = useAuth();
+  const { language } = useLanguage();
+  const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const repeatId = typeof params?.repeatRequestId === 'string' ? params.repeatRequestId : '';
-  // "Move" on a shelved container or "Dispatch" on a voucher: the containers come with the route and are preselected.
-  const routeBarcodes = useMemo(() => (Array.isArray(params?.containers) ? params.containers : typeof params?.container === 'string' ? [params.container] : [])
-    .filter((code: unknown): code is string => typeof code === 'string' && !!code.trim()), [params?.containers, params?.container]);
+  const routeWarehouseId = typeof params?.warehouseId === 'string' ? params.warehouseId : '';
+  // "Move" on a shelved container or "Dispatch" on a voucher: containers arrive preselected.
+  const routeBarcodes = useMemo(
+    () =>
+      (Array.isArray(params?.containers)
+        ? params.containers
+        : typeof params?.container === 'string'
+          ? [params.container]
+          : []
+      ).filter((code: unknown): code is string => typeof code === 'string' && !!code.trim()),
+    [params?.containers, params?.container],
+  );
   const routeKey = routeBarcodes.join('|');
-  const context = useQuery({ queryKey: ['composer-context', session?.id, repeatId, routeKey], queryFn: () => loadComposer(repeatId, routeBarcodes), retry: false, staleTime: 0 });
+  const context = useQuery({
+    queryKey: ['composer-context', session?.id, repeatId, routeWarehouseId, routeKey],
+    queryFn: () => loadComposer(repeatId, routeBarcodes, routeWarehouseId),
+    retry: false,
+    staleTime: 0,
+  });
   const prefilled = useRef('');
+  const repeatInputsApplied = useRef('');
   const data = context.data;
   const [workflowId, setWorkflowId] = useState('');
   const [workflowSheet, setWorkflowSheet] = useState(false);
   const [step, setStep] = useState<Step>('containers');
+  const [groupMode, setGroupMode] = useState<GroupMode>('default');
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const [movements, setMovements] = useState<Record<string, Movement>>({});
   const [query, setQuery] = useState('');
   const [scanner, setScanner] = useState(false);
   const [pick, setPick] = useState<PickTarget>(null);
+  const [placeSelectMode, setPlaceSelectMode] = useState(false);
+  const [placeSelectedIds, setPlaceSelectedIds] = useState<string[]>([]);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<{ created: CreateTransportRequestResponse; queued: QueueTransportRequestResponse | null; queueError: string | null; started: JobStartResult[] } | null>(null);
+  const [notice, setNotice] = useState<NoticeBanner>(null);
+  const [receipt, setReceipt] = useState<{
+    created: CreateTransportRequestResponse;
+    queued: QueueTransportRequestResponse | null;
+    queueError: string | null;
+    started: JobStartResult[];
+    summary: ReceiptSummary;
+  } | null>(null);
   const [extra, setExtra] = useState<ContainerListItem[]>([]);
   const [outboundGate, setOutboundGate] = useState<ComposerPlace | null>(null);
   const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const lock = useRef(false);
   const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
 
-  const workflow = data?.workflows.find(item => item.id === workflowId);
+  const workflow = data?.workflows.find((item) => item.id === workflowId);
   const kind = workflowKindOf(workflow?.code);
-  const schema = useQuery({ queryKey: ['workflow-input-schema', workflowId], queryFn: () => getWorkflowRequestInputSchema(workflowId), enabled: !!workflowId });
+  const schema = useQuery({
+    queryKey: ['workflow-input-schema', workflowId, data?.map.id],
+    queryFn: () => getWorkflowRequestInputSchema(workflowId, data?.map.id),
+    enabled: !!workflowId,
+  });
   const staffFields = schema.data?.workflowInputs ?? [];
-  const places = useMemo(() => data ? composerPlaces({ endpoints: data.map.endpoints, locations: data.locations, mapId: data.map.id }) : [], [data]);
-  const gates = useMemo(() => outboundGates(places), [places]);
-  const effectiveOutboundGate = useMemo(
-    () => (outboundGate && gates.some(gate => gate.endpointId === outboundGate.endpointId) ? outboundGate : gates.length === 1 ? gates[0] : null),
-    [outboundGate, gates],
+  const places = useMemo(
+    () =>
+      data
+        ? composerPlaces({ endpoints: data.map.endpoints, locations: data.locations, mapId: data.map.id })
+        : [],
+    [data],
   );
-  const locationName = (id: string | null) => places.find(place => place.storageLocationId === id)?.name ?? t('Unknown shelf');
-  const allContainers = useMemo(() => [...new Map([...(data?.containers ?? []), ...extra].map(item => [item.id, item])).values()], [data, extra]);
-  const byId = useMemo(() => new Map(allContainers.map(item => [item.id, item])), [allContainers]);
+  const fixedPickupPlace = useMemo(
+    () => (schema.data?.fixedPickupEndpointId ? placeForEndpoint(places, schema.data.fixedPickupEndpointId) : null),
+    [places, schema.data?.fixedPickupEndpointId],
+  );
+  const fixedDropoffPlace = useMemo(
+    () => (schema.data?.fixedDropoffEndpointId ? placeForEndpoint(places, schema.data.fixedDropoffEndpointId) : null),
+    [places, schema.data?.fixedDropoffEndpointId],
+  );
+  const gates = useMemo(
+    () => (fixedDropoffPlace ? [fixedDropoffPlace] : outboundGates(places)),
+    [places, fixedDropoffPlace],
+  );
+  const allowedSourceCount = useMemo(
+    () => (fixedPickupPlace ? 1 : allowedPlaces(kind, 'source', places).length),
+    [kind, places, fixedPickupPlace],
+  );
+  const effectiveOutboundGate = useMemo(
+    () =>
+      fixedDropoffPlace ??
+      (outboundGate && gates.some((gate) => gate.endpointId === outboundGate.endpointId)
+        ? outboundGate
+        : gates.length === 1
+          ? gates[0]
+          : null),
+    [fixedDropoffPlace, outboundGate, gates],
+  );
+  const locationName = (id: string | null) =>
+    places.find((place) => place.storageLocationId === id)?.name ?? t('Unknown shelf');
+  const allContainers = useMemo(
+    () => [...new Map([...(data?.containers ?? []), ...extra].map((item) => [item.id, item])).values()],
+    [data, extra],
+  );
+  const byId = useMemo(() => new Map(allContainers.map((item) => [item.id, item])), [allContainers]);
   const held = data?.held ?? new Set<string>();
-  const eligible = useMemo(() => allContainers.filter(item => !ineligibleReason(item, kind, held)), [allContainers, kind, held]);
+  const readyCounts = useMemo(
+    () => (data ? countEligibleByWorkflow(data.workflows, allContainers, held) : {}),
+    [data, allContainers, held],
+  );
+  const eligible = useMemo(
+    () => allContainers.filter((item) => !ineligibleReason(item, kind, held)),
+    [allContainers, kind, held],
+  );
   const hiddenCount = allContainers.length - eligible.length;
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? eligible.filter(item => [item.barcode, item.productName, item.productSku, item.voucher?.code ?? ''].some(v => v?.toLowerCase().includes(needle))) : eligible;
+    return needle
+      ? eligible.filter((item) =>
+          [item.barcode, item.productName, item.productSku, item.voucher?.code ?? ''].some((v) =>
+            v?.toLowerCase().includes(needle),
+          ),
+        )
+      : eligible;
   }, [eligible, query]);
-  const groups = useMemo(() => groupContainers(visible, kind, locationName), [visible, kind, places]);
-  const selectedItems = selected.map(id => byId.get(id)).filter((item): item is ContainerListItem => !!item);
+  const groups = useMemo(
+    () =>
+      groupMode === 'product'
+        ? groupContainersByProduct(visible)
+        : groupContainers(visible, kind, locationName),
+    [visible, kind, places, groupMode],
+  );
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const selectedItems = useMemo(
+    () =>
+      selected
+        .map((id) => byId.get(id))
+        .filter((item): item is ContainerListItem => !!item),
+    [selected, byId],
+  );
+  const placeByLocationId = useMemo(
+    () => new Map(places.filter((p) => p.storageLocationId).map((p) => [p.storageLocationId!, p])),
+    [places],
+  );
+  const placeByEndpointId = useMemo(
+    () => new Map(places.map((p) => [p.endpointId, p])),
+    [places],
+  );
+  const defaultInboundSource = useMemo(() => {
+    if (fixedPickupPlace) return fixedPickupPlace;
+    const inboundAllowed = allowedPlaces('INBOUND', 'source', places);
+    return inboundAllowed.length === 1 ? inboundAllowed[0] : null;
+  }, [fixedPickupPlace, places]);
+  const canUsePlaceSelect = kind !== 'OUTBOUND' && selectedItems.length >= 3;
+  const isPlaceSelectActive = placeSelectMode && canUsePlaceSelect;
+  const activePlaceSelectedIds = useMemo(
+    () => placeSelectedIds.filter((id) => selectedSet.has(id)),
+    [placeSelectedIds, selectedSet],
+  );
+  const placeSelectedSet = useMemo(() => new Set(activePlaceSelectedIds), [activePlaceSelectedIds]);
+  const togglePlaceSelected = (id: string) => {
+    triggerHaptic('tap');
+    setPlaceSelectedIds((prev) => (prev.includes(id) ? prev.filter((entry) => entry !== id) : [...prev, id]));
+  };
 
-  // Workflow from the route ("workflow" param: code or kind), the repeated request, or the only one published.
+  // Workflow from the route ("workflow" param: id, code, or kind), repeated request, or the only one published.
   useEffect(() => {
     if (!data || workflowId) return;
     const wanted = String(data.previous?.workflowId || params?.workflow || '').toLowerCase();
-    const match = data.workflows.find(item => item.id.toLowerCase() === wanted || item.code.toLowerCase() === wanted)
-      ?? data.workflows.find(item => wanted && workflowKindOf(item.code) === workflowKindOf(wanted))
-      ?? (wanted === 'inbound' || wanted === 'outbound' || wanted === 'reallocation' || wanted === 'internal'
-        ? data.workflows.find(item => workflowKindOf(item.code) === (wanted === 'reallocation' ? 'INTERNAL' : wanted.toUpperCase())) : undefined);
-    if (match) setWorkflowId(match.id); else setWorkflowSheet(true);
+    const explicitAliasKind: WorkflowKind | null =
+      wanted === 'inbound'
+        ? 'INBOUND'
+        : wanted === 'outbound'
+          ? 'OUTBOUND'
+          : wanted === 'reallocation' || wanted === 'internal'
+            ? 'INTERNAL'
+            : null;
+    const match =
+      data.workflows.find(
+        (item) => item.id.toLowerCase() === wanted || item.code.toLowerCase() === wanted,
+      ) ??
+      (explicitAliasKind
+        ? data.workflows.find((item) => workflowKindOf(item.code) === explicitAliasKind)
+        : undefined) ??
+      (wanted && workflowKindOf(wanted) !== 'OTHER'
+        ? data.workflows.find((item) => workflowKindOf(item.code) === workflowKindOf(wanted))
+        : undefined) ??
+      (data.workflows.length === 1 ? data.workflows[0] : undefined);
+
+    if (match) {
+      setWorkflowId(match.id);
+    } else {
+      setWorkflowSheet(true);
+    }
+
     if (data.previous) {
-      const initialPlaces = composerPlaces({ endpoints: data.map.endpoints, locations: data.locations, mapId: data.map.id });
+      const initialPlaces = composerPlaces({
+        endpoints: data.map.endpoints,
+        locations: data.locations,
+        mapId: data.map.id,
+      });
       const initialKind = match ? workflowKindOf(match.code) : 'OTHER';
+      const containerLookup = new Map(data.containers.map((item) => [item.id, item]));
+      const eligibleLines = data.previous.details.filter((line) => {
+        const container = containerLookup.get(line.containerId);
+        return Boolean(container && !ineligibleReason(container, initialKind, data.held));
+      });
+      const skippedCount = data.previous.details.length - eligibleLines.length;
+
       if (initialKind === 'OUTBOUND') {
         const previousGateId = data.previous.details[0]?.destinationEndpointId;
-        const previousGate = previousGateId ? outboundGates(initialPlaces).find(gate => gate.endpointId === previousGateId) ?? null : null;
+        const previousGate = previousGateId
+          ? outboundGates(initialPlaces).find((gate) => gate.endpointId === previousGateId) ?? null
+          : null;
         if (previousGate) setOutboundGate(previousGate);
       }
-      setSelected(data.previous.details.map(line => line.containerId));
-      setMovements(Object.fromEntries(data.previous.details.map(line => [line.containerId, {
-        source: placeForEndpoint(initialPlaces, line.sourceEndpointId),
-        destination: placeForEndpoint(initialPlaces, line.destinationEndpointId),
-      }])));
+      setSelected(eligibleLines.map((line) => line.containerId));
+      setMovements(
+        Object.fromEntries(
+          eligibleLines.map((line) => {
+            const container = containerLookup.get(line.containerId);
+            // For internal relocation, always start from the container's current shelf instead of a stale previous source.
+            const freshSource =
+              initialKind === 'INTERNAL' && container
+                ? defaultSource(container, 'INTERNAL', initialPlaces)
+                : placeForEndpoint(initialPlaces, line.sourceEndpointId) ??
+                  (container ? defaultSource(container, initialKind, initialPlaces) : null);
+            const prevDest = placeForEndpoint(initialPlaces, line.destinationEndpointId);
+            const validDest =
+              prevDest && freshSource && prevDest.endpointId === freshSource.endpointId ? null : prevDest;
+            return [
+              line.containerId,
+              {
+                source: freshSource,
+                destination: validDest,
+              },
+            ];
+          }),
+        ),
+      );
+      if (skippedCount > 0) {
+        setNotice({
+          tone: 'warning',
+          text: t('{count} container(s) from the previous request are no longer eligible.', {
+            count: skippedCount,
+          }),
+        });
+      }
     }
   }, [data, workflowId, params?.workflow]);
 
+  // Prefill workflow staff inputs when repeating a request once the workflow schema loads.
   useEffect(() => {
-    if (!data || !workflow || !routeBarcodes.length || prefilled.current === `${routeKey}:${workflow.id}`) return;
+    const prevInputs = data?.previous?.workflowInputs;
+    if (!data?.previous || !prevInputs || !staffFields.length || repeatInputsApplied.current === `${data.previous.id}:${workflowId}`) {
+      return;
+    }
+    repeatInputsApplied.current = `${data.previous.id}:${workflowId}`;
+    const defaults = staffInputDefaults(staffFields, prevInputs);
+    if (Object.keys(defaults).length > 0) {
+      setInputs((prev) => ({ ...defaults, ...prev }));
+    }
+  }, [data?.previous, staffFields, workflowId]);
+
+  useEffect(() => {
+    if (!data || !workflow || !routeBarcodes.length || prefilled.current === `${routeKey}:${workflow.id}`) {
+      return;
+    }
     prefilled.current = `${routeKey}:${workflow.id}`;
-    const wanted = routeBarcodes.map(code => allContainers.find(item => item.barcode === code)).filter((item): item is ContainerListItem => !!item);
-    const usable = wanted.filter(item => !ineligibleReason(item, kind, held));
-    const refused = wanted.filter(item => ineligibleReason(item, kind, held));
+    const wanted = routeBarcodes
+      .map((code) => allContainers.find((item) => item.barcode === code))
+      .filter((item): item is ContainerListItem => !!item);
+    const usable = wanted.filter((item) => !ineligibleReason(item, kind, held));
+    const refused = wanted.filter((item) => ineligibleReason(item, kind, held));
     const unknown = routeBarcodes.length - wanted.length;
     if (refused.length || unknown) {
-      setNotice([...refused.map(item => t('{code}: {reason}.', { code: item.barcode, reason: t(ineligibleReason(item, kind, held) ?? '') })),
-        ...(unknown ? [t('{count} containers were not found.', { count: unknown })] : [])].join(' '));
+      setNotice({
+        tone: 'warning',
+        text: [
+          ...refused.map((item) =>
+            t('{code}: {reason}.', {
+              code: item.barcode,
+              reason: t(ineligibleReason(item, kind, held) ?? ''),
+            }),
+          ),
+          ...(unknown ? [t('{count} containers were not found.', { count: unknown })] : []),
+        ].join(' '),
+      });
     }
     if (!usable.length) return;
-    setSelected(usable.map(item => item.id));
-    setMovements(Object.fromEntries(usable.map(item => [item.id, { source: defaultSource(item, kind, places), destination: defaultDestination(kind, places) }])));
+    setSelected(usable.map((item) => item.id));
+    setMovements(
+      Object.fromEntries(
+        usable.map((item) => [
+          item.id,
+          { source: defaultSource(item, kind, places), destination: defaultDestination(kind, places) },
+        ]),
+      ),
+    );
     setStep('places');
   }, [data, workflow, routeKey, kind, allContainers, places]);
+
+  const onRefreshContainers = async () => {
+    triggerHaptic('tap');
+    setIsRefreshing(true);
+    try {
+      await context.refetch();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const chooseWorkflow = (id: string) => {
     triggerHaptic('tap');
     if (id !== workflowId) {
-      setSelected([]); setMovements({}); setInputs({}); setError(null); setNotice(null);
+      setSelected([]);
+      setMovements({});
+      setInputs({});
+      setError(null);
+      setNotice(null);
       setOutboundGate(null);
+      setExpandedGroups({});
+      setGroupMode('default');
+      setPlaceSelectMode(false);
+      setPlaceSelectedIds([]);
       setStep('containers');
     }
-    setWorkflowId(id); setWorkflowSheet(false);
+    setWorkflowId(id);
+    setWorkflowSheet(false);
   };
+
+  const toggleGroupExpanded = (groupKey: string) => {
+    triggerHaptic('tap');
+    setExpandedGroups((prev) => ({
+      ...prev,
+      [groupKey]: !prev[groupKey],
+    }));
+  };
+
   const toggle = (item: ContainerListItem) => {
     triggerHaptic('tap');
-    setSelected(previous => previous.includes(item.id) ? previous.filter(id => id !== item.id) : [...previous, item.id]);
+    setSelected((previous) =>
+      previous.includes(item.id)
+        ? previous.filter((id) => id !== item.id)
+        : [...previous, item.id],
+    );
   };
+
   const toggleGroup = (items: ContainerListItem[]) => {
     triggerHaptic('tap');
-    const all = items.every(item => selected.includes(item.id));
-    setSelected(previous => all ? previous.filter(id => !items.some(item => item.id === id)) : [...previous, ...items.map(item => item.id).filter(id => !previous.includes(id))]);
+    const all = items.every((item) => selected.includes(item.id));
+    setSelected((previous) =>
+      all
+        ? previous.filter((id) => !items.some((item) => item.id === id))
+        : [...previous, ...items.map((item) => item.id).filter((id) => !previous.includes(id))],
+    );
   };
+
   const onScan = async (code: string) => {
     setScanner(false);
     const value = code.trim();
-    let item = allContainers.find(entry => entry.barcode === value);
+    let item = allContainers.find((entry) => entry.barcode === value);
     if (!item) {
-      try { item = await getContainerByBarcode(value); setExtra(previous => [...previous, item!]); }
-      catch { setNotice(t('{code} was not found.', { code: value })); return; }
+      try {
+        item = await getContainerByBarcode(value);
+        setExtra((previous) => [...previous, item!]);
+      } catch {
+        setNotice({ tone: 'warning', text: t('{code} was not found.', { code: value }) });
+        return;
+      }
     }
     const reason = ineligibleReason(item, kind, held);
-    if (reason) { setNotice(t('{code}: {reason}.', { code: item.barcode, reason: t(reason) })); return; }
-    if (!selected.includes(item.id)) setSelected(previous => [...previous, item!.id]);
-    setNotice(t('{code} selected.', { code: item.barcode }));
+    if (reason) {
+      setNotice({
+        tone: 'warning',
+        text: t('{code}: {reason}.', { code: item.barcode, reason: t(reason) }),
+      });
+      return;
+    }
+    if (!selected.includes(item.id)) setSelected((previous) => [...previous, item!.id]);
+    triggerHaptic('success');
+    setNotice({ tone: 'success', text: t('{code} selected.', { code: item.barcode }) });
   };
+
   const goPlaces = () => {
     if (!selectedItems.length) return;
     triggerHaptic('tap');
     // Fill what is known: the container's current place, the single receiving / shipping point.
-    setMovements(previous => Object.fromEntries(selectedItems.map(item => {
-      const current = previous[item.id];
-      return [item.id, { source: current?.source ?? defaultSource(item, kind, places), destination: current?.destination ?? defaultDestination(kind, places) }];
-    })));
-    setError(null); setStep('places');
+    setMovements((previous) =>
+      Object.fromEntries(
+        selectedItems.map((item) => {
+          const current = previous[item.id];
+          return [
+            item.id,
+            {
+              source: current?.source ?? defaultSource(item, kind, places),
+              destination: current?.destination ?? defaultDestination(kind, places),
+            },
+          ];
+        }),
+      ),
+    );
+    setError(null);
+    setPlaceSelectMode(false);
+    setPlaceSelectedIds([]);
+    setStep('places');
   };
+
   const applyPlace = (place: ComposerPlace) => {
     if (!pick) return;
     triggerHaptic('success');
-    setMovements(previous => {
+    const targetSet = pick.containerIds ? new Set(pick.containerIds) : null;
+    setMovements((previous) => {
       const next = { ...previous };
       for (const item of selectedItems) {
-        if (pick.containerId && pick.containerId !== item.id) continue;
-        next[item.id] = { ...(next[item.id] ?? { source: null, destination: null }), [pick.end]: place };
+        if (targetSet && !targetSet.has(item.id)) continue;
+        next[item.id] = {
+          ...(next[item.id] ?? { source: null, destination: null }),
+          [pick.end]: place,
+        };
       }
       return next;
     });
+    if (isPlaceSelectActive && pick.containerIds) {
+      setPlaceSelectedIds([]);
+      const allDestinationsSet = selectedItems.every((item) =>
+        pick.end === 'destination' && (!targetSet || targetSet.has(item.id))
+          ? true
+          : Boolean(movements[item.id]?.destination),
+      );
+      if (pick.end === 'destination' && allDestinationsSet) {
+        setPlaceSelectMode(false);
+      }
+    }
     setPick(null);
   };
+
   const effectiveMovements = useMemo(() => {
-    if (kind !== 'OUTBOUND') return movements;
-    return Object.fromEntries(selectedItems.map(item => [
-      item.id,
-      { source: defaultSource(item, 'OUTBOUND', places), destination: effectiveOutboundGate },
-    ]));
-  }, [kind, movements, selectedItems, places, effectiveOutboundGate]);
-  const problems = selectedItems.map(item =>
+    if (kind === 'OUTBOUND') {
+      return Object.fromEntries(
+        selectedItems.map((item) => [
+          item.id,
+          { source: defaultSource(item, 'OUTBOUND', places), destination: effectiveOutboundGate },
+        ]),
+      );
+    }
+    if (!fixedPickupPlace && !fixedDropoffPlace) return movements;
+    return Object.fromEntries(
+      selectedItems.map((item) => {
+        const current = movements[item.id];
+        return [
+          item.id,
+          {
+            source: fixedPickupPlace ?? current?.source ?? null,
+            destination: fixedDropoffPlace ?? current?.destination ?? null,
+          },
+        ];
+      }),
+    );
+  }, [kind, movements, selectedItems, places, effectiveOutboundGate, fixedPickupPlace, fixedDropoffPlace]);
+
+  const problems = selectedItems.map((item) =>
     kind === 'OUTBOUND'
       ? outboundMovementProblem(effectiveMovements[item.id], gates.length > 0)
-      : movementProblem(movements[item.id]));
-  const placesReady = selectedItems.length > 0 && problems.every(problem => !problem);
+      : movementProblem(movements[item.id]),
+  );
+  const readyTripsCount = problems.filter((problem) => !problem).length;
+  const placesReady = selectedItems.length > 0 && readyTripsCount === selectedItems.length;
+
   const back = () => {
-    if (receipt) { goBack(); return; }
-    if (step === 'review') setStep('places'); else if (step === 'places') setStep('containers'); else goBack();
+    if (receipt) {
+      goBack();
+      return;
+    }
+    if (step === 'review') setStep('places');
+    else if (step === 'places') {
+      setPlaceSelectMode(false);
+      setPlaceSelectedIds([]);
+      setStep('containers');
+    } else goBack();
   };
+
+  const uniqueSources = [
+    ...new Set(
+      selectedItems
+        .map((item) => formatPlaceLabel(effectiveMovements[item.id]?.source?.name))
+        .filter(Boolean),
+    ),
+  ];
+  const uniqueDestinations = [
+    ...new Set(
+      selectedItems
+        .map((item) => formatPlaceLabel(effectiveMovements[item.id]?.destination?.name))
+        .filter(Boolean),
+    ),
+  ];
+
   const submit = async () => {
     if (lock.current || !data || !workflow) return;
-    lock.current = true; setPending(true); setError(null);
+    lock.current = true;
+    setPending(true);
+    setError(null);
     try {
       const details = buildDetails(selectedItems, effectiveMovements);
       const workflowInputs = parseStaffInputs(staffFields, inputs);
-      const result = await submitDispatch({
-        warehouseId: data.warehouse.id,
-        mapVersionId: data.map.id,
-        workflowId: workflow.id,
-        workflowInputs,
-        note: null,
-        details,
-      }, canStartJobs); // goes straight to the robot queue; stays SUBMITTED when the creator may not run Jobs
-      const started = canStartJobs && result.queued ? await startQueuedJobs(result.queued.jobs) : [];
+      const result = await submitDispatch(
+        {
+          warehouseId: data.warehouse.id,
+          mapVersionId: data.map.id,
+          workflowId: workflow.id,
+          workflowInputs,
+          note: null,
+          details,
+        },
+        canStartJobs,
+      );
+      const started =
+        canStartJobs && result.queued
+          ? await startQueuedJobs(result.queued.jobs)
+          : [];
+      const firstBarcode = selectedItems[0]?.barcode ?? 'Container';
+      const cargoLabel =
+        selectedItems.length === 1
+          ? `${t('1 Container')} · ${firstBarcode}`
+          : `${t('{count} Containers', { count: selectedItems.length })} · ${firstBarcode} (+${selectedItems.length - 1})`;
+      const routeLabel =
+        uniqueSources.length === 1 && uniqueDestinations.length === 1
+          ? `${uniqueSources[0]} → ${uniqueDestinations[0]}`
+          : uniqueSources.length === 1
+            ? `${uniqueSources[0]} → ${t('{count} destinations', { count: uniqueDestinations.length })}`
+            : t('{count} routes', { count: selectedItems.length });
       triggerHaptic('success');
-      setReceipt({ ...result, started });
+      void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
+      void queryClient.invalidateQueries({ queryKey: ['transport-history'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventory-containers'] });
+      setReceipt({
+        ...result,
+        started,
+        summary: {
+          workflowLabel: formatWorkflowDisplayName(workflow.name, workflow.code),
+          cargoLabel,
+          routeLabel,
+        },
+      });
     } catch (failure) {
-      setError(getUserErrorMessage(failure, failure instanceof Error ? failure.message : 'The request could not be created.'));
-    } finally { lock.current = false; setPending(false); }
+      setError(
+        getUserErrorMessage(
+          failure,
+          failure instanceof Error ? failure.message : 'The request could not be created.',
+        ),
+      );
+    } finally {
+      lock.current = false;
+      setPending(false);
+    }
   };
 
-  const title = receipt ? 'Request Created' : step === 'containers' ? 'Choose Containers' : step === 'places' ? 'Pick-up & Delivery' : 'Review Request';
-  const stepLabels = ['Containers', 'Places', 'Review'];
+  const title = receipt
+    ? 'Request Created'
+    : step === 'containers'
+      ? 'Choose Containers'
+      : step === 'places'
+        ? 'Pick-up & Drop-off'
+        : 'Review Request';
   const stepIndex = step === 'containers' ? 0 : step === 'places' ? 1 : 2;
+  const onAccentInk = colors.darkActionText;
+  const WorkflowIcon = workflowKindIcon(kind);
+  const workflowHeaderLabel = workflow
+    ? formatWorkflowDisplayName(workflow.name, workflow.code)
+    : 'New Transport Request';
+  const headerEyebrow = receipt
+    ? workflowHeaderLabel
+    : `${t(workflowHeaderLabel)} · ${t('Step {current} of {total}', {
+        current: stepIndex + 1,
+        total: 3,
+      })}`;
 
   if (!data) {
-    return <View style={styles.screen}>
-      <SubScreenHeader title="New Transport Request" onBack={goBack} />
-      <EmptyState title={context.isError ? 'Could Not Load' : 'Loading…'} message={context.isError ? getUserErrorMessage(context.error, 'The warehouse could not be loaded.') : undefined}
-        actionTitle={context.isError ? 'Retry' : undefined} onAction={() => { void context.refetch(); }} />
-    </View>;
-  }
-
-  return <View style={styles.screen}>
-    <SubScreenHeader label={workflow?.name ?? 'New Transport Request'} title={title} onBack={back} />
-    {receipt ? <ReceiptView receipt={receipt} onOpenJob={jobId => navigate('job_detail', { jobId })} onOpenRequest={() => navigate('transport_detail', { requestId: receipt.created.id })} onDone={goBack} /> : <>
-      <View style={styles.stepper}>
-        {stepLabels.map((label, index) => <View key={label} style={styles.stepItem}>
-          <View style={[styles.stepDot, index <= stepIndex && styles.stepDotActive]}>
-            {index < stepIndex ? <Check size={12} color="#fff" strokeWidth={3} /> : <Text variant="caption" fontWeight="700" color={index === stepIndex ? '#fff' : colors.textMuted}>{index + 1}</Text>}
-          </View>
-          <Text variant="caption" fontWeight={index === stepIndex ? '700' : '500'} color={index === stepIndex ? colors.textPrimary : colors.textMuted}>{label}</Text>
-          {index < stepLabels.length - 1 ? <View style={[styles.stepLine, index < stepIndex && styles.stepLineActive]} /> : null}
-        </View>)}
-      </View>
-
-      {step === 'containers' ? <>
-        <View style={styles.toolbar}>
-          <Pressable style={({ pressed }) => [styles.workflowChip, pressed && styles.pressed]} onPress={() => setWorkflowSheet(true)} accessibilityRole="button" accessibilityLabel="Change workflow">
-            <Warehouse size={16} color={colors.primaryText} />
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyMedium" fontWeight="700" numberOfLines={1}>{workflow ? t(KIND_TITLE[kind]) : t('Choose what to do')}</Text>
-              <Text variant="caption" color="textSecondary" numberOfLines={1}>{workflow ? workflow.name : t('Workflow')}</Text>
-            </View>
-            <ChevronDown size={16} color={colors.textMuted} />
-          </Pressable>
-          <View style={styles.searchRow}>
-              <TextField value={query} onChangeText={setQuery} placeholder="Barcode, product or voucher" leftIcon={<Search size={16} color={colors.textMuted} />}
-                showClearButton autoCorrect={false} autoCapitalize="none" containerStyle={{ flex: 1 }} accessibilityLabel="Search containers" />
-              <Pressable style={({ pressed }) => [styles.scanButton, pressed && styles.pressed]} onPress={() => setScanner(true)} accessibilityRole="button" accessibilityLabel="Scan a container">
-                <ScanLine size={20} color={colors.primaryText} />
-              </Pressable>
-            </View>
-            {workflow ? <Text variant="caption" color="textSecondary">{t(KIND_HINT[kind])}{hiddenCount ? ` ${t('{count} other containers are hidden.', { count: hiddenCount })}` : ''}</Text> : null}
-            {notice ? <Text variant="caption" color="primaryText">{notice}</Text> : null}
-        </View>
-        <>
-          <FlatList
-            data={workflow ? groups : []}
-            keyExtractor={group => group.key}
-            contentContainerStyle={[styles.listContent, { paddingBottom: 140 + insets.bottom }]}
-            ListEmptyComponent={workflow ? <EmptyState compact title="No Containers To Move" message={query ? 'Nothing matches this search.' : t(KIND_HINT[kind])} /> : undefined}
-            renderItem={({ item: group }) => {
-              const all = group.items.every(item => selected.includes(item.id));
-              return <View style={styles.group}>
-                <View style={styles.groupHeader}>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyMedium" fontWeight="700">{group.title}</Text>
-                    <Text variant="caption" color="textSecondary">{group.subtitle ? `${t(group.subtitle)} · ` : ''}{t('{count} containers', { count: group.items.length })}</Text>
-                  </View>
-                  <Button title={all ? 'Clear' : 'Select All'} size="sm" variant={all ? 'ghost' : 'outline'} onPress={() => toggleGroup(group.items)} />
-                </View>
-                {group.items.map(item => {
-                  const on = selected.includes(item.id);
-                  return <Pressable key={item.id} onPress={() => toggle(item)} accessibilityRole="checkbox" accessibilityState={{ checked: on }}
-                    style={({ pressed }) => [styles.containerRow, on && styles.containerRowOn, pressed && styles.pressed]}>
-                    <View style={[styles.check, on && styles.checkOn]}>{on ? <Check size={14} color="#fff" strokeWidth={3} /> : null}</View>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="code" fontWeight="700">{item.barcode}</Text>
-                      <Text variant="caption" color="textSecondary" numberOfLines={1}>{item.productName} · {item.productSku}</Text>
-                    </View>
-                    <View style={styles.placeTag}>
-                      <MapPin size={12} color={colors.textSecondary} />
-                      <Text variant="caption" color="textSecondary" numberOfLines={1}>{defaultSource(item, kind, places)?.name ?? t('Not placed')}</Text>
-                    </View>
-                  </Pressable>;
-                })}
-              </View>;
+    return (
+      <View style={styles.screen}>
+        <ScreenHeader title="New Transport Request" canGoBack onBack={goBack} />
+        {context.isError ? (
+          <EmptyState
+            title="Could Not Load"
+            message={getUserErrorMessage(context.error, 'The warehouse could not be loaded.')}
+            actionTitle="Retry"
+            onAction={() => {
+              void context.refetch();
             }}
           />
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-            <Text variant="bodyMedium" fontWeight="700">{t('{count} selected', { count: selectedItems.length })}</Text>
-            <Button title="Next" icon={ArrowRight} disabled={!selectedItems.length || !workflow} onPress={goPlaces} />
-          </View>
-        </>
-      </> : null}
-
-      {step === 'places' ? <>
-        <ScrollView contentContainerStyle={[styles.listContent, { paddingBottom: 140 + insets.bottom }]}>
-          {kind === 'OUTBOUND' ? (
-            <View style={styles.fifoCard}>
-              <Text variant="caption" color="textSecondary">Outbound Gate</Text>
-              {gates.length === 0 ? (
-                <View style={styles.warningBox}>
-                  <Text variant="caption" color="warningText">No outbound point is configured on this map.</Text>
-                </View>
-              ) : gates.length === 1 && effectiveOutboundGate ? (
-                <View style={styles.staticPlaceRow}>
-                  <MapPin size={16} color={colors.primaryText} />
-                  <View style={{ flex: 1 }}>
-                    <Text variant="bodyMedium" fontWeight="700">{effectiveOutboundGate.name}</Text>
-                    <Text variant="caption" color="textMuted">{t('Station')} · {effectiveOutboundGate.code}</Text>
-                  </View>
-                </View>
-              ) : (
-                <PlaceButton label="Outbound Gate" place={effectiveOutboundGate} onPress={() => setGatePickerOpen(true)} />
-              )}
-            </View>
-          ) : (
-            <View style={styles.bulkRow}>
-              <Button title="Same Pick-up For All" variant="outline" size="sm" icon={MapPin} onPress={() => setPick({ end: 'source', containerId: null })} />
-              <Button title="Same Delivery For All" variant="outline" size="sm" icon={MapPin} onPress={() => setPick({ end: 'destination', containerId: null })} />
-            </View>
-          )}
-          {selectedItems.map((item, index) => {
-            const movement = effectiveMovements[item.id];
-            const problem = problems[index];
-            return <View key={item.id} style={[styles.moveCard, problem && styles.moveCardProblem]}>
-              <View style={styles.moveHeader}>
-                <View style={styles.moveIndex}><Text variant="caption" fontWeight="700" color={colors.primaryText}>{index + 1}</Text></View>
-                <View style={{ flex: 1 }}>
-                  <Text variant="code" fontWeight="700">{item.barcode}</Text>
-                  <Text variant="caption" color="textSecondary" numberOfLines={1}>{item.productName}</Text>
-                </View>
-                {problem ? <CircleAlert size={18} color={colors.warning} /> : <CheckCircle2 size={18} color={colors.success} />}
-              </View>
-              {kind === 'OUTBOUND' ? <>
-                <View style={[styles.placeButton, !movement?.source && styles.placeButtonEmpty]}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text variant="caption" color="textSecondary">Pick up at</Text>
-                    <Text variant="bodyMedium" fontWeight="700" color={movement?.source ? colors.textPrimary : colors.warningText}>
-                      {movement?.source ? movement.source.name : t('Location Unavailable On This Map')}
-                    </Text>
-                    {movement?.source ? (
-                      <Text variant="caption" color="textMuted">
-                        {t('Shelf')} · {movement.source.code}{item.currentLevelNo != null ? ` · ${t('Level {level}', { level: item.currentLevelNo })}` : ''}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-                <View style={{ alignItems: 'center' }}><ArrowDown size={16} color={colors.textMuted} /></View>
-                {gates.length > 1 ? (
-                  <PlaceButton label="Deliver to" place={movement?.destination ?? null} onPress={() => setGatePickerOpen(true)} />
-                ) : (
-                  <View style={[styles.placeButton, !movement?.destination && styles.placeButtonEmpty]}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="caption" color="textSecondary">Deliver to</Text>
-                      <Text variant="bodyMedium" fontWeight="700" color={movement?.destination ? colors.textPrimary : colors.warningText}>
-                        {movement?.destination ? movement.destination.name : t('No outbound point is configured on this map.')}
-                      </Text>
-                      {movement?.destination ? <Text variant="caption" color="textMuted">{t('Station')} · {movement.destination.code}</Text> : null}
+        ) : (
+          <View style={styles.skeletonScreen}>
+            <View style={styles.skeletonSearchBar} />
+            <View style={styles.groupedSurface}>
+              {[0, 1, 2].map((slot) => (
+                <React.Fragment key={slot}>
+                  {slot > 0 ? <View style={styles.containerDivider} /> : null}
+                  <View style={styles.skeletonContainerRow}>
+                    <View style={styles.skeletonCheck} />
+                    <View style={styles.skeletonTextCol}>
+                      <View style={[styles.skeletonBar, styles.skeletonCode]} />
+                      <View style={[styles.skeletonBar, styles.skeletonMeta]} />
                     </View>
                   </View>
-                )}
-              </> : <>
-                <PlaceButton label="Pick up at" place={movement?.source ?? null} onPress={() => setPick({ end: 'source', containerId: item.id })} />
-                <View style={{ alignItems: 'center' }}><ArrowDown size={16} color={colors.textMuted} /></View>
-                <PlaceButton label="Deliver to" place={movement?.destination ?? null} onPress={() => setPick({ end: 'destination', containerId: item.id })} />
-              </>}
-              {problem ? <Text variant="caption" color="warningText">{t(problem)}</Text> : null}
-            </View>;
-          })}
-        </ScrollView>
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          <Text variant="caption" color="textSecondary" style={{ flex: 1 }}>{placesReady ? t('All trips are set.') : t('{count} trips need a place.', { count: problems.filter(Boolean).length })}</Text>
-          <Button title="Review" icon={ArrowRight} disabled={!placesReady} onPress={() => { triggerHaptic('tap'); setStep('review'); }} />
-        </View>
-      </> : null}
-
-      {step === 'review' ? <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={[styles.listContent, { paddingBottom: 160 + insets.bottom }]} keyboardShouldPersistTaps="handled">
-          <View style={styles.reviewHero}>
-            <Text variant="caption" color="textSecondary">{workflow?.name}</Text>
-            <Text variant="title">{t(KIND_TITLE[kind])}</Text>
-            <Text variant="bodyMedium" color="textSecondary">
-              {t('{count} containers · {trips} trips', {
-                count: selectedItems.length,
-                trips: selectedItems.length,
-              })}
-            </Text>
-          </View>
-          {selectedItems.map((item, index) => {
-            const movement = effectiveMovements[item.id];
-            return <View key={item.id} style={styles.reviewRow}>
-              <View style={styles.moveIndex}><Text variant="caption" fontWeight="700" color={colors.primaryText}>{index + 1}</Text></View>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text variant="code" fontWeight="700">{item.barcode}</Text>
-                <View style={styles.routeLine}>
-                  <Text variant="bodyMedium" numberOfLines={1} style={{ flexShrink: 1 }}>{movement?.source?.name}</Text>
-                  <ArrowRight size={14} color={colors.textMuted} />
-                  <Text variant="bodyMedium" fontWeight="700" numberOfLines={1} style={{ flexShrink: 1 }}>{movement?.destination?.name}</Text>
-                </View>
-              </View>
-            </View>;
-          })}
-          {staffFields.map(field => {
-            const setValue = (value: string) => setInputs(previous => ({ ...previous, [field.key]: value }));
-            // A yes / no question is answered by choosing, never by typing "true".
-            if (field.dataType === 'BOOLEAN') {
-              return <View key={field.key} style={{ gap: 6 }}>
-                <Text variant="bodyMedium" fontWeight="600">{field.label || field.key}{field.required ? ' *' : ''}</Text>
-                {field.description ? <Text variant="caption" color="textSecondary">{field.description}</Text> : null}
-                <SegmentedControl
-                  value={inputs[field.key] ?? ''}
-                  onChange={setValue}
-                  accessibilityLabel={field.label || field.key}
-                  options={[{ label: t('Yes'), value: 'true' }, { label: t('No'), value: 'false' }]}
-                />
-              </View>;
-            }
-            return <TextField key={field.key} label={field.label || field.key} value={inputs[field.key] ?? ''} onChangeText={setValue}
-              keyboardType={field.dataType === 'INTEGER' ? 'number-pad' : field.dataType === 'DECIMAL' ? 'decimal-pad' : 'default'}
-              placeholder={field.description ?? undefined} />;
-          })}
-          {canStartJobs ? <Text variant="caption" color="textSecondary">The first trip waits in the robot queue until the system gives it to a free robot.</Text> : null}
-          {error ? <View style={styles.error}><Text variant="body" color="dangerText" accessibilityRole="alert">{error}</Text></View> : null}
-        </ScrollView>
-        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          <Button title="Create Request" fullWidth loading={pending} disabled={pending} onPress={() => { void submit(); }} />
-        </View>
-      </KeyboardAvoidingView> : null}
-    </>}
-
-    {workflowSheet ? <BottomSheet onClose={() => setWorkflowSheet(false)} accessibilityLabel="Choose workflow">
-      <View style={styles.sheet}>
-        <Text variant="title">What do you want to do?</Text>
-        {data.workflows.map(item => {
-          const itemKind = workflowKindOf(item.code);
-          const on = item.id === workflowId;
-          return <Pressable key={item.id} style={[styles.workflowOption, on && styles.workflowOptionOn]} onPress={() => chooseWorkflow(item.id)} accessibilityRole="radio" accessibilityState={{ checked: on }}>
-            <Package size={20} color={on ? colors.primaryText : colors.textSecondary} />
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyMedium" fontWeight="700">{t(KIND_TITLE[itemKind])}</Text>
-              <Text variant="caption" color="textSecondary">{item.name}</Text>
+                </React.Fragment>
+              ))}
             </View>
-            {on ? <Check size={18} color={colors.primaryText} /> : <ChevronRight size={18} color={colors.textMuted} />}
-          </Pressable>;
-        })}
+          </View>
+        )}
       </View>
-    </BottomSheet> : null}
+    );
+  }
 
-    {pick ? <PlacePickerSheet places={allowedPlaces(kind, pick.end, places)} suggested={suggestedPlaces(kind, pick.end, places)} end={pick.end} bulk={!pick.containerId}
-      map={data.map} onPick={applyPlace} onClose={() => setPick(null)} /> : null}
+  const allHaveSource = selectedItems.every((item) => Boolean(effectiveMovements[item.id]?.source));
+  const showSourceBulk =
+    kind !== 'OUTBOUND' &&
+    !(kind === 'INTERNAL' && allHaveSource) &&
+    !(kind === 'INBOUND' && allowedSourceCount <= 1 && allHaveSource);
 
-    {gatePickerOpen ? <PlacePickerSheet places={gates} suggested={gates} end="destination" bulk={true}
-      map={data.map} onPick={place => { triggerHaptic('success'); setOutboundGate(place); setGatePickerOpen(false); }} onClose={() => setGatePickerOpen(false)} /> : null}
+  const canEditSourceFor = (movement: Movement | undefined): boolean => {
+    if ((kind === 'INTERNAL' || kind === 'OUTBOUND') && movement?.source) return false;
+    if (kind === 'INBOUND' && allowedSourceCount <= 1 && movement?.source) return false;
+    return true;
+  };
 
-    <BarcodeScannerHUD visible={scanner} onClose={() => setScanner(false)} onScanResult={code => { void onScan(code); }} />
-  </View>;
-}
+  const commonSourceLabel = uniqueSources.length === 1 ? uniqueSources[0] : null;
+  const commonDestinationLabel = uniqueDestinations.length === 1 ? uniqueDestinations[0] : null;
+  const unsetDestinationIds = selectedItems
+    .filter((item) => !effectiveMovements[item.id]?.destination)
+    .map((item) => item.id);
+  const selectedSubsetCount = activePlaceSelectedIds.length;
+  const subsetDestinations = [
+    ...new Set(
+      activePlaceSelectedIds
+        .map((id) => formatPlaceLabel(effectiveMovements[id]?.destination?.name))
+        .filter(Boolean),
+    ),
+  ];
+  const subsetSources = [
+    ...new Set(
+      activePlaceSelectedIds
+        .map((id) => formatPlaceLabel(effectiveMovements[id]?.source?.name))
+        .filter(Boolean),
+    ),
+  ];
+  const subsetDestLabel =
+    selectedSubsetCount > 0 &&
+    subsetDestinations.length === 1 &&
+    activePlaceSelectedIds.every((id) => Boolean(effectiveMovements[id]?.destination))
+      ? subsetDestinations[0]
+      : null;
+  const subsetSourceLabel =
+    selectedSubsetCount > 0 &&
+    subsetSources.length === 1 &&
+    activePlaceSelectedIds.every((id) => Boolean(effectiveMovements[id]?.source))
+      ? subsetSources[0]
+      : null;
 
-function PlaceButton({ label, place, onPress }: { label: string; place: ComposerPlace | null; onPress: () => void }) {
-  const { styles, colors } = useThemedStyles(createStyles);
-  return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${t(label)}: ${place?.name ?? t('not chosen')}`}
-    style={({ pressed }) => [styles.placeButton, !place && styles.placeButtonEmpty, pressed && styles.pressed]}>
-    <View style={{ flex: 1, gap: 2 }}>
-      <Text variant="caption" color="textSecondary">{label}</Text>
-      <Text variant="bodyMedium" fontWeight="700" color={place ? colors.textPrimary : colors.primaryText}>{place?.name ?? t('Choose a place')}</Text>
-      {place ? <Text variant="caption" color="textMuted">{place.kind === 'location' ? t('Shelf') : t('Station')} · {place.code}</Text> : null}
+  const pickTargetItems = pick
+    ? pick.containerIds
+      ? selectedItems.filter((item) => pick.containerIds!.includes(item.id))
+      : selectedItems
+    : [];
+  const pickTargetEndpoints = pick
+    ? [
+        ...new Set(
+          pickTargetItems
+            .map((item) => effectiveMovements[item.id]?.[pick.end]?.endpointId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      ]
+    : [];
+  const activePickEndpointId =
+    pick &&
+    pickTargetEndpoints.length === 1 &&
+    pickTargetItems.every((item) => Boolean(effectiveMovements[item.id]?.[pick.end]?.endpointId))
+      ? pickTargetEndpoints[0]
+      : null;
+
+  const excludedPickEndpoints = pick
+    ? excludedEndpointsForPick(selectedItems, effectiveMovements, pick.end, pick.containerIds)
+    : new Set<string>();
+
+  const pickAllowedPlaces = pick
+    ? availablePlacesForPick(allowedPlaces(kind, pick.end, places), excludedPickEndpoints)
+    : [];
+  const pickSuggestedPlaces = pick
+    ? availablePlacesForPick(suggestedPlaces(kind, pick.end, places), excludedPickEndpoints)
+    : [];
+
+  const reviewCountLabel =
+    selectedItems.length === 1
+      ? t('1 Container')
+      : t('{count} Containers', { count: selectedItems.length });
+  const reviewSummaryText =
+    uniqueSources.length === 1 && uniqueDestinations.length === 1
+      ? `${reviewCountLabel} · ${uniqueSources[0]} → ${uniqueDestinations[0]}`
+      : reviewCountLabel;
+
+  const defaultGroupTabLabel =
+    kind === 'INTERNAL'
+      ? t('By Shelf')
+      : kind === 'INBOUND' || kind === 'OUTBOUND'
+        ? t('By Voucher')
+        : t('All');
+
+  const isSingleInboundGate = kind === 'INBOUND' && allowedSourceCount <= 1;
+
+  return (
+    <View style={styles.screen}>
+      <ScreenHeader title={title} subtitle={headerEyebrow} canGoBack onBack={back} />
+
+      {receipt ? (
+        <ReceiptView
+          receipt={receipt}
+          language={language}
+          onOpenJob={(jobId) => replace('job_detail', { jobId })}
+          onOpenRequest={() => replace('transport_detail', { requestId: receipt.created.id })}
+          onDone={goBack}
+        />
+      ) : (
+        <>
+          {/* Flush monochrome 3-segment progress bar beneath the header */}
+          <View style={styles.progressTrack}>
+            {[0, 1, 2].map((index) => (
+              <View
+                key={index}
+                style={[
+                  styles.progressSegment,
+                  index <= stepIndex && styles.progressSegmentActive,
+                ]}
+              />
+            ))}
+          </View>
+
+          {step === 'containers' ? (
+            <View style={styles.stepBody}>
+              <View style={styles.toolbar}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.workflowSwitcher,
+                    pressed && styles.surfacePressed,
+                  ]}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setWorkflowSheet(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Change workflow"
+                >
+                  <WorkflowIcon size={18} color={colors.textPrimary} strokeWidth={2} />
+                  <Text
+                    variant="bodyMedium"
+                    color={colors.textPrimary}
+                    numberOfLines={1}
+                    style={styles.workflowSwitcherTitle}
+                  >
+                    {workflow ? t(WORKFLOW_KIND_TITLE[kind]) : t('Choose what to do')}
+                  </Text>
+                  <CurvedChevronDown size={15} color={colors.textPrimary} />
+                </Pressable>
+
+                {workflow ? (
+                  <SegmentedControl
+                    value={groupMode}
+                    onChange={(next) => {
+                      triggerHaptic('tap');
+                      setGroupMode(next);
+                      setExpandedGroups({});
+                    }}
+                    accessibilityLabel="Group containers by"
+                    options={[
+                      { label: defaultGroupTabLabel, value: 'default' },
+                      { label: t('By Product'), value: 'product' },
+                    ]}
+                  />
+                ) : null}
+
+                <View style={styles.searchRow}>
+                  <TextField
+                    value={query}
+                    onChangeText={setQuery}
+                    placeholder="Barcode, product or voucher"
+                    leftIcon={<Search size={16} color={colors.textMuted} />}
+                    showClearButton
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    returnKeyType="search"
+                    containerStyle={styles.searchField}
+                    accessibilityLabel="Search containers"
+                  />
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.scanButton,
+                      pressed && styles.scanButtonPressed,
+                    ]}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setScanner(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Scan a container"
+                  >
+                    <ScanLine size={20} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
+
+                {notice ? (
+                  <View
+                    style={[
+                      styles.noticeBanner,
+                      notice.tone === 'success' ? styles.noticeSuccess : styles.noticeWarning,
+                    ]}
+                  >
+                    {notice.tone === 'success' ? (
+                      <CheckCircle2 size={16} color={colors.successText} />
+                    ) : (
+                      <CircleAlert size={16} color={colors.warningText} />
+                    )}
+                    <Text
+                      variant="caption"
+                      color={notice.tone === 'success' ? colors.successText : colors.warningText}
+                      style={styles.noticeText}
+                    >
+                      {notice.text}
+                    </Text>
+                    <Pressable
+                      onPress={() => setNotice(null)}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel="Dismiss"
+                    >
+                      <X
+                        size={14}
+                        color={notice.tone === 'success' ? colors.successText : colors.warningText}
+                      />
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+
+              <FlatList
+                data={workflow ? groups : []}
+                keyExtractor={(group) => `${groupMode}:${group.key}`}
+                style={styles.listFlex}
+                contentContainerStyle={[
+                  styles.listContent,
+                  !groups.length && styles.listEmptyGrow,
+                ]}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                refreshControl={
+                  <RefreshControl
+                    refreshing={isRefreshing}
+                    onRefresh={onRefreshContainers}
+                    tintColor={colors.textPrimary}
+                    colors={[colors.textPrimary]}
+                  />
+                }
+                ListEmptyComponent={
+                  workflow ? (
+                    <View style={styles.emptyWrap}>
+                      <EmptyState
+                        compact
+                        title="No Containers To Move"
+                        message={
+                          query
+                            ? 'Nothing matches this search.'
+                            : `${t(KIND_HINT[kind])}${
+                                hiddenCount
+                                  ? ` ${t('{count} other containers are hidden.', { count: hiddenCount })}`
+                                  : ''
+                              }`
+                        }
+                        actionTitle={query ? 'Clear' : undefined}
+                        actionVariant="secondary"
+                        onAction={query ? () => setQuery('') : undefined}
+                      />
+                    </View>
+                  ) : undefined
+                }
+                renderItem={({ item: group }) => {
+                  const all = group.items.every((item) => selectedSet.has(item.id));
+                  const selectedInGroup = group.items.filter((item) => selectedSet.has(item.id)).length;
+                  const isExpanded =
+                    query.trim().length > 0 ||
+                    groups.length === 1 ||
+                    Boolean(expandedGroups[group.key]);
+                  const groupTitle =
+                    groupMode === 'default' && kind === 'INTERNAL'
+                      ? formatPlaceLabel(group.title)
+                      : group.title;
+
+                  return (
+                    <View style={styles.groupedSurface}>
+                      <Pressable
+                        onPress={() => toggleGroupExpanded(group.key)}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: isExpanded }}
+                        accessibilityLabel={`${groupTitle}, ${group.items.length}`}
+                        style={({ pressed }) => [
+                          styles.accordionHeader,
+                          pressed && styles.surfacePressed,
+                        ]}
+                      >
+                        <Text
+                          variant="bodyMedium"
+                          fontWeight="600"
+                          color="textPrimary"
+                          numberOfLines={1}
+                          style={styles.accordionTitle}
+                        >
+                          {groupTitle}
+                        </Text>
+
+                        {selectedInGroup > 0 ? (
+                          <View style={styles.countBadgeActive}>
+                            <Text
+                              variant="caption"
+                              color={onAccentInk}
+                              fontWeight="600"
+                              style={styles.tabularNums}
+                            >
+                              {`${selectedInGroup}/${group.items.length}`}
+                            </Text>
+                          </View>
+                        ) : (
+                          <Text
+                            variant="caption"
+                            color="textSecondary"
+                            style={styles.tabularNums}
+                          >
+                            {group.items.length}
+                          </Text>
+                        )}
+
+                        {isExpanded ? (
+                          <CurvedChevronUp size={15} color={colors.textPrimary} />
+                        ) : (
+                          <CurvedChevronDown size={15} color={colors.textPrimary} />
+                        )}
+                      </Pressable>
+
+                      {isExpanded ? (
+                        <>
+                          {group.items.length > 1 ? (
+                            <View style={styles.groupUtilityRow}>
+                              <Pressable
+                                onPress={() => toggleGroup(group.items)}
+                                hitSlop={{ top: 6, bottom: 6, left: 10, right: 6 }}
+                                style={({ pressed }) => [
+                                  styles.groupUtilityBtn,
+                                  pressed && styles.textActionPressed,
+                                ]}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${all ? t('Clear') : t('Select All')} ${groupTitle}`}
+                              >
+                                <Text variant="label" color="textPrimary" fontWeight="600">
+                                  {all ? 'Clear' : 'Select All'}
+                                </Text>
+                              </Pressable>
+                            </View>
+                          ) : null}
+
+                          {group.items.map((item, idx) => {
+                            const on = selectedSet.has(item.id);
+                            const prevOn = idx > 0 && selectedSet.has(group.items[idx - 1].id);
+                            const rawSourcePlace =
+                              kind === 'INBOUND'
+                                ? (item.currentEndpointId ? placeByEndpointId.get(item.currentEndpointId) : null) ?? defaultInboundSource
+                                : (item.currentStorageLocationId ? placeByLocationId.get(item.currentStorageLocationId) : null) ??
+                                  (item.currentEndpointId ? placeByEndpointId.get(item.currentEndpointId) : null);
+                            const sourcePlace = formatPlaceLabel(rawSourcePlace?.name);
+                            const showProductLine = !(groupMode === 'product');
+                            const showPlaceRight =
+                              groupMode === 'product'
+                                ? true
+                                : kind === 'INTERNAL'
+                                  ? false
+                                  : isSingleInboundGate
+                                    ? !sourcePlace
+                                    : true;
+
+                            return (
+                              <React.Fragment key={item.id}>
+                                {idx === 0 ? (
+                                  <View style={styles.containerFullDivider} />
+                                ) : (
+                                  <View
+                                    style={[
+                                      styles.containerDividerWrap,
+                                      on && prevOn && styles.containerRowOn,
+                                    ]}
+                                  >
+                                    <View style={styles.containerDivider} />
+                                  </View>
+                                )}
+                                <Pressable
+                                  onPress={() => toggle(item)}
+                                  accessibilityRole="checkbox"
+                                  accessibilityState={{ checked: on }}
+                                  style={({ pressed }) => [
+                                    styles.containerRow,
+                                    on && styles.containerRowOn,
+                                    pressed && !on && styles.surfacePressed,
+                                  ]}
+                                >
+                                  <View style={[styles.check, on && styles.checkOn]}>
+                                    {on ? (
+                                      <Check size={14} color={onAccentInk} strokeWidth={3} />
+                                    ) : null}
+                                  </View>
+
+                                  <View style={styles.containerInfo}>
+                                    <Text variant="code" fontWeight="700" numberOfLines={1}>
+                                      {item.barcode}
+                                    </Text>
+                                    {showProductLine ? (
+                                      <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                                        {item.productName}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+
+                                  {showPlaceRight ? (
+                                    <Text
+                                      variant="caption"
+                                      color="textSecondary"
+                                      numberOfLines={1}
+                                      style={styles.placeRightLabel}
+                                    >
+                                      {sourcePlace || t('Not placed')}
+                                    </Text>
+                                  ) : null}
+                                </Pressable>
+                              </React.Fragment>
+                            );
+                          })}
+                        </>
+                      ) : null}
+                    </View>
+                  );
+                }}
+              />
+
+              <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+                <Text variant="bodyMedium" fontWeight="600" style={styles.tabularNums}>
+                  {t('{count} selected', { count: selectedItems.length })}
+                </Text>
+                <Button
+                  title="Next"
+                  icon={CurvedArrowRight}
+                  iconPosition="right"
+                  disabled={!selectedItems.length || !workflow}
+                  onPress={goPlaces}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {step === 'places' ? (
+            <View style={styles.stepBody}>
+              <ScrollView
+                style={styles.listFlex}
+                contentContainerStyle={styles.listContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {kind === 'OUTBOUND' ? (
+                  <>
+                    <View style={styles.sectionBlock}>
+                      <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+                        Outbound Gate
+                      </Text>
+                      {gates.length === 0 ? (
+                        <View style={styles.warningBox}>
+                          <CircleAlert size={16} color={colors.warningText} />
+                          <Text variant="caption" color="warningText" style={{ flex: 1 }}>
+                            No outbound point is configured on this map.
+                          </Text>
+                        </View>
+                      ) : gates.length === 1 && effectiveOutboundGate ? (
+                        <View style={styles.staticGateCard}>
+                          <MapPin size={18} color={colors.textSecondary} />
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text variant="bodyMedium" fontWeight="600">
+                              {formatPlaceLabel(effectiveOutboundGate.name)}
+                            </Text>
+                            <Text variant="caption" color="textSecondary">
+                              {t('Station')}
+                            </Text>
+                          </View>
+                          <CheckCircle2 size={18} color={colors.success} />
+                        </View>
+                      ) : (
+                        <PlaceButton
+                          label="Outbound Gate"
+                          place={effectiveOutboundGate}
+                          onPress={() => setGatePickerOpen(true)}
+                        />
+                      )}
+                    </View>
+
+                    <View style={styles.sectionBlock}>
+                      <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+                        {t('Containers ({count})', { count: selectedItems.length })}
+                      </Text>
+                      <View style={styles.groupedSurface}>
+                        {selectedItems.map((item, index) => {
+                          const movement = effectiveMovements[item.id];
+                          const problem = problems[index];
+                          const sourceMissing = !movement?.source;
+                          const routeRight = movement?.destination?.name
+                            ? formatPlaceLabel(movement.destination.name)
+                            : t('Outbound Gate');
+                          const levelSuffix =
+                            item.currentLevelNo != null
+                              ? ` · ${t('Level {level}', { level: item.currentLevelNo })}`
+                              : '';
+
+                          return (
+                            <React.Fragment key={item.id}>
+                              {index > 0 ? <View style={styles.insetRowDivider} /> : null}
+                              <View style={styles.tripRow}>
+                                <View style={styles.tripTopRow}>
+                                  <Text variant="code" fontWeight="700" numberOfLines={1}>
+                                    {item.barcode}
+                                  </Text>
+                                  <Text
+                                    variant="caption"
+                                    color="textSecondary"
+                                    numberOfLines={1}
+                                    style={styles.tripProductText}
+                                  >
+                                    {item.productName}
+                                  </Text>
+                                  {problem ? (
+                                    <CircleAlert size={16} color={colors.warning} />
+                                  ) : (
+                                    <Check size={16} color={colors.success} strokeWidth={2.2} />
+                                  )}
+                                </View>
+
+                                <View style={styles.tripRouteRow}>
+                                  <Text
+                                    variant="bodyMedium"
+                                    color={sourceMissing ? 'warningText' : 'textSecondary'}
+                                    numberOfLines={1}
+                                    style={{ flexShrink: 1 }}
+                                  >
+                                    {movement?.source
+                                      ? `${formatPlaceLabel(movement.source.name)}${levelSuffix}`
+                                      : t('Location Unavailable On This Map')}
+                                  </Text>
+                                  <ArrowRight size={13} color={colors.textMuted} />
+                                  <Text
+                                    variant="bodyMedium"
+                                    color="textPrimary"
+                                    fontWeight="600"
+                                    numberOfLines={1}
+                                    style={{ flexShrink: 1 }}
+                                  >
+                                    {routeRight}
+                                  </Text>
+                                </View>
+
+                                {problem && !sourceMissing ? (
+                                  <Text variant="caption" color="warningText">
+                                    {t(problem)}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </React.Fragment>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    {selectedItems.length > 1 ? (
+                      <View style={styles.groupedSurface}>
+                        {showSourceBulk ? (
+                          <>
+                            <Pressable
+                              disabled={isPlaceSelectActive && selectedSubsetCount === 0}
+                              onPress={() => {
+                                triggerHaptic('tap');
+                                setPick({
+                                  end: 'source',
+                                  containerIds: isPlaceSelectActive ? activePlaceSelectedIds : null,
+                                });
+                              }}
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                isPlaceSelectActive
+                                  ? selectedSubsetCount > 0
+                                    ? t('Pick up {count} from', { count: selectedSubsetCount })
+                                    : t('Pick up selected from')
+                                  : t('Pick up all from')
+                              }
+                              style={({ pressed }) => [
+                                styles.bulkActionRow,
+                                isPlaceSelectActive &&
+                                  selectedSubsetCount === 0 &&
+                                  styles.bulkActionRowDisabled,
+                                pressed && styles.surfacePressed,
+                              ]}
+                            >
+                              <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
+                              <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
+                                {isPlaceSelectActive
+                                  ? selectedSubsetCount > 0
+                                    ? t('Pick up {count} from', { count: selectedSubsetCount })
+                                    : t('Pick up selected from')
+                                  : t('Pick up all from')}
+                              </Text>
+                              <Text
+                                variant="bodyMedium"
+                                fontWeight={
+                                  (isPlaceSelectActive ? subsetSourceLabel : commonSourceLabel)
+                                    ? '600'
+                                    : '400'
+                                }
+                                color={
+                                  (isPlaceSelectActive ? subsetSourceLabel : commonSourceLabel)
+                                    ? 'textPrimary'
+                                    : 'textMuted'
+                                }
+                                numberOfLines={1}
+                              >
+                                {isPlaceSelectActive
+                                  ? selectedSubsetCount === 0
+                                    ? t('Select containers')
+                                    : (subsetSourceLabel ?? t('Select'))
+                                  : (commonSourceLabel ?? t('Select'))}
+                              </Text>
+                              <CurvedChevronRight size={16} color={colors.textPrimary} />
+                            </Pressable>
+                            <View style={styles.bulkDivider} />
+                          </>
+                        ) : null}
+
+                        <Pressable
+                          disabled={isPlaceSelectActive && selectedSubsetCount === 0}
+                          onPress={() => {
+                            triggerHaptic('tap');
+                            setPick({
+                              end: 'destination',
+                              containerIds: isPlaceSelectActive ? activePlaceSelectedIds : null,
+                            });
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            isPlaceSelectActive
+                              ? selectedSubsetCount > 0
+                                ? t('Deliver {count} to', { count: selectedSubsetCount })
+                                : t('Deliver selected to')
+                              : t('Deliver all to')
+                          }
+                          style={({ pressed }) => [
+                            styles.bulkActionRow,
+                            isPlaceSelectActive &&
+                              selectedSubsetCount === 0 &&
+                              styles.bulkActionRowDisabled,
+                            pressed && styles.surfacePressed,
+                          ]}
+                        >
+                          <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
+                          <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
+                            {isPlaceSelectActive
+                              ? selectedSubsetCount > 0
+                                ? t('Deliver {count} to', { count: selectedSubsetCount })
+                                : t('Deliver selected to')
+                              : t('Deliver all to')}
+                          </Text>
+                          <Text
+                            variant="bodyMedium"
+                            fontWeight={
+                              (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
+                                ? '600'
+                                : '400'
+                            }
+                            color={
+                              (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
+                                ? 'textPrimary'
+                                : 'textMuted'
+                            }
+                            numberOfLines={1}
+                          >
+                            {isPlaceSelectActive
+                              ? selectedSubsetCount === 0
+                                ? t('Select containers')
+                                : (subsetDestLabel ?? t('Select'))
+                              : (commonDestinationLabel ?? t('Select'))}
+                          </Text>
+                          <CurvedChevronRight size={16} color={colors.textPrimary} />
+                        </Pressable>
+                      </View>
+                    ) : null}
+
+                    <View style={styles.sectionBlock}>
+                      <View style={styles.sectionHeaderRow}>
+                        <Text variant="label" color="textSecondary" style={styles.sectionEyebrowNoPad}>
+                          {t('Containers ({count})', { count: selectedItems.length })}
+                        </Text>
+                        {canUsePlaceSelect ? (
+                          !isPlaceSelectActive ? (
+                            <Pressable
+                              onPress={() => {
+                                triggerHaptic('tap');
+                                setPlaceSelectedIds([]);
+                                setPlaceSelectMode(true);
+                              }}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={t('Select')}
+                              style={({ pressed }) => [
+                                styles.headerActionButton,
+                                pressed && { opacity: 0.6 },
+                              ]}
+                            >
+                              <Text variant="caption" color="textPrimary" fontWeight="600">
+                                Select
+                              </Text>
+                            </Pressable>
+                          ) : (
+                            <View style={styles.headerActionRow}>
+                              {unsetDestinationIds.length > 0 &&
+                              !unsetDestinationIds.every((id) => placeSelectedSet.has(id)) ? (
+                                <Pressable
+                                  onPress={() => {
+                                    triggerHaptic('tap');
+                                    setPlaceSelectedIds(unsetDestinationIds);
+                                  }}
+                                  hitSlop={8}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t('Select unset')}
+                                  style={({ pressed }) => [
+                                    styles.headerActionButton,
+                                    pressed && { opacity: 0.6 },
+                                  ]}
+                                >
+                                  <Text variant="caption" color="textSecondary" fontWeight="600">
+                                    Select unset
+                                  </Text>
+                                </Pressable>
+                              ) : activePlaceSelectedIds.length > 0 ? (
+                                <Pressable
+                                  onPress={() => {
+                                    triggerHaptic('tap');
+                                    setPlaceSelectedIds([]);
+                                  }}
+                                  hitSlop={8}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={t('Clear')}
+                                  style={({ pressed }) => [
+                                    styles.headerActionButton,
+                                    pressed && { opacity: 0.6 },
+                                  ]}
+                                >
+                                  <Text variant="caption" color="textSecondary" fontWeight="600">
+                                    Clear
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                              <Pressable
+                                onPress={() => {
+                                  triggerHaptic('tap');
+                                  setPlaceSelectMode(false);
+                                  setPlaceSelectedIds([]);
+                                }}
+                                hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityLabel={t('Done')}
+                                style={({ pressed }) => [
+                                  styles.headerActionButton,
+                                  pressed && { opacity: 0.6 },
+                                ]}
+                              >
+                                <Text variant="caption" color="textPrimary" fontWeight="700">
+                                  Done
+                                </Text>
+                              </Pressable>
+                            </View>
+                          )
+                        ) : null}
+                      </View>
+
+                      <View style={styles.groupedSurface}>
+                        {selectedItems.map((item, index) => {
+                          const movement = effectiveMovements[item.id];
+                          const canEditSource = canEditSourceFor(movement);
+                          const sameEndpointConflict = Boolean(
+                            movement?.source &&
+                              movement?.destination &&
+                              movement.source.endpointId === movement.destination.endpointId,
+                          );
+                          const missingFixedSource = !canEditSource && !movement?.source;
+                          const sourceText = movement?.source
+                            ? formatPlaceLabel(movement.source.name)
+                            : canEditSource
+                              ? t('Select')
+                              : t('Location Unavailable On This Map');
+                          const destText = movement?.destination
+                            ? formatPlaceLabel(movement.destination.name)
+                            : t('Select shelf');
+
+                          if (isPlaceSelectActive) {
+                            const isChecked = placeSelectedSet.has(item.id);
+                            return (
+                              <React.Fragment key={item.id}>
+                                {index > 0 ? <View style={styles.selectRowDivider} /> : null}
+                                <Pressable
+                                  onPress={() => togglePlaceSelected(item.id)}
+                                  accessibilityRole="checkbox"
+                                  accessibilityState={{ checked: isChecked }}
+                                  accessibilityLabel={`${item.barcode}, ${sourceText} to ${destText}`}
+                                  style={({ pressed }) => [
+                                    styles.tripSelectRow,
+                                    isChecked && styles.containerRowOn,
+                                    pressed && styles.surfacePressed,
+                                  ]}
+                                >
+                                  <View style={[styles.check, isChecked && styles.checkOn]}>
+                                    {isChecked ? (
+                                      <Check
+                                        size={14}
+                                        color={onAccentInk}
+                                        strokeWidth={2.6}
+                                      />
+                                    ) : null}
+                                  </View>
+
+                                  <View style={styles.tripRowBody}>
+                                    <View style={styles.tripTopRow}>
+                                      <Text
+                                        variant="code"
+                                        fontWeight="700"
+                                        numberOfLines={1}
+                                        style={styles.tabularNums}
+                                      >
+                                        {item.barcode}
+                                      </Text>
+                                      <Text
+                                        variant="caption"
+                                        color="textSecondary"
+                                        numberOfLines={1}
+                                        style={styles.tripProductText}
+                                      >
+                                        {item.productName}
+                                      </Text>
+                                    </View>
+
+                                    <View style={styles.tripRouteRow}>
+                                      <Text
+                                        variant="bodyMedium"
+                                        color={missingFixedSource ? 'warningText' : 'textSecondary'}
+                                        numberOfLines={1}
+                                        style={{ flexShrink: 1 }}
+                                      >
+                                        {sourceText}
+                                      </Text>
+                                      <ArrowRight size={13} color={colors.textMuted} />
+                                      <Text
+                                        variant="bodyMedium"
+                                        fontWeight={movement?.destination ? '600' : '500'}
+                                        color={
+                                          sameEndpointConflict
+                                            ? 'warningText'
+                                            : movement?.destination
+                                              ? 'textPrimary'
+                                              : 'textMuted'
+                                        }
+                                        numberOfLines={1}
+                                        style={{ flexShrink: 1 }}
+                                      >
+                                        {destText}
+                                      </Text>
+                                    </View>
+
+                                    {sameEndpointConflict ? (
+                                      <Text variant="caption" color="warningText">
+                                        Pick-up and drop-off must differ
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                </Pressable>
+                              </React.Fragment>
+                            );
+                          }
+
+                          if (!canEditSource) {
+                            return (
+                              <React.Fragment key={item.id}>
+                                {index > 0 ? <View style={styles.insetRowDivider} /> : null}
+                                <Pressable
+                                  onPress={() => {
+                                    triggerHaptic('tap');
+                                    setPick({ end: 'destination', containerIds: [item.id] });
+                                  }}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`${item.barcode}, ${sourceText} to ${destText}`}
+                                  style={({ pressed }) => [
+                                    styles.tripRow,
+                                    pressed && styles.surfacePressed,
+                                  ]}
+                                >
+                                  <View style={styles.tripTopRow}>
+                                    <Text
+                                      variant="code"
+                                      fontWeight="700"
+                                      numberOfLines={1}
+                                      style={styles.tabularNums}
+                                    >
+                                      {item.barcode}
+                                    </Text>
+                                    <Text
+                                      variant="caption"
+                                      color="textSecondary"
+                                      numberOfLines={1}
+                                      style={styles.tripProductText}
+                                    >
+                                      {item.productName}
+                                    </Text>
+                                    <CurvedChevronRight size={16} color={colors.textPrimary} />
+                                  </View>
+
+                                  <View style={styles.tripRouteRow}>
+                                    <Text
+                                      variant="bodyMedium"
+                                      color={missingFixedSource ? 'warningText' : 'textSecondary'}
+                                      numberOfLines={1}
+                                      style={{ flexShrink: 1 }}
+                                    >
+                                      {sourceText}
+                                    </Text>
+                                    <ArrowRight size={13} color={colors.textMuted} />
+                                    <Text
+                                      variant="bodyMedium"
+                                      fontWeight={movement?.destination ? '600' : '500'}
+                                      color={
+                                        sameEndpointConflict
+                                          ? 'warningText'
+                                          : movement?.destination
+                                            ? 'textPrimary'
+                                            : 'textMuted'
+                                      }
+                                      numberOfLines={1}
+                                      style={{ flexShrink: 1 }}
+                                    >
+                                      {destText}
+                                    </Text>
+                                  </View>
+
+                                  {sameEndpointConflict ? (
+                                    <Text variant="caption" color="warningText">
+                                      Pick-up and drop-off must differ
+                                    </Text>
+                                  ) : null}
+                                </Pressable>
+                              </React.Fragment>
+                            );
+                          }
+
+                          return (
+                            <React.Fragment key={item.id}>
+                              {index > 0 ? <View style={styles.insetRowDivider} /> : null}
+                              <View style={styles.tripRow}>
+                                <View style={styles.tripTopRow}>
+                                  <Text
+                                    variant="code"
+                                    fontWeight="700"
+                                    numberOfLines={1}
+                                    style={styles.tabularNums}
+                                  >
+                                    {item.barcode}
+                                  </Text>
+                                  <Text
+                                    variant="caption"
+                                    color="textSecondary"
+                                    numberOfLines={1}
+                                    style={styles.tripProductText}
+                                  >
+                                    {item.productName}
+                                  </Text>
+                                </View>
+
+                                <View style={styles.inlineNodesBox}>
+                                  <Pressable
+                                    onPress={() => {
+                                      triggerHaptic('tap');
+                                      setPick({ end: 'source', containerIds: [item.id] });
+                                    }}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`${t('Pick up at')}: ${sourceText}`}
+                                    style={({ pressed }) => [
+                                      styles.inlineNodeRow,
+                                      pressed && styles.inlineNodePressed,
+                                    ]}
+                                  >
+                                    <Text variant="caption" color="textSecondary" style={styles.inlineRole}>
+                                      Pick-up
+                                    </Text>
+                                    <Text
+                                      variant="bodyMedium"
+                                      fontWeight={movement?.source ? '600' : '500'}
+                                      color={movement?.source ? 'textPrimary' : 'textMuted'}
+                                      numberOfLines={1}
+                                      style={styles.inlinePlaceValue}
+                                    >
+                                      {sourceText}
+                                    </Text>
+                                    <CurvedChevronRight size={15} color={colors.textPrimary} />
+                                  </Pressable>
+
+                                  <View style={styles.inlineNodeDivider} />
+
+                                  <Pressable
+                                    onPress={() => {
+                                      triggerHaptic('tap');
+                                      setPick({ end: 'destination', containerIds: [item.id] });
+                                    }}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`${t('Deliver to')}: ${destText}`}
+                                    style={({ pressed }) => [
+                                      styles.inlineNodeRow,
+                                      pressed && styles.inlineNodePressed,
+                                    ]}
+                                  >
+                                    <Text variant="caption" color="textSecondary" style={styles.inlineRole}>
+                                      Drop-off
+                                    </Text>
+                                    <Text
+                                      variant="bodyMedium"
+                                      fontWeight={movement?.destination ? '600' : '500'}
+                                      color={
+                                        sameEndpointConflict
+                                          ? 'warningText'
+                                          : movement?.destination
+                                            ? 'textPrimary'
+                                            : 'textMuted'
+                                      }
+                                      numberOfLines={1}
+                                      style={styles.inlinePlaceValue}
+                                    >
+                                      {destText}
+                                    </Text>
+                                    <CurvedChevronRight size={15} color={colors.textPrimary} />
+                                  </Pressable>
+                                </View>
+
+                                {sameEndpointConflict ? (
+                                  <Text variant="caption" color="warningText">
+                                    Pick-up and drop-off must differ
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </React.Fragment>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                )}
+              </ScrollView>
+
+              <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+                <Text
+                  variant="caption"
+                  color="textSecondary"
+                  style={[styles.footerCaption, styles.tabularNums]}
+                >
+                  {placesReady
+                    ? t('All trips ready')
+                    : t('{ready} of {total} ready', {
+                        ready: readyTripsCount,
+                        total: selectedItems.length,
+                      })}
+                </Text>
+                <Button
+                  title="Review"
+                  icon={CurvedArrowRight}
+                  iconPosition="right"
+                  disabled={!placesReady}
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    setStep('review');
+                  }}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {step === 'review' ? (
+            <KeyboardAvoidingView
+              style={styles.stepBody}
+              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
+            >
+              <ScrollView
+                style={styles.listFlex}
+                contentContainerStyle={styles.listContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                <View style={styles.reviewHero}>
+                  <WorkflowIcon size={20} color={colors.textPrimary} strokeWidth={2} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text variant="headline" fontWeight="700" numberOfLines={1}>
+                      {t(WORKFLOW_KIND_TITLE[kind])}
+                    </Text>
+                    <Text
+                      variant="caption"
+                      color="textSecondary"
+                      numberOfLines={1}
+                      style={styles.tabularNums}
+                    >
+                      {reviewSummaryText}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.sectionBlock}>
+                  <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+                    {t('Movements ({count})', { count: selectedItems.length })}
+                  </Text>
+                  <View style={styles.groupedSurface}>
+                    {selectedItems.map((item, index) => {
+                      const movement = effectiveMovements[item.id];
+                      return (
+                        <React.Fragment key={item.id}>
+                          {index > 0 ? <View style={styles.insetRowDivider} /> : null}
+                          <View style={styles.reviewRow}>
+                            <Text
+                              variant="code"
+                              fontWeight="700"
+                              numberOfLines={1}
+                              style={styles.tabularNums}
+                            >
+                              {item.barcode}
+                            </Text>
+                            <View style={styles.routeLine}>
+                              <Text
+                                variant="bodyMedium"
+                                color="foregroundStrong"
+                                numberOfLines={1}
+                                style={{ flexShrink: 1 }}
+                              >
+                                {formatPlaceLabel(movement?.source?.name)}
+                              </Text>
+                              <ArrowRight size={14} color={colors.textMuted} />
+                              <Text
+                                variant="bodyMedium"
+                                fontWeight="600"
+                                color="foregroundStrong"
+                                numberOfLines={1}
+                                style={{ flexShrink: 1 }}
+                              >
+                                {formatPlaceLabel(movement?.destination?.name)}
+                              </Text>
+                            </View>
+                          </View>
+                        </React.Fragment>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {staffFields.length > 0 ? (
+                  <View style={styles.inputsCard}>
+                    {staffFields.map((field) => {
+                      const setValue = (value: string) =>
+                        setInputs((previous) => ({ ...previous, [field.key]: value }));
+                      // A yes / no question is answered by choosing, never by typing "true".
+                      if (field.dataType === 'BOOLEAN') {
+                        return (
+                          <View key={field.key} style={{ gap: 6 }}>
+                            <Text variant="bodyMedium" fontWeight="600">
+                              {field.label || field.key}
+                              {field.required ? ' *' : ''}
+                            </Text>
+                            {field.description ? (
+                              <Text variant="caption" color="textSecondary">
+                                {field.description}
+                              </Text>
+                            ) : null}
+                            <SegmentedControl
+                              value={inputs[field.key] ?? ''}
+                              onChange={setValue}
+                              accessibilityLabel={field.label || field.key}
+                              options={[
+                                { label: t('Yes'), value: 'true' },
+                                { label: t('No'), value: 'false' },
+                              ]}
+                            />
+                          </View>
+                        );
+                      }
+                      return (
+                        <TextField
+                          key={field.key}
+                          label={`${field.label || field.key}${field.required ? ' *' : ''}`}
+                          value={inputs[field.key] ?? ''}
+                          onChangeText={setValue}
+                          keyboardType={
+                            field.dataType === 'INTEGER'
+                              ? 'number-pad'
+                              : field.dataType === 'DECIMAL'
+                                ? 'decimal-pad'
+                                : 'default'
+                          }
+                          placeholder={field.description ?? undefined}
+                        />
+                      );
+                    })}
+                  </View>
+                ) : null}
+
+                {canStartJobs ? (
+                  <View style={styles.queueNoteRow}>
+                    <Clock size={14} color={colors.textSecondary} style={styles.queueNoteIcon} />
+                    <Text variant="caption" color="textSecondary" style={{ flex: 1 }}>
+                      The first trip waits in the robot queue until the system gives it to a free robot.
+                    </Text>
+                  </View>
+                ) : null}
+
+                {error ? (
+                  <View style={styles.errorBox}>
+                    <CircleAlert size={16} color={colors.dangerText} />
+                    <Text
+                      variant="body"
+                      color="dangerText"
+                      accessibilityRole="alert"
+                      style={{ flex: 1 }}
+                    >
+                      {error}
+                    </Text>
+                  </View>
+                ) : null}
+              </ScrollView>
+
+              <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+                <Button
+                  title="Create Request"
+                  fullWidth
+                  loading={pending}
+                  disabled={pending}
+                  onPress={() => {
+                    void submit();
+                  }}
+                />
+              </View>
+            </KeyboardAvoidingView>
+          ) : null}
+        </>
+      )}
+
+      {workflowSheet ? (
+        <WorkflowPickerSheet
+          workflows={data.workflows}
+          selectedWorkflowId={workflowId}
+          readyCounts={readyCounts}
+          onSelect={chooseWorkflow}
+          onClose={() => {
+            setWorkflowSheet(false);
+            if (!workflowId) goBack();
+          }}
+        />
+      ) : null}
+
+      {pick ? (
+        <PlacePickerSheet
+          places={pickAllowedPlaces}
+          suggested={pickSuggestedPlaces}
+          end={pick.end}
+          bulk={!pick.containerIds}
+          targetCount={pick.containerIds ? pick.containerIds.length : null}
+          selectedEndpointId={activePickEndpointId}
+          map={data.map}
+          onPick={applyPlace}
+          onClose={() => setPick(null)}
+        />
+      ) : null}
+
+      {gatePickerOpen ? (
+        <PlacePickerSheet
+          places={gates}
+          suggested={gates}
+          end="destination"
+          bulk={true}
+          selectedEndpointId={effectiveOutboundGate?.endpointId ?? null}
+          map={data.map}
+          onPick={(place) => {
+            triggerHaptic('success');
+            setOutboundGate(place);
+            setGatePickerOpen(false);
+          }}
+          onClose={() => setGatePickerOpen(false)}
+        />
+      ) : null}
+
+      <BarcodeScannerHUD
+        visible={scanner}
+        onClose={() => setScanner(false)}
+        onScanResult={(code) => {
+          void onScan(code);
+        }}
+      />
     </View>
-    <ChevronRight size={18} color={colors.textMuted} />
-  </Pressable>;
+  );
 }
 
-function PlacePickerSheet({ places, suggested, end, bulk, map, onPick, onClose }: {
-  places: ComposerPlace[]; suggested: ComposerPlace[]; end: 'source' | 'destination'; bulk: boolean;
-  map: Parameters<typeof MapViewport>[0]['map']; onPick: (place: ComposerPlace) => void; onClose: () => void;
+function PlaceButton({
+  label,
+  place,
+  onPress,
+}: {
+  label: string;
+  place: ComposerPlace | null;
+  onPress: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const placeLabel = place ? formatPlaceLabel(place.name) : null;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${t(label)}: ${placeLabel ?? t('not chosen')}`}
+      style={({ pressed }) => [
+        styles.placeButton,
+        pressed && styles.surfacePressed,
+      ]}
+    >
+      <MapPin size={18} color={colors.textSecondary} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="caption" color="textSecondary">
+          {label}
+        </Text>
+        <Text
+          variant="bodyMedium"
+          fontWeight="600"
+          color={place ? 'textPrimary' : 'textMuted'}
+        >
+          {placeLabel ?? t('Select')}
+        </Text>
+      </View>
+      <CurvedChevronRight size={18} color={colors.textPrimary} />
+    </Pressable>
+  );
+}
+
+function PlacePickerSheet({
+  places,
+  suggested,
+  end,
+  bulk,
+  targetCount,
+  selectedEndpointId,
+  map,
+  onPick,
+  onClose,
+}: {
+  places: ComposerPlace[];
+  suggested: ComposerPlace[];
+  end: 'source' | 'destination';
+  bulk: boolean;
+  targetCount?: number | null;
+  selectedEndpointId?: string | null;
+  map: Parameters<typeof MapViewport>[0]['map'];
+  onPick: (place: ComposerPlace) => void;
+  onClose: () => void;
+}) {
+  const { styles, colors } = useThemedStyles(createStyles);
+  useLanguage();
   const [mode, setMode] = useState<'list' | 'map'>('list');
   const [query, setQuery] = useState('');
-  const [all, setAll] = useState(suggested.length === 0);
-  const list = searchPlaces(all || query ? places : suggested, query);
-  const title = end === 'source' ? (bulk ? 'Pick-up place for all' : 'Pick-up place') : (bulk ? 'Delivery place for all' : 'Delivery place');
-  return <BottomSheet onClose={onClose} accessibilityLabel={title}>
-    <View style={[styles.sheet, { flex: 1 }]}>
-      <Text variant="title">{title}</Text>
-      <SegmentedControl value={mode} onChange={setMode} accessibilityLabel="Place picker mode"
-        options={[{ label: 'List', value: 'list' }, { label: 'Map', value: 'map' }]} />
-      {mode === 'list' ? <>
-        <TextField value={query} onChangeText={setQuery} placeholder="Search shelf or station" leftIcon={<Search size={16} color={colors.textMuted} />} showClearButton autoCorrect={false} />
-        {!query && suggested.length && places.length > suggested.length ? <View style={styles.bulkRow}>
-          <Button title="Suggested" size="sm" variant={all ? 'ghost' : 'secondary'} icon={List} onPress={() => setAll(false)} />
-          <Button title="All Places" size="sm" variant={all ? 'secondary' : 'ghost'} onPress={() => setAll(true)} />
-        </View> : null}
-        <ScrollView style={{ maxHeight: 420 }} keyboardShouldPersistTaps="handled">
-          {list.length ? list.map(place => <Pressable key={place.key} onPress={() => onPick(place)} style={({ pressed }) => [styles.placeOption, pressed && styles.pressed]} accessibilityRole="button">
-            <View style={[styles.placeIcon, place.kind === 'location' && styles.placeIconShelf]}>
-              {place.kind === 'location' ? <Box size={16} color={colors.primaryText} /> : <MapPin size={16} color={colors.textSecondary} />}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text variant="bodyMedium" fontWeight="700">{place.name}</Text>
-              <Text variant="caption" color="textSecondary">{place.kind === 'location' ? t('Shelf') : t('Station')} · {place.code}</Text>
-            </View>
-          </Pressable>) : <EmptyState compact title="No Place Found" />}
-        </ScrollView>
-      </> : <View style={styles.mapPick}>
-        <Text variant="caption" color="textSecondary">Tap a station on the map to choose it.</Text>
-        <View style={{ flex: 1, minHeight: 380 }}>
-          <MapViewport map={map} robots={[]} selectedRobot="" onSelectRobot={() => {}} showHeader={false} fullBleed={true} compact={true}
-            onPickEndpoint={endpoint => { const place = placeForEndpoint(places, endpoint.id); if (place) onPick(place); }} />
+  const renderPlaceSeparator = useCallback(
+    () => <View style={styles.placeRowDivider} />,
+    [styles.placeRowDivider],
+  );
+  const list = useMemo(() => searchPlaces(places.length ? places : suggested, query), [query, places, suggested]);
+  const title =
+    end === 'source'
+      ? targetCount && targetCount > 1
+        ? t('Pick-up Point ({count})', { count: targetCount })
+        : bulk
+          ? t('Pick-up Point (All)')
+          : t('Pick-up Point')
+      : targetCount && targetCount > 1
+        ? t('Drop-off Point ({count})', { count: targetCount })
+        : bulk
+          ? t('Drop-off Point (All)')
+          : t('Drop-off Point');
+
+  return (
+    <BottomSheet autoHeight={mode === 'list'} onClose={onClose} accessibilityLabel={title}>
+      <View style={mode === 'list' ? styles.placeSheetAuto : styles.placeSheet}>
+        <View style={styles.placeSheetHeader}>
+          <Text variant="title" numberOfLines={1} style={{ flex: 1 }}>
+            {title}
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('tap');
+              onClose();
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={t('Close')}
+            style={({ pressed }) => [styles.sheetCloseBtn, pressed && styles.sheetCloseBtnPressed]}
+          >
+            <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
+          </Pressable>
         </View>
-        <View style={styles.bulkRow}><MapIcon size={14} color={colors.textMuted} /><Text variant="caption" color="textMuted">Chargers and parking spots cannot be chosen.</Text></View>
-      </View>}
-    </View>
-  </BottomSheet>;
+        <View style={styles.placeSheetControls}>
+          <SegmentedControl
+            value={mode}
+            onChange={(next) => {
+              triggerHaptic('tap');
+              setMode(next);
+            }}
+            accessibilityLabel="Place picker mode"
+            options={[
+              { label: 'List', value: 'list' },
+              { label: 'Map', value: 'map' },
+            ]}
+          />
+        </View>
+
+        {mode === 'list' ? (
+          <View style={styles.placeListModeAuto}>
+            <View style={styles.placeSheetControls}>
+              <TextField
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search shelf or station"
+                fieldStyle={styles.placeSearchField}
+                inputStyle={styles.placeSearchInput}
+                leftIcon={<Search size={16} color={colors.textMuted} />}
+                showClearButton
+                autoCorrect={false}
+              />
+            </View>
+
+            <View style={styles.placeListDivider} />
+
+            <FlatList
+              data={list}
+              keyExtractor={(place) => place.key}
+              style={styles.placeListAuto}
+              contentContainerStyle={styles.placeListContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              ItemSeparatorComponent={renderPlaceSeparator}
+              ListEmptyComponent={<EmptyState compact title="No Place Found" />}
+              renderItem={({ item: place }) => {
+                const isSelected = Boolean(
+                  selectedEndpointId && place.endpointId === selectedEndpointId,
+                );
+                return (
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      onPick(place);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    style={({ pressed }) => [
+                      styles.placeOption,
+                      isSelected && styles.placeOptionSelected,
+                      pressed && !isSelected && styles.surfacePressed,
+                    ]}
+                  >
+                    {place.kind === 'location' ? (
+                      <Box
+                        size={18}
+                        color={isSelected ? colors.textPrimary : colors.textSecondary}
+                        strokeWidth={1.9}
+                      />
+                    ) : (
+                      <MapPin
+                        size={18}
+                        color={isSelected ? colors.textPrimary : colors.textSecondary}
+                        strokeWidth={1.9}
+                      />
+                    )}
+                    <Text
+                      variant="bodyMedium"
+                      fontWeight="600"
+                      color="textPrimary"
+                      numberOfLines={1}
+                      style={{ flex: 1 }}
+                    >
+                      {formatPlaceLabel(place.name)}
+                    </Text>
+                    <Text variant="caption" color="textSecondary">
+                      {place.kind === 'location' ? t('Shelf') : t('Station')}
+                    </Text>
+                    {isSelected ? (
+                      <Check size={17} color={colors.textPrimary} strokeWidth={2.3} />
+                    ) : null}
+                  </Pressable>
+                );
+              }}
+            />
+          </View>
+        ) : (
+          <View style={styles.mapPick}>
+            <Text variant="caption" color="textSecondary">
+              Tap a location on the map
+            </Text>
+            <View style={styles.mapFrame}>
+              <MapViewport
+                map={map}
+                robots={[]}
+                selectedRobot=""
+                onSelectRobot={() => {}}
+                showHeader={false}
+                fullBleed={true}
+                compact={true}
+                onPickEndpoint={(endpoint) => {
+                  const place = placeForEndpoint(places, endpoint.id);
+                  if (place) onPick(place);
+                }}
+              />
+            </View>
+            <View style={styles.mapHintRow}>
+              <MapIcon size={14} color={colors.textMuted} />
+              <Text variant="caption" color="textMuted">
+                Chargers and parking spots are unavailable.
+              </Text>
+            </View>
+          </View>
+        )}
+      </View>
+    </BottomSheet>
+  );
 }
 
-function ReceiptView({ receipt, onOpenJob, onOpenRequest, onDone }: {
-  receipt: { created: CreateTransportRequestResponse; queued: QueueTransportRequestResponse | null; queueError: string | null; started: JobStartResult[] };
-  onOpenJob: (jobId: string) => void; onOpenRequest: () => void; onDone: () => void;
+function ReceiptView({
+  receipt,
+  language,
+  onOpenJob,
+  onOpenRequest,
+  onDone,
+}: {
+  receipt: {
+    created: CreateTransportRequestResponse;
+    queued: QueueTransportRequestResponse | null;
+    queueError: string | null;
+    started: JobStartResult[];
+    summary: ReceiptSummary;
+  };
+  language: 'en' | 'vi';
+  onOpenJob: (jobId: string) => void;
+  onOpenRequest: () => void;
+  onDone: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const jobs = receipt.queued?.jobs ?? [];
-  return <ScrollView contentContainerStyle={styles.listContent}>
-    <View style={styles.reviewHero}>
-      <CheckCircle2 size={32} color={colors.success} />
-      <Text variant="title">{receipt.created.requestCode}</Text>
-      <Text variant="bodyMedium" color="textSecondary">{receipt.queued ? t('{count} jobs created', { count: jobs.length }) : t('Submitted. It could not be queued yet.')}</Text>
-      {receipt.queueError ? <Text variant="caption" color="warningText">{receipt.queueError}</Text> : null}
-    </View>
-    {jobs.map(job => {
-      const start = receipt.started.find(item => item.jobId === job.jobId);
-      const sent = receipt.started.length > 0 && !receipt.started.some(item => item.error);
-      return <Pressable key={job.jobId} style={({ pressed }) => [styles.reviewRow, pressed && styles.pressed]} onPress={() => onOpenJob(job.jobId)} accessibilityRole="button">
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="code" fontWeight="700">{job.jobNo}</Text>
-          <Text variant="caption" color={start?.error ? 'warningText' : 'textSecondary'}>
-            {start?.error ?? (start?.robot ? t('Running on {robot}', { robot: start.robot }) : sent ? t('Waiting for a free robot') : t('Planned'))}
+  const startedCleanCount = receipt.started.filter((item) => !item.error).length;
+  const sentToRobotQueue = receipt.started.length > 0 && !receipt.started.some((item) => Boolean(item.error));
+  const anyStartDeferred = receipt.started.some((item) => Boolean(item.error));
+  const firstRunningRobot = receipt.started.find((item) => !item.error)?.robot ?? null;
+  const dispatched = Boolean(receipt.queued) && jobs.length > 0 && sentToRobotQueue;
+
+  const headline = firstRunningRobot
+    ? t('Request Dispatched')
+    : receipt.queued
+      ? t('Request Queued')
+      : t('Request Submitted');
+
+  const statusSubtitle = !receipt.queued
+    ? receipt.queueError || t('Submitted — not queued yet.')
+    : firstRunningRobot && jobs.length === 1
+      ? t('Running on {robot}', { robot: firstRunningRobot })
+      : anyStartDeferred && startedCleanCount === 0
+        ? t('Waiting for a free robot')
+        : sentToRobotQueue && jobs.length === 1
+          ? t('Waiting for a free robot')
+          : jobs.length === 1
+            ? t('1 job queued')
+            : t('{count} jobs queued', { count: jobs.length });
+
+  const submittedTime = formatDispatchTimestamp(receipt.created.submittedAt, new Date(), language);
+
+  return (
+    <View style={styles.stepBody}>
+      <ScrollView
+        style={styles.listFlex}
+        contentContainerStyle={styles.receiptContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Editorial open header directly on canvas */}
+        <View style={styles.receiptEditorialHeader}>
+          <View
+            style={[
+              styles.receiptStatusBadge,
+              dispatched
+                ? styles.receiptBadgeSuccess
+                : receipt.queued
+                  ? styles.receiptBadgeNeutral
+                  : styles.receiptBadgeWarning,
+            ]}
+          >
+            {dispatched ? (
+              <CheckCircle2 size={22} color={colors.successText} strokeWidth={2.2} />
+            ) : receipt.queued ? (
+              <Clock size={22} color={colors.textPrimary} strokeWidth={2} />
+            ) : (
+              <CircleAlert size={22} color={colors.warningText} strokeWidth={2} />
+            )}
+          </View>
+          <Text variant="caption" color="textSecondary" fontWeight="600">
+            {headline}
+          </Text>
+          <Text style={[styles.receiptCodeDisplay, styles.tabularNums]}>
+            {receipt.created.requestCode}
+          </Text>
+          <Text variant="body" color="textSecondary" textAlign="center">
+            {statusSubtitle}
           </Text>
         </View>
-        <ChevronRight size={18} color={colors.textMuted} />
-      </Pressable>;
-    })}
-    <Button title="View Request" variant="outline" fullWidth onPress={onOpenRequest} />
-    <Button title="Done" fullWidth onPress={onDone} />
-  </ScrollView>;
+
+        {/* Card 1: Dispatch Summary Slip */}
+        <View style={styles.groupedSurface}>
+          <View style={styles.slipRow}>
+            <Text variant="caption" color="textSecondary" style={styles.slipLabel}>
+              Type
+            </Text>
+            <Text variant="bodyMedium" fontWeight="600" numberOfLines={1} style={styles.slipValue}>
+              {receipt.summary.workflowLabel}
+            </Text>
+          </View>
+          <View style={styles.insetRowDivider} />
+          <View style={styles.slipRow}>
+            <Text variant="caption" color="textSecondary" style={styles.slipLabel}>
+              Cargo
+            </Text>
+            <Text
+              variant="bodyMedium"
+              fontWeight="600"
+              numberOfLines={1}
+              style={[styles.slipValue, styles.tabularNums]}
+            >
+              {receipt.summary.cargoLabel}
+            </Text>
+          </View>
+          <View style={styles.insetRowDivider} />
+          <View style={styles.slipRow}>
+            <Text variant="caption" color="textSecondary" style={styles.slipLabel}>
+              Route
+            </Text>
+            <Text variant="bodyMedium" fontWeight="600" numberOfLines={1} style={styles.slipValue}>
+              {receipt.summary.routeLabel}
+            </Text>
+          </View>
+          {submittedTime ? (
+            <>
+              <View style={styles.insetRowDivider} />
+              <View style={styles.slipRow}>
+                <Text variant="caption" color="textSecondary" style={styles.slipLabel}>
+                  Submitted
+                </Text>
+                <Text
+                  variant="bodyMedium"
+                  fontWeight="500"
+                  color="textSecondary"
+                  numberOfLines={1}
+                  style={[styles.slipValue, styles.tabularNums]}
+                >
+                  {submittedTime}
+                </Text>
+              </View>
+            </>
+          ) : null}
+        </View>
+
+        {/* Card 2: Generated Jobs */}
+        {jobs.length > 0 ? (
+          <View style={styles.sectionBlock}>
+            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+              {jobs.length > 1 ? t('Jobs ({count})', { count: jobs.length }) : t('Job')}
+            </Text>
+            <View style={styles.groupedSurface}>
+              {jobs.map((job, index) => {
+                const start = receipt.started.find((item) => item.jobId === job.jobId);
+                const isRunning = Boolean(start?.robot && !start.error);
+                const isQueued = Boolean((start && !start.error) || sentToRobotQueue);
+                const statusLabel = isRunning ? 'Running' : isQueued ? 'Queued' : 'Planned';
+                const statusTone = isRunning ? 'info' : 'neutral';
+                const jobSubtitle = start?.robot && !start.error
+                  ? t('Running on {robot}', { robot: start.robot })
+                  : isQueued
+                    ? t('Waiting for a free robot')
+                    : t('Planned');
+
+                return (
+                  <React.Fragment key={job.jobId}>
+                    {index > 0 ? <View style={styles.insetRowDivider} /> : null}
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        onOpenJob(job.jobId);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${job.jobNo}, ${jobSubtitle}`}
+                      style={({ pressed }) => [
+                        styles.receiptJobRow,
+                        pressed && styles.surfacePressed,
+                      ]}
+                    >
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text
+                          variant="code"
+                          fontWeight="700"
+                          numberOfLines={1}
+                          style={styles.tabularNums}
+                        >
+                          {job.jobNo}
+                        </Text>
+                        <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                          {jobSubtitle}
+                        </Text>
+                        {start?.error ? (
+                          <Text variant="caption" color="warningText" numberOfLines={2}>
+                            {start.error}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <StatusPill
+                        status={isRunning ? 'RUNNING' : 'QUEUED'}
+                        label={statusLabel}
+                        tone={statusTone}
+                        size="sm"
+                      />
+                      <CurvedChevronRight size={17} color={colors.textPrimary} />
+                    </Pressable>
+                  </React.Fragment>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <View
+        style={[
+          styles.receiptFooter,
+          { paddingBottom: Math.max(insets.bottom, 14) },
+        ]}
+      >
+        <View style={styles.bulkBtnSlot}>
+          <Button
+            title="View Request"
+            variant="secondary"
+            fullWidth
+            onPress={onOpenRequest}
+          />
+        </View>
+        <View style={styles.bulkBtnSlot}>
+          <Button title="Done" variant="primary" fullWidth onPress={onDone} />
+        </View>
+      </View>
+    </View>
+  );
 }
 
-const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  pressed: { opacity: 0.85 },
-  stepper: { flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 10, gap: 4, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
-  stepItem: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stepDot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
-  stepDotActive: { backgroundColor: colors.primary },
-  stepLine: { flex: 1, height: 2, borderRadius: 1, backgroundColor: colors.border },
-  stepLineActive: { backgroundColor: colors.primary },
-  toolbar: { paddingHorizontal: 16, paddingTop: 12, gap: 10 },
-  workflowChip: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.lg, backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primaryBorder },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  scanButton: { width: 48, height: 48, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  listContent: { padding: 16, gap: 12 },
-  group: { gap: 8, padding: 12, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  groupHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 4 },
-  containerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: 'transparent' },
-  containerRowOn: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-  check: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  checkOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  placeTag: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: 120 },
-  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-    paddingHorizontal: 16, paddingTop: 12, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
-  bulkRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  moveCard: { gap: 8, padding: 12, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  moveCardProblem: { borderColor: colors.warningBorder },
-  moveHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  moveIndex: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
-  placeButton: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border },
-  placeButtonEmpty: { borderStyle: 'dashed', borderColor: colors.primaryBorder, backgroundColor: colors.primaryLight },
-  reviewHero: { alignItems: 'flex-start', gap: 4, padding: 16, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  reviewRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  routeLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  error: { padding: 12, borderRadius: radii.md, backgroundColor: colors.dangerBg },
-  sheet: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
-  workflowOption: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radii.lg, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border },
-  workflowOptionOn: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-  placeOption: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  placeIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceMuted },
-  placeIconShelf: { backgroundColor: colors.primaryLight },
-  mapPick: { gap: 8, flex: 1 },
-  fifoCard: { gap: 10, padding: 14, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  fifoStepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: radii.md, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border, padding: 4 },
-  fifoStepBtn: { width: 44, height: 44, borderRadius: radii.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  fifoStepInput: { flex: 1, height: 44, padding: 0, textAlign: 'center', fontSize: 18, fontWeight: '700', color: colors.textPrimary },
-  disabledControl: { opacity: 0.4 },
-  staticPlaceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle, borderWidth: 1, borderColor: colors.border },
-  warningBox: { gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.warningBg, borderWidth: 1, borderColor: colors.warningBorder },
-});
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    stepBody: {
+      flex: 1,
+    },
+    listFlex: {
+      flex: 1,
+    },
+    listContent: {
+      padding: 16,
+      gap: 14,
+    },
+    listEmptyGrow: {
+      flexGrow: 1,
+    },
+    emptyWrap: {
+      flex: 1,
+      justifyContent: 'center',
+    },
+    surfacePressed: {
+      backgroundColor: colors.surfaceSubtle,
+    },
+    textActionPressed: {
+      opacity: 0.65,
+    },
+    tabularNums: {
+      fontVariant: ['tabular-nums'],
+    },
+    progressTrack: {
+      flexDirection: 'row',
+      gap: 3,
+      height: 3,
+      backgroundColor: colors.surface,
+    },
+    progressSegment: {
+      flex: 1,
+      height: 3,
+      backgroundColor: colors.surfaceMuted,
+    },
+    progressSegmentActive: {
+      backgroundColor: colors.textPrimary,
+    },
+    toolbar: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 4,
+      gap: 10,
+    },
+    workflowSwitcher: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: radii.md,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...shadows.sm,
+    },
+    workflowSwitcherTitle: {
+      flex: 1,
+      fontWeight: '600',
+    },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    searchField: {
+      flex: 1,
+    },
+    scanButton: {
+      width: 48,
+      height: 48,
+      borderRadius: radii.control,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...shadows.sm,
+    },
+    scanButtonPressed: {
+      backgroundColor: colors.surfaceSubtle,
+      transform: [{ scale: 0.97 }],
+    },
+    noticeBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: radii.md,
+      borderWidth: 1,
+    },
+    noticeSuccess: {
+      backgroundColor: colors.successBg,
+      borderColor: colors.successBorder,
+    },
+    noticeWarning: {
+      backgroundColor: colors.warningBg,
+      borderColor: colors.warningBorder,
+    },
+    noticeText: {
+      flex: 1,
+    },
+    groupedSurface: {
+      borderRadius: radii.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    accordionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 52,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    accordionTitle: {
+      flex: 1,
+    },
+    countBadgeActive: {
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: radii.pill,
+      backgroundColor: colors.darkAction,
+    },
+    groupUtilityRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      minHeight: 40,
+      paddingHorizontal: 16,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.rowSeparator,
+      backgroundColor: colors.surfaceSubtle,
+    },
+    groupUtilityBtn: {
+      minHeight: 36,
+      justifyContent: 'center',
+      paddingHorizontal: 4,
+    },
+    containerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 52,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    containerRowOn: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : colors.surfaceSubtle,
+    },
+    containerFullDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+    },
+    containerDividerWrap: {
+      backgroundColor: colors.surface,
+    },
+    containerDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 46,
+    },
+    check: {
+      width: 22,
+      height: 22,
+      borderRadius: 6,
+      borderWidth: 1.8,
+      borderColor: colors.borderStrong,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface,
+    },
+    checkOn: {
+      backgroundColor: colors.darkAction,
+      borderColor: colors.darkAction,
+    },
+    containerInfo: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    placeRightLabel: {
+      flexShrink: 0,
+      maxWidth: 112,
+    },
+    footer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      backgroundColor: colors.surface,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    footerCaption: {
+      flex: 1,
+    },
+    sectionBlock: {
+      gap: 8,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: 36,
+      paddingHorizontal: 4,
+    },
+    sectionEyebrowNoPad: {
+      fontWeight: '600',
+    },
+    headerActionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+    },
+    headerActionButton: {
+      minHeight: 36,
+      justifyContent: 'center',
+      paddingHorizontal: 4,
+    },
+    sectionEyebrow: {
+      paddingLeft: 4,
+      fontWeight: '600',
+    },
+    staticGateCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderRadius: radii.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...shadows.sm,
+    },
+    bulkActionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 52,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    bulkActionRowDisabled: {
+      opacity: 0.48,
+    },
+    bulkActionLabel: {
+      flex: 1,
+    },
+    bulkDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 44,
+    },
+    insetRowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 16,
+    },
+    selectRowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 48,
+    },
+    tripRow: {
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      gap: 6,
+    },
+    tripSelectRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    tripRowBody: {
+      flex: 1,
+      minWidth: 0,
+      gap: 4,
+    },
+    tripTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    tripProductText: {
+      flex: 1,
+    },
+    tripRouteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    inlineNodesBox: {
+      marginTop: 2,
+      borderRadius: radii.md,
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    inlineNodeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      minHeight: 44,
+      paddingHorizontal: 12,
+    },
+    inlineNodePressed: {
+      backgroundColor: colors.surfaceMuted,
+    },
+    inlineNodeDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 12,
+    },
+    inlineRole: {
+      width: 56,
+    },
+    inlinePlaceValue: {
+      flex: 1,
+      textAlign: 'right',
+    },
+    bulkBtnSlot: {
+      flex: 1,
+    },
+    placeButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 56,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderRadius: radii.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...shadows.sm,
+    },
+    reviewHero: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      padding: 16,
+      borderRadius: radii.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...shadows.sm,
+    },
+    reviewRow: {
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      gap: 4,
+    },
+    routeLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    inputsCard: {
+      padding: 16,
+      gap: 14,
+      borderRadius: radii.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...shadows.sm,
+    },
+    queueNoteRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      paddingHorizontal: 4,
+    },
+    queueNoteIcon: {
+      marginTop: 2,
+    },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 12,
+      borderRadius: radii.md,
+      backgroundColor: colors.dangerBg,
+      borderWidth: 1,
+      borderColor: colors.dangerBorder,
+    },
+    warningBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 12,
+      borderRadius: radii.md,
+      backgroundColor: colors.warningBg,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+    },
+    placeSheet: {
+      flex: 1,
+      minHeight: 0,
+      gap: 10,
+    },
+    placeSheetAuto: {
+      flexShrink: 1,
+      gap: 10,
+    },
+    placeSheetHeader: {
+      paddingHorizontal: 20,
+      paddingTop: 2,
+      paddingBottom: 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    sheetCloseBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sheetCloseBtnPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
+    },
+    placeSheetControls: {
+      paddingHorizontal: 20,
+      gap: 10,
+    },
+    placeSearchField: {
+      minHeight: 42,
+      backgroundColor: colors.surfaceSubtle,
+      borderColor: 'transparent',
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+    },
+    placeSearchInput: {
+      paddingVertical: 8,
+    },
+    placeListModeAuto: {
+      flexShrink: 1,
+      gap: 10,
+    },
+    placeListDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+    },
+    placeListAuto: {
+      flexGrow: 0,
+      flexShrink: 1,
+    },
+    placeListContent: {
+      paddingBottom: 12,
+      minHeight: 168,
+    },
+    placeOption: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 54,
+      paddingHorizontal: 20,
+      paddingVertical: 11,
+      backgroundColor: colors.surface,
+    },
+    placeRowDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 50,
+    },
+    placeOptionSelected: {
+      backgroundColor: colors.surfaceSubtle,
+    },
+    mapPick: {
+      flex: 1,
+      paddingHorizontal: 20,
+      paddingBottom: 6,
+      gap: 8,
+    },
+    mapFrame: {
+      flex: 1,
+      borderRadius: radii.lg,
+      overflow: 'hidden',
+    },
+    mapHintRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    receiptContent: {
+      padding: 16,
+      gap: 16,
+    },
+    receiptEditorialHeader: {
+      alignItems: 'center',
+      paddingTop: 10,
+      paddingBottom: 6,
+      gap: 6,
+    },
+    receiptStatusBadge: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 4,
+    },
+    receiptBadgeSuccess: {
+      backgroundColor: colors.successBg,
+    },
+    receiptBadgeNeutral: {
+      backgroundColor: colors.surfaceMuted,
+    },
+    receiptBadgeWarning: {
+      backgroundColor: colors.warningBg,
+    },
+    receiptCodeDisplay: {
+      fontSize: 22,
+      lineHeight: 28,
+      fontWeight: '700',
+      letterSpacing: -0.4,
+      color: colors.textPrimary,
+      fontFamily: typography.fontMono,
+    },
+    slipRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      minHeight: 46,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    slipLabel: {
+      flexShrink: 0,
+    },
+    slipValue: {
+      flex: 1,
+      textAlign: 'right',
+    },
+    receiptJobRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 56,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    receiptFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      backgroundColor: colors.surface,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+    skeletonScreen: {
+      padding: 16,
+      gap: 14,
+    },
+    skeletonSearchBar: {
+      height: 48,
+      borderRadius: radii.control,
+      backgroundColor: colors.surfaceMuted,
+    },
+    skeletonContainerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+    },
+    skeletonCheck: {
+      width: 22,
+      height: 22,
+      borderRadius: 6,
+      backgroundColor: colors.surfaceMuted,
+    },
+    skeletonTextCol: {
+      flex: 1,
+      gap: 6,
+    },
+    skeletonBar: {
+      borderRadius: radii.sm,
+      backgroundColor: colors.surfaceMuted,
+    },
+    skeletonCode: {
+      width: 120,
+      height: 14,
+    },
+    skeletonMeta: {
+      width: '62%',
+      height: 12,
+    },
+  });

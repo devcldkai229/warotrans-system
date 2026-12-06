@@ -1,25 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
   Check,
-  PackageCheck,
-  RefreshCw,
-  Timer,
   X,
 } from 'lucide-react-native';
 import { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
-import { BarcodeScanField, Button, Text, TextField } from '../../shared/ui';
+import { BarcodeScanField, Button, StatusPill, Text, TextField } from '../../shared/ui';
+import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { ApiError, confirmHandover, failJobContainer, getContainerByBarcode } from '../../shared/api';
@@ -78,7 +74,6 @@ export function VerifyModal({
   onRefreshJob,
 }: VerifyModalProps) {
   const { styles, colors } = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const [verificationError, setVerificationError] = useState<string | null>(null);
   const [barcodeInput, setBarcodeInput] = useState(initialBarcodeInput);
   const [mismatch, setMismatch] = useState(initialMismatch);
@@ -89,6 +84,8 @@ export function VerifyModal({
   const submissionVersion = useRef(0);
   const submissionPending = useRef(false);
   const status = handoverStatus(step, jobStatus);
+  const handoverProblems = problemsFor('HANDOVER');
+  const needsCustomFailNote = failCode.includes('OTHER');
 
   useEffect(() => {
     submissionVersion.current++;
@@ -98,6 +95,8 @@ export function VerifyModal({
       setBarcodeInput(initialBarcodeInput);
       setMismatch(initialMismatch);
       setIsSubmitting(false);
+      setFailReason(null);
+      setFailCode([]);
     }
     return () => { submissionVersion.current++; };
   }, [visible, jobStepId, initialMismatch, initialBarcodeInput]);
@@ -161,319 +160,283 @@ export function VerifyModal({
 
   if (!visible) return null;
 
+  if (isScannerOpen) {
+    return (
+      <BarcodeScannerHUD
+        visible={isScannerOpen}
+        targetBarcode={targetContainer}
+        expect={['CONTAINER']}
+        onClose={() => setIsScannerOpen(false)}
+        onScanResult={handleScannerResult}
+      />
+    );
+  }
+
+  const effectiveFailReason = needsCustomFailNote
+    ? (failReason ?? '').trim()
+    : (handoverProblems.find((problem) => problem.code === failCode[0])?.label ?? failCode[0] ?? '');
+  const canFailSubmit = Boolean(failCode.length) && (!needsCustomFailNote || Boolean(effectiveFailReason)) && !isSubmitting;
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
+    <BottomSheet
+      onClose={isSubmitting ? () => {} : onClose}
+      accessibilityLabel="Confirm handover"
+      autoHeight
     >
-      <View style={styles.modalOverlay}>
-        <Pressable style={styles.backdrop} onPress={onClose} />
-
-        <View style={styles.sheetContainer}>
-          {!mismatch ? (
-            /* Normal Verification Flow */
-            <ScrollView
-              style={styles.sheetScroll}
-              contentContainerStyle={[styles.sheetContent, { paddingBottom: Math.max(insets.bottom, 24) }]}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              {/* Header */}
-              <View style={styles.headerRow}>
-                <View style={styles.headerTitleCol}>
-                  <View style={styles.eyebrowRow}>
-                    <Text variant="caption" color={colors.primary} style={styles.eyebrow}>
-                      {isBulkMode ? 'Batch Dock Handover' : 'Handover Verification'}
-                    </Text>
-                    <View style={styles.timerBadge}>
-                      <Timer size={13} color={colors.warning} />
-                      <Text
-                        variant="caption"
-                        color={colors.warning}
-                        style={styles.timerText}
-                      >
-                        {status.completed ? 'Completed' : 'Waiting'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <Text variant="title" style={styles.sheetTitle}>
-                    {isBulkMode ? `Confirm Batch · ${robotCode}` : `Confirm Handover · ${robotCode}`}
-                  </Text>
-                  <Text variant="caption" color={colors.textSecondary}>
-                    {location}
-                  </Text>
-                </View>
-
-                <Pressable
-                  onPress={onClose}
-                  style={styles.closeBtn}
-                  accessibilityLabel="Close verification"
-                >
-                  <X size={20} color={colors.textSecondary} />
-                </Pressable>
-              </View>
-
-              <View style={[styles.handoverStatus, status.completed && styles.handoverCompleted]} accessibilityLiveRegion="polite">
-                <Text variant="bodyMedium" color={status.completed ? colors.successText : colors.textPrimary}>{status.message}</Text>
-                {status.canConfirm ? <Text variant="body">After loading or unloading this container, scan its barcode here or press the confirmation button on the robot.</Text> : null}
-              </View>
-
-              {/* Target Container Card */}
-              <View style={styles.targetCard}>
-                <View style={styles.targetCardHeader}>
-                  <View style={styles.targetBadge}>
-                    <PackageCheck size={14} color="#ffffff" style={{ marginRight: 4 }} />
-                    <Text variant="caption" style={styles.targetBadgeText}>
-                      Target Tote
-                    </Text>
-                  </View>
-                  <Text variant="caption" color={colors.textSecondary} style={styles.shelfText}>
-                    {targetShelf}
-                  </Text>
-                </View>
-
-                <View style={styles.targetCodeRow}>
-                  <Text variant="title" style={styles.targetCode}>
-                    {targetContainer}
-                  </Text>
-                  {productName ? (
-                    <Text variant="bodyMedium" color={colors.textSecondary}>
-                      {quantity ? <Text style={styles.boldQty}>{quantity} × </Text> : null}{productName}
-                    </Text>
-                  ) : (
-                    <Text variant="caption" color={colors.textSecondary}>
-                      Container Barcode
-                    </Text>
-                  )}
-                </View>
-              </View>
-
-              {/* Barcode Scan & Input Console */}
-              {status.canConfirm && (
-                <BarcodeScanField
-                  label="Scan or Enter Barcode"
-                  value={barcodeInput}
-                  onChangeText={(val) => {
-                    setBarcodeInput(val);
-                    if (mismatch) setMismatch(false);
-                    if (verificationError) setVerificationError(null);
-                  }}
-                  onSubmit={() => handleVerify()}
-                  onOpenScanner={() => setIsScannerOpen(true)}
-                  placeholder={`e.g. ${targetContainer}`}
-                  showVerifyButton={false}
-                  error={verificationError}
-                  disabled={isSubmitting}
-                />
-              )}
-
-              {!status.canConfirm && verificationError && !status.completed ? <Text variant="body" color={colors.danger}>{verificationError}</Text> : null}
-
-              {/* Bottom Actions */}
-              {status.canConfirm ? <View style={styles.actionRow}>
-                <Button
-                  title="Report Issue"
-                  variant="outline"
-                  onPress={onReportIssue}
-                  icon={AlertTriangle}
-                  size="lg"
-                  style={styles.issueButton}
-                />
-                <Button
-                  title={isSubmitting ? 'Confirming...' : 'Confirm Handover'}
-                  variant="primary"
-                  onPress={() => handleVerify()}
-                  disabled={!barcodeInput.trim() || isSubmitting}
-                  icon={Check}
-                  size="lg"
-                  style={styles.confirmButton}
-                />
-              </View> : <Button title="Close" onPress={onClose} size="lg" fullWidth />}
-
-              {status.canConfirm && jobStepId && targetContainerId ? (
-                failReason === null ? (
-                  <Button title="Container cannot go on" variant="outline" onPress={() => setFailReason('')} size="lg" fullWidth />
-                ) : (
-                  <View style={{ gap: 8 }}>
-                    <Text variant="bodyMedium" fontWeight="700">What is wrong?</Text>
-                    <ProblemCodeChips problems={problemsFor('HANDOVER')} selected={failCode} onChange={setFailCode} disabled={isSubmitting} />
-                    <TextField
-                      placeholder="Why can this container not go on?"
-                      value={failReason}
-                      onChangeText={setFailReason}
-                    />
-                    <Button
-                      title={isSubmitting ? 'Reporting...' : 'Report container failed'}
-                      variant="danger"
-                      disabled={!failReason.trim() || !failCode.length || isSubmitting}
-                      onPress={() => {
-                        setIsSubmitting(true);
-                        failJobContainer(jobStepId, targetContainerId, failReason.trim(), failCode[0])
-                          .then(res => {
-                            toast.success('Container reported failed. The job goes on without it.');
-                            setFailReason(null);
-                            setFailCode([]);
-                            onSuccess(targetContainer ?? '', res && 'status' in res && res.id ? res as unknown as JobDetailResponse : null);
-                          })
-                          .catch((err: Error) => setVerificationError(err?.message || 'The report failed'))
-                          .finally(() => setIsSubmitting(false));
-                      }}
-                      size="lg"
-                      fullWidth
-                    />
-                  </View>
-                )
-              ) : null}
-            </ScrollView>
-          ) : (
-            /* Barcode Mismatch Alert Screen */
-            <View style={[styles.mismatchContainer, { paddingBottom: Math.max(insets.bottom, 24) }]}>
-              <View style={styles.mismatchHeader}>
-                <View style={styles.mismatchIconWell}>
-                  <AlertTriangle size={24} color={colors.danger} />
-                </View>
-                <View style={styles.mismatchHeaderText}>
-                  <Text variant="title" color={colors.danger}>
-                    Barcode Mismatch Detected
-                  </Text>
-                  <Text variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
-                    Scanned tote does not match expected payload for this stop.
-                  </Text>
-                </View>
-              </View>
-
-              {/* Comparison Box */}
-              <View style={styles.comparisonGrid}>
-                <View style={styles.comparisonCol}>
-                  <Text variant="caption" color={colors.textMuted} style={styles.comparisonLabel}>
-                    Expected Container
-                  </Text>
-                  <Text variant="title" style={styles.comparisonExpected}>
-                    {targetContainer}
-                  </Text>
-                  <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                    {targetShelf}
-                  </Text>
-                </View>
-
-                <View style={[styles.comparisonCol, styles.comparisonColRight]}>
-                  <Text variant="caption" color={colors.danger} style={styles.comparisonLabel}>
-                    Scanned Barcode
-                  </Text>
-                  <Text variant="title" color={colors.danger} style={styles.comparisonScanned}>
-                    {barcodeInput || '—'}
-                  </Text>
-                  <Text variant="caption" color={colors.danger} numberOfLines={1}>
-                    Incorrect / Misplaced Tote
-                  </Text>
-                </View>
-              </View>
-
-              {/* Actions */}
-              <View style={styles.mismatchActions}>
-                <Button
-                  title="Retry Barcode Scan"
-                  variant="primary"
-                  onPress={() => {
-                    setMismatch(false);
-                    setBarcodeInput('');
-                  }}
-                  icon={RefreshCw}
-                  size="lg"
-                  fullWidth
-                />
-                <Button
-                  title="Report Misplaced Container"
-                  variant="danger"
-                  onPress={onReportIssue}
-                  icon={AlertTriangle}
-                  size="md"
-                  fullWidth
-                />
-              </View>
+      {!mismatch ? (
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={styles.sheetContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* 2-line Header */}
+          <View style={styles.headerRow}>
+            <View style={styles.headerTitleCol}>
+              <Text variant="headline">
+                {isBulkMode ? 'Confirm Batch Handover' : 'Confirm Handover'}
+              </Text>
+              <Text variant="caption" color="textSecondary">
+                {robotCode} · {location}
+              </Text>
             </View>
-          )}
-        </View>
+            <View style={styles.headerRight}>
+              <StatusPill
+                status={status.completed ? 'COMPLETED' : 'WAITING'}
+                label={status.completed ? 'Completed' : 'Waiting'}
+                size="sm"
+              />
+              <Pressable
+                onPress={onClose}
+                disabled={isSubmitting}
+                accessibilityRole="button"
+                accessibilityLabel="Close verification"
+                style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
+              >
+                <X size={18} color={colors.foregroundStrong} />
+              </Pressable>
+            </View>
+          </View>
 
-        {/* Embedded Barcode Scanner HUD */}
-        <BarcodeScannerHUD
-          visible={isScannerOpen}
-          targetBarcode={targetContainer}
-          expect={['CONTAINER']}
-          onClose={() => setIsScannerOpen(false)}
-          onScanResult={handleScannerResult}
-        />
-      </View>
-    </Modal>
+          {!status.canConfirm ? (
+            <View style={[styles.handoverStatus, status.completed && styles.handoverCompleted]} accessibilityLiveRegion="polite">
+              <Text variant="bodyMedium" color={status.completed ? 'successText' : 'textPrimary'}>
+                {status.message}
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Target Container Block */}
+          <View style={styles.targetCard}>
+            <View style={styles.targetCodeRow}>
+              <Text variant="title" style={styles.targetCode}>
+                {targetContainer}
+              </Text>
+              <Text variant="caption" color="textSecondary">
+                {targetShelf}
+              </Text>
+            </View>
+            {productName ? (
+              <Text variant="caption" color="textSecondary">
+                {quantity ? `${quantity} × ` : ''}{productName}
+              </Text>
+            ) : null}
+          </View>
+
+          {/* Barcode Scan & Input */}
+          {status.canConfirm ? (
+            <BarcodeScanField
+              value={barcodeInput}
+              onChangeText={(val) => {
+                setBarcodeInput(val);
+                if (mismatch) setMismatch(false);
+                if (verificationError) setVerificationError(null);
+              }}
+              onSubmit={() => handleVerify()}
+              onOpenScanner={() => setIsScannerOpen(true)}
+              showVerifyButton={false}
+              error={verificationError}
+              disabled={isSubmitting}
+            />
+          ) : verificationError && !status.completed ? (
+            <Text variant="body" color={colors.dangerText}>{verificationError}</Text>
+          ) : null}
+
+          {/* Primary Action */}
+          {status.canConfirm ? (
+            <Button
+              title={isSubmitting ? 'Confirming...' : 'Confirm Handover'}
+              variant="primary"
+              onPress={() => handleVerify()}
+              disabled={!barcodeInput.trim() || isSubmitting}
+              loading={isSubmitting}
+              icon={Check}
+              size="lg"
+              fullWidth
+            />
+          ) : (
+            <Button title="Close" onPress={onClose} size="lg" fullWidth />
+          )}
+
+          {/* Secondary Actions */}
+          {status.canConfirm ? (
+            <View style={styles.secondaryRow}>
+              <Button
+                title="Report Issue"
+                variant="ghost"
+                size="sm"
+                icon={AlertTriangle}
+                onPress={onReportIssue}
+                style={styles.secondaryBtn}
+              />
+              {jobStepId && targetContainerId ? (
+                <Button
+                  title="Mark Failed"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => setFailReason((prev) => (prev === null ? '' : null))}
+                  style={styles.secondaryBtn}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
+          {status.canConfirm && jobStepId && targetContainerId && failReason !== null ? (
+            <View style={styles.failSection}>
+              <ProblemCodeChips
+                problems={handoverProblems}
+                selected={failCode}
+                onChange={setFailCode}
+                tone="danger"
+                disabled={isSubmitting}
+              />
+              {needsCustomFailNote ? (
+                <TextField
+                  label="Reason"
+                  placeholder="Describe the issue…"
+                  value={failReason}
+                  onChangeText={setFailReason}
+                  editable={!isSubmitting}
+                />
+              ) : null}
+              <Button
+                title={isSubmitting ? 'Reporting...' : 'Mark Failed'}
+                variant="danger"
+                disabled={!canFailSubmit}
+                loading={isSubmitting}
+                onPress={() => {
+                  setIsSubmitting(true);
+                  failJobContainer(jobStepId, targetContainerId, effectiveFailReason, failCode[0])
+                    .then((res) => {
+                      toast.success('Container reported failed. The job goes on without it.');
+                      setFailReason(null);
+                      setFailCode([]);
+                      onSuccess(targetContainer ?? '', res && 'status' in res && res.id ? (res as unknown as JobDetailResponse) : null);
+                    })
+                    .catch((err: Error) => setVerificationError(err?.message || 'The report failed'))
+                    .finally(() => setIsSubmitting(false));
+                }}
+                size="md"
+                fullWidth
+              />
+            </View>
+          ) : null}
+        </ScrollView>
+      ) : (
+        /* Barcode Mismatch View */
+        <View style={styles.mismatchContainer}>
+          <View style={styles.headerRow}>
+            <View style={styles.headerTitleCol}>
+              <Text variant="headline" color="dangerText">
+                Barcode Mismatch
+              </Text>
+              <Text variant="caption" color="textSecondary">
+                {targetShelf}
+              </Text>
+            </View>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close verification"
+              style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
+            >
+              <X size={18} color={colors.foregroundStrong} />
+            </Pressable>
+          </View>
+
+          <View style={styles.comparisonGrid}>
+            <View style={styles.comparisonCol}>
+              <Text variant="caption" color="textSecondary">Expected</Text>
+              <Text variant="bodyMedium" style={styles.comparisonCode}>{targetContainer}</Text>
+            </View>
+            <View style={[styles.comparisonCol, styles.comparisonColRight]}>
+              <Text variant="caption" color="dangerText">Scanned</Text>
+              <Text variant="bodyMedium" color="dangerText" style={styles.comparisonCode}>
+                {barcodeInput || '—'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.mismatchActions}>
+            <Button
+              title="Scan Again"
+              variant="primary"
+              onPress={() => {
+                setMismatch(false);
+                setBarcodeInput('');
+              }}
+              size="lg"
+              fullWidth
+            />
+            <Button
+              title="Report Wrong Container"
+              variant="secondary"
+              onPress={onReportIssue}
+              icon={AlertTriangle}
+              size="md"
+              fullWidth
+            />
+          </View>
+        </View>
+      )}
+    </BottomSheet>
   );
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
-    justifyContent: 'flex-end',
+  handoverStatus: {
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radii.md,
+    padding: 12,
   },
-  handoverStatus: { backgroundColor: colors.surfaceSubtle, borderRadius: radii.md, padding: 12, gap: 6 },
-  handoverCompleted: { backgroundColor: colors.successBg },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-  },
-  sheetContainer: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
-    maxHeight: '88%',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.14,
-    shadowRadius: 16,
-    elevation: 16,
+  handoverCompleted: {
+    backgroundColor: colors.successBg,
   },
   sheetScroll: {
     flexGrow: 0,
   },
   sheetContent: {
-    padding: 20,
-    gap: 16,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 16,
+    gap: 14,
   },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
   headerTitleCol: {
     flex: 1,
-    gap: 4,
+    minWidth: 0,
+    gap: 2,
   },
-  eyebrowRow: {
+  headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  eyebrow: {
-    fontWeight: '700',
-    letterSpacing: 0.6,
-  },
-  timerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.warningBg,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-  },
-  timerText: {
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  sheetTitle: {
-    fontWeight: '700',
-    marginTop: 2,
+    flexShrink: 0,
   },
   closeBtn: {
     width: 44,
@@ -486,80 +449,46 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   targetCard: {
     backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    padding: 16,
-    gap: 12,
-  },
-  targetCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  targetBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.darkAction,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-  },
-  targetBadgeText: {
-    color: '#ffffff',
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  shelfText: {
-    fontWeight: '600',
+    padding: 14,
+    gap: 4,
   },
   targetCodeRow: {
-    gap: 2,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   targetCode: {
-    fontWeight: '800',
-    fontSize: 22,
-    letterSpacing: 0.5,
-    fontFamily: typography.fontMono,
-  },
-  boldQty: {
     fontWeight: '700',
-    color: colors.textPrimary,
+    fontSize: 20,
+    fontFamily: typography.fontMono,
+    fontVariant: ['tabular-nums'],
   },
-  actionRow: {
+  secondaryRow: {
     flexDirection: 'row',
-    gap: 12,
-    marginTop: 8,
+    gap: 8,
   },
-  issueButton: {
+  secondaryBtn: {
     flex: 1,
   },
-  confirmButton: {
-    flex: 2,
+  failSection: {
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   mismatchContainer: {
-    padding: 20,
-    gap: 20,
-  },
-  mismatchHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  mismatchIconWell: {
-    width: 48,
-    height: 48,
-    borderRadius: radii.md,
-    backgroundColor: colors.dangerBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mismatchHeaderText: {
-    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 16,
+    gap: 16,
   },
   comparisonGrid: {
     flexDirection: 'row',
     borderRadius: radii.lg,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     overflow: 'hidden',
     backgroundColor: colors.surfaceSubtle,
@@ -570,21 +499,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 4,
   },
   comparisonColRight: {
-    borderLeftWidth: 1,
+    borderLeftWidth: StyleSheet.hairlineWidth,
     borderLeftColor: colors.border,
     backgroundColor: colors.dangerBg,
   },
-  comparisonLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  comparisonExpected: {
+  comparisonCode: {
+    fontFamily: typography.fontMono,
     fontWeight: '700',
-    fontSize: 18,
-  },
-  comparisonScanned: {
-    fontWeight: '700',
-    fontSize: 18,
+    fontVariant: ['tabular-nums'],
   },
   mismatchActions: {
     gap: 10,

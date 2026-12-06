@@ -1,15 +1,14 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ArrowRight, Bot, ChevronRight, Package, Route } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
+import { ArrowRight, Bot, Package, Route } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
 import { JobStatus } from '../../shared/types/contracts';
-import { Button, Card, ProgressMeter, StatusPill, Text } from '../../shared/ui';
-import type { ButtonVariant, MeterTone } from '../../shared/ui';
+import { Button, Card, CurvedArrowRight, CurvedChevronRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import type { ButtonIconComponent, ButtonVariant, MeterTone } from '../../shared/ui';
 import { AppJobItem, formatJobClockTime, JOB_STATUS_PRESENTATION } from './jobData';
 
 /**
@@ -34,7 +33,7 @@ interface JobAction {
   title: string;
   variant: ButtonVariant;
   /** `null` renders the button without an icon. */
-  icon?: LucideIcon;
+  icon?: ButtonIconComponent;
   iconPosition?: 'left' | 'right';
 }
 
@@ -100,7 +99,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
   const effectiveStatus = job.status;
   const status = JOB_STATUS_PRESENTATION[effectiveStatus];
   const action: JobAction = job.hasWaitingHandover
-    ? { title: 'View Handover', variant: 'primary', icon: ArrowRight, iconPosition: 'right' }
+    ? { title: 'View Handover', variant: 'primary', icon: CurvedArrowRight, iconPosition: 'right' }
     : ACTION_BY_STATUS[effectiveStatus];
   const primaryCode = job.containers?.[0]?.code ?? job.payloadSummary;
   const extraCount = (job.containers?.length ?? 0) > 1 ? job.containers!.length - 1 : 0;
@@ -142,7 +141,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
         <View style={styles.historyRouteRow}>
           <View style={styles.historyRouteTrack}>
-            <Route size={14} color={colors.textMuted} style={styles.insetIcon} />
+            <Route size={14} color={colors.textSecondary} style={styles.insetIcon} />
             <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
               {sourceLabel}
             </Text>
@@ -151,7 +150,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
               {destinationLabel}
             </Text>
           </View>
-          <ChevronRight size={16} color={colors.textMuted} style={styles.insetIcon} />
+          <CurvedChevronRight size={16} color={colors.textPrimary} style={styles.insetIcon} />
         </View>
 
         {effectiveStatus === 'FAILED' && job.failureMessage ? (
@@ -162,14 +161,14 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
         <View style={styles.historyMetaRow}>
           <View style={styles.metaItemLeft}>
-            <Package size={14} color={colors.textMuted} style={styles.insetIcon} />
+            <Package size={14} color={colors.textSecondary} style={styles.insetIcon} />
             <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
               {containerCode}
             </Text>
           </View>
           {hasAssignedRobot ? (
             <View style={styles.robotTag}>
-              <Bot size={14} color={colors.textMuted} style={styles.insetIcon} />
+              <Bot size={14} color={colors.textSecondary} style={styles.insetIcon} />
               <Text variant="code" color={colors.textSecondary} style={styles.robotCode}>
                 {job.robot}
               </Text>
@@ -211,7 +210,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
         <View style={styles.inset}>
           <View style={styles.insetRow}>
-            <Route size={15} color={colors.textMuted} style={styles.insetIcon} />
+            <Route size={15} color={colors.textSecondary} style={styles.insetIcon} />
             <View style={styles.routeInline}>
               <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
                 {sourceLabel}
@@ -225,14 +224,14 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
           <View style={styles.insetMetaRow}>
             <View style={styles.metaItemLeft}>
-              <Package size={15} color={colors.textMuted} style={styles.insetIcon} />
+              <Package size={15} color={colors.textSecondary} style={styles.insetIcon} />
               <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
                 {containerCode}
               </Text>
             </View>
             {hasAssignedRobot ? (
               <View style={styles.robotTag}>
-                <Bot size={14} color={colors.textMuted} style={styles.insetIcon} />
+                <Bot size={14} color={colors.textSecondary} style={styles.insetIcon} />
                 <Text variant="code" color={colors.textSecondary} style={styles.robotCode}>
                   {job.robot}
                 </Text>
@@ -264,7 +263,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
           variant="primary"
           size="md"
           fullWidth
-          icon={ArrowRight}
+          icon={CurvedArrowRight}
           iconPosition="right"
           accessibilityLabel={`Accept task ${job.id}`}
         />

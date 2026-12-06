@@ -10,6 +10,8 @@ const {
   formatHistoryDateHeader,
   formatJobClockTime,
   formatJobDuration,
+  formatJobFailureReason,
+  formatIssueDescription,
   formatPlaceDisplayName,
   groupHistoryJobs,
   humanizeEndpointCode,
@@ -150,4 +152,43 @@ test('formatJobDuration, extractJobCancelReason, formatDeadlineCountdown, and hu
   assert.equal(humanizeProblemCode('WRONG_CONTAINER'), 'Wrong Container');
   assert.equal(humanizeProblemCode('MISSING_CONTAINER'), 'Missing Container');
   assert.equal(humanizeProblemCode('CUSTOM_STOP_TIMEOUT'), 'Custom Stop Timeout');
+
+  assert.equal(
+    formatJobFailureReason(
+      'payload_resolved_manually',
+      'Every container failed: Payload recovery: taken off by hand, to be returned to storage.',
+    ),
+    'Cargo was removed from this job to return to storage.',
+  );
+  assert.equal(
+    formatJobFailureReason(
+      'payload_resolved_manually',
+      'Payload recovery: taken off by hand and quarantined.',
+    ),
+    'Cargo was removed from this job and quarantined.',
+  );
+  assert.equal(
+    formatJobFailureReason('operator_paused', 'Pallet blocking aisle'),
+    'Pallet blocking aisle',
+  );
+
+  assert.equal(
+    formatIssueDescription(
+      'Payload recovery: taken off by hand, to be returned to storage. Taken off Job J011226009 after its robot failed (RETURN_TO_STORAGE). Resolve this issue with the shelf it goes back to.',
+      'OTHER',
+    ),
+    'Cargo removed from job to return to storage.',
+  );
+  assert.equal(
+    formatIssueDescription('[CONTAINER_DAMAGED] Staff reported CONTAINER_DAMAGED on job J011226009', 'CONTAINER_DAMAGED'),
+    null,
+  );
+  assert.equal(
+    formatIssueDescription('[CONTAINER_DAMAGED] Cracked corner', 'CONTAINER_DAMAGED'),
+    'Cracked corner',
+  );
+  assert.equal(
+    formatIssueDescription('[AMR_PATH_BLOCKED] Staff reported AMR_PATH_BLOCKED on job J011226009', null),
+    'AMR Path Blocked',
+  );
 });

@@ -9,11 +9,9 @@ import {
   type ViewStyle,
 } from 'react-native';
 import {
-  ArrowRight,
   BatteryMedium,
   ChevronDown,
   ChevronUp,
-  Plus,
   ShieldAlert,
 } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
@@ -25,7 +23,9 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import {
   Button,
+  CurvedArrowRight,
   ProgressMeter,
+  SharpPlus,
   StatusPill,
   statusTone,
   Text,
@@ -276,7 +276,7 @@ export function HomeScreen() {
                 title="Create Request"
                 variant="primary"
                 size="sm"
-                icon={Plus}
+                icon={SharpPlus}
                 iconPosition="left"
                 onPress={() => {
                   triggerHaptic('tap');
@@ -289,7 +289,7 @@ export function HomeScreen() {
                 title="View Jobs"
                 variant="secondary"
                 size="sm"
-                icon={ArrowRight}
+                icon={CurvedArrowRight}
                 iconPosition="right"
                 onPress={() => {
                   triggerHaptic('tap');
@@ -332,7 +332,7 @@ export function HomeScreen() {
               variant="primary"
               size="sm"
               onPress={handleStartHandover}
-              icon={ArrowRight}
+              icon={CurvedArrowRight}
               iconPosition="right"
               style={styles.compactStartBtn}
             />
@@ -367,7 +367,7 @@ export function HomeScreen() {
                   accessibilityLabel="Collapse card"
                   style={({ pressed }) => [styles.collapseBtn, pressed && styles.pressed]}
                 >
-                  <ChevronDown size={16} color={colors.textSecondary} />
+                  <ChevronDown size={16} color={colors.foregroundStrong} />
                 </Pressable>
               </View>
             </View>
@@ -423,7 +423,7 @@ export function HomeScreen() {
               variant="primary"
               size="md"
               onPress={handleStartHandover}
-              icon={ArrowRight}
+              icon={CurvedArrowRight}
               iconPosition="right"
               style={styles.actionBtn}
             />
@@ -539,11 +539,11 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     position: 'absolute',
     left: 14,
     right: 14,
-    backgroundColor: isDark ? 'rgba(28, 30, 34, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+    backgroundColor: isDark ? 'rgba(21, 23, 28, 0.92)' : 'rgba(255, 255, 255, 0.92)',
     borderRadius: 20,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(18, 19, 23, 0.08)',
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
     paddingHorizontal: 16,
     paddingTop: 7,
     paddingBottom: 12,
@@ -678,7 +678,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   insetDivider: {
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 12,
-    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.07)',
+    backgroundColor: colors.rowSeparator,
   },
   detailLabel: {
     width: 62,

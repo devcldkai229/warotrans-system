@@ -2,9 +2,11 @@
  * "Calm Operations" palette — Light & Dark ("Calm Operations Dark").
  *
  * Synchronized with the WaroTrans Admin Web Console (`web/src/index.css`):
- *   - Light: neutral slate canvas `#eef1f6`, crisp `#ffffff` cards, cobalt `#3279f9`
- *   - Dark:  carbon canvas `#18191a`, elevated `#242526` cards, `#1c1d1f` inset wells,
- *            `#3a3b3c` muted tracks, `#e4e6eb` primary ink, cobalt `#2d88ff`
+ *   - Light: neutral slate canvas `#eef1f6`, crisp `#ffffff` cards, cobalt `#3279f9`,
+ *            tactile charcoal CTA `#181a20`
+ *   - Dark:  obsidian cool-slate OLED canvas `#0b0c0f`, elevated `#15171c` cards,
+ *            `#101216` inset wells, `#20232a` muted tracks, `#f3f5f8` primary ink,
+ *            inverted ivory hardware CTA `#f2f4f8` + `#0b0c0f` ink, cobalt `#3b82f6`
  */
 
 const LEGACY_BORDER_LIGHT = '#e2e8f0';
@@ -27,6 +29,8 @@ export const lightColors = {
   /* ---------------------------------------------------------------- */
   /** Default 1px hairline. Translucent so it works on any surface. */
   border: 'rgba(33, 34, 38, 0.08)',
+  /** Hairlines between adjacent rows in a grouped list. */
+  rowSeparator: 'rgba(33, 34, 38, 0.12)',
   /** Hairline that must read as a boundary on top of `background`. */
   borderStrong: '#c4c8d0',
 
@@ -34,6 +38,8 @@ export const lightColors = {
   /* Text                                                             */
   /* ---------------------------------------------------------------- */
   textPrimary: '#121317',
+  /** Black or white for controls and labels that need maximum contrast. */
+  foregroundStrong: '#000000',
   textSecondary: '#45474d',
   /** Notes and placeholders only — never for content an operator must read. */
   textMuted: '#6a6a71',
@@ -56,10 +62,12 @@ export const lightColors = {
   /* ---------------------------------------------------------------- */
   /* Warm Dark Gray action tokens (Tactile Hardware CTAs)             */
   /* ---------------------------------------------------------------- */
-  /** Warm Dark Gray for signature buttons — matte graphite / warm slate. */
-  darkAction: '#32353e',
-  darkActionPressed: '#23252c',
+  /** Deep near-black charcoal for signature buttons — crisp without harsh #000. */
+  darkAction: '#181a20',
+  darkActionPressed: '#0e1014',
   darkActionBorder: 'rgba(255, 255, 255, 0.18)',
+  /** High-contrast foreground rendered on top of `darkAction`. */
+  darkActionText: '#ffffff',
 
   /* ---------------------------------------------------------------- */
   /* Semantics                                                        */
@@ -123,92 +131,95 @@ export type ResolvedColorScheme = 'light' | 'dark';
 
 export const darkColors: ThemeColors = {
   /* ---------------------------------------------------------------- */
-  /* Neutral surfaces ("Calm Operations Dark" Tonal Ladder)           */
+  /* Neutral surfaces ("Obsidian Cool-Slate" OLED Tonal Ladder)       */
   /* ---------------------------------------------------------------- */
-  background: '#18191a',
-  surface: '#242526',
-  surfaceSubtle: '#1c1d1f',
-  surfaceMuted: '#3a3b3c',
+  background: '#0b0c0f',
+  surface: '#15171c',
+  surfaceSubtle: '#101216',
+  surfaceMuted: '#20232a',
 
   /* ---------------------------------------------------------------- */
   /* Borders                                                           */
   /* ---------------------------------------------------------------- */
-  border: 'rgba(255, 255, 255, 0.10)',
-  borderStrong: '#4e4f50',
+  border: 'rgba(255, 255, 255, 0.07)',
+  rowSeparator: 'rgba(255, 255, 255, 0.12)',
+  borderStrong: 'rgba(255, 255, 255, 0.14)',
 
   /* ---------------------------------------------------------------- */
   /* Text                                                             */
   /* ---------------------------------------------------------------- */
-  textPrimary: '#e4e6eb',
-  textSecondary: '#b0b3b8',
-  textMuted: '#8a8d91',
-  textInverse: '#121317',
+  textPrimary: '#f3f5f8',
+  foregroundStrong: '#ffffff',
+  textSecondary: '#9ca3af',
+  textMuted: '#6b7280',
+  textInverse: '#0b0c0f',
 
   /* ---------------------------------------------------------------- */
   /* Brand accent                                                     */
   /* ---------------------------------------------------------------- */
-  primary: '#2d88ff',
-  primaryDark: '#2374e1',
-  primaryLight: 'rgba(45, 136, 255, 0.18)',
-  primaryBorder: 'rgba(108, 176, 255, 0.36)',
-  primaryText: '#6cb0ff',
+  primary: '#3b82f6',
+  primaryDark: '#2563eb',
+  primaryLight: 'rgba(59, 130, 246, 0.15)',
+  primaryBorder: 'rgba(96, 165, 250, 0.28)',
+  primaryText: '#60a5fa',
 
   /* ---------------------------------------------------------------- */
-  /* Hardware CTA                                                     */
+  /* Hardware CTA (Inverted Monochrome Ivory — Apple/Tesla tactile)   */
   /* ---------------------------------------------------------------- */
-  darkAction: '#3a3b3c',
-  darkActionPressed: '#4e4f50',
-  darkActionBorder: 'rgba(255, 255, 255, 0.22)',
+  darkAction: '#f2f4f8',
+  darkActionPressed: '#dce0e8',
+  darkActionBorder: 'rgba(255, 255, 255, 0.14)',
+  darkActionText: '#0b0c0f',
 
   /* ---------------------------------------------------------------- */
-  /* Semantics                                                        */
+  /* Semantics (Apple Dark Mode vibrancy — calm, legible, non-neon)   */
   /* ---------------------------------------------------------------- */
-  success: '#45bd62',
-  successBg: 'rgba(69, 189, 98, 0.16)',
-  successBorder: 'rgba(111, 217, 138, 0.32)',
-  successText: '#6fd98a',
+  success: '#30d158',
+  successBg: 'rgba(48, 209, 88, 0.14)',
+  successBorder: 'rgba(48, 209, 88, 0.20)',
+  successText: '#5ce07d',
 
-  warning: '#f7b928',
-  warningBg: 'rgba(247, 185, 40, 0.16)',
-  warningBorder: 'rgba(251, 208, 98, 0.32)',
-  warningText: '#fbd062',
+  warning: '#ff9f0a',
+  warningBg: 'rgba(255, 159, 10, 0.14)',
+  warningBorder: 'rgba(255, 159, 10, 0.22)',
+  warningText: '#ffb340',
 
-  danger: '#f02849',
-  dangerBg: 'rgba(240, 40, 73, 0.16)',
-  dangerBorder: 'rgba(255, 122, 142, 0.32)',
-  dangerText: '#ff7a8e',
+  danger: '#ff453a',
+  dangerBg: 'rgba(255, 69, 58, 0.14)',
+  dangerBorder: 'rgba(255, 69, 58, 0.22)',
+  dangerText: '#ff6961',
 
-  info: '#2d88ff',
-  infoBg: 'rgba(45, 136, 255, 0.16)',
-  infoBorder: 'rgba(108, 176, 255, 0.32)',
-  infoText: '#6cb0ff',
+  info: '#3b82f6',
+  infoBg: 'rgba(59, 130, 246, 0.14)',
+  infoBorder: 'rgba(96, 165, 250, 0.22)',
+  infoText: '#60a5fa',
 
   /* ---------------------------------------------------------------- */
-  /* Warehouse Map                                                    */
+  /* Warehouse Map (Apple Maps Dark architectural contrast)           */
   /* ---------------------------------------------------------------- */
-  mapBackground: '#0d0f12',
-  mapGrid: '#3d4552',
-  mapLine: '#3d4654',
-  mapRack: '#3a4150',
-  mapZoneBg: 'rgba(36, 37, 38, 0.92)',
-  mapVoid: '#0d0f12',
-  mapFloor: '#3b3f46',
-  mapUnknown: '#1d2026',
-  mapWall: '#c2c8d0',
-  mapShelfStroke: '#b2bac6',
-  mapHudBg: 'rgba(18, 21, 26, 0.88)',
-  mapHudBorder: 'rgba(255, 255, 255, 0.16)',
-  mapLabelBg: 'rgba(11, 14, 20, 0.92)',
+  mapBackground: '#080a0d',
+  mapGrid: '#28303d',
+  mapLine: '#2b3442',
+  mapRack: '#2a313e',
+  mapZoneBg: 'rgba(21, 23, 28, 0.92)',
+  mapVoid: '#080a0d',
+  mapFloor: '#1a1e26',
+  mapUnknown: '#111419',
+  mapWall: '#647082',
+  mapShelfStroke: '#525e70',
+  mapHudBg: 'rgba(18, 20, 26, 0.84)',
+  mapHudBorder: 'rgba(255, 255, 255, 0.10)',
+  mapLabelBg: 'rgba(11, 12, 15, 0.88)',
 
   /* ---------------------------------------------------------------- */
   /* Legacy aliases                                                   */
   /* ---------------------------------------------------------------- */
-  borderSubtle: 'rgba(255, 255, 255, 0.10)',
-  borderDark: '#65676b',
-  successSoft: 'rgba(69, 189, 98, 0.22)',
-  warningSoft: 'rgba(247, 185, 40, 0.22)',
-  dangerSoft: 'rgba(240, 40, 73, 0.22)',
-  overlay: 'rgba(0, 0, 0, 0.68)',
+  borderSubtle: 'rgba(255, 255, 255, 0.07)',
+  borderDark: '#4b5260',
+  successSoft: 'rgba(48, 209, 88, 0.20)',
+  warningSoft: 'rgba(255, 159, 10, 0.20)',
+  dangerSoft: 'rgba(255, 69, 58, 0.20)',
+  overlay: 'rgba(0, 0, 0, 0.72)',
 };
 
 /**

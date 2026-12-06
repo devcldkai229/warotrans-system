@@ -30,12 +30,13 @@ import { ThemeProvider, useTheme, useThemedStyles } from './src/shared/theme/The
 import { typography } from './src/shared/theme/typography';
 
 function AuthenticatedShell() {
+  const { colors } = useTheme();
   const { session, isLoading, connectionError, retrySession, logout } = useAuth();
   if (connectionError) return <AuthConnectionScreen message={connectionError} loading={isLoading} onRetry={retrySession} onSignOut={logout} />;
   // Checking the saved session: say so instead of a blank screen (a slow or unreachable server is visible).
-  if (isLoading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-    <ActivityIndicator size="large" />
-    <Text style={{ fontSize: 15, opacity: 0.7 }}>{t('Connecting to the server…')}</Text>
+  if (isLoading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: colors.background }}>
+    <ActivityIndicator size="large" color={colors.primary} />
+    <Text style={{ fontSize: 15, color: colors.textSecondary }}>{t('Connecting to the server…')}</Text>
   </View>;
   return (
     <NavigationProvider key={session?.id || 'signed-out'}>
@@ -90,7 +91,6 @@ function ThemedAppShell() {
             -webkit-tap-highlight-color: transparent !important;
             -webkit-font-smoothing: antialiased !important;
             -moz-osx-font-smoothing: grayscale !important;
-            text-rendering: optimizeLegibility !important;
           }
           /* Hide desktop scrollbars cleanly across all browsers */
           ::-webkit-scrollbar {
@@ -137,10 +137,11 @@ function ThemedAppShell() {
           }
           .r-backgroundColor-1vo7fp,
           [class*="r-backgroundColor-1vo7fp"],
-          div[style*="rgba(7, 21, 35"],
-          div[style*="rgba(15, 23, 42"],
-          div[style*="rgba(7,21,35"],
-          div[style*="rgba(15,23,42"] {
+          div[style*="rgba(7, 21, 35, 0.4"],
+          div[style*="rgba(7, 21, 35, 0.5"],
+          div[style*="rgba(15, 23, 42, 0.4"],
+          div[style*="rgba(15, 23, 42, 0.5"],
+          div[style*="rgba(15, 23, 42, 0.6"] {
             backdrop-filter: blur(8px) !important;
             -webkit-backdrop-filter: blur(8px) !important;
             background-color: rgba(15, 23, 42, 0.45) !important;
@@ -184,6 +185,7 @@ function ThemedAppShell() {
             background-color: #090d16 !important;
             padding: 0 !important;
             height: 100vh !important;
+            height: 100dvh !important;
             width: 100vw !important;
             display: flex !important;
             align-items: center !important;
@@ -219,16 +221,19 @@ function ThemedAppShell() {
               max-width: 100vw !important;
               min-width: 100vw !important;
               height: 100vh !important;
+              height: 100dvh !important;
               max-height: 100vh !important;
+              max-height: 100dvh !important;
               min-height: 100vh !important;
+              min-height: 100dvh !important;
               transform: none !important;
               border: none !important;
               border-radius: 0 !important;
               box-shadow: none !important;
             }
           }
-          div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"],
-          div[class*="r-position-1xcajam"]:has([aria-modal="true"]) {
+          body > div:not(#root) > div:has([aria-modal="true"]),
+          div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
             position: fixed !important;
             top: 50% !important;
             bottom: auto !important;
@@ -252,14 +257,17 @@ function ThemedAppShell() {
             #web-status-bar, .web-status-bar {
               display: none !important;
             }
-            div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"],
-            div[class*="r-position-1xcajam"]:has([aria-modal="true"]) {
+            body > div:not(#root) > div:has([aria-modal="true"]),
+            div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
               width: 100vw !important;
               max-width: 100vw !important;
               min-width: 100vw !important;
               height: 100vh !important;
+              height: 100dvh !important;
               max-height: 100vh !important;
+              max-height: 100dvh !important;
               min-height: 100vh !important;
+              min-height: 100dvh !important;
               left: 0 !important;
               top: 0 !important;
               transform: none !important;

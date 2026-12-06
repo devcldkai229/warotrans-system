@@ -388,17 +388,17 @@ function MapCanvas({
   const endpointZoomStyle = useAnimatedStyle(() => {
     const s = Math.min(MAX_ENDPOINT_SCALE, Math.max(1, cameraZoom.get()));
     return { transform: [{ scale: s }] };
-  }, [cameraZoom]);
+  }, Platform.OS === 'web' ? [cameraZoom] : undefined);
 
   const labelBelowOffsetStyle = useAnimatedStyle(() => {
     const s = Math.min(MAX_ENDPOINT_SCALE, Math.max(1, cameraZoom.get()));
     return { transform: [{ translateY: (s - 1) * 19 }] };
-  }, [cameraZoom]);
+  }, Platform.OS === 'web' ? [cameraZoom] : undefined);
 
   const labelAboveOffsetStyle = useAnimatedStyle(() => {
     const s = Math.min(MAX_ENDPOINT_SCALE, Math.max(1, cameraZoom.get()));
     return { transform: [{ translateY: -(s - 1) * 19 }] };
-  }, [cameraZoom]);
+  }, Platform.OS === 'web' ? [cameraZoom] : undefined);
 
   const handlePointerMove = useCallback(
     (event: PointerEvent) => {
@@ -871,6 +871,7 @@ function MapCanvas({
                 scan={layers.scan}
                 grid={layers.grid}
                 zoom={camera.settledZoom}
+                sceneCamera={camera.sceneCamera}
                 uri={preview.uri}
                 imageAttempt={preview.imageAttempt}
                 onImageLoad={preview.onImageLoad}
@@ -882,6 +883,7 @@ function MapCanvas({
                 zones={layers.zones}
                 lanes={layers.lanes}
                 zoom={camera.settledZoom}
+                sceneCamera={camera.sceneCamera}
                 isDark={isDark}
                 selectedZoneId={inspected?.kind === 'zone' ? inspected.zone.id : null}
                 selectedEdgeId={inspected?.kind === 'lane' ? inspected.edge.id : null}
@@ -897,6 +899,7 @@ function MapCanvas({
                   frame={frame}
                   endpoints={endpoints}
                   zoom={camera.settledZoom}
+                  sceneCamera={camera.sceneCamera}
                   isDark={isDark}
                   showWallShelves={!model || layers.scan}
                 />
@@ -1039,15 +1042,17 @@ function MapCanvas({
                       : styles.areaWatermarkBelow
                   }
                 >
-                  <Text
-                    variant="caption"
-                    fontWeight="600"
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.15}
-                    style={styles.areaWatermarkText}
-                  >
-                    {area.label}
-                  </Text>
+                  <View style={styles.areaWatermarkPill}>
+                    <Text
+                      variant="caption"
+                      fontWeight="600"
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.15}
+                      style={styles.areaWatermarkText}
+                    >
+                      {area.label}
+                    </Text>
+                  </View>
                 </View>
               </MapAnchor>
             ))}
@@ -1212,7 +1217,7 @@ function MapCanvas({
             hitSlop={10}
             style={({ pressed }) => [styles.inspectClose, pressed && styles.btnPressed]}
           >
-            <X size={15} color={colors.textSecondary} />
+            <X size={15} color={colors.foregroundStrong} />
           </Pressable>
         </View>
       ) : null}
@@ -1321,7 +1326,7 @@ function MapCanvas({
               accessibilityLabel="Close sheet"
               style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
             >
-              <X size={18} color={colors.textSecondary} />
+              <X size={18} color={colors.foregroundStrong} />
             </Pressable>
           </View>
 
@@ -1801,27 +1806,32 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     areaWatermarkBelow: {
       position: 'absolute',
-      top: 42,
+      top: 49,
       left: 0,
       right: 0,
       alignItems: 'center',
     },
     areaWatermarkAbove: {
       position: 'absolute',
-      bottom: 42,
+      bottom: 49,
       left: 0,
       right: 0,
       alignItems: 'center',
     },
+    areaWatermarkPill: {
+      paddingHorizontal: 6,
+      paddingVertical: 1.5,
+      borderRadius: 6,
+      backgroundColor: colors.mapLabelBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.mapHudBorder,
+    },
     areaWatermarkText: {
-      fontSize: 10,
-      lineHeight: 13,
+      fontSize: 9.5,
+      lineHeight: 12.5,
       fontWeight: '600',
-      letterSpacing: 0.35,
-      color: isDark ? 'rgba(226, 232, 240, 0.78)' : 'rgba(30, 41, 59, 0.74)',
-      textShadowColor: isDark ? 'rgba(5, 7, 10, 0.90)' : 'rgba(255, 255, 255, 0.92)',
-      textShadowOffset: { width: 0, height: 1 },
-      textShadowRadius: 3,
+      letterSpacing: 0.25,
+      color: isDark ? 'rgba(243, 245, 248, 0.88)' : 'rgba(18, 19, 23, 0.82)',
       textAlign: 'center',
     },
 
@@ -1837,8 +1847,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 16,
       borderCurve: 'continuous',
       borderWidth: 1,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.90)' : 'rgba(255, 255, 255, 0.92)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(21, 23, 28, 0.92)' : 'rgba(255, 255, 255, 0.92)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.md,
     },
     inspectBody: {
@@ -1894,8 +1904,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingVertical: 5,
       borderRadius: 999,
       borderWidth: 1,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.sm,
     },
 
@@ -2005,7 +2015,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     insetDivider: {
       height: 1,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 56,
     },
 
@@ -2035,7 +2045,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     zoneDivider: {
       height: 1,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 32,
     },
     noticeBox: {

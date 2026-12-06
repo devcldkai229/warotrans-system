@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import type { MapCameraController } from './hooks/useMapCamera';
 import type { MapPoint } from './mapTransform';
@@ -10,6 +11,6 @@ export function MapAnchor({point,camera,width=48,height=48,children,passThrough=
   const position=useAnimatedStyle(()=>({transform:[
     {translateX:pointX*zoom.get()+x.get()-width/2},
     {translateY:pointY*zoom.get()+y.get()-height/2},
-  ]}),[pointX,pointY,zoom,x,y,width,height]);
+  ]}),Platform.OS==='web'?[pointX,pointY,zoom,x,y,width,height]:undefined);
   return <Animated.View pointerEvents={passThrough?'none':'box-none'} style={[{position:'absolute',left:0,top:0,width,height},position]}>{children}</Animated.View>;
 }

@@ -221,6 +221,7 @@ const RECOVERY_ACTION_REASONS: Record<string, string> = {
   recovery_location_mismatch: 'That label is not where this cargo goes.',
   recovery_location_required: 'This container has no shelf of its own: scan the shelf you put it on.',
   recovery_location_unknown: 'No shelf of this warehouse has that label.',
+  robot_not_stopped: 'Stop the robot first (it must hold still before taking cargo off).',
 };
 
 const WAITING_LABELS: Record<string, string> = {
@@ -270,4 +271,21 @@ export function recoveryDecisionLabel(decision: string | null | undefined): stri
 export function recoveryActionReasonLabel(reason: string | null | undefined): string | null {
   if (!reason) return null;
   return RECOVERY_ACTION_REASONS[reason] || reason;
+}
+
+const RECOVERY_REASONS: Record<string, string> = {
+  recovery_requested: 'Recovery requested',
+  payload_recovery: 'Recovery requested',
+  robot_offline: 'Robot offline',
+  robot_failed: 'Robot fault',
+};
+
+export function recoveryReasonLabel(reason: string | null | undefined): string | null {
+  const trimmed = reason?.trim();
+  if (!trimmed) return null;
+  const known = RECOVERY_REASONS[trimmed] || RECOVERY_REASONS[trimmed.toLowerCase()];
+  if (known) return known;
+  if (trimmed.includes(' ')) return trimmed;
+  const words = trimmed.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { X } from 'lucide-react-native';
+import { t } from '../i18n';
+import { radii } from '../theme/radii';
+import { triggerHaptic } from '../utils/haptics';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { Text } from './Text';
@@ -14,39 +18,207 @@ interface ReasonSheetProps {
   /** A reason the server requires (reject, takeover); otherwise it may be left empty. */
   required?: boolean;
   danger?: boolean;
+  quickReasons?: ReadonlyArray<string>;
   onSubmit: (reason: string) => Promise<void>;
   onClose: () => void;
 }
 
 /** Asks for a reason before an action that needs one; the server error stays visible inside the sheet. */
-export function ReasonSheet({ title, message, confirmTitle, required = false, danger = false, onSubmit, onClose }: ReasonSheetProps) {
+export function ReasonSheet({
+  title,
+  message,
+  confirmTitle,
+  required = false,
+  danger = false,
+  quickReasons,
+  onSubmit,
+  onClose,
+}: ReasonSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
   const submit = async () => {
     if (busy || (required && !reason.trim())) return;
-    setBusy(true); setError(null);
-    try { await onSubmit(reason.trim()); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'The action failed. Try again.'); }
-    finally { setBusy(false); }
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit(reason.trim());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'The action failed. Try again.');
+    } finally {
+      setBusy(false);
+    }
   };
+
   return (
     <BottomSheet onClose={busy ? () => {} : onClose} accessibilityLabel={title} autoHeight>
-      <View style={styles.body}>
-        <Text variant="headline">{title}</Text>
-        {message ? <Text variant="body" color={colors.textSecondary}>{message}</Text> : null}
-        <TextField label={required ? 'Reason' : 'Reason (Optional)'} value={reason} onChangeText={setReason}
-          placeholder="Enter a short reason…" multiline maxLength={500} editable={!busy} />
-        {error ? <Text variant="body" color={colors.dangerText}>{error}</Text> : null}
-        <Button title={confirmTitle} variant={danger ? 'danger' : 'primary'} onPress={submit} loading={busy}
-          disabled={required && !reason.trim()} fullWidth />
-        <Button title="Close" variant="ghost" onPress={onClose} disabled={busy} fullWidth />
+      <View style={styles.sheetWrap}>
+        <View style={styles.headerRow}>
+          <Text variant="title" numberOfLines={1} style={styles.headerTitle}>
+            {title}
+          </Text>
+          <Pressable
+            onPress={() => {
+              triggerHaptic('tap');
+              onClose();
+            }}
+            disabled={busy}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed, busy && styles.disabled]}
+          >
+            <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
+          </Pressable>
+        </View>
+
+        <View style={styles.headerDivider} />
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {message ? (
+            <Text variant="caption" color={colors.textSecondary}>
+              {message}
+            </Text>
+          ) : null}
+
+          {quickReasons?.length ? (
+            <View style={styles.chipsRow}>
+              {quickReasons.map((item) => {
+                const label = t(item);
+                const selected = reason.trim() === label;
+                return (
+                  <Pressable
+                    key={item}
+                    disabled={busy}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setReason(label);
+                      if (error) setError(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      selected && styles.chipSelected,
+                      pressed && styles.pressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                  >
+                    <Text
+                      variant="caption"
+                      fontWeight={selected ? '600' : '500'}
+                      color={selected ? colors.darkActionText : colors.textPrimary}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+
+          <TextField
+            label={required ? 'Reason' : 'Reason (Optional)'}
+            value={reason}
+            onChangeText={(next) => {
+              setReason(next);
+              if (error) setError(null);
+            }}
+            placeholder="Enter a short reason…"
+            multiline
+            maxLength={500}
+            editable={!busy}
+          />
+
+          {error ? <Text variant="body" color={colors.dangerText}>{error}</Text> : null}
+
+          <Button
+            title={confirmTitle}
+            variant={danger ? 'danger' : 'primary'}
+            size="lg"
+            onPress={submit}
+            loading={busy}
+            disabled={required && !reason.trim()}
+            fullWidth
+          />
+        </ScrollView>
       </View>
     </BottomSheet>
   );
 }
 
-const createStyles = (_colors: ThemeColors) => StyleSheet.create({
-  body: { padding: 20, gap: 12 },
-});
+const createStyles = (colors: ThemeColors) =>
+  StyleSheet.create({
+    sheetWrap: {
+      flexShrink: 1,
+    },
+    headerRow: {
+      paddingHorizontal: 20,
+      paddingTop: 2,
+      paddingBottom: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    headerTitle: {
+      flex: 1,
+    },
+    headerDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
+    },
+    closeBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: radii.full,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceMuted,
+    },
+    closeBtnPressed: {
+      opacity: 0.72,
+      transform: [{ scale: 0.94 }],
+    },
+    scroll: {
+      flexGrow: 0,
+      flexShrink: 1,
+    },
+    body: {
+      paddingHorizontal: 20,
+      paddingTop: 14,
+      paddingBottom: 4,
+      gap: 14,
+    },
+    chipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    chip: {
+      minHeight: 36,
+      paddingHorizontal: 13,
+      paddingVertical: 7,
+      borderRadius: radii.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceSubtle,
+      justifyContent: 'center',
+    },
+    chipSelected: {
+      borderColor: colors.darkAction,
+      backgroundColor: colors.darkAction,
+    },
+    pressed: {
+      opacity: 0.76,
+    },
+    disabled: {
+      opacity: 0.45,
+    },
+  });

@@ -20,7 +20,15 @@ export function transportRouteSummary(details: TransportRequestListDetail[], sid
 export function transportDate(value?: string | null): string {
   if (!value) return 'Unavailable';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 }
 
 export interface WarehouseSyncEntry {

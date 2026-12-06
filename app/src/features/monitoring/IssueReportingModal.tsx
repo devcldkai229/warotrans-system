@@ -1,30 +1,26 @@
 import { mobileCapabilities } from '../../shared/api/capabilities';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t } from '../../shared/i18n';
 import {
-  AlertOctagon,
-  AlertTriangle,
-  Box,
   Camera,
   Check,
   PauseCircle,
-  ScanLine,
-  ShieldAlert,
-  Warehouse,
 } from 'lucide-react-native';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { typography } from '../../shared/theme/typography';
 import { Button, Card, StatusPill, Text, TextField } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import type { IssueStatus } from '../../shared/types/contracts';
@@ -74,60 +70,16 @@ const CONTAINER_CATEGORIES = new Set<IncidentCategory>([
 const CATEGORIES: {
   id: IncidentCategory;
   title: string;
-  desc: string;
   blocksHandover?: boolean;
-  icon: 'triangle' | 'scan' | 'warehouse' | 'box' | 'octagon';
 }[] = [
-  {
-    id: 'WRONG_CONTAINER',
-    title: 'Wrong container at stop',
-    desc: 'Scanned or onboard tote does not match the handover manifest',
-    blocksHandover: true,
-    icon: 'triangle',
-  },
-  {
-    id: 'MISSING_CONTAINER',
-    title: 'Missing container at stop',
-    desc: 'Expected tote cannot be found at pickup or on robot bay',
-    blocksHandover: true,
-    icon: 'box',
-  },
-  {
-    id: 'CONTAINER_DAMAGED',
-    title: 'Container damaged / crushed',
-    desc: 'Physical puncture, cracked rim, broken handle, or spilled cargo',
-    icon: 'triangle',
-  },
-  {
-    id: 'BARCODE_UNREADABLE',
-    title: 'Barcode unreadable / smeared',
-    desc: 'Label missing, scuffed code 128, distorted or smeared print',
-    icon: 'scan',
-  },
-  {
-    id: 'SHELF_BLOCKED',
-    title: 'Shelf location blocked / full',
-    desc: 'Destination bin occupied, mechanical overhang, or damaged rack slot',
-    icon: 'warehouse',
-  },
-  {
-    id: 'UNSAFE_LOAD',
-    title: 'Unsafe to carry',
-    desc: 'Too heavy, too large or stacked unsafely for the robot',
-    icon: 'octagon',
-  },
-  {
-    id: 'ROBOT_FAULT',
-    title: 'Robot fault',
-    desc: 'The robot stopped with an error; an Administrator decides how the Job goes on',
-    icon: 'triangle',
-  },
-  {
-    id: 'AMR_PATH_BLOCKED',
-    title: 'AMR corridor blocked / obstacle',
-    desc: 'Aisle corridor obstructed by pallet or vehicle, safety laser tripped',
-    icon: 'octagon',
-  },
+  { id: 'WRONG_CONTAINER', title: 'Wrong container', blocksHandover: true },
+  { id: 'MISSING_CONTAINER', title: 'Missing container', blocksHandover: true },
+  { id: 'CONTAINER_DAMAGED', title: 'Container damaged' },
+  { id: 'BARCODE_UNREADABLE', title: 'Barcode unreadable' },
+  { id: 'SHELF_BLOCKED', title: 'Shelf blocked' },
+  { id: 'UNSAFE_LOAD', title: 'Unsafe load' },
+  { id: 'ROBOT_FAULT', title: 'Robot fault' },
+  { id: 'AMR_PATH_BLOCKED', title: 'Path blocked' },
 ];
 
 export function IssueReportingModal({
@@ -150,22 +102,26 @@ export function IssueReportingModal({
     initialContainerId ?? containers[0]?.containerId,
   );
   const [notes, setNotes] = useState('');
+  const [pauseJob, setPauseJob] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState<'report' | 'pause' | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdIssue, setCreatedIssue] = useState<IssueReceipt | null>(null);
   const [pauseUncertain, setPauseUncertain] = useState(false);
 
+  const wasVisibleRef = useRef(false);
   useEffect(() => {
-    if (visible) {
-      setSelectedCat(initialCategory ?? 'CONTAINER_DAMAGED');
-      setSelectedContainerId(initialContainerId ?? containers[0]?.containerId);
-      setNotes('');
-      setIsSubmitting(null);
-      setSubmitError(null);
-      setCreatedIssue(null);
-      setPauseUncertain(false);
-    }
-  }, [visible, jobId, containerCode, initialCategory, initialContainerId, containers]);
+    const justOpened = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (!justOpened) return;
+    setSelectedCat(initialCategory ?? 'CONTAINER_DAMAGED');
+    setSelectedContainerId(initialContainerId ?? containers[0]?.containerId);
+    setNotes('');
+    setPauseJob(false);
+    setIsSubmitting(null);
+    setSubmitError(null);
+    setCreatedIssue(null);
+    setPauseUncertain(false);
+  }, [visible, initialCategory, initialContainerId, containers]);
 
   const handleAction = async (shouldPause: boolean) => {
     if (isSubmitting) return;
@@ -212,25 +168,16 @@ export function IssueReportingModal({
     >
       <View style={styles.fullScreenContainer}>
         <SubScreenHeader
-          label={containerCode ? `Incident report · ${robotCode} · ${containerCode}` : `Incident report · ${robotCode}`}
-          title="Report Exception"
+          label={containerCode ? `${robotCode} · ${containerCode}` : robotCode}
+          title="Report Issue"
           onBack={isSubmitting ? () => {} : onClose}
         />
 
+        <KeyboardAvoidingView
+          style={styles.keyboardBody}
+          behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        >
         <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-          {/* Safety Warning */}
-          <View style={styles.safetyBox}>
-            <ShieldAlert size={20} color={colors.dangerText} style={{ marginTop: 2, flexShrink: 0 }} />
-            <View style={styles.safetyTextWrap}>
-              <Text variant="bodyMedium" fontWeight="700" color="dangerText">
-                Safety protocol active
-              </Text>
-              <Text variant="caption" color="textSecondary" style={{ marginTop: 2 }}>
-                Report the issue to your supervisor. Submitting a report does not confirm that the robot has stopped.
-              </Text>
-            </View>
-          </View>
-
           {createdIssue && (
             <View style={styles.partialBox}>
               <Text variant="bodyMedium" fontWeight="700" color="warningText">
@@ -244,11 +191,11 @@ export function IssueReportingModal({
             </View>
           )}
 
-          {/* 1. Category Picker */}
+          {/* 1. Category List */}
           <View style={styles.section}>
-            <Text variant="label" color="textPrimary" fontWeight="600">Incident category</Text>
-            <View style={{ gap: 8 }}>
-              {CATEGORIES.map((c) => {
+            <Text variant="label" color="textSecondary">Incident category</Text>
+            <View style={styles.catGroup}>
+              {CATEGORIES.map((c, index) => {
                 const isSelected = selectedCat === c.id;
                 return (
                   <Pressable
@@ -258,64 +205,50 @@ export function IssueReportingModal({
                       triggerHaptic('tap');
                       setSelectedCat(c.id);
                     }}
-                    style={[
-                      styles.catCard,
-                      isSelected && styles.catCardSelected,
+                    style={({ pressed }) => [
+                      styles.catRow,
+                      index > 0 && styles.catRowBorder,
+                      isSelected && styles.catRowSelected,
+                      pressed && !formLocked && { opacity: 0.72 },
                       formLocked && styles.locked,
                     ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected, disabled: formLocked }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isSelected, disabled: formLocked }}
                   >
-                    <View
-                      style={[
-                        styles.catIconWrap,
-                        isSelected && styles.catIconWrapSelected,
-                      ]}
-                    >
-                      {c.icon === 'triangle' ? (
-                        <AlertTriangle size={16} color={isSelected ? '#ffffff' : colors.textSecondary} />
-                      ) : c.icon === 'scan' ? (
-                        <ScanLine size={16} color={isSelected ? '#ffffff' : colors.textSecondary} />
-                      ) : c.icon === 'warehouse' ? (
-                        <Warehouse size={16} color={isSelected ? '#ffffff' : colors.textSecondary} />
-                      ) : c.icon === 'box' ? (
-                        <Box size={16} color={isSelected ? '#ffffff' : colors.textSecondary} />
-                      ) : (
-                        <AlertOctagon size={16} color={isSelected ? '#ffffff' : colors.textSecondary} />
-                      )}
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                      <View style={styles.catTitleRow}>
-                        <Text
-                          variant="bodyMedium"
-                          fontWeight={isSelected ? '700' : '600'}
-                          color="textPrimary"
-                          style={{ flexShrink: 1 }}
-                        >
-                          {c.title}
-                        </Text>
-                        {c.blocksHandover ? (
-                          <StatusPill status="WAITING" label="Blocks Handover" tone="warning" size="sm" />
-                        ) : null}
-                      </View>
-                      <Text variant="caption" color="textSecondary">
-                        {c.desc}
+                    <View style={styles.catTitleRow}>
+                      <Text
+                        variant="bodyMedium"
+                        fontWeight={isSelected ? '600' : '500'}
+                        color={isSelected ? 'primaryText' : 'textPrimary'}
+                        style={{ flexShrink: 1 }}
+                      >
+                        {c.title}
                       </Text>
+                      {c.blocksHandover ? (
+                        <StatusPill status="WAITING" label="Blocks Handover" tone="warning" size="sm" />
+                      ) : null}
                     </View>
-                    {isSelected && (
-                      <View style={styles.checkBadge}>
-                        <Check size={14} color="#ffffff" />
-                      </View>
-                    )}
+                    {isSelected ? (
+                      <Check size={17} color={colors.primary} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+                    ) : null}
                   </Pressable>
                 );
               })}
             </View>
           </View>
 
-          {CONTAINER_CATEGORIES.has(selectedCat) && containers.length > 0 && (
+          {CONTAINER_CATEGORIES.has(selectedCat) && containers.length === 1 && (
+            <View style={styles.singleContainerRow}>
+              <Text variant="caption" color="textSecondary">Affected Container</Text>
+              <Text variant="code" fontWeight="600" color="textPrimary">
+                {containers[0].code}
+              </Text>
+            </View>
+          )}
+
+          {CONTAINER_CATEGORIES.has(selectedCat) && containers.length > 1 && (
             <View style={styles.section}>
-              <Text variant="label" color="textPrimary" fontWeight="600">Affected Container</Text>
+              <Text variant="label" color="textSecondary">Affected Container</Text>
               <View style={styles.containerChipRow}>
                 {containers.map((item) => {
                   const chosen = selectedContainerId === item.containerId;
@@ -342,27 +275,46 @@ export function IssueReportingModal({
                   );
                 })}
               </View>
-              {(selectedCat === 'WRONG_CONTAINER' || selectedCat === 'MISSING_CONTAINER') && (
-                <Text variant="caption" color="warningText">
-                  Wrong or missing container issues block handover confirmation until verified with the expected container barcode.
-                </Text>
-              )}
             </View>
           )}
 
-          {/* 3. Operator Notes */}
-          <Card padding="md" gap={10}>
+          {/* 2. Details, Pause Toggle & Photo Evidence */}
+          <Card padding="md" gap={12}>
             <TextField
-              label="Operator description"
+              label="Details (Optional)"
               accessibilityLabel="Operator description"
               value={notes}
               onChangeText={setNotes}
               editable={!formLocked}
               maxLength={500}
-              placeholder="e.g. Left corner cracked, 2 units dislodged onto lane 2..."
+              placeholder="Add context if needed…"
               multiline
               numberOfLines={3}
             />
+
+            {canPause && !createdIssue ? (
+              <View style={styles.pauseRow}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
+                    Pause job on submit
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    Requests the robot to stop — verify stop before approaching
+                  </Text>
+                </View>
+                <Switch
+                  value={pauseJob}
+                  onValueChange={(next) => {
+                    triggerHaptic('tap');
+                    setPauseJob(next);
+                  }}
+                  disabled={formLocked}
+                  trackColor={{ false: colors.surfaceMuted, true: colors.danger }}
+                  thumbColor="#ffffff"
+                  accessibilityLabel="Pause job on submit"
+                />
+              </View>
+            ) : null}
 
             {createdIssue && typeof createdIssue.version === 'number' ? (
               <IssuePhotoSection
@@ -383,7 +335,7 @@ export function IssueReportingModal({
               <View style={styles.photoHintRow}>
                 <Camera size={15} color={colors.textMuted} style={{ flexShrink: 0 }} />
                 <Text variant="caption" color="textSecondary" style={{ flex: 1 }}>
-                  Photos can be attached under Reported Issues after submitting.
+                  Photos can be attached after submitting.
                 </Text>
               </View>
             )}
@@ -426,38 +378,24 @@ export function IssueReportingModal({
                   onClose();
                 }}
                 disabled={Boolean(isSubmitting)}
-                variant="outline"
+                variant="secondary"
                 size="md"
                 fullWidth
               />
             </View>
           ) : (
-            <View style={styles.footerStack}>
-              {canPause && (
-                <Button
-                  title="Submit & Pause Job"
-                  icon={PauseCircle}
-                  onPress={() => { void handleAction(true); }}
-                  disabled={Boolean(isSubmitting) || !mobileCapabilities.reportIssue}
-                  loading={isSubmitting === 'pause'}
-                  variant="danger"
-                  size="lg"
-                  fullWidth
-                />
-              )}
-              <Button
-                title="Submit Report"
-                icon={AlertTriangle}
-                onPress={() => { void handleAction(false); }}
-                disabled={Boolean(isSubmitting) || !mobileCapabilities.reportIssue}
-                loading={isSubmitting === 'report'}
-                variant={canPause ? 'outline' : 'primary'}
-                size="lg"
-                fullWidth
-              />
-            </View>
+            <Button
+              title={pauseJob ? 'Submit & Pause Job' : 'Submit Issue'}
+              onPress={() => { void handleAction(pauseJob); }}
+              disabled={Boolean(isSubmitting) || !mobileCapabilities.reportIssue}
+              loading={Boolean(isSubmitting)}
+              variant={pauseJob ? 'danger' : 'primary'}
+              size="lg"
+              fullWidth
+            />
           )}
         </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -468,13 +406,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  keyboardBody: {
+    flex: 1,
+  },
   scrollArea: {
     flex: 1,
   },
   scrollContent: {
     padding: 16,
     paddingBottom: 32,
-    gap: 16,
+    gap: 14,
   },
   locked: {
     opacity: 0.6,
@@ -487,54 +428,50 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     padding: 14,
     gap: 4,
   },
-  safetyBox: {
-    flexDirection: 'row',
-    gap: 12,
-    backgroundColor: colors.surface,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    padding: 14,
-  },
-  safetyTextWrap: {
-    flex: 1,
-  },
   section: {
     gap: 8,
   },
-  catCard: {
+  catGroup: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  catRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
-    backgroundColor: colors.surface,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 52,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
   },
-  catCardSelected: {
-    borderColor: colors.darkAction,
-    borderWidth: 1.5,
+  catRowBorder: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.rowSeparator,
   },
-  catIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: radii.sm,
-    backgroundColor: colors.surfaceSubtle,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  catIconWrapSelected: {
-    backgroundColor: colors.darkAction,
+  catRowSelected: {
+    backgroundColor: colors.primaryLight,
   },
   catTitleRow: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 8,
+  },
+  singleContainerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   containerChipRow: {
     flexDirection: 'row',
@@ -551,17 +488,16 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     justifyContent: 'center',
   },
   containerChipSelected: {
-    borderColor: colors.primary,
+    borderColor: colors.primaryBorder,
     backgroundColor: colors.primaryLight,
   },
-  checkBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.darkAction,
+  pauseRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
+    gap: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   photoHintRow: {
     flexDirection: 'row',
@@ -573,14 +509,14 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     backgroundColor: colors.dangerBg,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.dangerBorder,
   },
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
   footerStack: {
