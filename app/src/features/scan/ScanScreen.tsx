@@ -234,20 +234,36 @@ export function InspectionSheet({ task, container, onClose, onDone }: { task: Pi
               tone="danger"
               disabled={pending}
             />
-            <View style={styles.removedRow}>
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                setRemoved((prev) => !prev);
+                if (error) setError(null);
+              }}
+              disabled={pending}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: removed, disabled: pending }}
+              accessibilityLabel={t('I took this container off the robot')}
+              style={({ pressed }) => [
+                styles.removedRow,
+                removed && styles.removedRowChecked,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
               <Text variant="bodyMedium" fontWeight="600" style={{ flex: 1 }}>
                 I took this container off the robot
               </Text>
               <ToggleSwitch
                 value={removed}
                 onValueChange={(val) => {
+                  triggerHaptic('tap');
                   setRemoved(val);
                   if (error) setError(null);
                 }}
                 accessibilityLabel={t('I took this container off the robot')}
                 disabled={pending}
               />
-            </View>
+            </Pressable>
             {needsCustomNote ? (
               <TextInput
                 style={styles.note}
@@ -310,6 +326,20 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   defectSection: { gap: 10 },
   inspectScroll: { flexGrow: 0, flexShrink: 1 },
   inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  removedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.surfaceSubtle },
+  removedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+  },
+  removedRowChecked: {
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+  },
   note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surfaceSubtle },
 });

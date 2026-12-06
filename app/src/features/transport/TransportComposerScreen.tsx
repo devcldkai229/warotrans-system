@@ -1972,9 +1972,12 @@ export function TransportComposerScreen() {
                 ) : null}
 
                 {canStartJobs ? (
-                  <Text variant="caption" color="textSecondary" style={styles.queueNote}>
-                    The first trip waits in the robot queue until the system gives it to a free robot.
-                  </Text>
+                  <View style={styles.queueNoteRow}>
+                    <Clock size={14} color={colors.textSecondary} style={styles.queueNoteIcon} />
+                    <Text variant="caption" color="textSecondary" style={{ flex: 1 }}>
+                      The first trip waits in the robot queue until the system gives it to a free robot.
+                    </Text>
+                  </View>
                 ) : null}
 
                 {error ? (
@@ -2906,8 +2909,14 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderColor: colors.border,
       ...shadows.sm,
     },
-    queueNote: {
+    queueNoteRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
       paddingHorizontal: 4,
+    },
+    queueNoteIcon: {
+      marginTop: 2,
     },
     errorBox: {
       flexDirection: 'row',

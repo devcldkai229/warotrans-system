@@ -420,7 +420,7 @@ export function TransportHistoryScreen() {
                         {order.rawStatus === 'IN_PROGRESS' && order.failedLineCount > 0 ? (
                           <StatusPill
                             status="FAILED"
-                            label={t('⚠ Failed Line')}
+                            label={t('Failed Line')}
                             tone="danger"
                             size="sm"
                           />
