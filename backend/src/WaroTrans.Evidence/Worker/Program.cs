@@ -29,6 +29,7 @@ builder.Services.AddScoped<SegmentIngestionHandler>();
 builder.Services.AddHostedService<QueueConsumer<SegmentIngestionHandler>>();
 builder.Services.AddHostedService<EvidenceOutboxPublisher>();
 builder.Services.AddHostedService<IngestReconciliation>();
+builder.Services.AddHostedService<StaleGroupSweep>();
 
 // Transcoding: MediaConvert (AWS), ffmpeg (development) or None (jobs stay QUEUED until a provider is configured).
 builder.Services.Configure<EvidenceMediaOptions>(builder.Configuration.GetSection(EvidenceMediaOptions.SectionName));

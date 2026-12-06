@@ -37,6 +37,7 @@ import {
   stepJump,
   stepTimeline,
   videoHoles,
+  PENDING_HOLE_REASONS,
   type Activity,
   type StepSpan,
   type VideoHole,
@@ -81,7 +82,7 @@ export function JournalReplayPage() {
   const { capabilities } = useAuth()
   const paths = usePaths()
   const queryClient = useQueryClient()
-  const manifestQuery = useQuery({ queryKey: ['evidence-replay', journalId], queryFn: () => evidenceApi.replay(journalId), refetchInterval: 30_000 })
+  const manifestQuery = useQuery({ queryKey: ['evidence-replay', journalId], queryFn: () => evidenceApi.replay(journalId), refetchInterval: 15_000 })
   const manifest = manifestQuery.data
   const runs = useMemo(() => manifest?.runs ?? [], [manifest])
   const fromMs = ms(manifest?.fromUtc) ?? 0
@@ -105,7 +106,7 @@ export function JournalReplayPage() {
   })
   const recordings = runs.flatMap((run) => run.recordings)
   const spans = useQueries({
-    queries: recordings.map((r) => ({ queryKey: ['evidence-spans', r.id], queryFn: () => evidenceApi.spans(r.id), refetchInterval: 30_000 })),
+    queries: recordings.map((r) => ({ queryKey: ['evidence-spans', r.id], queryFn: () => evidenceApi.spans(r.id), refetchInterval: 15_000 })),
   })
   const spansByRecording = useMemo(() => {
     const out: Record<string, RecordingSpans | undefined> = {}
@@ -264,9 +265,10 @@ export function JournalReplayPage() {
   const holeFor = (run: ReplayRun): { title: string; reason: string; jumpLabel?: string; onJump?: () => void } | null => {
     const hole = holeAt(holesByRun[run.id] ?? [], cursorMs)
     if (!hole) return null
-    const span = hole.reason === 'NO_RECORDING' ? '' : ` · ${clockOf(hole.fromMs)} → ${clockOf(hole.toMs)} (${formatElapsed(Math.round((hole.toMs - hole.fromMs) / 1000) * 1000)})`
+    const span = hole.reason === 'NO_RECORDING' || PENDING_HOLE_REASONS.has(hole.reason) ? '' : ` · ${clockOf(hole.fromMs)} → ${clockOf(hole.toMs)} (${formatElapsed(Math.round((hole.toMs - hole.fromMs) / 1000) * 1000)})`
+    const title = PENDING_HOLE_REASONS.has(hole.reason) ? 'Video not here yet' : hole.reason === 'NO_RECORDING' ? 'No video for this trip' : 'No video at this moment'
     return {
-      title: `${t(hole.reason === 'NO_RECORDING' ? 'No video for this trip' : 'No video at this moment')}${span}`,
+      title: `${t(title)}${span}`,
       reason: t(HOLE_REASON[hole.reason] ?? 'No video was received for this part'),
       jumpLabel: hole.nextVideoMs != null ? t('Go to the next video ({time})', { time: clockOf(hole.nextVideoMs) }) : undefined,
       onJump: hole.nextVideoMs != null ? () => seek(hole.nextVideoMs!) : undefined,
@@ -674,6 +676,7 @@ const HOLE_REASON: Record<string, string> = {
   NOT_YET_RECORDED: 'The camera had not started recording yet.',
   NO_VIDEO: 'No video was received for this part.',
   PROCESSING: 'This part of the video is still being processed.',
+  RECORDING: 'The robot is still recording: video arrives in one-minute pieces and appears here by itself.',
   FRAME_GAP: 'The robot was too busy to keep recording, frames were skipped.',
   CAMERA_LOST: 'The camera stopped sending pictures.',
   REBOOT: 'The robot restarted.',
@@ -719,7 +722,8 @@ function EvidenceNotice({
   onSeek: (t: number) => void
 }) {
   const lines = runs.flatMap((run) => {
-    const holes = (holesByRun[run.id] ?? []).filter((h) => h.toMs - h.fromMs >= 1000)
+    // Video still on its way or being processed is not missing evidence: the camera says so, the notice does not.
+    const holes = (holesByRun[run.id] ?? []).filter((h) => h.toMs - h.fromMs >= 1000 && !PENDING_HOLE_REASONS.has(h.reason))
     if (holes.some((h) => h.reason === 'NO_RECORDING')) {
       return [{
         key: run.id,

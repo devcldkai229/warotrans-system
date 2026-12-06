@@ -37,6 +37,10 @@ export const vi_ai_investigation: Record<string, string> = {
   'Re-analyse': 'Phân tích lại',
   'Investigate with AI': 'Điều tra bằng AI',
   'The AI opened no case for this journal.': 'AI không mở sự cố nào cho hành trình này.',
+  'Back to the journal': 'Quay lại nhật ký hành trình',
+  'The AI is investigating this journal…': 'AI đang điều tra hành trình này…',
+  'It gathers the evidence of every robot of the request and opens the incident; the results appear by themselves when the AI has finished.':
+    'AI thu thập bằng chứng của mọi robot trong yêu cầu và mở sự cố; kết quả tự hiện khi AI làm xong.',
   'Why is this a false positive?': 'Vì sao đây là báo nhầm?',
   'AI agents are investigating: evidence investigator → diagnostician → resolution planner → visualizer → validator…':
     'Các agent AI đang điều tra: điều tra bằng chứng → chẩn đoán → lập kế hoạch khắc phục → trực quan hoá → kiểm định…',
@@ -74,6 +78,8 @@ export const vi_ai_investigation: Record<string, string> = {
   'IssueReport created': 'Đã tạo IssueReport',
   'Review & create ticket…': 'Xem lại và tạo phiếu…',
   'Create IssueReport': 'Tạo IssueReport',
+  'The description has {count} characters; the system accepts at most {max}. Shorten it under Edit.':
+    'Mô tả dài {count} ký tự; hệ thống chỉ nhận tối đa {max}. Hãy rút gọn ở mục Sửa.',
   'You approve exactly this content. The AI never creates tickets by itself.': 'Bạn duyệt đúng nội dung này. AI không bao giờ tự tạo phiếu.',
   'Creating…': 'Đang tạo…',
   'Approve and create': 'Duyệt và tạo',

@@ -58,6 +58,26 @@ ISSUE_SEVERITY = {"S1_SAFETY": "CRITICAL", "S2_BUSINESS": "HIGH", "S3_FUNCTIONAL
 ISSUE_TYPE = {"A_WORKFLOW": "JOB", "B_NAVIGATION_TRAFFIC": "ROBOT", "C_HARDWARE": "ROBOT",
               "D_CONNECTIVITY_INFRA": "ROBOT", "E_HUMAN_OPERATIONS": "OTHER"}
 
+# The Host refuses an IssueReport description over 2000 characters (Operations IssueModels.cs, MaximumLength(2000)).
+ISSUE_DESCRIPTION_MAX = 2000
+
+
+def fit_description(core: list[str], extra: list[str], limit: int = ISSUE_DESCRIPTION_MAX) -> str:
+    """The ticket text within the Host's limit: the diagnosis (core) first and whole when it fits; the chat notes and
+    explanation (extra) only as far as room is left, the last one shortened with an ellipsis; never over the limit."""
+    text = "\n".join(x for x in core if x)
+    if len(text) > limit:
+        return text[: limit - 1].rstrip() + "…"
+    for line in (x for x in extra if x):
+        room = limit - len(text) - 1                       # the newline before the line
+        if len(line) <= room:
+            text += "\n" + line
+            continue
+        if room > 40:                                      # a stub of a few words helps nobody
+            text += "\n" + line[: room - 1].rstrip() + "…"
+        break
+    return text
+
 
 class CaseService:
     def __init__(self, repo: Repository, gateway: ModelGateway, settings: Settings, host: HostClient | None,
@@ -251,14 +271,16 @@ class CaseService:
         if res.get("verification"):
             lines += ["Verify: " + res["verification"]["method"]]
         # What the person worked out with the AI before asking for the ticket: their notes and the last full answer.
+        # They come after the diagnosis and are the first to be shortened, so the draft fits the Host's limit.
+        extra: list[str] = []
         notes = self._technician_notes(case_id)
         if notes:
-            lines += ["Technician notes (case chat):"] + [f"- {n['actor']}: {n['text']}" for n in notes[-6:]]
+            extra += ["Technician notes (case chat):"] + [f"- {n['actor']}: {n['text']}" for n in notes[-6:]]
         explained = next((m.get("answer", "") for m in reversed(self.repo.chat(case_id))
                           if m.get("role") == "assistant" and m.get("intent", "ANSWER") == "ANSWER"
                           and not m.get("insufficient") and m.get("answer")), "")
         if explained:
-            lines += ["AI explanation (case chat): " + explained[:900]]
+            extra += ["AI explanation (case chat): " + explained[:900]]
         issue_type = ISSUE_TYPE.get(case.group.value, "OTHER")
         # Every robot of the case, the one the strongest finding names first: a request served by two robots must
         # say whose fault it is, not just the first robot that happened to be known.
@@ -274,7 +296,7 @@ class CaseService:
             if robot_id is None:            # a ROBOT issue must name a robot the system knows
                 issue_type = "OTHER"
         payload = {"issueType": issue_type, "severity": ISSUE_SEVERITY.get(case.severity.value, "MEDIUM"),
-                   "description": "\n".join(x for x in lines if x)[:3800], "robotId": robot_id, "problemCode": None}
+                   "description": fit_description(lines, extra), "robotId": robot_id, "problemCode": None}
         return {"action": "CREATE_ISSUE_REPORT", "payload": payload, "caseVersion": case.version}
 
     def _primary_robots(self, case: Case) -> list[str]:

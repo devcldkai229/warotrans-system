@@ -7,12 +7,17 @@ export function useCases(status?: string) {
   return useQuery({ queryKey: ['ai', 'cases', status ?? 'all'], queryFn: () => aiApi.cases(status), refetchInterval: 10_000 })
 }
 
-/** Polls every 2 s while the AI is working on the case, so the stepper and results update live. */
+/**
+ * Polls every 2 s while the AI is working on the case, so the stepper and results update live. It keeps polling in a
+ * hidden tab too (an investigation takes minutes; the person often looks at the journal meanwhile), so the page is
+ * current when they come back.
+ */
 export function useCase(id: string) {
   return useQuery({
     queryKey: ['ai', 'case', id],
     queryFn: () => aiApi.case(id),
     refetchInterval: (q) => (ACTIVE.includes((q.state.data as CaseView | undefined)?.case.status ?? '') ? 2_000 : false),
+    refetchIntervalInBackground: true,
   })
 }
 

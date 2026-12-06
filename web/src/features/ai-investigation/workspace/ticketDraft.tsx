@@ -11,6 +11,9 @@ import { useApproveAndExecute, usePropose } from '../api/hooks'
 
 export type DraftAction = IssueProposal['action']
 
+/** The longest IssueReport description the Host accepts. */
+export const ISSUE_DESCRIPTION_MAX = 2000
+
 /** Whether a ticket draft can be made now, and if not, why (a disabled control always says why). */
 export function ticketAvailability(view: CaseView): { action: DraftAction | null; reason: string } {
   const res = view.result?.resolution
@@ -56,6 +59,8 @@ export function TicketDraftCard({ view, state }: { view: CaseView; state: Ticket
   const p = draft.payload
   const set = (key: string, value: unknown) => setDraft({ ...draft, payload: { ...p, [key]: value } })
   const description = String(p.description ?? '')
+  // The Host refuses a longer IssueReport description (Operations IssueModels: MaximumLength(2000)).
+  const tooLong = !jira && description.length > ISSUE_DESCRIPTION_MAX
   const title = jira ? String(p.summary ?? '') : description.split('\n')[0]
 
   return (
@@ -85,7 +90,8 @@ export function TicketDraftCard({ view, state }: { view: CaseView; state: Ticket
                 </select>
               </label>
               <label className="grid gap-1 text-xs text-ink-2">{t('Description')}
-                <textarea className={controlClass('area', 'min-h-56 font-mono text-xs')} rows={12} maxLength={3800} value={description} onChange={(e) => set('description', e.target.value)} />
+                <textarea className={controlClass('area', 'min-h-56 font-mono text-xs')} rows={12} value={description} onChange={(e) => set('description', e.target.value)} />
+                <span className={tooLong ? 'text-red-ink' : 'text-ink-2'}>{description.length}/{ISSUE_DESCRIPTION_MAX}</span>
               </label>
             </>
           )}
@@ -107,12 +113,17 @@ export function TicketDraftCard({ view, state }: { view: CaseView; state: Ticket
               <>
                 <p><span className="font-medium">{t('Type')}:</span> {String(p.issueType)} · <span className="font-medium">{t('Severity')}:</span> {String(p.severity)}</p>
                 <pre className="max-h-72 overflow-auto rounded-sm border border-outline bg-container p-2 text-xs whitespace-pre-wrap">{description}</pre>
+                {tooLong && (
+                  <p className="rounded-sm bg-red-soft px-3 py-2 text-xs text-red-ink">
+                    {t('The description has {count} characters; the system accepts at most {max}. Shorten it under Edit.', { count: description.length, max: ISSUE_DESCRIPTION_MAX })}
+                  </p>
+                )}
               </>
             )}
             {approve.error && <p className="rounded-sm bg-red-soft px-3 py-2 text-xs text-red-ink">{(approve.error as Error).message}</p>}
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setReviewing(false)}>{t('Back')}</Button>
-              <Button variant="primary" disabled={approve.isPending || (jira ? !String(p.summary ?? '').trim() : !description.trim())}
+              <Button variant="primary" disabled={approve.isPending || tooLong || (jira ? !String(p.summary ?? '').trim() : !description.trim())}
                 onClick={async () => { await approve.mutateAsync(draft); setReviewing(false); setDraft(null) }}>
                 {approve.isPending ? t('Creating…') : t('Approve and create')}
               </Button>

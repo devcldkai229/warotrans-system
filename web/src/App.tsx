@@ -30,6 +30,7 @@ import { RecoveryInboxPage } from '@/features/jobs/RecoveryInboxPage'
 import { RecoveryAdminPage } from '@/features/recovery-admin/RecoveryAdminPage'
 import { JournalListPage } from '@/features/journals/JournalListPage'
 import { IncidentCasePage } from '@/features/ai-investigation/pages/IncidentCasePage'
+import { IncidentFromJournalPage } from '@/features/ai-investigation/pages/IncidentFromJournalPage'
 import { IncidentInboxPage } from '@/features/ai-investigation/pages/IncidentInboxPage'
 import { LabPage } from '@/features/lab/LabPage'
 import { LAB_ENABLED } from '@/shared/api/lab'
@@ -78,6 +79,7 @@ function App() {
                 <Route path="journals/:journalId" element={<Guard roles={ROLES.adminOrTechnician}><JournalReplayPage /></Guard>} />
                 {AI_ENABLED && <Route path="incidents" element={<Guard roles={ROLES.adminOrTechnician}><IncidentInboxPage /></Guard>} />}
                 {LAB_ENABLED && <Route path="lab" element={<Navigate to="/lab" replace />} />}
+                {AI_ENABLED && <Route path="incidents/from-journal/:journalId" element={<Guard roles={ROLES.adminOrTechnician}><IncidentFromJournalPage /></Guard>} />}
                 {AI_ENABLED && <Route path="incidents/:caseId" element={<Guard roles={ROLES.adminOrTechnician}><IncidentCasePage /></Guard>} />}
                 <Route path="audit" element={<Guard roles={ROLES.adminOrTechnician}><AuditLogPage /></Guard>} />
                 <Route path="notifications" element={<Guard roles={ROLES.everyone}><NotificationsPage /></Guard>} />

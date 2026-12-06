@@ -185,7 +185,8 @@ internal static partial class RecordingEndpoints
             var inCurrent = current is null ? 0 : await db.Segments.CountAsync(s => s.ContinuityGroupId == current.Id, ct)
                                                    + db.Segments.Local.Count(s => s.ContinuityGroupId == current.Id && db.Entry(s).State == EntityState.Added);
             var reason = SegmentGrouping.NewGroupReason(current, last, segment, inCurrent);
-            if (current is null || reason is not null)
+            var startsNew = SegmentGrouping.StartsNewGroup(current, reason);
+            if (startsNew)
             {
                 if (current is { Status: ContinuityGroupStatus.OPEN })
                 {
@@ -213,6 +214,15 @@ internal static partial class RecordingEndpoints
             segment.ContinuityGroupId = current.Id;
             db.Segments.Add(segment);
             last = segment;
+            // Rolling chunks: a full chunk is sealed now and transcoded once its segments are verified, so the trip's
+            // video can be watched while the robot is still driving (and survives a robot that breaks down later).
+            if (recording.FinalizedAtUtc is null && SegmentGrouping.IsFullChunk(current))
+            {
+                current.Status = ContinuityGroupStatus.SEALED;
+                current.ExpectedSegmentCount = segment.SequenceNumber - current.FirstSequenceNumber + 1;
+                sealedNow.Add(current.Id);
+            }
+
             result.Add(new RegisteredSegment(segment.Id, segment.SequenceNumber, current.Id, current.GroupOrdinal, segment.UploadStatus.ToString()));
         }
 

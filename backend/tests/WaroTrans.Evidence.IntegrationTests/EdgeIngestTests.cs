@@ -11,6 +11,7 @@ using WaroTrans.Evidence.Contracts;
 using WaroTrans.Evidence.Enums;
 using WaroTrans.Evidence.IntegrationTests.Infrastructure;
 using WaroTrans.Evidence.Persistence;
+using WaroTrans.Evidence.Processing;
 using WaroTrans.Evidence.Queues;
 using WaroTrans.Evidence.Recorder.Features.Admin.IssueRobotCredential;
 using WaroTrans.Evidence.Recorder.Features.Edge;
@@ -166,12 +167,14 @@ public sealed class EdgeIngestTests(RecorderFactory factory) : IAsyncLifetime
     // ------------------------------------------------------------------ tests
 
     [Fact]
-    public async Task Recorded_segments_are_uploaded_verified_and_their_group_gets_one_media_job()
+    public async Task Recorded_segments_are_uploaded_verified_and_each_rolling_chunk_gets_one_media_job()
     {
         var recording = await StartAsync(_robot, "rec-1", _t0);
         var segments = Enumerable.Range(0, 3).Select(i => Segment(i, _t0.AddSeconds(30 * i))).ToArray();
         var registered = await RegisterAsync(recording.RecordingId, segments);
-        Assert.Single(registered.Segments.Select(s => s.ContinuityGroupId).Distinct());
+        // 0–1 make a full minute (sealed at once, processed while the robot still records); 2 starts the next chunk.
+        Assert.Equal([1, 1, 2], registered.Segments.Select(s => s.GroupOrdinal));
+        Assert.All(await DbAsync(db => db.ContinuityGroups.ToListAsync()), g => Assert.Null(g.GapReason));
 
         foreach (var segment in segments)
         {
@@ -180,12 +183,14 @@ public sealed class EdgeIngestTests(RecorderFactory factory) : IAsyncLifetime
 
         Assert.Equal(3, await IngestAllAsync());
         Assert.Equal(3, await DbAsync(db => db.Segments.CountAsync(s => s.UploadStatus == SegmentUploadStatus.VERIFIED)));
+        // The first minute is queued before the robot finalizes.
+        Assert.Equal(1, await DbAsync(db => db.ProcessingJobs.CountAsync()));
 
         var finalized = await FinalizeAsync(recording.RecordingId, 3);
         Assert.Equal(1, finalized.QueuedJobs);
         Assert.Equal(nameof(RecordingStatus.UPLOADING), finalized.Status);
 
-        // The same notifications again, and a second finalize: still one asset, one job, one outbox message.
+        // The same notifications again, and a second finalize: still one asset, one job, one outbox message per chunk.
         foreach (var segment in segments)
         {
             var stored = (await factory.Services.GetRequiredService<IObjectStore>().HeadAsync(
@@ -195,9 +200,10 @@ public sealed class EdgeIngestTests(RecorderFactory factory) : IAsyncLifetime
 
         await IngestAllAsync();
         await FinalizeAsync(recording.RecordingId, 3);
-        Assert.Equal(1, await DbAsync(db => db.MediaAssets.CountAsync()));
-        Assert.Equal(1, await DbAsync(db => db.ProcessingJobs.CountAsync()));
-        var outbox = await DbAsync(db => db.Outbox.SingleAsync());
+        Assert.Equal(2, await DbAsync(db => db.MediaAssets.CountAsync()));
+        Assert.Equal(2, await DbAsync(db => db.ProcessingJobs.CountAsync()));
+        Assert.Equal(2, await DbAsync(db => db.Outbox.CountAsync()));
+        var outbox = await DbAsync(db => db.Outbox.OrderBy(o => o.CreatedAtUtc).FirstAsync());
         var message = JsonSerializer.Deserialize<MediaProcessRequested>(outbox.Payload, Json)!;
         Assert.Equal(recording.RunId, message.EvidenceRunId);
         Assert.Equal(MediaProfiles.HlsV1, message.ProfileVersion);
@@ -206,10 +212,10 @@ public sealed class EdgeIngestTests(RecorderFactory factory) : IAsyncLifetime
         var publisher = new EvidenceOutboxPublisher(factory.Services.GetRequiredService<IServiceScopeFactory>(),
             factory.Services.GetRequiredService<IWorkQueue>(), Microsoft.Extensions.Options.Options.Create(new WorkerOptions()),
             TimeProvider.System, NullLogger<EvidenceOutboxPublisher>.Instance);
-        Assert.Equal(1, await publisher.PublishOnceAsync(CancellationToken.None));
+        Assert.Equal(2, await publisher.PublishOnceAsync(CancellationToken.None));
         Assert.Equal(0, await publisher.PublishOnceAsync(CancellationToken.None));
         var queued = await factory.Services.GetRequiredService<IWorkQueue>().ReceiveAsync(EvidenceQueues.MediaProcess, 10, TimeSpan.Zero, TimeSpan.FromSeconds(30), CancellationToken.None);
-        Assert.Single(queued);
+        Assert.Equal(2, queued.Count);
     }
 
     [Fact]
@@ -235,7 +241,7 @@ public sealed class EdgeIngestTests(RecorderFactory factory) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Forty_segments_whose_notifications_arrive_out_of_order_make_one_job_not_forty()
+    public async Task Forty_segments_whose_notifications_arrive_out_of_order_make_one_job_per_chunk_not_one_per_notification()
     {
         var recording = await StartAsync(_robot, "rec-40", _t0);
         var segments = Enumerable.Range(0, 40).Select(i => Segment(i, _t0.AddSeconds(30 * i))).ToArray();
@@ -250,8 +256,31 @@ public sealed class EdgeIngestTests(RecorderFactory factory) : IAsyncLifetime
         Assert.Equal(0, await DbAsync(db => db.ProcessingJobs.CountAsync()));
 
         Assert.Equal(40, await IngestAllAsync());
-        Assert.Equal(1, await DbAsync(db => db.ProcessingJobs.CountAsync()));
+        Assert.Equal(20, await DbAsync(db => db.ProcessingJobs.CountAsync())); // 20 one-minute chunks
         Assert.Equal(40, await DbAsync(db => db.Segments.CountAsync(s => s.UploadStatus == SegmentUploadStatus.VERIFIED)));
+    }
+
+    [Fact]
+    public async Task The_last_chunk_of_a_robot_that_stopped_sending_is_processed_without_waiting_for_finalize()
+    {
+        var recording = await StartAsync(_robot, "rec-stale", _t0);
+        var first = Segment(0, _t0);
+        await RegisterAsync(recording.RecordingId, first);
+        Assert.Equal(HttpStatusCode.OK, await UploadAsync(first));
+        await IngestAllAsync();
+        Assert.Equal(0, await DbAsync(db => db.ProcessingJobs.CountAsync())); // half a chunk, robot still sending
+
+        Assert.Equal(0, await DbAsync(db => StaleOpenGroups.SealAsync(db, DateTimeOffset.UtcNow, CancellationToken.None)));
+        // Long forgotten (older than the window): left alone, not dug up.
+        Assert.Equal(0, await DbAsync(db => StaleOpenGroups.SealAsync(db, DateTimeOffset.UtcNow + StaleOpenGroups.Window + TimeSpan.FromHours(1), CancellationToken.None)));
+        // The robot broke down: nothing new for longer than StaleOpen. What arrived is processed now.
+        Assert.Equal(1, await DbAsync(db => StaleOpenGroups.SealAsync(db, DateTimeOffset.UtcNow + SegmentGrouping.StaleOpen + TimeSpan.FromSeconds(1), CancellationToken.None)));
+        Assert.Equal(1, await DbAsync(db => db.ProcessingJobs.CountAsync()));
+
+        // It comes back and goes on: the next segment follows on, so a new chunk starts with no hole.
+        var next = await RegisterAsync(recording.RecordingId, Segment(1, _t0.AddSeconds(30)));
+        Assert.Equal(2, Assert.Single(next.Segments).GroupOrdinal);
+        Assert.All(await DbAsync(db => db.ContinuityGroups.ToListAsync()), g => Assert.Null(g.GapReason));
     }
 
     [Fact]
