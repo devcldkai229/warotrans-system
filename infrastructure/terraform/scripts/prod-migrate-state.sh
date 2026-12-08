@@ -33,7 +33,7 @@ summary() {
   "$PY" -c 'import json,sys
 s=json.load(open(sys.argv[1]))
 n=sum(len(r.get("instances",[])) for r in s.get("resources",[]) if r.get("mode")=="managed")
-print(s.get("lineage",""), s.get("serial",0), n)' "$(winpath "$1")"
+print(s.get("lineage",""), s.get("serial",0), n)' "$(winpath "$1")" | tr -d '\r' # Windows python writes CRLF
 }
 # addresses <state file> -> sorted resource instance addresses (managed), one per line
 addresses() {
@@ -46,7 +46,7 @@ for r in s.get("resources",[]):
     for i in r.get("instances",[]):
         k=i.get("index_key")
         out.append(base if k is None else base+("[%d]"%k if isinstance(k,int) else "[\"%s\"]"%k))
-print("\n".join(sorted(out)))' "$(winpath "$1")"
+print("\n".join(sorted(out)))' "$(winpath "$1")" | tr -d '\r'
 }
 s3_get() { aws s3 cp --only-show-errors "s3://$STATE_BUCKET/$1" "$(winpath "$2")"; }
 s3_has() { aws s3api head-object --bucket "$STATE_BUCKET" --key "$1" >/dev/null 2>&1; }

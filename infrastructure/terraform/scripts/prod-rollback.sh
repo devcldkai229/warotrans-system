@@ -30,7 +30,7 @@ PY
 )" || die "cannot choose a release"
 read -r cur_sha tgt_sha same_schema < <("$PY" -c 'import json,sys
 d=json.loads(sys.argv[1]);c,t=d["current"],d["target"]
-print(c.get("git_sha"),t.get("git_sha"),"yes" if c.get("schema")==t.get("schema") else "no")' "$target")
+print(c.get("git_sha"),t.get("git_sha"),"yes" if c.get("schema")==t.get("schema") else "no")' "$target" | tr -d '\r')
 log "rollback $cur_sha -> $tgt_sha (schema identical: $same_schema)"
 [[ "$same_schema" == yes || -n "${ALLOW_SCHEMA_DIFF:-}" ]] \
   || die "the schema differs: old images against a newer schema may fail; restore the pre-migrate snapshot first (runbook), then ALLOW_SCHEMA_DIFF=1"

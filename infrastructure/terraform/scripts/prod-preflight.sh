@@ -57,7 +57,7 @@ PROD_INIT=() # the backend-less init above must not count as initialised
 section "state ownership (no resource in two states)"
 key_exists() { aws s3api head-object --bucket "$STATE_BUCKET" --key "$1" >/dev/null 2>&1; }
 state_resources() { # number of managed resource instances in a remote state object (0 when missing)
-  aws s3 cp --only-show-errors "s3://$STATE_BUCKET/$1" - 2>/dev/null | "$PY" -c 'import json,sys
+  { aws s3 cp --only-show-errors "s3://$STATE_BUCKET/$1" - 2>/dev/null || true; } | "$PY" -c 'import json,sys
 try: s=json.load(sys.stdin)
 except Exception: print(0); sys.exit()
 print(sum(len(r.get("instances",[])) for r in s.get("resources",[]) if r.get("mode")=="managed"))'
@@ -108,6 +108,9 @@ pl_max="$(aws ec2 describe-managed-prefix-lists --region "$REGION" --filters Nam
   --query 'PrefixLists[0].MaxEntries' --output text 2>/dev/null || true)"
 quota="$(aws service-quotas get-service-quota --region "$REGION" --service-code vpc --quota-code L-0EA8095F \
   --query 'Quota.Value' --output text 2>/dev/null || echo 60)"; quota="${quota%.*}"
+# AWS-managed lists report no MaxEntries; AWS documents the weight of com.amazonaws.global.cloudfront.origin-facing
+# as 55 rules against the security-group quota.
+[[ "$pl_max" == None ]] && pl_max=55
 if [[ "$pl_max" =~ ^[0-9]+$ ]]; then
   (( quota >= pl_max + 1 )) && pass "SG inbound rules quota $quota >= CloudFront prefix list weight $pl_max + 1 (one rule 443)" \
     || fail "SG inbound quota $quota < prefix list weight $pl_max + 1: request an increase of L-0EA8095F"
@@ -140,7 +143,7 @@ certs="$(aws iot list-certificates --region "$REGION" --query 'length(certificat
 section "map bundle"
 bdir="$REPO/../warotrans/ros2_ws/src/warotrans_navigation/maps/$MAP_BUNDLE_SLUG"
 if [[ -f "$bdir/semantic_manifest.json" ]]; then
-  read -r code fp < <("$PY" -c 'import json,sys;m=json.load(open(sys.argv[1]));print(m["mapCode"],m["semanticMapFingerprint"])' "$(winpath "$bdir/semantic_manifest.json")")
+  read -r code fp < <("$PY" -c 'import json,sys;m=json.load(open(sys.argv[1]));print(m["mapCode"],m["semanticMapFingerprint"])' "$(winpath "$bdir/semantic_manifest.json")" | tr -d '\r')
   [[ "$code" == "$MAP_CODE" && "$fp" == "$MAP_FINGERPRINT" ]] && pass "local $MAP_BUNDLE_SLUG = $code ${fp:0:8}" \
     || fail "local bundle $code ${fp:0:8} differs from prod.env $MAP_CODE ${MAP_FINGERPRINT:0:8}"
 else warn "no local bundle at $bdir (warotrans repo next to this one)"; fi
@@ -152,7 +155,7 @@ except Exception: print("")' || true)"
   || fail "s3 semantic/$MAP_BUNDLE_SLUG is '${s3fp:0:8}', expected ${MAP_FINGERPRINT:0:8} (scripts/upload-semantic-bundle.sh)"
 
 section "source"
-dirty="$(git -C "$(winpath "$REPO")" status --porcelain -- backend web app infrastructure .github | grep -v '^ D infrastructure/snapshots/' || true)"
+dirty="$(git -C "$(winpath "$REPO")" status --porcelain -- backend web app infrastructure .github | grep -v ' infrastructure/snapshots/' || true)"
 branch="$(git -C "$(winpath "$REPO")" rev-parse --abbrev-ref HEAD)"
 tagged="$(git -C "$(winpath "$REPO")" tag --points-at HEAD | grep '^v' | head -1 || true)"
 if [[ -z "$dirty" ]]; then pass "working tree clean"
