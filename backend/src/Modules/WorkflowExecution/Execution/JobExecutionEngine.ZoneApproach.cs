@@ -116,7 +116,15 @@ public sealed partial class JobExecutionEngine
         bool PastIt(double x, double y) => waitedFor is not null
             && SegmentDistance(waitedFor.PoseX, waitedFor.PoseY, robot.PoseX, robot.PoseY, x, y) < Math.Min(0.6, waitedGap - 0.02);
         bool OnItsWay(double x, double y) => occupantPath.Any(p => Dist(p.X, p.Y, x, y) < OccupantWayClearanceMeters) || PastIt(x, y);
-        var inTheWay = (occupantLeaving && occupantView!.BlockingOwner == robot.Id) || OnItsWay(robot.PoseX, robot.PoseY);
+        bool StandsAt(EndpointPoseWithType e) =>
+            Dist(robot.PoseX, robot.PoseY, e.X, e.Y) <= Math.Max(QueueOccupiedRadiusMeters, e.PositionTolerance);
+
+        // Traffic itself says the robot the bay is busy with is stopped because of THIS one.
+        var blockedByMe = occupantView is not null && occupantView.WaitingReason != TrafficWaitingReason.None
+                          && occupantView.BlockingOwner == robot.Id;
+        var standsParked = endpoints.Any(e => e.IsEnabled && IsParkOrQueue(e) && StandsAt(e));
+        var inTheWay = CountsAsInTheWay(standsParked, blockedByMe,
+            occupantLeaving && occupantView!.BlockingOwner == robot.Id, OnItsWay(robot.PoseX, robot.PoseY));
 
         // Swap: the robot in the bay this one wants waits (engine zone wait) for the zone THIS one stands in. Each stood
         // on the other's goal and both waited for good (sim V022 2026-11-24: R1 at INBOUND for bay A, R2 at bay A for
@@ -130,9 +138,6 @@ public sealed partial class JobExecutionEngine
             logger.LogInformation("Robot {Robot} and the robot in {Bay} each stand where the other must go: {Robot} gives way",
                 robot.Code, bay.Code, robot.Code);
         }
-        bool StandsAt(EndpointPoseWithType e) =>
-            Dist(robot.PoseX, robot.PoseY, e.X, e.Y) <= Math.Max(QueueOccupiedRadiusMeters, e.PositionTolerance);
-
         // Already standing at one of the bay's queue points, or at any stop slot it was sent to instead: wait there
         // (unless it is in the way out). Never drive back and forth between two waiting places.
         var slotCodesHere = policy.TrafficZones.Where(z => z.Kind == TrafficZoneKind.Slot).SelectMany(z => z.EndpointCodes)
@@ -192,7 +197,11 @@ public sealed partial class JobExecutionEngine
         // this one goes first. The other one waits where it stands (a stop: it has not entered yet). Sim V022 2026-11-24:
         // R1 at PARKING-A headed for bay A had to pass R2 at SHELF-C-1, R2 waited for bay A, every parking / queue place
         // lay on R1's way, and both stood still.
-        if (inTheWay && busy.Value.Reason.Contains("is on its way into", StringComparison.Ordinal))
+        // Only when that robot is really stopped by this one (traffic says so) or no traffic view exists. Lab V032
+        // 2026-12-08: RBT-001 parked at PARKING-A "went first" while RBT-002 was still driving up from PARKING-B with a
+        // grant; RBT-002 was never told, drove on and stopped at the INBOUND edge in the corridor, in RBT-001's way out.
+        if (MayGoFirst(inTheWay, busy.Value.Reason.Contains("is on its way into", StringComparison.Ordinal),
+                occupantView is null || blockedByMe))
         {
             logger.LogInformation("Robot {Robot} has nowhere to stand aside for the robot heading into {Bay} and blocks it: it goes first",
                 robot.Code, bay.Code);
@@ -349,6 +358,22 @@ public sealed partial class JobExecutionEngine
                       <= Math.Max(Math.Max(QueueOccupiedRadiusMeters, RetreatArrivalToleranceMeters + 0.02), e.PositionTolerance));
         return atItsQueue && await ZoneBusyByAsync(job, robot, bay, ZoneQueuePrefix + bay.Code, null, cancellationToken) is null;
     }
+
+    /// <summary>
+    /// Whether a robot waiting for a busy bay stands in the way of the robot that has it. A robot parked on a PARK / QUEUE
+    /// place counts only when traffic says the other robot is stopped because of it: a lane may run right past a parking
+    /// place (V032: the way from PARKING-B up to INBOUND passes PARKING-A) and traffic plans around a robot standing
+    /// there. Elsewhere the geometric test (on the other robot's planned way) or a leaving robot it blocks still counts.
+    /// </summary>
+    public static bool CountsAsInTheWay(bool standsParked, bool trafficSaysBlockedByMe, bool leavingAndBlockedByMe, bool onItsWay) =>
+        standsParked ? trafficSaysBlockedByMe : leavingAndBlockedByMe || onItsWay;
+
+    /// <summary>
+    /// "Goes first" over the robot that claimed the bay: only when this one is in its way, that robot is only on its way
+    /// in, and it is actually stopped by this one. A claimant still driving keeps its turn; this robot waits where it is.
+    /// </summary>
+    public static bool MayGoFirst(bool inTheWay, bool claimantOnItsWayIn, bool claimantBlockedByMe) =>
+        inTheWay && claimantOnItsWayIn && claimantBlockedByMe;
 
     /// <summary>The part of a plan still ahead of a robot standing at (x, y): from the plan point nearest to it on.</summary>
     public static IReadOnlyList<SemanticPlanPose> RestOfPath(IReadOnlyList<SemanticPlanPose> path, double x, double y)
