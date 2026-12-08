@@ -88,6 +88,12 @@ variable "budget_monthly_usd" {
   default     = 100
 }
 
+variable "enable_budget" {
+  description = "AWS Budget on tag Project=WaroTrans. Off (owner decision 2026-12-08: costs monitored by hand with scripts/prod-status.sh --cost); turning it on needs the cost allocation tag Project activated."
+  type        = bool
+  default     = false
+}
+
 variable "alert_email" {
   description = "Budget alerts (terraform.tfvars, git-ignored); null = the budget exists without notification."
   type        = string
@@ -264,6 +270,7 @@ resource "aws_cloudwatch_log_group" "this" {
 }
 
 resource "aws_budgets_budget" "monthly" {
+  count        = var.enable_budget ? 1 : 0
   name         = "warotrans-prod-monthly"
   budget_type  = "COST"
   limit_amount = tostring(var.budget_monthly_usd)

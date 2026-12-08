@@ -15,7 +15,7 @@ All commands below use the scripts in `infrastructure/terraform/scripts/prod-*.s
 |---|---|---|---|
 | `dns` | `warotrans/prod/dns.tfstate` | ACM certificates (us-east-1 for CloudFront: synctis.in + media; ap-southeast-1 for the ALB: origin + synctis.in) and their validation records. It only **reads** the hosted zone. | owning or deleting the hosted zone |
 | `evidence` | `warotrans/prod/evidence.tfstate` (from `envs/dev`) | bucket-wide settings of `warotrans-ob-storage` (policy, lifecycle, notification), SQS + DLQs, MediaConvert queue + role, EventBridge rule, the playback CloudFront on media.synctis.in, the signing public key `prod-v1`, alarms, CloudTrail `warotrans-prod-management` (`audit/cloudtrail/`), the laptop IAM users | `terraform destroy` |
-| `persistent` | `warotrans/prod/persistent.tfstate` (from `demo/persistent`) | VPC, subnets, security groups (ALB: one 443 rule from the CloudFront prefix list), RDS `warotrans-demo`, MongoDB EC2 + EBS, ECR, Secrets Manager `warotrans-demo/*`, IoT things/policies, IAM, GitHub OIDC roles, log groups, web bucket `warotrans-demo-web-<account>`, SSM `/warotrans-prod/release`, the 100 USD budget, IAM Access Analyzer | `terraform destroy` |
+| `persistent` | `warotrans/prod/persistent.tfstate` (from `demo/persistent`) | VPC, subnets, security groups (ALB: one 443 rule from the CloudFront prefix list), RDS `warotrans-demo`, MongoDB EC2 + EBS, ECR, Secrets Manager `warotrans-demo/*`, IoT things/policies, IAM, GitHub OIDC roles, log groups, web bucket `warotrans-demo-web-<account>`, SSM `/warotrans-prod/release`, IAM Access Analyzer (the budget exists only with `enable_budget=true`: off by owner decision, costs watched with `prod-status.sh --cost`) | `terraform destroy` |
 | `edge` | `warotrans/prod/edge.tfstate` | the web CloudFront (alias synctis.in, TLS 1.2+, security headers, CSP report-only), the origin-verify secret value, and the public A/AAAA records for synctis.in and media when `publish_dns=true` | |
 | `runtime` | `warotrans/prod/runtime.tfstate` | the parts billed by the hour: NAT, ECR endpoints, ALB (HTTPS, the dns certificate), the `origin.synctis.in` alias, the ECS cluster + nodes, the 5 services, the migrate task definition | holding data (it is destroyed every evening in lab-hours mode) |
 
@@ -98,7 +98,7 @@ These changes are **intended**. Anything else is a reason to stop and investigat
   - The PassRole condition is added.
   - `/warotrans-prod/release` and the `origin-verify` secret are created. The demo SSM parameters are **forgotten**, not deleted.
   - The ALB security group switches from 80 to 443.
-  - The budget, Access Analyzer and the evidence-storage Mongo backup lifecycle are created.
+  - Access Analyzer and the evidence-storage Mongo backup lifecycle are created (no budget: `enable_budget=false`).
 - **evidence:**
   - `module.cdn[0]` moves to `module.cdn`.
   - The new public key `prod-v1` is created before the old `v1` is deleted (shown as a REVIEW rotation, not a REJECT).

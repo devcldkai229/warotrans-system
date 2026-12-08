@@ -102,8 +102,9 @@ else warn "dns stack not applied yet (certificates come from it)"; fi
 
 section "cost and quotas"
 tag="$(aws ce list-cost-allocation-tags --tag-keys Project --query 'CostAllocationTags[0].Status' --output text 2>/dev/null || true)"
-[[ "$tag" == "Active" ]] && pass "cost allocation tag Project active (budget filter)" \
-  || fail "cost allocation tag Project is '$tag': activate it (Billing > Cost allocation tags) or the 100 USD budget sees nothing"
+# The budget is off by owner decision (envs/prod/persistent enable_budget=false; costs: prod-status.sh --cost).
+[[ "$tag" == "Active" ]] && pass "cost allocation tag Project active" \
+  || warn "cost allocation tag Project is '$tag': prod-status.sh --cost and an enabled budget see nothing until it is activated"
 pl_max="$(aws ec2 describe-managed-prefix-lists --region "$REGION" --filters Name=prefix-list-name,Values=com.amazonaws.global.cloudfront.origin-facing \
   --query 'PrefixLists[0].MaxEntries' --output text 2>/dev/null || true)"
 quota="$(aws service-quotas get-service-quota --region "$REGION" --service-code vpc --quota-code L-0EA8095F \

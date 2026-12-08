@@ -54,7 +54,6 @@ check A08 "release pinned by digest, map fingerprint = prod.env" "$PY" -c 'impor
 r=json.loads(sys.argv[1])
 ok=r.get("images") and all(re.search(r"@sha256:[0-9a-f]{64}$",v) for v in r["images"].values())
 sys.exit(0 if ok and (r.get("map") or {}).get("fingerprint")==sys.argv[2] else 1)' "$rel" "$MAP_FINGERPRINT"
-check COST "budget warotrans-prod-monthly exists" eq "$(aws budgets describe-budgets --account-id "$ACCOUNT_ID" --query "length(Budgets[?BudgetName=='warotrans-prod-monthly'])" --output text)" 1
 check A35 "CloudTrail warotrans-prod-management logging" eq "$(aws cloudtrail get-trail-status --region "$REGION" --name warotrans-prod-management --query IsLogging --output text 2>/dev/null)" True
 echo "verify: $FAILS FAIL; manual items (Trip Replay, Live Camera, AI, robots) in envs/prod/README.md; report $REPORT"
 ((FAILS == 0))
