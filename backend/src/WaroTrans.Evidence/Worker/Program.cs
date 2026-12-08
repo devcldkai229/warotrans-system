@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using WaroTrans.BuildingBlocks.Configuration;
 using WaroTrans.Evidence;
 using WaroTrans.Evidence.Persistence;
 using WaroTrans.Evidence.Media;
@@ -12,6 +13,24 @@ using WaroTrans.Evidence.Worker.Services;
 // Evidence Worker (docs/adr/0012). Asynchronous work only: no public API, no migrations (the Recorder owns them),
 // never references the Recorder. Scales on its own: several replicas share the queues and claim rows with SKIP LOCKED.
 var builder = WebApplication.CreateBuilder(args);
+
+// Production: S3 + SQS + MediaConvert only, never Local or None (design §6.1).
+if (ProductionGuard.Applies(builder.Environment, builder.Configuration))
+{
+    new ProductionGuard(builder.Configuration)
+        .RequireCloudConnectionString("ConnectionStrings:Evidence")
+        .RequireEquals("Evidence:Storage:Provider", "S3")
+        .Require("Evidence:Storage:RawBucket")
+        .Require("Evidence:Storage:PlaybackBucket")
+        .RequireEquals("Evidence:Queues:Provider", "Sqs")
+        .Require("Evidence:Queues:Urls:segment-ingest")
+        .Require("Evidence:Queues:Urls:media-process")
+        .Require("Evidence:Queues:Urls:media-result")
+        .RequireEquals("Evidence:Media:Provider", "MediaConvert")
+        .Require("Evidence:Media:MediaConvertQueueArn")
+        .Require("Evidence:Media:MediaConvertRoleArn")
+        .ThrowIfInvalid("Evidence Worker");
+}
 
 var connectionString = builder.Configuration.GetConnectionString("Evidence")
     ?? throw new InvalidOperationException("ConnectionStrings:Evidence is required.");

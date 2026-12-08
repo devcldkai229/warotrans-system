@@ -28,6 +28,7 @@ public static class JobQueueEndpoints
             })
             .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job.enqueued", "JOB", "id")
+            .AddEndpointFilter<WaroTrans.WorkflowExecution.Contracts.DispatchFreezeFilter>()
             .WithName("EnqueueJob")
             .WithSummary("Start this Job as soon as a robot is free")
             .WithTags("Jobs");

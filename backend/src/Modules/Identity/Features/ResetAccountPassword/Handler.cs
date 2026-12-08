@@ -16,6 +16,7 @@ internal sealed class ResetAccountPasswordHandler(
     IPasswordHasher<Account> passwordHasher,
     TimeProvider timeProvider,
     ICurrentUser currentUser,
+    LoginThrottleService throttle,
     ILogger<ResetAccountPasswordHandler> logger)
 {
     /// <summary>
@@ -46,6 +47,9 @@ internal sealed class ResetAccountPasswordHandler(
         await dbContext.SaveChangesAsync(cancellationToken);
         await dbContext.RevokeAllForAccountAsync(account.Id, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        // A reset also unlocks a sign-in lockout (S1): the Admin's way out for a locked person.
+        await throttle.ClearAsync(account.Username, cancellationToken);
 
         logger.LogInformation(
             "Password of account {AccountId} reset by {ResetBy}; sessions revoked",

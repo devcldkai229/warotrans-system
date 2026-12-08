@@ -72,7 +72,8 @@ public sealed partial class JobExecutionEngine(
     IAccountNameLookup? accounts = null,
     WaroTrans.BuildingBlocks.Persistence.CodeSequences.IBusinessCodeGenerator? codes = null,
     WaroTrans.BuildingBlocks.Mqtt.MqttLinkHealth? mqttLink = null,
-    IOptions<WaroTrans.Fleet.Features.Dispatch.BatteryOptions>? batteryOptions = null)
+    IOptions<WaroTrans.Fleet.Features.Dispatch.BatteryOptions>? batteryOptions = null,
+    IDispatchFreeze? dispatchFreeze = null)
 {
     public const string AssignedRobotKey = "assignedRobotId";
 
@@ -190,6 +191,21 @@ public sealed partial class JobExecutionEngine(
         if (JobActionPolicy.StateReason(JobActionPolicy.Start, job.Status) is { } notStartable)
         {
             throw new ConflictException($"Job {job.JobNo} cannot be started from status {job.Status}.", notStartable);
+        }
+
+        // Maintenance freeze (deploy guard): no robot takes new work. A queued Job just keeps waiting (the dispatcher
+        // tries again after the freeze); starting anything else is refused. RobotCare (park, charge) still runs.
+        if (dispatchOverride?.RobotCare != true && dispatchFreeze is not null
+            && await dispatchFreeze.IsFrozenAsync(cancellationToken))
+        {
+            if (job.Status == JobStatus.QUEUED)
+            {
+                return (job, false);
+            }
+
+            throw new ConflictException(
+                $"Job {job.JobNo} cannot start: the system is frozen for maintenance.",
+                WaroTrans.WorkflowExecution.Contracts.DispatchFreezeFilter.Code);
         }
 
         var busyRobots = await RobotsBusyWithOtherJobsAsync(job.Id, cancellationToken);

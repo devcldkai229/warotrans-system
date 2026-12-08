@@ -5,16 +5,18 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using WaroTrans.BuildingBlocks.Authorization;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.Fleet.Persistence;
 
 namespace WaroTrans.Fleet.Features.Lab;
 
 /// <summary>
-/// /api/lab: the Fault Injection Lab. Mapped only when Lab:Enabled (otherwise every route is a 404). No sign-in: the Lab
-/// is its own page on a test bench (2026-12-04), so anyone who can reach a Lab-enabled Host can break its robots. Never
-/// enable it on a Host that drives real work.
+/// /api/lab: the Fault Injection Lab. Mapped only when Lab:Enabled (otherwise every route is a 404), and only for an
+/// Admin or Technician (2026-12-08: was anonymous). A Production Host refuses to start with Lab:Enabled (fail closed):
+/// it can stop or disturb robots, so it never runs on a Host that drives real work.
 /// </summary>
 public static class LabEndpoints
 {
@@ -25,7 +27,14 @@ public static class LabEndpoints
             return endpoints;
         }
 
-        var group = endpoints.MapGroup("/api/lab").AllowAnonymous();
+        var environment = endpoints.ServiceProvider.GetService<IHostEnvironment>();
+        if (environment?.IsProduction() == true)
+        {
+            throw new InvalidOperationException(
+                "Lab:Enabled=true is refused in Production: the Fault Injection Lab can stop or disturb robots.");
+        }
+
+        var group = endpoints.MapGroup("/api/lab").RequireRoles(AppRoles.AdminOrTechnician);
         group.MapGet("/scenarios", () => Results.Ok(LabCatalog.All)).WithName("ListLabScenarios");
         group.MapGet("/injections", (LabInjectionService lab) => Results.Ok(lab.List())).WithName("ListLabInjections");
         group.MapGet("/robots", async (FleetDbContext db, CancellationToken ct) => Results.Ok(await db.Robots.AsNoTracking()
@@ -33,9 +42,9 @@ public static class LabEndpoints
                 .Select(r => new LabRobotView(r.Code, r.Name, r.IsOnline, r.Status.ToString(), r.ErrorCode))
                 .ToListAsync(ct)))
             .WithName("ListLabRobots")
-            .WithDescription("The robots a fault can be injected on (the Lab page has no sign-in, so no fleet route).");
+            .WithDescription("The robots a fault can be injected on (Admin or Technician).");
         group.MapPost("/injections", async (LabInjectRequest request, LabInjectionService lab, ICurrentUser user, CancellationToken ct) =>
-                Results.Ok(await lab.InjectAsync(request, user.Username ?? "lab page", ct)))
+                Results.Ok(await lab.InjectAsync(request, user.Username ?? "unknown", ct)))
             .WithName("InjectLabFault")
             .WithDescription("Injects one fault (test robots only). Robot faults end by themselves after ttlSeconds.");
         group.MapPost("/injections/{id:guid}/stop", async (Guid id, LabInjectionService lab, CancellationToken ct) =>

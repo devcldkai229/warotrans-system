@@ -20,6 +20,9 @@ public sealed class WaroTransWebApplicationFactory : WebApplicationFactory<Progr
         builder.UseSetting("Mongo:ConnectionString", TestConnectionStrings.MongoDb);
         builder.UseSetting("Mongo:DatabaseName", TestConnectionStrings.MongoDatabaseName);
         builder.UseSetting("Authentication:Jwt:Key", "warotrans-integration-test-signing-key-0123456789");
+        // Every test client shares one (unknown) address: per-viewer sign-in limits would throttle the suite.
+        builder.UseSetting("Identity:LoginProtection:LoginRequestsPerMinute", "0");
+        builder.UseSetting("Identity:LoginProtection:RefreshRequestsPerMinute", "0");
         builder.UseSetting("Mqtt:Host", TestConnectionStrings.MqttHost);
         builder.UseSetting("Mqtt:Port", TestConnectionStrings.MqttPort.ToString(CultureInfo.InvariantCulture));
         // The tests make robots silent on purpose and CI has no broker: robot silence must not wait for a proven link.

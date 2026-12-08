@@ -21,7 +21,7 @@ const EVERY_ROBOT = '*'
 const message = (error: unknown) => (error instanceof ApiError || error instanceof Error ? error.message : String(error))
 
 /**
- * Fault Injection Lab: its own page at /lab, no sign-in (test benches only: the Host maps /api/lab only with
+ * Fault Injection Lab: its own page at /lab, Admin or Technician only (test benches only: the Host maps /api/lab only with
  * Lab:Enabled). On top, a robot breakdown (PR-01) per robot, undone with one click, for payload recovery demos on the
  * simulated or real robots (a real robot's gateway needs LAB_ENABLED=true); below, any fault of the catalogue and every injection.
  */
@@ -63,7 +63,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         <header>
           <h1 className="text-2xl font-semibold">🧪 {t('Fault Injection Lab')}</h1>
           <p className="mt-1 text-sm text-ink-2">
-            {t('Test benches only, no sign-in. Every fault can be undone: stop it, or it ends by itself after its time.')}
+            {t('Test benches only (Admin or Technician). Every fault can be undone: stop it, or it ends by itself after its time.')}
           </p>
         </header>
         {children}

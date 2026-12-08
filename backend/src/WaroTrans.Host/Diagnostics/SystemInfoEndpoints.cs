@@ -25,7 +25,7 @@ public static partial class SystemInfoEndpoints
     private const int MaxValueChars = 300;
     private static readonly DateTimeOffset StartedAt = DateTimeOffset.UtcNow;
 
-    [GeneratedRegex("(password|secret|token|apikey|api_key|connectionstring|credential|privatekey|certificate)",
+    [GeneratedRegex("(password|secret|token|apikey|api_key|connectionstring|credential|privatekey|certificate|verifyvalue|signingkey)",
         RegexOptions.IgnoreCase)]
     private static partial Regex SecretKey();
 

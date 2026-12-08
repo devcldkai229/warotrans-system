@@ -14,6 +14,7 @@ internal sealed class LoginHandler(
     IdentityDbContext dbContext,
     IPasswordHasher<Account> passwordHasher,
     TokenIssuer tokenIssuer,
+    LoginThrottleService throttle,
     TimeProvider timeProvider,
     ILogger<LoginHandler> logger)
 {
@@ -25,19 +26,27 @@ internal sealed class LoginHandler(
     public async Task<Result<IssuedSession>> HandleAsync(LoginRequest request, CancellationToken cancellationToken)
     {
         var username = request.Username.Trim();
+
+        // A locked username is refused even with the right password, and the refusal costs the same hash time.
+        if (await throttle.LockedUntilAsync(username, cancellationToken) is not null)
+        {
+            passwordHasher.VerifyHashedPassword(UnknownAccount, UnknownAccountPasswordHash, request.Password);
+            return Result.Failure<IssuedSession>(IdentityErrors.SignInLocked);
+        }
+
         var account = await dbContext.Accounts
             .SingleOrDefaultAsync(a => a.Username == username, cancellationToken);
 
         if (account is null)
         {
             passwordHasher.VerifyHashedPassword(UnknownAccount, UnknownAccountPasswordHash, request.Password);
-            return Result.Failure<IssuedSession>(IdentityErrors.InvalidCredentials);
+            return await FailAsync(username, cancellationToken);
         }
 
         var verification = passwordHasher.VerifyHashedPassword(account, account.PasswordHash, request.Password);
         if (verification == PasswordVerificationResult.Failed)
         {
-            return Result.Failure<IssuedSession>(IdentityErrors.InvalidCredentials);
+            return await FailAsync(username, cancellationToken);
         }
 
         // Checked only after the password matched, so the account state is not revealed to someone guessing usernames.
@@ -55,6 +64,8 @@ internal sealed class LoginHandler(
         account.LastLoginAt = now;
 
         await dbContext.DeleteExpiredRefreshTokensAsync(account.Id, now, cancellationToken);
+        await throttle.ClearAsync(username, cancellationToken);
+        await throttle.PruneAsync(cancellationToken);
 
         // Each login starts a new token family: one family per signed-in device.
         var refreshToken = tokenIssuer.CreateRefreshToken(account.Id, familyId: Guid.NewGuid());
@@ -64,5 +75,12 @@ internal sealed class LoginHandler(
         logger.LogInformation("Account {AccountId} signed in", account.Id);
 
         return Result.Success(IssuedSession.From(account, tokenIssuer.CreateAccessToken(account), refreshToken));
+    }
+
+    private async Task<Result<IssuedSession>> FailAsync(string username, CancellationToken cancellationToken)
+    {
+        // The failure that reaches the limit already answers "locked": the next try would anyway.
+        var locked = await throttle.RecordFailureAsync(username, cancellationToken);
+        return Result.Failure<IssuedSession>(locked ? IdentityErrors.SignInLocked : IdentityErrors.InvalidCredentials);
     }
 }

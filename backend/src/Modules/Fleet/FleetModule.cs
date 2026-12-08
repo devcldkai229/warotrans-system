@@ -71,6 +71,7 @@ public static class FleetModule
         services.AddScoped<ProcessRobotInteractionConfirmHandler>();
         services.AddScoped<IssueNavigateCommandHandler>();
         services.AddScoped<IFleetModule, WaroTrans.Fleet.Services.FleetModuleApi>();
+        services.AddScoped<IFleetDeploymentSummary, Features.Deployment.FleetDeploymentSummary>();
         services.AddScoped<WaroTrans.BuildingBlocks.Abstractions.IWarehouseRobotLookup, WarehouseRobotLookup>();
         services.AddScoped<IssueCancelCommandHandler>();
         services.AddScoped<TeleopRobotHandler>();

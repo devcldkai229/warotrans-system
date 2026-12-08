@@ -20,6 +20,7 @@ public sealed class WorkflowExecutionDbContext(DbContextOptions<WorkflowExecutio
     public DbSet<CargoTransferRecord> CargoTransferRecords => Set<CargoTransferRecord>();
     public DbSet<RecoveryCaseEvent> RecoveryCaseEvents => Set<RecoveryCaseEvent>();
     public DbSet<RecoveryDiscrepancy> RecoveryDiscrepancies => Set<RecoveryDiscrepancy>();
+    public DbSet<DispatchFreezeRecord> DispatchFreezes => Set<DispatchFreezeRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

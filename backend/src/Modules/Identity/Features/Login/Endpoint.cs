@@ -29,6 +29,7 @@ internal static class LoginEndpoint
                     : result.Error.ToProblem();
             })
             .AllowAnonymous()
+            .RequireRateLimiting(IdentityRateLimits.Login)
             .WithName("Login")
             .Produces<SessionResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

@@ -101,6 +101,36 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                     b.ToTable("cargo_transfer_records", "execution");
                 });
 
+            modelBuilder.Entity("WaroTrans.WorkflowExecution.Entities.DispatchFreezeRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Frozen")
+                        .HasColumnType("boolean")
+                        .HasColumnName("frozen");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("SetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("set_at");
+
+                    b.Property<string>("SetBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("set_by");
+
+                    b.HasKey("Id")
+                        .HasName("p_k_dispatch_freeze");
+
+                    b.ToTable("dispatch_freeze", "execution");
+                });
+
             modelBuilder.Entity("WaroTrans.WorkflowExecution.Entities.HandoverConfirmation", b =>
                 {
                     b.Property<Guid>("Id")

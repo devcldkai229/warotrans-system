@@ -1,5 +1,5 @@
 /**
- * Fault Injection Lab (/api/lab). Test benches only: the Host maps these routes only with Lab:Enabled (no sign-in then),
+ * Fault Injection Lab (/api/lab). Test benches only: the Host maps these routes only with Lab:Enabled (Admin or Technician, never in Production),
  * and the web has the page at /lab when built with VITE_LAB_ENABLED=true or in development (npm run dev).
  */
 import { apiFetch } from './client'
@@ -36,7 +36,7 @@ export interface LabInjection {
   injectedBy: string | null
 }
 
-/** A robot as the Lab lists it (the Lab page has no session, so it cannot use the fleet routes). */
+/** A robot as the Lab lists it (kept apart from the fleet routes so the page needs nothing else). */
 export interface LabRobot {
   code: string
   name: string

@@ -62,6 +62,7 @@ public static class DispatchEndpoints
             })
             .RequireRoles(AppRoles.AdminOrStaff)
             .Audited("job.dispatched", "JOB", "id")
+            .AddEndpointFilter<WaroTrans.WorkflowExecution.Contracts.DispatchFreezeFilter>()
             .WithName("DispatchJob")
             .WithSummary("Start a Job on the chosen (or best) robot, optionally overriding an unknown battery with a reason")
             .WithTags("Jobs");

@@ -23,8 +23,8 @@ export const vi_lab: Record<string, string> = {
   'Review & push to Jira…': 'Xem lại và đẩy lên Jira…',
   'Push to Jira': 'Đẩy lên Jira',
   'Investigating…': 'Đang điều tra…',
-  'Test benches only, no sign-in. Every fault can be undone: stop it, or it ends by itself after its time.':
-    'Chỉ dùng trên máy thử, không cần đăng nhập. Mọi lỗi đều gỡ được: bấm dừng, hoặc tự hết khi hết thời gian.',
+  'Test benches only (Admin or Technician). Every fault can be undone: stop it, or it ends by itself after its time.':
+    'Chỉ dùng trên máy thử (Admin hoặc Kỹ thuật viên). Mọi lỗi đều gỡ được: bấm dừng, hoặc tự hết khi hết thời gian.',
   'The Fault Injection Lab is off on this backend (Lab:Enabled). The home simulation stack turns it on.':
     'Backend này đang tắt Fault Injection Lab (Lab:Enabled). Bộ giả lập ở nhà tự bật nó.',
   'Robot breakdown': 'Robot hỏng',

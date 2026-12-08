@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.Authorization;
 using WaroTrans.BuildingBlocks.Exceptions;
+using WaroTrans.BuildingBlocks.Configuration;
 using System.Threading.RateLimiting;
 using WaroTrans.Evidence;
 using WaroTrans.Evidence.Persistence;
@@ -36,6 +37,28 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
     options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
 });
+
+// Production: S3 + SQS + CloudFront only, never a Local fallback, no laptop URL, no development secret (design §6.1).
+if (ProductionGuard.Applies(builder.Environment, builder.Configuration))
+{
+    new ProductionGuard(builder.Configuration)
+        .RequireCloudConnectionString("ConnectionStrings:Evidence")
+        .RequireSecret("Evidence:ServiceToken")
+        .RequireSecret("Authentication:Jwt:Key")
+        .RequirePublicHttpsUrl("Evidence:CoreBaseUrl")
+        .RequireEquals("Evidence:Storage:Provider", "S3")
+        .Require("Evidence:Storage:RawBucket")
+        .Require("Evidence:Storage:PlaybackBucket")
+        .RequireEquals("Evidence:Queues:Provider", "Sqs")
+        .Require("Evidence:Queues:Urls:segment-ingest")
+        .Require("Evidence:Queues:Urls:media-process")
+        .Require("Evidence:Queues:Urls:media-result")
+        .RequireEquals("Evidence:Playback:Provider", "CloudFront")
+        .Require("Evidence:Playback:CloudFrontDomain")
+        .Require("Evidence:Playback:CloudFrontKeyPairId")
+        .Require("Evidence:Playback:PrivateKeyParameterName")
+        .ThrowIfInvalid("Evidence Recorder");
+}
 
 var section = builder.Configuration.GetSection(RecorderOptions.SectionName);
 builder.Services.Configure<RecorderOptions>(section);
@@ -112,7 +135,14 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy(EdgeRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.RobotCode() ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+    // Live Camera: at most MaxFps frames plus the demand polls, per robot (frames above the fps are refused anyway).
+    options.AddPolicy(LiveRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.RobotCode() ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) }));
 });
+builder.Services.Configure<WaroTrans.Evidence.Recorder.Features.Live.LiveCameraOptions>(
+    builder.Configuration.GetSection(WaroTrans.Evidence.Recorder.Features.Live.LiveCameraOptions.SectionName));
+builder.Services.AddSingleton<WaroTrans.Evidence.Recorder.Features.Live.LiveFrameRegistry>();
 builder.Services.AddHealthChecks().AddNpgSql(connectionString, name: "evidence-postgresql");
 builder.Services.AddOpenApi();
 
@@ -137,13 +167,21 @@ app.UseRateLimiter();
 
 app.MapHealthChecks("/health").AllowAnonymous();
 var api = app.MapGroup("/api/evidence").WithTags("Evidence");
+// Through CloudFront: "/health" goes to the Host there, so the Recorder answers here too (status word only).
+api.MapHealthChecks("/health").AllowAnonymous();
 IngestTransportEventsEndpoint.Map(api);
+WaroTrans.Evidence.Recorder.Features.Integrations.UploadBacklog.UploadBacklogEndpoint.Map(api);
 GetJournalEndpoints.Map(api);
 IssueRobotCredentialEndpoint.Map(api);
 var edge = api.MapGroup("/edge")
     .RequireAuthorization(RobotAuthenticationHandler.Policy)
     .RequireRateLimiting(EdgeRateLimit);
 WhoAmIEndpoint.Map(edge);
+var live = api.MapGroup("/edge/live")
+    .RequireAuthorization(RobotAuthenticationHandler.Policy)
+    .RequireRateLimiting(LiveRateLimit);
+WaroTrans.Evidence.Recorder.Features.Live.LiveCameraEndpoints.MapEdge(live);
+WaroTrans.Evidence.Recorder.Features.Live.LiveCameraEndpoints.MapIntegration(api);
 RecordingEndpoints.Map(edge);
 TelemetryEndpoints.Map(edge);
 PlaybackEndpoints.Map(api);
@@ -162,4 +200,5 @@ app.Run();
 public partial class Program
 {
     private const string EdgeRateLimit = "evidence-edge";
+    private const string LiveRateLimit = "evidence-live";
 }

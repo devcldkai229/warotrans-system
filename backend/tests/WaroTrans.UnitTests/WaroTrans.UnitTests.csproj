@@ -29,6 +29,8 @@
     <ProjectReference Include="..\..\src\Modules\Navigation\WaroTrans.Navigation.csproj" />
     <ProjectReference Include="..\..\src\Modules\Transportation\WaroTrans.Transportation.csproj" />
     <ProjectReference Include="..\..\src\Modules\Operations\WaroTrans.Operations.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Identity\WaroTrans.Identity.csproj" />
+    <ProjectReference Include="..\..\src\WaroTrans.Host\WaroTrans.Host.csproj" />
   </ItemGroup>
 
 </Project>

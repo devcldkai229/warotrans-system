@@ -10,7 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://d3pchn7po42i3p.cloudfront.net"
+        "EXPO_PUBLIC_API_URL": "https://synctis.in"
       }
     },
     "production": {
@@ -18,7 +18,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://d3pchn7po42i3p.cloudfront.net"
+        "EXPO_PUBLIC_API_URL": "https://synctis.in"
       }
     }
   }

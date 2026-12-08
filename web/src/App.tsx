@@ -55,10 +55,10 @@ function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/change-password" element={<ChangePasswordPage />} />
-        {/* Fault Injection Lab: its own page, no sign-in (the Host serves /api/lab only with Lab:Enabled). */}
-        {LAB_ENABLED && <Route path="/lab" element={<LabPage />} />}
-
         <Route element={<RequireAuth />}>
+          {/* Fault Injection Lab: its own full page; Admin or Technician only (the Host serves /api/lab only with
+              Lab:Enabled, never in Production, and requires the same roles). */}
+          {LAB_ENABLED && <Route path="/lab" element={<Guard roles={ROLES.adminOrTechnician}><LabPage /></Guard>} />}
           {/* Technician portal: robot screens only, same look as the admin console. TECHNICIAN only: one portal per role. */}
           <Route path="/tech" element={<RequirePortal portal="tech" />}>
             <Route element={<PortalScope portal="tech" />}>

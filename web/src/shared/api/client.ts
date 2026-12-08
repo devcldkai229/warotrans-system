@@ -199,6 +199,11 @@ async function sendSignedIn(path: string, init: RequestInit): Promise<Response> 
   return response
 }
 
+/** The raw response of a signed-in request (binary bodies such as a live camera frame); throws on non-2xx. */
+export function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
+  return sendSignedIn(path, init)
+}
+
 /** Sends a JSON request. On 401 refreshes once and retries before giving up. */
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await sendSignedIn(path, init)
