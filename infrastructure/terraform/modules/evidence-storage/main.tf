@@ -80,6 +80,48 @@ data "aws_iam_policy_document" "bucket" {
     }
   }
 
+  # CloudTrail management events (S9): the trail may read the ACL and write under its own prefix only.
+  dynamic "statement" {
+    for_each = var.cloudtrail == null ? [] : [var.cloudtrail]
+    content {
+      sid       = "CloudTrailAclCheck"
+      effect    = "Allow"
+      actions   = ["s3:GetBucketAcl"]
+      resources = [aws_s3_bucket.this.arn]
+      principals {
+        type        = "Service"
+        identifiers = ["cloudtrail.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = [statement.value.trail_arn]
+      }
+    }
+  }
+  dynamic "statement" {
+    for_each = var.cloudtrail == null ? [] : [var.cloudtrail]
+    content {
+      sid       = "CloudTrailWrite"
+      effect    = "Allow"
+      actions   = ["s3:PutObject"]
+      resources = ["${aws_s3_bucket.this.arn}/${statement.value.prefix}AWSLogs/${statement.value.account_id}/*"]
+      principals {
+        type        = "Service"
+        identifiers = ["cloudtrail.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = [statement.value.trail_arn]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "s3:x-amz-acl"
+        values   = ["bucket-owner-full-control"]
+      }
+    }
+  }
   statement {
     sid     = "TlsOnly"
     effect  = "Deny"
@@ -123,6 +165,19 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
     }
   }
 
+  dynamic "rule" {
+    for_each = var.mongo_backup_retention_days == null ? [] : [var.mongo_backup_retention_days]
+    content {
+      id     = "mongo-backup-retention"
+      status = "Enabled"
+      filter {
+        prefix = var.mongo_backup_prefix
+      }
+      expiration {
+        days = rule.value
+      }
+    }
+  }
   rule {
     id     = "evidence-playback-retention"
     status = "Enabled"

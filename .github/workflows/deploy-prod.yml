@@ -1,0 +1,136 @@
+# Manual CD of PRODUCTION (deployment plan §11): deploys images ALREADY in ECR (publish-images.yml, same commit) by
+# digest. Runs only from the release branch or a v* tag, in the GitHub environment "prod" (required reviewers).
+#   1. the images of this commit exist; the release manifest of this commit is built (digests, schema, map);
+#   2. the schema of this commit equals the running release's: CI never migrates (a migration needs a manual RDS
+#      snapshot: scripts/prod-deploy.sh migrate from the operator machine);
+#   3. deployment guard: dispatch frozen, then wait until no job / cargo / recovery is active and footage is uploaded;
+#   4. new task definition revisions (image replaced), services updated, stable; smoke test through CloudFront;
+#   5. the release recorded in SSM /warotrans-prod/release (what the next prod-start.sh runs); dispatch stays FROZEN
+#      until the operator runs scripts/prod-verify.sh and scripts/prod-deploy.sh unfreeze.
+# Environment secret: PROD_DEPLOY_TOKEN (= deploy_operator_token). Repository variable: AWS_ACCOUNT_ID.
+
+name: Deploy prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_change_note:
+        description: "What changes and why (kept in the run summary)"
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-1
+  CLUSTER: warotrans-demo # production adopted the demo's physical names
+  RELEASE_PARAM: /warotrans-prod/release
+  SITE: https://synctis.in
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prod
+    timeout-minutes: 60
+    steps:
+      - name: release branch or v* tag only
+        run: |
+          case "${{ github.ref }}" in refs/heads/release|refs/tags/v*) ;; *)
+            echo "::error::production deploys from the release branch or a v* tag (got ${{ github.ref }})"; exit 1 ;; esac
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/warotrans-demo-github-deploy
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Runtime on, images of this commit, release manifest
+        run: |
+          set -euo pipefail
+          aws ecs describe-clusters --clusters "$CLUSTER" --query 'clusters[0].status' --output text | grep -q ACTIVE \
+            || { echo "::error::production runtime is off: scripts/prod-start.sh"; exit 1; }
+          sha=$(git rev-parse --short=12 HEAD)
+          reg="${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.$AWS_REGION.amazonaws.com"
+          declare -A repo=([system]=warotrans-system [evidence-recorder]=warotrans-evidence-recorder [evidence-worker]=warotrans-evidence-worker [ai]=warotrans-ai)
+          : > images.env
+          for s in system evidence-recorder evidence-worker ai; do
+            d=$(aws ecr describe-images --repository-name "${repo[$s]}" --image-ids "imageTag=$sha" \
+              --query 'imageDetails[0].imageDigest' --output text) || { echo "::error::${repo[$s]}:$sha not in ECR (publish-images first)"; exit 1; }
+            echo "$s=$reg/${repo[$s]}@$d" >> images.env
+          done
+          aws ssm get-parameter --name "$RELEASE_PARAM" --query Parameter.Value --output text > previous-release.json
+          python3 - "$sha" <<'PY'
+          import glob, json, os, re, sys, datetime
+          prev = json.load(open("previous-release.json"))
+          images = dict(l.strip().split("=", 1) for l in open("images.env") if l.strip())
+          schema = {}
+          for d in sorted(glob.glob("backend/src/**/Migrations", recursive=True)):
+              ids = [os.path.basename(f)[:-3] for f in glob.glob(os.path.join(d, "*_*.cs"))
+                     if not f.endswith(".Designer.cs") and re.match(r"\d{14}_", os.path.basename(f))]
+              if ids: schema[os.path.relpath(d, "backend/src").replace("\\", "/")] = max(ids)
+          if prev.get("schema") is not None and prev["schema"] != schema:
+              sys.exit("::error::the schema differs from the running release: migrate with scripts/prod-deploy.sh (RDS snapshot first)")
+          rel = dict(prev, git_sha=sys.argv[1], images=images, schema=schema,
+                     created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+          json.dump(rel, open("release.json", "w"), sort_keys=True)
+          PY
+          echo "release $sha (previous $(jq -r .git_sha previous-release.json))" >> "$GITHUB_STEP_SUMMARY"
+          echo "change: ${{ inputs.approved_change_note }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deployment guard (freeze, wait for an idle fleet)
+        env:
+          TOKEN: ${{ secrets.PROD_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$TOKEN" ] || { echo "::error::environment secret PROD_DEPLOY_TOKEN missing"; exit 1; }
+          api() { printf 'header = "X-Deploy-Token: %s"\n' "$TOKEN" | curl -sS -f --max-time 30 -K - -H 'Content-Type: application/json' "$@"; }
+          api -X POST --data '{"frozen":true,"reason":"deploy-prod ${{ github.run_id }}"}' "$SITE/api/system/deployment/freeze" >/dev/null
+          for i in $(seq 1 90); do
+            body=$(api "$SITE/api/system/deployment/readiness")
+            [ "$(echo "$body" | jq -r .ready)" = true ] && { echo "guard: ready"; exit 0; }
+            echo "waiting: $(echo "$body" | jq -r '.blockers | join(", ")')"; sleep 20
+          done
+          echo "::error::the fleet did not become idle in 30 min: nothing deployed (dispatch stays frozen)"; exit 1
+
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          register() { # register <family> <image> -> new revision ARN (only the image replaced)
+            aws ecs describe-task-definition --task-definition "$1" --query taskDefinition > td.json
+            jq --arg img "$2" '.containerDefinitions[0].image = $img
+              | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)' \
+              td.json > td-new.json
+            aws ecs register-task-definition --cli-input-json file://td-new.json --query taskDefinition.taskDefinitionArn --output text
+          }
+          services=()
+          while IFS='=' read -r s image; do
+            if [ "$s" = ai ]; then svcs="warotrans-ai-api warotrans-ai-worker"; else svcs="warotrans-$s"; fi
+            for svc in $svcs; do
+              td=$(register "$svc" "$image"); echo "$svc -> $td"
+              aws ecs update-service --cluster "$CLUSTER" --service "$svc" --task-definition "$td" --desired-count 1 >/dev/null
+              services+=("$svc")
+            done
+          done < images.env
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "${services[@]}"
+
+      - name: Smoke test through CloudFront
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/health" || true); [ "$code" = 200 ] && break; sleep 6; done
+          echo "/health: $code"; [ "$code" = 200 ]
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/"); echo "web /: $code"; [ "$code" = 200 ]
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/evidence/journals"); echo "/api/evidence/journals (no token): $code"
+          [ "$code" = 401 ] || [ "$code" = 403 ]
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/lab/scenarios"); echo "/api/lab (Production): $code"; [ "$code" = 404 ]
+          for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/ai/v1/health" || true); [ "$code" = 200 ] && break; sleep 6; done
+          echo "/api/ai/v1/health: $code"; [ "$code" = 200 ]
+
+      - name: Record the release
+        run: |
+          set -euo pipefail
+          aws ssm put-parameter --name "$RELEASE_PARAM" --type String --overwrite --value "$(cat release.json)" >/dev/null
+          echo "recorded; dispatch stays FROZEN: run scripts/prod-verify.sh, then scripts/prod-deploy.sh unfreeze. Rollback: scripts/prod-rollback.sh" >> "$GITHUB_STEP_SUMMARY"

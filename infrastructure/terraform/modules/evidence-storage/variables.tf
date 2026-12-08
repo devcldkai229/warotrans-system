@@ -48,3 +48,25 @@ variable "cloudfront_distribution_arn" {
   type        = string
   default     = null
 }
+
+variable "mongo_backup_prefix" {
+  description = "Daily MongoDB dumps (modules/mongodb-ec2)."
+  type        = string
+  default     = "backups/mongo/"
+}
+
+variable "mongo_backup_retention_days" {
+  description = "Expire old Mongo dumps under mongo_backup_prefix only (never a bucket-wide rule); null = keep forever (no rule)."
+  type        = number
+  default     = null
+}
+
+variable "cloudtrail" {
+  description = "CloudTrail delivery into <prefix>AWSLogs/<account>/ of this bucket (design §6.2 S9); null = none."
+  type = object({
+    trail_arn  = string
+    prefix     = string
+    account_id = string
+  })
+  default = null
+}

@@ -84,7 +84,7 @@ jobs:
       - run: terraform fmt -check -recursive infrastructure/terraform
       - name: validate every stack (no backend, no AWS credentials)
         run: |
-          for d in bootstrap/state-backend envs/dev envs/demo/persistent envs/demo/runtime envs/demo/edge; do
+          for d in bootstrap/state-backend envs/dev envs/demo/persistent envs/demo/runtime envs/demo/edge             envs/prod/dns envs/prod/evidence envs/prod/persistent envs/prod/edge envs/prod/runtime; do
             echo "== $d"
             terraform -chdir=infrastructure/terraform/$d init -backend=false -input=false >/dev/null
             terraform -chdir=infrastructure/terraform/$d validate
@@ -93,6 +93,8 @@ jobs:
         run: for f in infrastructure/terraform/scripts/*.sh; do bash -n "$f"; done
       - name: cloud Host traffic settings = the lab's (RealRobot profile)
         run: python3 infrastructure/terraform/scripts/check-system-settings.py
+      - name: production plan guard (no delete/replace of data resources)
+        run: pip install pytest >/dev/null && cd infrastructure/terraform/scripts && python3 -m pytest -q test_plan_guard.py
 
   images:
     name: Docker images build (linux/arm64)

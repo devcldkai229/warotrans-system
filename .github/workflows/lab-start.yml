@@ -1,3 +1,5 @@
+# RETIRED: production replaced the demo (infrastructure/terraform/envs/prod, scripts/prod-start.sh / prod-stop.sh);
+# this workflow refuses to run once envs/demo carries RETIRED, and the demo lab role no longer exists.
 # Manual: switch the AWS demo lab ON (design §10 START). Same steps as infrastructure/terraform/scripts/lab.sh start:
 # RDS + MongoDB started, runtime stack applied (NAT, ECR endpoints, ALB, ECS with the recorded release), CloudFront
 # pointed at the new ALB, services stable, /health through CloudFront. Environment "demo" (required reviewers).
@@ -22,6 +24,11 @@ jobs:
     environment: demo
     steps:
       - uses: actions/checkout@v4
+      - name: demo retired?
+        run: |
+          if [ -f infrastructure/terraform/envs/demo/persistent/RETIRED ]; then
+            echo "::error::the demo is retired: production uses scripts/prod-start.sh / prod-stop.sh"; exit 1
+          fi
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.13.5"

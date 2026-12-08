@@ -1,3 +1,4 @@
+# RETIRED once infrastructure/terraform/envs/demo carries RETIRED (production: deploy-prod.yml, scripts/prod-deploy.sh).
 # Manual: build the web app (same origin as the API, VITE_API_URL empty) and publish it behind the demo's CloudFront
 # (design §8 D). index.html is never cached; hashed assets for a year. Environment "demo" (required reviewers).
 # Repository variables: AWS_ACCOUNT_ID, DEMO_WEB_BUCKET, DEMO_DISTRIBUTION_ID.
@@ -23,6 +24,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.git_ref }}
+      - name: demo retired?
+        run: |
+          if [ -f infrastructure/terraform/envs/demo/persistent/RETIRED ]; then
+            echo "::error::the demo is retired: production uses deploy-prod.yml / scripts/prod-deploy.sh"; exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
