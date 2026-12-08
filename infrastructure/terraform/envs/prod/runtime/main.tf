@@ -95,7 +95,7 @@ data "aws_ssm_parameter" "release" {
 }
 
 locals {
-  images            = coalesce(var.images, jsondecode(data.aws_ssm_parameter.release.value).images)
+  images            = coalesce(var.images, jsondecode(data.aws_ssm_parameter.release.insecure_value).images) # String parameter: digests only, no secret
   evidence_settings = data.terraform_remote_state.evidence.outputs.evidence_settings
 }
 

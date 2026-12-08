@@ -20,13 +20,31 @@ public sealed class HostLogFile : IDisposable
 
     public HostLogFile(string directory)
     {
-        _directory = directory;
-        System.IO.Directory.CreateDirectory(directory);
+        _directory = CreateWritable(directory);
         _writer = new Thread(WriteLoop) { IsBackground = true, Name = "host-log-file" };
         _writer.Start();
     }
 
     public string LogDirectory => _directory;
+
+    /// <summary>
+    /// The log folder, or one under the temp folder when it cannot be created (a read-only image, a non-root container
+    /// user): a diagnostics file must never stop the Host from starting (AWS 2026-12-09: /app/logs denied, Host crashed).
+    /// </summary>
+    internal static string CreateWritable(string directory)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(directory);
+            return directory;
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            var fallback = Path.Combine(Path.GetTempPath(), "warotrans-host-logs");
+            System.IO.Directory.CreateDirectory(fallback);
+            return fallback;
+        }
+    }
 
     public long Dropped => Interlocked.Read(ref _dropped);
 

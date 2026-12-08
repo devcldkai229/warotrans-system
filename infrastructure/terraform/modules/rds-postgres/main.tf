@@ -38,8 +38,9 @@ resource "aws_db_parameter_group" "this" {
   name   = "${var.name}-pg17"
   family = "postgres17"
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot" # what AWS reports for it; "immediate" (the default) made every plan show a change
   }
 }
 

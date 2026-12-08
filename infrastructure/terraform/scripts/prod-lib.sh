@@ -114,7 +114,9 @@ deploy_api() { # deploy_api GET|POST <path> [json body]
   [[ -n "$token" ]] || die "no deploy_operator_token in warotrans-demo/app (scripts/prod-bootstrap.sh secrets)"
   local args=(-sS --max-time 30 -X "$1" -H "Content-Type: application/json" "https://$DOMAIN/api/system/deployment$2")
   [[ -n "${3:-}" ]] && args+=(--data "$3")
-  printf 'header = "X-Deploy-Token: %s"\n' "$token" | curl -K - -f "${args[@]}"
+  # edge_curl: before publish_dns the name synctis.in does not resolve yet; reach the distribution with SNI synctis.in.
+  edge_curl_init
+  printf 'header = "X-Deploy-Token: %s"\n' "$token" | edge_curl -K - -f "${args[@]}"
 }
 
 readiness() { deploy_api GET "/readiness${1:+?allowEvidenceBacklog=$1}"; }
@@ -141,6 +143,10 @@ runtime_running() { [[ "$(state_count runtime)" != 0 ]]; }
 
 guard_enter() { # guard_enter "<reason>" [allowEvidenceBacklog]: freeze dispatch and wait until the fleet is idle
   if ! runtime_running; then log "runtime stack not running: no guard needed"; return 0; fi
+  if [[ "${FIRST_START:-}" == 1 ]]; then # prod-up.sh only: no robot is connected to production yet, nothing to drain
+    freeze true "$1" && log "dispatch frozen: $1" || log "freeze not reachable yet (old schema before the first migration)"
+    log "FIRST_START: guard wait skipped"; return 0
+  fi
   freeze true "$1" || die "could not freeze dispatch (Host down? see scripts/prod-status.sh)"
   log "dispatch frozen: $1"
   wait_ready "$GUARD_TIMEOUT_SECONDS" "${2:-}"
