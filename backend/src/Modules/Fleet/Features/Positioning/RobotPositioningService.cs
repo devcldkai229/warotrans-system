@@ -45,6 +45,19 @@ public sealed class RobotPositioningService(
     public static readonly TimeSpan YieldingSettleAfter = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// A return-to-park NAVIGATE whose robot has not moved (<see cref="StallMoveMeters"/>) for this long, with traffic not
+    /// holding it, is cancelled; the intent fails and RobotCare sends the robot again. Lab V032 2026-12-07 CA2: the
+    /// NAVIGATE to EP-PARKING-B stayed RUNNING 9 min with the robot still 0.6 m off and nothing waiting; STOP + resume
+    /// (a fresh NAVIGATE) brought it in at once.
+    /// </summary>
+    public static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(30);
+
+    /// <summary>Less movement than this counts as standing still for <see cref="StallAfter"/>.</summary>
+    public const double StallMoveMeters = 0.05;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (double X, double Y, DateTimeOffset Since)> StallMarks = new();
+
+    /// <summary>
     /// The parking place this robot drives to on its own, or gave up for a Job less than <paramref name="within"/> ago
     /// (not one it arrived at). Null when there is none.
     /// </summary>
@@ -241,10 +254,34 @@ public sealed class RobotPositioningService(
                 continue;
             }
 
-            if (!commands.TryGetValue(id, out var command) || command.IsInFlight)
+            if (!commands.TryGetValue(id, out var command))
             {
                 continue;
             }
+
+            if (command.IsInFlight)
+            {
+                if (intent.Status == PositioningIntentStatus.NAVIGATING && await StalledAsync(intent, command, now, cancellationToken))
+                {
+                    intent.End(PositioningIntentStatus.FAILED, "stalled_no_progress", now);
+                    closed++;
+                    try
+                    {
+                        await cancel.HandleAsync(intent.RobotId, new IssueCancelCommandRequest(id), cancellationToken);
+                    }
+                    catch (AppException notSent)
+                    {
+                        logger.LogWarning("CANCEL of stalled park NAVIGATE {CommandId} not sent: {Code}", id, notSent.Code);
+                    }
+
+                    logger.LogWarning("Robot {RobotId}: return-to-park NAVIGATE {CommandId} made no progress for {Seconds:F0} s; cancelled, it is sent again",
+                        intent.RobotId, id, StallAfter.TotalSeconds);
+                }
+
+                continue;
+            }
+
+            StallMarks.TryRemove(intent.Id, out _);
 
             if (intent.Status == PositioningIntentStatus.YIELDING)
             {
@@ -272,6 +309,42 @@ public sealed class RobotPositioningService(
 
         await db.SaveChangesAsync(cancellationToken);
         return closed;
+    }
+
+    /// <summary>The robot of a live park NAVIGATE has stood still <see cref="StallAfter"/> while traffic holds nothing for it.</summary>
+    private async Task<bool> StalledAsync(RobotPositioningIntent intent, RobotCommand command, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var robot = await db.Robots.AsNoTracking().FirstOrDefaultAsync(r => r.Id == intent.RobotId, cancellationToken);
+        if (robot is null || robot.MotionHeld || now - command.IssuedAt < StallAfter)
+        {
+            return false;
+        }
+
+        if (!StallMarks.TryGetValue(intent.Id, out var mark)
+            || Math.Sqrt(Math.Pow(robot.PoseX - mark.X, 2) + Math.Pow(robot.PoseY - mark.Y, 2)) > StallMoveMeters)
+        {
+            StallMarks[intent.Id] = (robot.PoseX, robot.PoseY, now);
+            return false;
+        }
+
+        if (now - mark.Since < StallAfter)
+        {
+            return false;
+        }
+
+        // Waiting for traffic is standing still on purpose.
+        if (segmentedTraffic is not null)
+        {
+            var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
+            if (snapshot.Waits.Any(w => w.RobotId == intent.RobotId))
+            {
+                StallMarks[intent.Id] = (robot.PoseX, robot.PoseY, now);
+                return false;
+            }
+        }
+
+        StallMarks.TryRemove(intent.Id, out _);
+        return true;
     }
 
     /// <summary>Null when traffic may hand the robot on; otherwise why not yet.</summary>

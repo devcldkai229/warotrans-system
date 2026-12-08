@@ -46,8 +46,6 @@ public sealed record JobRecoveryDto(
     Guid? SourceSecuredBy = null,
     RecoveryRescueDto? Rescue = null)
 {
-    /// <summary>NORMAL waits behind work queued before it; HIGH goes first (an Administrator sets it).</summary>
-    public string Priority { get; init; } = RecoveryPriorities.Normal;
     public Guid? TechnicianId { get; init; }
 
     /// <summary>The staff member taking over once they scan the cargo the current operator holds.</summary>
@@ -126,14 +124,13 @@ public sealed record RecoveryVersionNoteRequest(Guid CaseId, int Version, string
 /// <summary>An Administrator names the rescue robot (checked like any choice; only busy, it is waited for).</summary>
 public sealed record OverrideRecoveryRobotRequest(Guid CaseId, int Version, Guid RobotId);
 
-public sealed record RecoveryPriorityRequest(Guid CaseId, int Version, string Priority, string? Reason);
 
 /// <param name="AccountId">Null: any technician the robot is assigned to.</param>
 public sealed record RecoveryTechnicianRequest(Guid CaseId, int Version, Guid? AccountId);
 
 public sealed record RecoveryOperatorRequest(Guid CaseId, int Version, Guid AccountId);
 
-public sealed record RecoveryEscalateRequest(Guid CaseId, int Version, string? Reason, bool High);
+public sealed record RecoveryEscalateRequest(Guid CaseId, int Version, string? Reason);
 
 public sealed record RecoveryDecisionRequest(Guid CaseId, int Version, string Decision, string? Note);
 
@@ -428,9 +425,6 @@ public static class JobRecoveryEndpoints
             .RequireRoles(AppRoles.Admin).WithName("ListRecoveryRobotCandidates")
             .WithSummary("Every robot with why it would or would not be sent (for an administrator's override)").WithTags(Tag);
 
-        MapAdmin("priority", "job.recovery_priority_set", "SetJobRecoveryPriority",
-            async (Guid id, RecoveryPriorityRequest r, JobExecutionEngine e, ICurrentUser u, CancellationToken ct) =>
-                await e.SetRecoveryPriorityAsync(id, Access(r.CaseId, r.Version, u), r.Priority, r.Reason, ct));
         MapAdmin("technician", "job.recovery_technician_assigned", "AssignJobRecoveryTechnician",
             async (Guid id, RecoveryTechnicianRequest r, JobExecutionEngine e, ICurrentUser u, CancellationToken ct) =>
                 await e.AssignRecoveryTechnicianAsync(id, Access(r.CaseId, r.Version, u), r.AccountId, ct));
@@ -439,7 +433,7 @@ public static class JobRecoveryEndpoints
                 await e.AssignRecoveryOperatorAsync(id, Access(r.CaseId, r.Version, u), r.AccountId, ct));
         MapAdmin("escalate", "job.recovery_escalated", "EscalateJobRecovery",
             async (Guid id, RecoveryEscalateRequest r, JobExecutionEngine e, ICurrentUser u, CancellationToken ct) =>
-                await e.EscalateRecoveryAsync(id, Access(r.CaseId, r.Version, u), r.Reason, r.High, ct));
+                await e.EscalateRecoveryAsync(id, Access(r.CaseId, r.Version, u), r.Reason, ct));
         MapAdmin("rescue-robot", "job.recovery_robot_overridden", "OverrideJobRecoveryRobot",
             async (Guid id, OverrideRecoveryRobotRequest r, JobExecutionEngine e, ICurrentUser u, CancellationToken ct) =>
                 await e.OverrideRescueRobotAsync(id, Access(r.CaseId, r.Version, u), r.RobotId, ct));

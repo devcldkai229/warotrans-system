@@ -281,7 +281,6 @@ export interface RecoveryContainer {
   inTrip?: boolean
 }
 
-export type RecoveryPriority = 'NORMAL' | 'HIGH'
 export type RecoveryExceptionKind = 'NO_ROBOT' | 'NO_POINT' | 'DISCREPANCY' | 'REQUEST_CANCELLED' | 'CAPACITY' | 'ESCALATED' | 'ROBOT_RECOVERED'
 export type RecoveryDecision =
   | 'WAIT_FOR_ROBOT' | 'RETURN_TO_STORAGE' | 'MANUAL_DELIVERY' | 'CANCEL_REMAINING' | 'CONTINUE_WITHOUT' | 'QUARANTINE' | 'APPROVE_SPLIT'
@@ -354,8 +353,6 @@ export interface JobRecovery {
     requestedAt: string | null
     waiting: boolean
   } | null
-  /** NORMAL waits behind work queued before it; HIGH goes first (an Administrator sets it). */
-  priority?: RecoveryPriority
   technicianId?: string | null
   /** The staff member taking over once they scan the cargo the current operator holds. */
   pendingOperatorId?: string | null
@@ -383,7 +380,6 @@ export interface RecoveryCaseRow {
   status: JobRecovery['status']
   phase: RecoveryPhase | null
   step: string
-  priority: RecoveryPriority
   tripNo: number
   failedRobot: string | null
   rescueRobot: string | null
@@ -420,7 +416,6 @@ export interface RecoveryScheduleLine {
   jobId: string
   jobNo: string
   recovery: boolean
-  high: boolean
   queueScore: number
   since: string
   robot: string | null
@@ -511,10 +506,7 @@ export function carryRecoverySource(jobId: string, ref: CaseRef, endpointId: str
 export const reportRecoveryRobotRecovered = (jobId: string, ref: CaseRef, note?: string) =>
   post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/robot-recovered`, { ...ref, note: note ?? null })
 
-// ---- Administrator: people, priority, robot override, decisions (never a floor step)
-
-export const setRecoveryPriority = (jobId: string, ref: CaseRef, priority: RecoveryPriority, reason?: string) =>
-  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/priority`, { ...ref, priority, reason: reason ?? null })
+// ---- Administrator: people, robot override, decisions (never a floor step)
 
 /** accountId null: any technician the robot is assigned to. */
 export const assignRecoveryTechnician = (jobId: string, ref: CaseRef, accountId: string | null) =>
@@ -524,8 +516,8 @@ export const assignRecoveryTechnician = (jobId: string, ref: CaseRef, accountId:
 export const assignRecoveryOperator = (jobId: string, ref: CaseRef, accountId: string) =>
   post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/operator`, { ...ref, accountId })
 
-export const escalateRecovery = (jobId: string, ref: CaseRef, reason: string, high: boolean) =>
-  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/escalate`, { ...ref, reason, high })
+export const escalateRecovery = (jobId: string, ref: CaseRef, reason: string) =>
+  post<{ recovery: JobRecovery }>(`${recoveryRoot(jobId)}/escalate`, { ...ref, reason })
 
 /** Name the rescue robot; still checked like any choice (a busy one is waited for, one that does not qualify is refused). */
 export const overrideRecoveryRobot = (jobId: string, ref: CaseRef, robotId: string) =>

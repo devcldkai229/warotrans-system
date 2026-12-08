@@ -22,7 +22,6 @@ public sealed record RecoveryCaseRow(
     string Status,
     string? Phase,
     string Step,
-    string Priority,
     int TripNo,
     string? FailedRobot,
     string? RescueRobot,
@@ -52,7 +51,7 @@ public sealed record RecoveryPerson(Guid Id, string Name, string Role, IReadOnly
 
 /// <summary>What the dispatcher would do now: the waiting work in order, and the robot each piece gets.</summary>
 public sealed record RecoveryScheduleLine(
-    int Rank, Guid JobId, string JobNo, bool Recovery, bool High, double QueueScore, DateTimeOffset Since, string? Robot, string? Why,
+    int Rank, Guid JobId, string JobNo, bool Recovery, double QueueScore, DateTimeOffset Since, string? Robot, string? Why,
     IReadOnlyList<RecoveryScheduleCandidate> Candidates);
 
 public sealed record RecoveryScheduleCandidate(string Robot, bool Eligible, IReadOnlyList<string> Reasons, double? Score);
@@ -94,7 +93,7 @@ public static class RecoveryQueryEndpoints
                     var custody = await engine.RecoveryCustodyAsync(c, cancellationToken);
                     var ids = new[] { c.ClaimedBy, c.PendingOperatorId, c.TechnicianId }.Where(i => i is not null).Select(i => i!.Value).ToList();
                     rows.Add(new RecoveryCaseRow(
-                        c.Id, c.JobId, c.Job.JobNo, c.Status, c.Phase, StepOf(c, custody), c.Priority, c.TripNo,
+                        c.Id, c.JobId, c.Job.JobNo, c.Status, c.Phase, StepOf(c, custody), c.TripNo,
                         await RobotAsync(c.FromRobotId), await RobotAsync(c.ToRobotId ?? c.RescueRobotId), await PointAsync(c.RecoveryEndpointId),
                         c.TechnicianId, c.ClaimedBy, c.PendingOperatorId,
                         custody.Values.GroupBy(v => v.Type).ToDictionary(g => g.Key, g => g.Count()), c.ContainerIds.Count,
@@ -178,7 +177,7 @@ public static class RecoveryQueryEndpoints
                 var lines = plan.Items.Select((item, index) =>
                 {
                     var pick = robotOf.GetValueOrDefault(item.JobId);
-                    return new RecoveryScheduleLine(index + 1, item.JobId, item.JobNo, item.Recovery, item.HighPriority,
+                    return new RecoveryScheduleLine(index + 1, item.JobId, item.JobNo, item.Recovery,
                         double.IsFinite(item.QueueScore) && item.QueueScore < double.MaxValue ? Math.Round(item.QueueScore, 2) : -1,
                         item.Since, pick is null ? null : pick.Plan.Candidates.FirstOrDefault(c => c.RobotId == pick.RobotId)?.RobotCode,
                         pick?.Plan.Explanation.Code ?? item.BlockingReason,

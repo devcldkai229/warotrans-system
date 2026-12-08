@@ -43,6 +43,17 @@ public sealed class RecoveryOptions
     /// </summary>
     public int AutoOpenOnRobotFaultPauseSeconds { get; set; } = 60;
 
+    /// <summary>
+    /// N3, the whole fleet off the network at once (Wi-Fi or broker down, the Host still up): every working robot (at
+    /// least two) went silent within this many seconds of each other. Then no payload recovery is opened and no trip is
+    /// handed on: the robots stand still behind their traffic gate, nothing can rescue anything, and the trips go on by
+    /// themselves when the robots come back. The Administrators get one alert per Job. 0: off.
+    /// </summary>
+    public int FleetOutageWindowSeconds { get; set; } = 60;
+
+    /// <summary>A fleet outage still going on after this long is reported again (once).</summary>
+    public int FleetOutageEscalateAfterSeconds { get; set; } = 600;
+
     /// <summary>When no robot can take all the cargo, the system plans several trips of the same request by itself up to this many; more need an Administrator.</summary>
     public int AutoSplitMaxTrips { get; set; } = 2;
 

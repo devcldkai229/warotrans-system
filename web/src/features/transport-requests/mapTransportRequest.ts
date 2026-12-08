@@ -59,6 +59,7 @@ export function listItemToView(
     })),
     jobs: [],
     availableActions: item.availableActions ?? [],
+    payloadRecovery: item.payloadRecovery ?? null,
   }
 }
 
@@ -111,6 +112,7 @@ export function detailToView(
     availableActions: detail.availableActions ?? [],
     cancelReason: detail.cancelReason,
     rejectReason: detail.rejectReason,
+    payloadRecovery: detail.payloadRecovery ?? null,
   }
 }
 

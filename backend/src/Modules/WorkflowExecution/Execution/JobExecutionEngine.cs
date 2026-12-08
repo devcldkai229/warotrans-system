@@ -71,7 +71,8 @@ public sealed partial class JobExecutionEngine(
     WaroTrans.WorkflowExecution.Services.DispatchPathService? dispatchPaths = null,
     IAccountNameLookup? accounts = null,
     WaroTrans.BuildingBlocks.Persistence.CodeSequences.IBusinessCodeGenerator? codes = null,
-    WaroTrans.BuildingBlocks.Mqtt.MqttLinkHealth? mqttLink = null)
+    WaroTrans.BuildingBlocks.Mqtt.MqttLinkHealth? mqttLink = null,
+    IOptions<WaroTrans.Fleet.Features.Dispatch.BatteryOptions>? batteryOptions = null)
 {
     public const string AssignedRobotKey = "assignedRobotId";
 
@@ -750,6 +751,8 @@ public sealed partial class JobExecutionEngine(
             _ => (HandoverType?)null
         };
 
+        PutawayDecision? putaway = null;
+        JobContainer? putawayContainer = null;
         if (handoverType is { } type)
         {
             var expected = step.ResolvedInputs.TryGetValue("containerId", out var c) ? c.GetGuid() : Guid.Empty;
@@ -765,10 +768,17 @@ public sealed partial class JobExecutionEngine(
             if (type == HandoverType.PICKUP)
             {
                 await EnsureRobotHasRoomAsync(job, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(source.LocationCode) || source.LevelNo is not null || !string.IsNullOrWhiteSpace(source.PutawayReason))
+                {
+                    throw new DomainValidationException("A shelf is scanned where a container is put away, not at a pickup.", "putaway_only_at_dropoff");
+                }
             }
 
+            // N7: the shelf it really went on (wrong shelf refused; a full shelf: the one used, with the reason).
+            putaway = type == HandoverType.DROPOFF ? await CheckPutawayAsync(job, expected, source, cancellationToken) : null;
             var jobContainer = job.JobContainers.First(jc => jc.ContainerId == expected);
-            RecordHandover(job, step, jobContainer, type, source, now);
+            putawayContainer = jobContainer;
+            RecordHandover(job, step, jobContainer, type, source, now, putaway);
         }
 
         // WFX-05: REPORT_ISSUE has a real side effect. The issue is opened before the step completes; if that fails the
@@ -801,6 +811,10 @@ public sealed partial class JobExecutionEngine(
 
         CompleteHumanStep(job, task, step, workflowStep, source, now, issueId, inspectionResult);
         await SaveAndPublishAsync(cancellationToken, transaction);
+        if (putaway is { Elsewhere: true } && putawayContainer is not null)
+        {
+            await ReportPutawayElsewhereAsync(job, putawayContainer, putaway, source.UserId, CancellationToken.None);
+        }
 
         if (operation == nameof(HumanActionCode.CHARGE_CONNECT_CONFIRM) && AssignedRobot(job) is { } chargingRobot)
         {
@@ -815,7 +829,8 @@ public sealed partial class JobExecutionEngine(
     }
 
     private void RecordHandover(
-        Job job, JobStep step, JobContainer container, HandoverType type, HumanConfirmationSource source, DateTimeOffset now)
+        Job job, JobStep step, JobContainer container, HandoverType type, HumanConfirmationSource source, DateTimeOffset now,
+        PutawayDecision? putaway = null)
     {
         var confirmation = new HandoverConfirmation
         {
@@ -834,6 +849,11 @@ public sealed partial class JobExecutionEngine(
                 ["scannedBarcode"] = JsonSerializer.SerializeToElement(source.ScannedBarcode.Trim())
             }
         };
+        if (putaway is not null)
+        {
+            AddPutawayEvidence(confirmation, putaway);
+        }
+
         db.HandoverConfirmations.Add(confirmation);
 
         SetContainerStatus(job, container, type == HandoverType.PICKUP ? JobContainerStatus.ONBOARD : JobContainerStatus.DELIVERED,
@@ -953,6 +973,7 @@ public sealed partial class JobExecutionEngine(
             .ToListAsync(cancellationToken);
 
         var handled = 0;
+        FleetOutage? outage = null;
         foreach (var row in rows)
         {
             var robot = await fleet.GetRobotAsync(row.RobotId, cancellationToken);
@@ -968,6 +989,15 @@ public sealed partial class JobExecutionEngine(
             var onBoard = job.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD);
             if (job.Status is not (JobStatus.RUNNING or JobStatus.PAUSED) || (job.Status == JobStatus.PAUSED && !onBoard))
             {
+                continue;
+            }
+
+            // N3: the whole fleet went off the network together: the network is down, not this robot. Nothing can rescue
+            // anything, so no case and no hand-over: the trip stays paused and goes on when the robot is back.
+            outage ??= await FleetOutageAsync(now, cancellationToken);
+            if (outage is { } down)
+            {
+                await ReportFleetOutageAsync(job, robot, down, now, cancellationToken);
                 continue;
             }
 
@@ -998,6 +1028,51 @@ public sealed partial class JobExecutionEngine(
         return handled;
     }
 
+    /// <summary>N3: every working robot went silent at about the same time (<see cref="Since"/>: the first of them).</summary>
+    private sealed record FleetOutage(DateTimeOffset Since, IReadOnlyList<string> Robots);
+
+    /// <summary>
+    /// N3: the whole fleet (every enabled robot heard from in the last half hour, not in maintenance, at least two) is
+    /// offline, and they went silent within <c>FleetOutageWindowSeconds</c> of each other. Null: robots fail one by one.
+    /// </summary>
+    private async Task<FleetOutage?> FleetOutageAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var window = recoveryOptions?.Value.FleetOutageWindowSeconds ?? 60;
+        if (window <= 0) return null;
+        var working = (await fleet.GetEnabledRobotsAsync(cancellationToken))
+            .Where(r => r.Status != RobotStatus.MAINTENANCE && r.LastTelemetryAt is { } seen && now - seen < TimeSpan.FromMinutes(30))
+            .ToList();
+        if (working.Count < 2 || working.Any(r => r.IsOnline)) return null;
+        var first = working.Min(r => r.LastTelemetryAt!.Value);
+        var last = working.Max(r => r.LastTelemetryAt!.Value);
+        return (last - first).TotalSeconds <= window ? new FleetOutage(first, working.Select(r => r.Code).OrderBy(c => c).ToList()) : null;
+    }
+
+    /// <summary>One alert per Job and outage, and one more if it lasts past <c>FleetOutageEscalateAfterSeconds</c>.</summary>
+    private async Task ReportFleetOutageAsync(Job job, RobotSnapshot robot, FleetOutage outage, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (issueReporter is null) return;
+        var lasted = now - outage.Since;
+        var escalateAfter = recoveryOptions?.Value.FleetOutageEscalateAfterSeconds ?? 600;
+        var key = $"fleet-outage:{job.Id}:{outage.Since.ToUnixTimeSeconds() / 60}";
+        var robots = string.Join(", ", outage.Robots);
+        await issueReporter.ReportAsync(new SystemIssueDraft(key, job.Id, job.JobNo, null, robot.Id, null,
+            $"All robots ({robots}) lost the network together at {outage.Since:HH:mm:ss} UTC: Wi-Fi or the broker is down. "
+            + $"Robot {robot.Code} stands still with the cargo of job {job.JobNo}; no payload recovery is opened during a fleet outage. "
+            + "The trip goes on by itself when the robot is back online and localized. Check the Wi-Fi access point and the MQTT broker.",
+            High: true), cancellationToken);
+        if (escalateAfter > 0 && lasted.TotalSeconds >= escalateAfter)
+        {
+            await issueReporter.ReportAsync(new SystemIssueDraft(key + ":long", job.Id, job.JobNo, null, robot.Id, null,
+                $"The fleet has been off the network for {lasted.TotalMinutes:F0} min ({robots}). Job {job.JobNo} still waits with its cargo on "
+                + $"{robot.Code}. If the network cannot come back soon, an Administrator may open a payload recovery by hand.",
+                High: true), cancellationToken);
+        }
+
+        logger.LogWarning("Fleet outage since {Since:O} ({Robots}): job {JobNo} on {Robot} waits, no recovery opened",
+            outage.Since, robots, job.JobNo, robot.Code);
+    }
+
     /// <summary>A robot back online this long (fresh telemetry) takes its paused trip with cargo up again by itself.</summary>
     public const double ReconnectSettleSeconds = 3;
 
@@ -1010,8 +1085,10 @@ public sealed partial class JobExecutionEngine(
     public async Task<int> ResumeJobsOfReconnectedRobotsAsync(CancellationToken cancellationToken = default)
     {
         var ids = await db.Jobs.AsNoTracking()
-            .Where(j => j.Status == JobStatus.PAUSED && j.FailureCode != null && RobotLostCodes.Contains(j.FailureCode))
-            .Where(j => j.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD))
+            .Where(j => j.Status == JobStatus.PAUSED && j.FailureCode != null
+                        && ((RobotLostCodes.Contains(j.FailureCode) && j.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD))
+                            // N10: the Host restarted and missed the RESULT; the robot is fine, the trip stays with it.
+                            || j.FailureCode == ResultLostCode))
             .Where(j => !db.JobRecoveryCases.Any(c => c.JobId == j.Id && c.ResolvedAt == null))
             .Select(j => j.Id)
             .ToListAsync(cancellationToken);
@@ -1020,10 +1097,23 @@ public sealed partial class JobExecutionEngine(
         foreach (var id in ids)
         {
             var job = await LoadJobAsync(id, cancellationToken);
+            // N4: a robot that rebooted mid-trip comes back without a pose (NOT_LOCALIZED) and waits; people are told what
+            // to do instead of watching a trip that silently stands still until the recovery give-up time.
+            if (AssignedRobot(job) is { } lostId && await fleet.GetRobotAsync(lostId, cancellationToken) is { IsOnline: true } back
+                && back.LocalizationStatus != LocalizationStatus.LOCALIZED
+                && back.LastTelemetryAt is { } heard && (now - heard).TotalSeconds <= 5
+                && issueReporter is not null)
+            {
+                await issueReporter.ReportAsync(new SystemIssueDraft($"relocalize-after-loss:{job.Id}:{lostId}", job.Id, job.JobNo, null, lostId, null,
+                    $"Robot {back.Code} is back online ({job.FailureCode}) with the cargo of job {job.JobNo}, but it does not know where it "
+                    + "is (not localized). Set its pose where it really stands (Localize on the map, never anywhere else); the trip "
+                    + "goes on by itself once it is localized. If it cannot be localized, open a payload recovery.", High: true), cancellationToken);
+            }
+
             if (AssignedRobot(job) is not { } robotId || await fleet.GetRobotAsync(robotId, cancellationToken) is not { } robot
                 || !robot.IsOnline || robot.MotionHeld || robot.LocalizationStatus != LocalizationStatus.LOCALIZED
                 || robot.LastTelemetryAt is not { } seen || (now - seen).TotalSeconds > 5
-                || OrderedSteps(job).Select(x => x.Step).Where(st => st.ErrorCode is { } e && RobotLostCodes.Contains(e))
+                || OrderedSteps(job).Select(x => x.Step).Where(st => st.ErrorCode is { } e && (RobotLostCodes.Contains(e) || e == ResultLostCode))
                     .Max(st => st.CompletedAt) is { } lostAt && (now - lostAt).TotalSeconds < ReconnectSettleSeconds)
             {
                 continue;
@@ -1048,6 +1138,9 @@ public sealed partial class JobExecutionEngine(
 
     /// <summary>Codes a Job stops with when its robot dropped off the network while a command was out.</summary>
     private static readonly string[] RobotLostCodes = ["ROBOT_OFFLINE", "robot_offline", "ROBOT_RESTARTED"];
+
+    /// <summary>N10: a NAVIGATE whose RESULT was lost while the Host was down (Fleet RobotCommandTimeoutMonitor).</summary>
+    public const string ResultLostCode = "COMMAND_RESULT_LOST";
 
     public const string RequeuedAfterRobotLost = "requeued_after_robot_lost";
 
@@ -3278,6 +3371,11 @@ public sealed partial class JobExecutionEngine(
         // Best: step aside right here, out of the other robot's way (user, 2026-11-23: a robot at the end of the shelf B
         // lane drove all the way to a queue point to let the other one pass). Endpoints only when no spot close by is free.
         var spot = allowSpot ? await YieldSpotAsync(robot, winner, winnerGoal, others, cancellationToken, spotRadius) : null;
+        // The other robot already holds after backing off itself: it asks traffic for nothing, so "staying put" here looks
+        // clear of its way while it is not, and the two would hold for each other until the hold limit (lab V032 2026-12-07
+        // H4: RBT-002 held on PARKING-B, then RBT-001 "backed off" to EP-QUEUE-B where it stood; 75 s, nobody moved).
+        // This robot then really leaves, and the other one drives on.
+        var winnerHeld = await HeldMoveAsync(winnerId, cancellationToken);
         // Zone chain: only places a robot may park or queue at (by type), never a borrowed work endpoint.
         var zoneChainRetreat = trafficOptions?.Value.ZoneChainRequested == true;
         var target = spot is null ? Pick(standAside.Where(e => e.EndpointType == WaroTrans.Navigation.Enums.EndpointType.QUEUE))
@@ -3287,6 +3385,8 @@ public sealed partial class JobExecutionEngine(
         {
             var candidates = pool
             .Where(e => OffItsPath(e.X, e.Y) && reachable(e.X, e.Y) && !inTheWaitedZone(e.X, e.Y)
+                        && (winnerHeld is null
+                            || Dist(e.X, e.Y, robot.PoseX, robot.PoseY) > Math.Max(e.PositionTolerance, RetreatArrivalToleranceMeters) + 0.02)
                         && RetreatPlaceGivesWay(Dist(e.X, e.Y, robot.PoseX, robot.PoseY), e.PositionTolerance, Away(robot.PoseX, robot.PoseY))
                         // not through the other robot: the straight way there passes >= 0.6 m from its body
                         && SegmentDistance(winner.PoseX, winner.PoseY, robot.PoseX, robot.PoseY, e.X, e.Y) >= Math.Min(0.6, startGap - 0.02)
@@ -3386,12 +3486,18 @@ public sealed partial class JobExecutionEngine(
                 robot.Code, job.JobNo, winner.Code, robot.Code, pose.Code);
             await RecordTrafficDecisionAsync(robotId, "deadlock-retreat",
                 $"job={job.JobNo}:waited-for={winner.Code}:to={pose.Code}", cancellationToken);
-            return true;
         }
         finally
         {
             AreaGate.Release();
         }
+
+        if (winnerHeld is { } held && await EndRetreatHoldAsync(held.JobId, held.StepId, robotId, cancellationToken))
+        {
+            logger.LogWarning("Deadlock: robot {Winner} stops holding, robot {Robot} backs off for it", winner.Code, robot.Code);
+        }
+
+        return true;
     }
 
     /// <summary>Outputs of a MOVE that waits at its area's queue point (woken every second to look again).</summary>
@@ -3812,6 +3918,29 @@ public sealed partial class JobExecutionEngine(
                             FormattableString.Invariant($"spot ({sx:F2}, {sy:F2})"), sx, sy, syaw, true, RetreatArrivalToleranceMeters);
                         queueZone = DeadlockRetreatZone;
                         queueSince = step.OutputValues.TryGetValue(AreaWaitSinceKey, out var ss) ? ss.GetDateTimeOffset() : now;
+                    }
+
+                    // Backed off to the queue point of the bay its own goal is in, and that bay is free: it drives on into the
+                    // bay now, out of the other robot's way, instead of holding until the other robot's whole MOVE is over
+                    // (lab V032 2026-12-07 H1: RBT-001 held 90 s at EP-QUEUE-A of a free INBOUND while RBT-002 stood at
+                    // QUALITY-INSPECTION; RBT-002's way to SHELF-A-1 ran past it, so RBT-002 backed off too and both waited).
+                    if (queueZone is null && IsRetreatHold(step.OutputValues)
+                        && await HeldAtFreeBayQueueAsync(new OpenMove(robotId, job.Id, step.Id, step.StartedAt ?? now, false,
+                            step.TargetEndpointId, Retreating: true), cancellationToken))
+                    {
+                        var released = new Dictionary<string, JsonElement>(step.OutputValues);
+                        released.Remove(RetreatFromStepKey);
+                        released.Remove(RetreatFromRobotKey);
+                        if (released.TryGetValue(AreaQueueZoneKey, out var heldZone) && heldZone.ValueKind == JsonValueKind.String
+                            && heldZone.GetString() == DeadlockRetreatZone)
+                        {
+                            released.Remove(AreaQueueZoneKey);
+                        }
+
+                        released["waitingFor"] = JsonSerializer.SerializeToElement("driving on into its free bay");
+                        step.OutputValues = released;
+                        logger.LogInformation("Job {JobNo} {StepKey}: held at the queue point of its free goal bay, it drives on into the bay",
+                            job.JobNo, stepKey);
                     }
 
                     // Backed off and standing at the retreat point: wait there until the other robot's MOVE is over.
@@ -4648,7 +4777,10 @@ public sealed partial class JobExecutionEngine(
         // opened (HandleOfflineRobotsAsync). Sim 2026-11-30: a 5 s heartbeat gap opened a recovery at once.
         var lostWithCargo = step.ErrorCode is { } cargoLostCode && RobotLostCodes.Contains(cargoLostCode)
                             && job.JobContainers.Any(c => c.Status == JobContainerStatus.ONBOARD);
-        job.Status = lostWithCargo ? JobStatus.PAUSED
+        // N10: the Host restarted and missed the NAVIGATE RESULT: neither robot nor work failed. The Job waits PAUSED on
+        // its robot and ResumeJobsOfReconnectedRobotsAsync drives the MOVE again, with or without cargo.
+        var resultLost = step.ErrorCode == ResultLostCode;
+        job.Status = lostWithCargo || resultLost ? JobStatus.PAUSED
             : robotLost ? JobStatus.REASSIGNING
             : pauseForSafety || stoppedByPerson ? JobStatus.PAUSED
             : workflowStep.OnFailure switch
@@ -4777,9 +4909,13 @@ public sealed partial class JobExecutionEngine(
         }
         else
         {
+            var putaway = PutawayFromEvidence(confirmation?.Evidence);
             _pendingEvents.Add(new JobContainerStatusChanged(job.Id, container.TransportRequestId, container.ContainerId, status.ToString())
             {
-                FailureCode = container.FailureCode
+                FailureCode = container.FailureCode,
+                PutawayStorageLocationId = putaway?.Location,
+                PutawayLevelNo = putaway?.Level,
+                PutawayReason = putaway?.Reason
             });
         }
     }

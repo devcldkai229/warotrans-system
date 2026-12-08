@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { SectionHead } from '@/features/management/SectionHead'
 import { RecoveryAdminBox } from '@/features/jobs/RecoveryAdminBox'
-import { DECISION_LABEL, EXCEPTION_LABEL, HOLDER_LABEL, PRIORITY_LABEL, STEP_LABEL, waitingText } from '@/features/jobs/recoveryModel'
+import { DECISION_LABEL, EXCEPTION_LABEL, HOLDER_LABEL, STEP_LABEL, waitingText } from '@/features/jobs/recoveryModel'
 import { AI_ENABLED, aiApi } from '@/shared/api/ai'
 import { ApiError } from '@/shared/api/client'
 import {
@@ -31,7 +31,7 @@ const TABS = [
 type Tab = (typeof TABS)[number][0]
 
 /**
- * 🧭 Payload recovery for Administrators: watch every case, put people in charge, set the priority, see what the
+ * 🧭 Payload recovery for Administrators: watch every case, put people in charge, see what the
  * dispatcher will do, decide what the system cannot, and trace every decision and custody change. No floor step here:
  * staff move the cargo (mobile app), technicians the failed robot, the system chooses the rescue robot.
  */
@@ -111,7 +111,6 @@ function Overview({ rows, loading, jobPath }: { rows: RecoveryCaseRow[]; loading
             </Td>
             <Td className="align-top">
               <StatusBadge tone={r.needsIntervention ? 'red' : r.step.startsWith('5') ? 'blue' : 'amber'} withDot>{t(STEP_LABEL[r.step] ?? r.step)}</StatusBadge>
-              <div className="mt-1 text-[11px]">{r.priority === 'HIGH' ? '🔺 ' : ''}{t(PRIORITY_LABEL[r.priority] ?? r.priority)}</div>
             </Td>
             <Td className="align-top text-xs">
               <div>🔧 {who(r, r.technicianId) ?? t('any technician of the robot')}</div>
@@ -137,7 +136,7 @@ function Overview({ rows, loading, jobPath }: { rows: RecoveryCaseRow[]; loading
   )
 }
 
-/** 👥 / ⚠️ One card per case with the administrator's box (people, priority and robot, decisions). */
+/** 👥 / ⚠️ One card per case with the administrator's box (people and robot, decisions). */
 function Manage({ rows, initial, empty, jobPath }: {
   rows: RecoveryCaseRow[]; initial: 'people' | 'decide'; empty: string; jobPath: (id: string) => string
 }) {
@@ -207,7 +206,7 @@ function Scheduling({ rows, jobPath }: { rows: RecoveryCaseRow[]; jobPath: (id: 
               <Td>
                 <Link className="font-medium underline-offset-2 hover:underline" to={jobPath(s.jobId)}>{s.jobNo}</Link>
                 {s.recovery || rescue.has(s.jobId)
-                  ? <span className="ml-2 text-xs">{s.high ? '🔺 ' : ''}🛟 {t('rescue')}{s.high ? ' HIGH' : ''}</span>
+                  ? <span className="ml-2 text-xs">🛟 {t('rescue · first')}</span>
                   : <span className="ml-2 text-xs text-muted">{t('queued job')}</span>}
               </Td>
               <Td tone="faint">{formatRelativeTime(s.since)}</Td>

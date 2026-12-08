@@ -540,14 +540,6 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("phase");
 
-                    b.Property<string>("Priority")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)")
-                        .HasDefaultValue("NORMAL")
-                        .HasColumnName("priority");
-
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(500)

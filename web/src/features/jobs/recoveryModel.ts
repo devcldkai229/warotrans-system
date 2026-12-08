@@ -43,11 +43,6 @@ export const HOLDER_LABEL: Record<string, string> = {
   MISSING: msg('Missing'),
 }
 
-export const PRIORITY_LABEL: Record<string, string> = {
-  NORMAL: msg('Normal: after the work queued before it'),
-  HIGH: msg('High: before every queued job'),
-}
-
 /** What an administrator has to decide. */
 export const EXCEPTION_LABEL: Record<RecoveryExceptionKind, string> = {
   NO_ROBOT: msg('No robot could be sent'),

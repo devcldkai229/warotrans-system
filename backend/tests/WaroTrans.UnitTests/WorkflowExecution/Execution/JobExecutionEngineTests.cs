@@ -46,6 +46,8 @@ public sealed partial class JobExecutionEngineTests
     private readonly FakeWarehouse _warehouse = new();
     private WorkflowExecutionDbContext _db = null!;
     private Guid _mapVersionId;
+    /// <summary>N7 tests: C1 goes to this shelf and level at D (null: D is no shelf).</summary>
+    private (Guid Shelf, short Level)? _c1Shelf;
 
     /// <summary>
     /// Without options the earlier recovery flow (a second robot may be sent before any technician step): the tests of
@@ -74,7 +76,7 @@ public sealed partial class JobExecutionEngineTests
         var snapshot = new TransportRequestExecutionSnapshot(
             requestId, Guid.NewGuid(), _mapVersionId, workflow.Id, 1, new Dictionary<string, JsonElement>(),
             [
-                new TransportRequestDetailSnapshot(Guid.NewGuid(), 1, C1, null, A, null, null, D, null),
+                new TransportRequestDetailSnapshot(Guid.NewGuid(), 1, C1, null, A, null, _c1Shelf?.Shelf, D, _c1Shelf?.Level),
                 new TransportRequestDetailSnapshot(Guid.NewGuid(), 2, C2, null, A, null, null, E, null)
             ]);
         var result = await new JobRuntimeProvisioner(_db, new FakeJobCodeGenerator())
@@ -3914,6 +3916,9 @@ public sealed partial class JobExecutionEngineTests
 
         public Task<RobotSnapshot?> GetRobotAsync(Guid robotId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Robots.TryGetValue(robotId, out var r) ? r with { BatteryPercent = Battery } : null);
+
+        public Task<IReadOnlyList<RobotSnapshot>> GetEnabledRobotsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<RobotSnapshot>>(Robots.Values.Where(r => r.IsEnabled).ToList());
 
         public List<Guid> Idle { get; } = [];
 

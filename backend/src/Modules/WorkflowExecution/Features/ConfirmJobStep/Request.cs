@@ -7,6 +7,10 @@ namespace WaroTrans.WorkflowExecution.Features.ConfirmJobStep;
 /// leaves the Job at the inspection point and is held there.</param>
 /// <param name="RemovedFromRobot">A FAILED inspection: the person took that container off the robot (required, QI-9), so the
 /// robot never drives on with a container the system believes was left at the inspection.</param>
+/// <param name="LocationCode">N7, DROPOFF_CONFIRM at a shelf: the shelf label scanned where the container was put. Not the
+/// destination shelf: refused unless <paramref name="PutawayReason"/> says why (the destination was full).</param>
+/// <param name="LevelNo">The shelf level it was put on (default: the planned level on the planned shelf, else 1).</param>
+/// <param name="PutawayReason">SHELF_FULL, LEVEL_FULL or SHELF_BLOCKED: the planned place could not take it.</param>
 public sealed record ConfirmJobStepRequest(
     Guid? ContainerId, string? Note, string? ScannedBarcode = null, string? InspectionResult = null, IReadOnlyList<string>? Defects = null,
-    bool? RemovedFromRobot = null);
+    bool? RemovedFromRobot = null, string? LocationCode = null, short? LevelNo = null, string? PutawayReason = null);

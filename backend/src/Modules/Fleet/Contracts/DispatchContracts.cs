@@ -129,6 +129,12 @@ public static class DispatchExplanations
     /// <summary>The eligible robot with the lowest score.</summary>
     public const string LowestScore = "LOWEST_SCORE";
 
+    /// <summary>
+    /// Cargo is stuck on a failed robot: a payload recovery goes before all other work, the case opened first first
+    /// (params: openedAt). The rescue robot is the eligible free robot with the lowest score.
+    /// </summary>
+    public const string PayloadRecoveryFirst = "PAYLOAD_RECOVERY_FIRST";
+
     /// <summary>The robot had just delivered the previous trip of the same request, and takes the next one.</summary>
     public const string SameRequest = "SAME_REQUEST";
 

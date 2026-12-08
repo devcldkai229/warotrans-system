@@ -341,9 +341,12 @@ public sealed partial class JobExecutionEngine
             return false;
         }
 
+        // A retreat leg counts as arrived up to RetreatArrivalToleranceMeters (+0.02) from its point: the held robot may stand
+        // that far off (lab V032 2026-12-07 H1: 0.31 m from EP-QUEUE-A, 0.30 m was asked, so it held 90 s by a free bay).
         var atItsQueue = (await navigation.GetEndpointsOnMapAsync(job.MapVersionId, cancellationToken))
             .Any(e => e.IsEnabled && bay.QueueEndpointCodes.Contains(e.Code)
-                      && Dist(robot.PoseX, robot.PoseY, e.X, e.Y) <= Math.Max(QueueOccupiedRadiusMeters, e.PositionTolerance));
+                      && Dist(robot.PoseX, robot.PoseY, e.X, e.Y)
+                      <= Math.Max(Math.Max(QueueOccupiedRadiusMeters, RetreatArrivalToleranceMeters + 0.02), e.PositionTolerance));
         return atItsQueue && await ZoneBusyByAsync(job, robot, bay, ZoneQueuePrefix + bay.Code, null, cancellationToken) is null;
     }
 

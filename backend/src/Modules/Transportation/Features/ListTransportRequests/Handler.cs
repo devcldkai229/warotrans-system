@@ -63,6 +63,22 @@ public sealed class ListTransportRequestsHandler(
         var jobs = await jobControl.GetJobsAsync(requests.Select(r => r.Id).ToList(), cancellationToken);
         var names = await accounts.GetNamesAsync(requests.Select(r => r.RequestedBy).Distinct().ToList(), cancellationToken);
 
+        // Payload recoveries come first in the dispatch queue (opened first, first): pin their requests above the list.
+        var recoveries = await jobControl.GetOpenPayloadRecoveriesAsync(cancellationToken);
+        var badgeOf = recoveries
+            .GroupBy(r => r.TransportRequestId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(r => r.QueuePosition).First());
+        var pinnedIds = badgeOf.Keys.ToList();
+        var pinnedRequests = await dbContext.TransportRequests.AsNoTracking()
+            .Where(r => pinnedIds.Contains(r.Id) && (request.WarehouseId == null || r.WarehouseId == request.WarehouseId))
+            .Select(r => new { r.Id, r.RequestCode, r.Status })
+            .ToListAsync(cancellationToken);
+        var pinned = pinnedRequests
+            .Select(r => new PinnedPayloadRecovery(r.Id, r.RequestCode, r.Status.ToString(), Badge(badgeOf[r.Id])))
+            .OrderBy(p => p.Recovery.QueuePosition)
+            .ThenBy(p => p.RequestCode, StringComparer.Ordinal)
+            .ToList();
+
         var items = requests.Select(r => new TransportRequestListItemResponse(
             r.Id,
             r.RequestCode,
@@ -94,9 +110,13 @@ public sealed class ListTransportRequestsHandler(
                 })
                 .ToList(),
             TransportRequestActionPolicy.Evaluate(r, jobs.GetValueOrDefault(r.Id) ?? [], currentUser.IsIn),
-            names.GetValueOrDefault(r.RequestedBy)))
+            names.GetValueOrDefault(r.RequestedBy),
+            badgeOf.TryGetValue(r.Id, out var badge) ? Badge(badge) : null))
             .ToList();
 
-        return new ListTransportRequestsResponse(items, total);
+        return new ListTransportRequestsResponse(items, total, pinned);
     }
+
+    internal static PayloadRecoveryBadge Badge(RequestPayloadRecovery r) =>
+        new(r.JobId, r.JobNo, r.QueuePosition, r.OpenedAt, r.Phase, r.RescueRobotAssigned);
 }

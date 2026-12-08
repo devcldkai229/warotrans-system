@@ -34,7 +34,6 @@ public sealed class JobRecoveryCaseConfiguration : IEntityTypeConfiguration<JobR
                     v => v.ToList()))
             .IsRequired();
 
-        builder.Property(x => x.Priority).HasMaxLength(10).IsRequired().HasDefaultValue(RecoveryPriorities.Normal);
         builder.Property(x => x.WaitingReason).HasMaxLength(200);
         builder.Property(x => x.EscalationReason).HasMaxLength(500);
         builder.Property(x => x.ExceptionKind).HasMaxLength(30);

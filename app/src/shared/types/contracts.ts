@@ -660,8 +660,6 @@ export interface JobRecoveryResponse {
   } | null;
   /** How the rescue robot was asked for: SYSTEM (the system chooses) or ROBOT (an administrator named it). */
   rescue?: { mode: 'SYSTEM' | 'ROBOT'; robotId: string | null; endpointId: string | null; waiting: boolean } | null;
-  /** NORMAL waits behind work queued before it; HIGH goes first (an administrator sets it). */
-  priority?: 'NORMAL' | 'HIGH';
   technicianId?: string | null;
   /** The staff member taking over once they scan the cargo the current operator holds. */
   pendingOperatorId?: string | null;

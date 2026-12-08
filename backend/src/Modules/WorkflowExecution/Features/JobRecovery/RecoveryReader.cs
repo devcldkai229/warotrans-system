@@ -132,7 +132,6 @@ public sealed class RecoveryReader(
                 : new RecoveryRescueDto(recovery.RescueMode, recovery.RescueRobotId, recovery.RescueEndpointId, recovery.RescueRequestedBy,
                     recovery.RescueRequestedAt, waiting))
         {
-            Priority = recovery.Priority,
             TechnicianId = recovery.TechnicianId,
             PendingOperatorId = recovery.PendingOperatorId,
             WaitingReason = recovery.WaitingReason,

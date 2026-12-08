@@ -23,6 +23,7 @@ import { BarcodeScanField, Button, Text, TextField } from '../../shared/ui';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { ApiError, confirmHandover, failJobContainer, getContainerByBarcode } from '../../shared/api';
+import type { PutawayReason } from '../../shared/api/executionApi';
 import type { JobDetailResponse, JobStatus, JobStepResponse } from '../../shared/types/contracts';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { handoverStatus } from './handoverData';
@@ -56,6 +57,12 @@ interface VerifyModalProps {
   onRefreshJob: () => Promise<JobDetailResponse>;
 }
 
+const PUTAWAY_REASON_LABEL: Record<PutawayReason, string> = {
+  SHELF_FULL: 'Shelf full',
+  LEVEL_FULL: 'Level full',
+  SHELF_BLOCKED: 'Shelf blocked',
+};
+
 export function VerifyModal({
   visible,
   targetContainer = '',
@@ -86,6 +93,13 @@ export function VerifyModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [failReason, setFailReason] = useState<string | null>(null);
   const [failCode, setFailCode] = useState<string[]>([]);
+  // N7: at a shelf drop-off the person may scan the shelf; when the planned shelf is full, the one they used + why.
+  const [shelfOpen, setShelfOpen] = useState(false);
+  const [shelfCode, setShelfCode] = useState('');
+  const [shelfLevel, setShelfLevel] = useState('');
+  const [shelfReason, setShelfReason] = useState<PutawayReason | null>(null);
+  const [isShelfScannerOpen, setIsShelfScannerOpen] = useState(false);
+  const isDropoff = step?.operationCode === 'DROPOFF_CONFIRM';
   const submissionVersion = useRef(0);
   const submissionPending = useRef(false);
   const status = handoverStatus(step, jobStatus);
@@ -98,6 +112,7 @@ export function VerifyModal({
       setBarcodeInput(initialBarcodeInput);
       setMismatch(initialMismatch);
       setIsSubmitting(false);
+      setShelfOpen(false); setShelfCode(''); setShelfLevel(''); setShelfReason(null);
     }
     return () => { submissionVersion.current++; };
   }, [visible, jobStepId, initialMismatch, initialBarcodeInput]);
@@ -125,11 +140,17 @@ export function VerifyModal({
         if (attempt !== submissionVersion.current) return;
         const resolvedContainerId = targetIsUuid ? targetContainerId! : resolved?.id || targetContainerId || code;
         // containerId carries only the UUID; what was scanned goes as scannedBarcode and the server compares it too.
+        const level = Number.parseInt(shelfLevel, 10);
         const res = await confirmHandover({
           jobStepId,
           scannedContainerBarcode: code,
           containerId: resolvedContainerId,
           note: `Handover confirmed for ${code} on ${robotCode}`,
+          ...(isDropoff && shelfOpen && shelfCode.trim() ? {
+            locationCode: shelfCode.trim(),
+            levelNo: Number.isFinite(level) && level >= 1 ? level : null,
+            putawayReason: shelfReason,
+          } : {}),
         });
         if (attempt !== submissionVersion.current) return;
         triggerHaptic('success');
@@ -270,6 +291,49 @@ export function VerifyModal({
                 />
               )}
 
+              {status.canConfirm && isDropoff ? (
+                !shelfOpen ? (
+                  <Button title="Shelf full or scan the shelf" variant="outline" onPress={() => setShelfOpen(true)} size="md" fullWidth />
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    <Text variant="bodyMedium" fontWeight="700">Shelf where you put the container</Text>
+                    <Text variant="caption" color={colors.textSecondary}>
+                      Scan the shelf label. Another shelf than the planned one is refused unless you say why the planned place could not take it.
+                    </Text>
+                    <BarcodeScanField
+                      label="Shelf label"
+                      value={shelfCode}
+                      onChangeText={(val) => { setShelfCode(val); if (verificationError) setVerificationError(null); }}
+                      onSubmit={() => undefined}
+                      onOpenScanner={() => setIsShelfScannerOpen(true)}
+                      placeholder={targetShelf}
+                      showVerifyButton={false}
+                      disabled={isSubmitting}
+                    />
+                    <TextField
+                      placeholder="Level (empty: the planned level)"
+                      value={shelfLevel}
+                      onChangeText={(val) => setShelfLevel(val.replace(/[^0-9]/g, ''))}
+                      keyboardType="number-pad"
+                    />
+                    <Text variant="caption" color={colors.textSecondary}>Why not the planned place?</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {(['SHELF_FULL', 'LEVEL_FULL', 'SHELF_BLOCKED'] as PutawayReason[]).map(reason => (
+                        <Button
+                          key={reason}
+                          title={PUTAWAY_REASON_LABEL[reason]}
+                          variant={shelfReason === reason ? 'primary' : 'outline'}
+                          size="sm"
+                          onPress={() => setShelfReason(shelfReason === reason ? null : reason)}
+                        />
+                      ))}
+                    </View>
+                    <Button title="Do not scan the shelf" variant="ghost" size="sm"
+                      onPress={() => { setShelfOpen(false); setShelfCode(''); setShelfLevel(''); setShelfReason(null); }} />
+                  </View>
+                )
+              ) : null}
+
               {!status.canConfirm && verificationError && !status.completed ? <Text variant="body" color={colors.danger}>{verificationError}</Text> : null}
 
               {/* Bottom Actions */}
@@ -405,6 +469,13 @@ export function VerifyModal({
           expect={['CONTAINER']}
           onClose={() => setIsScannerOpen(false)}
           onScanResult={handleScannerResult}
+        />
+        <BarcodeScannerHUD
+          visible={isShelfScannerOpen}
+          targetBarcode={targetShelf}
+          expect={['LOCATION']}
+          onClose={() => setIsShelfScannerOpen(false)}
+          onScanResult={(scanned) => { triggerHaptic('tap'); setIsShelfScannerOpen(false); setShelfCode(scanned); }}
         />
       </View>
     </Modal>

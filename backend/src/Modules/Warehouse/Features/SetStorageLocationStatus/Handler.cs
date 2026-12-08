@@ -12,7 +12,8 @@ public sealed class SetStorageLocationStatusHandler(
     WarehouseDbContext dbContext,
     IMapEndpointCatalog endpointCatalog,
     ICurrentUser currentUser,
-    ILogger<SetStorageLocationStatusHandler> logger)
+    ILogger<SetStorageLocationStatusHandler> logger,
+    IContainerTransportLookup? transports = null)
 {
     public async Task<StorageLocationListItemResponse> HandleAsync(
         Guid id,
@@ -33,6 +34,19 @@ public sealed class SetStorageLocationStatusHandler(
                     throw new ConflictException(
                         $"Storage location '{location.Code}' still holds {held} container(s). Move them first.",
                         "storage_location_in_use");
+                }
+
+                // N9: a shelf taken out of use (maintenance) while a robot is on its way to or from it: the robot would
+                // arrive at a place nobody may use, with cargo it can no longer put down. Those lines finish (or are
+                // cancelled) first; new requests already refuse an inactive shelf.
+                var inTransport = transports is null ? 0
+                    : await transports.CountActiveTransportsAtLocationAsync(id, location.EndpointId, cancellationToken);
+                if (inTransport > 0)
+                {
+                    throw new ConflictException(
+                        $"Storage location '{location.Code}' has {inTransport} open transport line(s) going to or from it. "
+                        + "Let them finish or cancel them, then take the location out of use.",
+                        "storage_location_in_transport");
                 }
             }
 

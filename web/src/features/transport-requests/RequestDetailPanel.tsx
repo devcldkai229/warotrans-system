@@ -17,6 +17,7 @@ import { MAX_CONTAINERS_PER_TRIP } from './constants'
 import { detailProgress } from './derive'
 import { Drawer, DrawerHeading, FailureNote, LineItem, MetaList, MetaRow } from './panelParts'
 import { t } from '@/shared/i18n'
+import { PayloadRecoveryBanner } from './payloadRecovery'
 
 const CONTAINER_IN_TRIP: Record<string, { label: string; tone: 'grey' | 'blue' | 'green' | 'red' }> = {
   PENDING: { label: 'Waiting for pickup', tone: 'grey' },
@@ -126,6 +127,7 @@ export function RequestDetailPanel({ request, selectedJobNo, onSelectJob, onClos
       tone={REQUEST_STATUS_TONE[request.status]}
       onClose={onClose}
     >
+      {request.payloadRecovery ? <PayloadRecoveryBanner recovery={request.payloadRecovery} /> : null}
       <div className="mb-5 flex flex-col gap-2 text-xs text-muted">
         <Meter percent={progress.percent} tone="blue" />
         <span>{t('{done} of {total} containers delivered', { done: progress.done, total: progress.total })}</span>
