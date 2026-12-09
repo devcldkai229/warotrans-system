@@ -90,6 +90,8 @@ export const EndpointTile = memo(function EndpointTile({
   const baseColor = visualKindColor(visualKind, type, isDark);
   const accentColor = jobRole ? JOB_HIGHLIGHT_COLOR[jobRole] : baseColor;
   const isWaypoint = visualKind === 'WAYPOINT';
+  // Only where a robot parks or queues does its heading matter to the operator; other stations hide it.
+  const showHeading = visualKind === 'PARK' || visualKind === 'WAIT';
   const arrowPath = isWaypoint
     ? 'M14.5 0 L10.5 -2.6 L10.5 2.6 Z'
     : 'M15.5 0 L11.5 -2.6 L11.5 2.6 Z';
@@ -109,19 +111,21 @@ export const EndpointTile = memo(function EndpointTile({
 
   return (
     <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-      <View
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          width: 32,
-          height: 32,
-          transform: [{ rotate: `${headingDeg}deg` }],
-        }}
-      >
-        <Svg width={32} height={32} viewBox="-16 -16 32 32">
-          <Path d={arrowPath} fill={accentColor} opacity={0.78} />
-        </Svg>
-      </View>
+      {showHeading ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            width: 32,
+            height: 32,
+            transform: [{ rotate: `${headingDeg}deg` }],
+          }}
+        >
+          <Svg width={32} height={32} viewBox="-16 -16 32 32">
+            <Path d={arrowPath} fill={accentColor} opacity={0.78} />
+          </Svg>
+        </View>
+      ) : null}
 
       {jobRole ? (
         <View

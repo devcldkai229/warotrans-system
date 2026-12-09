@@ -1,5 +1,6 @@
 import { containerLabels, printLabelSheet, qrPayload } from '@/features/labels/printLabels'
 import { issueContainerLabels } from '@/shared/api/warehouses'
+import { ApiError } from '@/shared/api/client'
 import { useRef, useState } from 'react'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/features/auth/authContext'
@@ -16,7 +17,7 @@ import { Pagination } from '@/shared/ui/Pagination'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { CONTAINER_STATUS_TONE } from '@/shared/ui/statusTones'
 import { EmptyRow, Table, Td, Th, Tr } from '@/shared/ui/Table'
-import { listManagedContainers, type ManagedContainer } from './api'
+import { listManagedContainers, resetAllContainers, type ManagedContainer } from './api'
 import { ContainerPhysicalDialog } from './ContainerPhysicalDialog'
 import { RecoverContainerDialog } from './RecoverContainerDialog'
 import { SectionHead } from './SectionHead'
@@ -45,6 +46,8 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
   const { capabilities } = useAuth()
   const mayRecover = hasRole(capabilities, ROLES.adminOrStaff)
   const mayCreate = hasRole(capabilities, ROLES.adminOrStaff)
+  const mayReset = hasRole(capabilities, ROLES.admin)
+  const [resetting, setResetting] = useState(false)
   // Pre-printed labels: codes are reserved now; each becomes a container when the phone scans it with a product.
   const printBlankLabels = async () => {
     const answer = window.prompt(t('How many blank labels? (1-200)'), '24')
@@ -83,6 +86,24 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
     onChanged()
   }
 
+  // Demo reset (Admin): every container back to CREATED, its requests, jobs and inbound vouchers deleted.
+  const resetAll = async () => {
+    if (!window.confirm(t('Reset every container to CREATED? Their transport requests, jobs, inbound vouchers, issues and notifications are deleted for good.'))) return
+    setResetting(true)
+    try {
+      const r = await resetAllContainers()
+      changed()
+      void queryClient.invalidateQueries()
+      window.alert(t('{containers} containers reset; {requests} transport requests, {jobs} jobs and {vouchers} vouchers deleted.', {
+        containers: r.containers, requests: r.transportRequests, jobs: r.jobs, vouchers: r.stockVouchers,
+      }))
+    } catch (error) {
+      window.alert(error instanceof ApiError ? error.message : String(error))
+    } finally {
+      setResetting(false)
+    }
+  }
+
   const warehouseName = listing.data?.warehouseName
   const filtered = Boolean(search || status)
 
@@ -110,6 +131,11 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
         ) : null}
         {mayCreate ? (
           <Button variant="tonal" onClick={() => void printBlankLabels()}>{t('Print blank labels')}</Button>
+        ) : null}
+        {mayReset ? (
+          <Button variant="danger" disabled={resetting} onClick={() => void resetAll()}>
+            {resetting ? t('Resetting…') : t('Reset containers')}
+          </Button>
         ) : null}
       </SectionHead>
 

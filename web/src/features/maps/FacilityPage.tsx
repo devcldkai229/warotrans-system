@@ -9,7 +9,6 @@ import {
   cloneMapVersion,
   createMapVersion,
   downloadRouteGraphGeoJson,
-  fetchSampleMapFiles,
   getActiveMapVersion,
   importMapVersion,
   listMapVersionsForWarehouse,
@@ -347,21 +346,6 @@ export function FacilityPage() {
     },
   })
 
-  const sampleMutation = useMutation({
-    mutationFn: async () => {
-      const files = await fetchSampleMapFiles()
-      if (!warehouseId) throw new Error(t('Select a warehouse.'))
-      return importMapVersion(warehouseId, files.yaml, files.pgm, 'Sample ROS map')
-    },
-    onSuccess: async (created) => {
-      await invalidateMaps()
-      navigate(`/configure/facility/maps/${created.id}/edit`)
-    },
-    onError: (err) => {
-      setImportError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : t('Sample import failed'))
-    },
-  })
-
   function onPickYaml(event: ChangeEvent<HTMLInputElement>) {
     setPendingYaml(event.target.files?.[0] ?? null)
   }
@@ -584,15 +568,6 @@ export function FacilityPage() {
             <IconButton aria-label={t('Search maps')}>
               <Icon name="search" size={16} />
             </IconButton>
-            {canWrite && import.meta.env.DEV ? (
-              <Button
-                variant="outline"
-                disabled={sampleMutation.isPending}
-                onClick={() => sampleMutation.mutate()}
-              >
-                <Icon name="bolt" size={15} /> {sampleMutation.isPending ? t('Loading…') : t('Load Sample Map')}
-              </Button>
-            ) : null}
             {canWrite ? (
               <>
                 <Button
@@ -753,13 +728,12 @@ export function FacilityPage() {
               <Th>{t('Status')}</Th>
               <Th>{t('Created')}</Th>
               <Th>{t('Published')}</Th>
-              <Th>{t('Name')}</Th>
               <Th>{t('Actions')}</Th>
             </tr>
           </thead>
           <tbody>
             {maps.length === 0 ? (
-              <EmptyRow colSpan={7}>{t('No map versions yet. Create a draft or import yaml + pgm.')}</EmptyRow>
+              <EmptyRow colSpan={6}>{t('No map versions yet. Create a draft or import yaml + pgm.')}</EmptyRow>
             ) : (
               maps.map((version) => (
                 <Tr key={version.id}>
@@ -792,7 +766,6 @@ export function FacilityPage() {
                   </Td>
                   <Td className="tabular-nums">{formatDateTime(version.createdAt)}</Td>
                   <Td className="tabular-nums">{version.publishedAt ? formatDateTime(version.publishedAt) : '—'}</Td>
-                  <Td className="max-w-80 truncate">{version.name}</Td>
                   <Td>
                     <div className="flex flex-wrap gap-2">
                       {!canWrite && hasMapImage(version) ? (

@@ -61,7 +61,7 @@ async function loadComposer(repeatId: string, barcodes: string[]) {
 
 export function TransportComposerScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, goBack, params } = useNavigation();
+  const { navigate, replace, goBack, params } = useNavigation();
   const { session } = useAuth();
   const insets = useSafeAreaInsets();
   const repeatId = typeof params?.repeatRequestId === 'string' ? params.repeatRequestId : '';
@@ -262,7 +262,7 @@ export function TransportComposerScreen() {
 
   return <View style={styles.screen}>
     <SubScreenHeader label={workflow?.name ?? 'New Transport Request'} title={title} onBack={back} />
-    {receipt ? <ReceiptView receipt={receipt} onOpenJob={jobId => navigate('job_detail', { jobId })} onOpenRequest={() => navigate('transport_detail', { requestId: receipt.created.id })} onDone={goBack} /> : <>
+    {receipt ? <ReceiptView receipt={receipt} onOpenJob={jobId => { replace('transport_detail', { requestId: receipt.created.id }); navigate('job_detail', { jobId }); }} onOpenRequest={() => replace('transport_detail', { requestId: receipt.created.id })} onDone={goBack} /> : <>
       <View style={styles.stepper}>
         {stepLabels.map((label, index) => <View key={label} style={styles.stepItem}>
           <View style={[styles.stepDot, index <= stepIndex && styles.stepDotActive]}>

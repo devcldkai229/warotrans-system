@@ -18,6 +18,7 @@ using WaroTrans.Transportation.IntegrationEvents;
 using WaroTrans.Host.Diagnostics;
 using WaroTrans.Host.Extensions;
 using WaroTrans.Host.Hubs;
+using WaroTrans.Host.Maintenance;
 using WaroTrans.Host.Realtime;
 using WaroTrans.Host.Reporting;
 using WaroTrans.Identity;
@@ -215,6 +216,7 @@ app.MapNavigationEndpoints();
 app.MapOperationsEndpoints();
 app.MapEvidenceBridgeEndpoints();
 app.MapReportEndpoints();
+app.MapContainerResetEndpoints();
 app.MapSystemInfoEndpoints();
 app.MapDeploymentEndpoints();
 
