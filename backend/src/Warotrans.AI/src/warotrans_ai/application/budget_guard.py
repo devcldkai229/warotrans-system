@@ -29,9 +29,10 @@ class RunBudget:
                            "purpose": purpose})
 
     def check(self) -> None:
-        if self.spent_usd > self.max_usd:
+        # 0 (or less) = no cap (owner, 2026-12-09: the run must never stop on a token or USD limit).
+        if self.max_usd > 0 and self.spent_usd > self.max_usd:
             raise BudgetExceeded(f"run spent {self.spent_usd:.4f} USD > {self.max_usd}")
-        if self.tokens > self.max_tokens:
+        if self.max_tokens > 0 and self.tokens > self.max_tokens:
             raise BudgetExceeded(f"run used {self.tokens} tokens > {self.max_tokens}")
 
 

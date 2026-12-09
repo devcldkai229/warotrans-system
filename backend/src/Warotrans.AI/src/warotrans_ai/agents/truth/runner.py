@@ -329,7 +329,8 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
         if time.monotonic() - started > max_seconds * (1 - deadline_reserve):
             run.stop_reason = "deadline"
             break
-        if budget.spent_usd > budget.max_usd * (1 - deadline_reserve) or budget.tokens > budget.max_tokens * 0.6:
+        if ((budget.max_usd > 0 and budget.spent_usd > budget.max_usd * (1 - deadline_reserve))
+                or (budget.max_tokens > 0 and budget.tokens > budget.max_tokens * 0.6)):
             run.stop_reason = "budget reserve"
             break
         try:

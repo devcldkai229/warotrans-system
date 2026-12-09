@@ -30,8 +30,9 @@ class Settings(BaseSettings):
     display_utc_offset_hours: float = Field(default=7.0, alias="AI_DISPLAY_UTC_OFFSET_HOURS")
     max_run_seconds: float = Field(default=900, alias="AI_MAX_RUN_SECONDS")
     max_tool_calls: int = Field(default=200, alias="AI_MAX_TOOL_CALLS")
-    max_tokens: int = Field(default=10_000_000, alias="AI_MAX_TOKENS")
-    max_usd_per_run: float = Field(default=5.0, alias="AI_MAX_USD_PER_RUN")
+    # 0 = no cap per run (tokens, USD). The total spend cap below stays.
+    max_tokens: int = Field(default=0, alias="AI_MAX_TOKENS")
+    max_usd_per_run: float = Field(default=0.0, alias="AI_MAX_USD_PER_RUN")
     total_usd_budget: float = Field(default=1000.0, alias="AI_TOTAL_USD_BUDGET")
     allow_source_read: bool = Field(default=False, alias="AI_ALLOW_SOURCE_READ")
     spend_ledger: Path = Field(default=_ROOT / "evals" / "reports" / "spend.jsonl", alias="AI_SPEND_LEDGER")

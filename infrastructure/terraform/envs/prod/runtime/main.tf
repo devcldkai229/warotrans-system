@@ -334,8 +334,8 @@ locals {
     AI_SVC_USER         = "svc-ai"
     AI_SPEND_STORE      = "db"
     AI_TOTAL_USD_BUDGET = var.ai_total_usd_budget
-    AI_MAX_USD_PER_RUN  = "5.0"
-    AI_MAX_TOKENS       = "10000000"
+    AI_MAX_USD_PER_RUN  = "0"
+    AI_MAX_TOKENS       = "0"
     AI_MAX_RUN_SECONDS  = "900"
     AI_MAX_TOOL_CALLS   = "200"
     AI_MAX_AGENT_TURNS  = "12"

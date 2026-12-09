@@ -141,7 +141,7 @@ def _keep(s: Sentence, known: set[str], knowledge: set[str]) -> bool:
 
 def ask_case_question(manifest: EvidenceManifest, question: str, gateway: ModelGateway, *,
                       diagnosis_summary: str = "", key_evidence_ids: list[str] | None = None,
-                      max_usd: float = 2.0, language: str = "en", offset_hours: float = 0.0,
+                      max_usd: float = 0.0, language: str = "en", offset_hours: float = 0.0,
                       history: list[tuple[str, str]] | None = None, case_notes: str = "",
                       knowledge: list[tuple[str, str]] | None = None,
                       notes: list[tuple[str, str]] | None = None) -> ChatAnswer:
@@ -188,7 +188,7 @@ def ask_case_question(manifest: EvidenceManifest, question: str, gateway: ModelG
             + "\n\nSERIES:\n" + "\n".join(series)
             + ("\n\nKNOWLEDGE (how the system works; cite as knowledge:<id>):\n" + "\n\n".join(t for _, t in cards)
                if cards else ""))
-    budget = RunBudget(max_usd=max_usd, max_tokens=2_000_000)
+    budget = RunBudget(max_usd=max_usd, max_tokens=0)
     prompt = CHAT_PROMPT.replace("{default}", language_name(language))
     out = gateway.structured(system=system_rules() + "\n" + prompt, user=user, schema=ChatOut,
                              purpose="chat", budget=budget)
