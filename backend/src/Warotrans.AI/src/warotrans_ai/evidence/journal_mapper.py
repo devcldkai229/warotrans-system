@@ -201,8 +201,16 @@ def fold_repeats(items: list[EvidenceItem]) -> list[EvidenceItem]:
         if prev is not None or (a.get("entity") and a.get("id")):
             current[entity] = it
     for it in out:
-        if int(it.attributes.get("repeats", 1)) > 1:
-            it.summary += f" (saved {it.attributes['repeats']}x until {it.attributes['until'][11:19]})"
+        # An event may carry its own "repeats" (prod 2026-12-09: KeyError 'until' on Investigate), so neither key is
+        # guaranteed here.
+        try:
+            repeats = int(it.attributes.get("repeats", 1) or 1)
+        except (TypeError, ValueError):
+            continue
+        if repeats > 1:
+            until = it.attributes.get("until")
+            it.summary += (f" (saved {repeats}x until {until[11:19]})" if isinstance(until, str) and len(until) >= 19
+                           else f" (saved {repeats}x)")
     return out
 
 
