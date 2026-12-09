@@ -3940,7 +3940,9 @@ public sealed partial class JobExecutionEngine(
                     // bay now, out of the other robot's way, instead of holding until the other robot's whole MOVE is over
                     // (lab V032 2026-12-07 H1: RBT-001 held 90 s at EP-QUEUE-A of a free INBOUND while RBT-002 stood at
                     // QUALITY-INSPECTION; RBT-002's way to SHELF-A-1 ran past it, so RBT-002 backed off too and both waited).
+                    // Within the short hold right after reaching the retreat point only once the other robot's MOVE is over.
                     if (queueZone is null && IsRetreatHold(step.OutputValues)
+                        && (!InRetreatArrivalHold(step.OutputValues, now) || await RetreatHoldReasonAsync(step, now, cancellationToken) is null)
                         && await HeldAtFreeBayQueueAsync(new OpenMove(robotId, job.Id, step.Id, step.StartedAt ?? now, false,
                             step.TargetEndpointId, Retreating: true), cancellationToken))
                     {
@@ -3963,6 +3965,16 @@ public sealed partial class JobExecutionEngine(
                     if (queueZone is null && await RetreatHoldReasonAsync(step, now, cancellationToken) is { } holdFor)
                     {
                         step.OutputValues = RetreatHoldOutputs(step.OutputValues, holdFor, now);
+                        SetStepStatus(job, task, step, stepKey, JobStepStatus.WAITING, now);
+                        await SaveAndPublishAsync(cancellationToken);
+                        return false;
+                    }
+
+                    // The other robot's MOVE is over but the goal bay is not free to drive into from here: the usual short
+                    // hold at the retreat point (DeadlockHoldSeconds from arrival), as before.
+                    if (queueZone is null && IsRetreatHold(step.OutputValues) && InRetreatArrivalHold(step.OutputValues, now))
+                    {
+                        step.OutputValues = RetreatHoldOutputs(step.OutputValues, "the short hold at the retreat point", now);
                         SetStepStatus(job, task, step, stepKey, JobStepStatus.WAITING, now);
                         await SaveAndPublishAsync(cancellationToken);
                         return false;

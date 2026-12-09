@@ -34,6 +34,43 @@ public sealed partial class JobExecutionEngine
     /// <summary>A robot that moved less than this since the last look stood still.</summary>
     private const double StillMeters = 0.03;
 
+    /// <summary>
+    /// In the far case the robot in front counts as the blocker only when it stayed put: it moved less than this (AMCL
+    /// jitter included) in the last <see cref="PhysicalBlockSeconds"/>.
+    /// Lab V032 2026-12-08 20:06: RBT-002 (to INBOUND) stopped while RBT-001 crossed in front of it to QUALITY-INSPECTION;
+    /// RBT-001 had already passed and stood at QI, 0.79 m away at 46 degrees, when the breaker counted RBT-002 as blocked
+    /// by it and sent it back to EP-QUEUE-A: about 30 s lost to a robot that was only passing by.
+    /// </summary>
+    public const double BlockerSettledMeters = 0.10;
+
+    /// <summary>How long the poses of each robot are kept to see whether the robot in front is passing or staying.</summary>
+    private const double PoseHistorySeconds = 10;
+
+    /// <summary>Recent poses of each robot, one per breaker tick (about 1 Hz).</summary>
+    private static readonly Dictionary<Guid, List<(DateTimeOffset T, double X, double Y)>> RecentPoses = [];
+
+    /// <summary>
+    /// How far the robot was, at most, from (x, y) during the last <paramref name="seconds"/>: 0 when it stood there
+    /// (or nothing is known yet).
+    /// </summary>
+    public static double MovedWithin(
+        IReadOnlyList<(DateTimeOffset T, double X, double Y)> history, DateTimeOffset now, double seconds, double x, double y) =>
+        history.Where(p => (now - p.T).TotalSeconds <= seconds)
+            .Select(p => Math.Sqrt(Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2)))
+            .DefaultIfEmpty(0)
+            .Max();
+
+    /// <summary>
+    /// The robot in front blocks the still robot. Close case (nose to nose, lab 2026-11-30, unchanged): both stood
+    /// <see cref="PhysicalBlockCloseSeconds"/>. Far case: the robot stood <see cref="PhysicalBlockSeconds"/> and the other
+    /// one stayed put all that time; a robot passing by or driving away does not block it.
+    /// </summary>
+    public static bool CountsAsPhysicalBlocker(
+        double distance, double blockedStillSeconds, double frontStillSeconds, double frontMovedLastFarWindow) =>
+        (distance <= PhysicalBlockCloseMeters && blockedStillSeconds >= PhysicalBlockCloseSeconds
+                                              && frontStillSeconds >= PhysicalBlockCloseSeconds)
+        || (blockedStillSeconds >= PhysicalBlockSeconds && frontMovedLastFarWindow < BlockerSettledMeters);
+
     /// <summary>Where each robot was last seen to move, and since when it stands there.</summary>
     private static readonly Dictionary<Guid, (double X, double Y, DateTimeOffset Since)> StillSince = [];
 
@@ -57,8 +94,17 @@ public sealed partial class JobExecutionEngine
                 if (r.X is not double x || r.Y is not double y)
                 {
                     StillSince.Remove(r.RobotId);
+                    RecentPoses.Remove(r.RobotId);
                     continue;
                 }
+
+                if (!RecentPoses.TryGetValue(r.RobotId, out var poses))
+                {
+                    RecentPoses[r.RobotId] = poses = [];
+                }
+
+                poses.Add((now, x, y));
+                poses.RemoveAll(p => (now - p.T).TotalSeconds > PoseHistorySeconds);
 
                 if (!StillSince.TryGetValue(r.RobotId, out var seen) || Math.Sqrt(Math.Pow(seen.X - x, 2) + Math.Pow(seen.Y - y, 2)) > StillMeters)
                 {
@@ -85,12 +131,13 @@ public sealed partial class JobExecutionEngine
             var front = snapshot.Robots
                 .Where(o => o.RobotId != r.RobotId && o.X is double && o.Y is double)
                 .Select(o => (o.RobotId, D: Math.Sqrt(Math.Pow(o.X!.Value - robot.PoseX, 2) + Math.Pow(o.Y!.Value - robot.PoseY, 2)),
-                    Bearing: Math.Atan2(o.Y!.Value - robot.PoseY, o.X!.Value - robot.PoseX) - robot.PoseYaw))
+                    Bearing: Math.Atan2(o.Y!.Value - robot.PoseY, o.X!.Value - robot.PoseX) - robot.PoseYaw,
+                    Moved: FrontMoved(o.RobotId, o.X!.Value, o.Y!.Value, now)))
                 .Where(o => o.D <= PhysicalBlockAheadMeters
                             && Math.Abs(Math.Atan2(Math.Sin(o.Bearing), Math.Cos(o.Bearing))) <= PhysicalBlockAheadDegrees * Math.PI / 180
-                            // The plain case (both still, close) at once; otherwise the longer wait.
-                            && (StillForSeconds(r.RobotId, now) >= PhysicalBlockSeconds
-                                || (o.D <= PhysicalBlockCloseMeters && StillForSeconds(o.RobotId, now) >= PhysicalBlockCloseSeconds)))
+                            // The plain case (both still, close) at once; otherwise the longer wait. Either way only a
+                            // robot that stays put in front: one passing by or driving away is not what holds it.
+                            && CountsAsPhysicalBlocker(o.D, StillForSeconds(r.RobotId, now), StillForSeconds(o.RobotId, now), o.Moved))
                 .OrderBy(o => o.D)
                 .Select(o => (Guid?)o.RobotId)
                 .FirstOrDefault();
@@ -101,6 +148,15 @@ public sealed partial class JobExecutionEngine
         }
 
         return blocked;
+    }
+
+    /// <summary>How far the robot moved from where it is now in the last <see cref="PhysicalBlockSeconds"/>.</summary>
+    private static double FrontMoved(Guid robotId, double x, double y, DateTimeOffset now)
+    {
+        lock (DeadlockSince)
+        {
+            return RecentPoses.TryGetValue(robotId, out var poses) ? MovedWithin(poses, now, PhysicalBlockSeconds, x, y) : 0;
+        }
     }
 
     /// <summary>How long the robot has stood where it is (0 when it was not seen still).</summary>

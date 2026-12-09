@@ -145,12 +145,13 @@ public sealed class RobotCommandLifecycleJobStepHandler(
                 when integrationEvent.Outcome == RobotCommandOutcomes.Succeeded
                      && step.OutputValues.ContainsKey(JobExecutionEngine.AreaQueueLegKey):
                 // At the area's queue point: the MOVE is not done, it waits there for the area (woken every second).
-                step.OutputValues = JobExecutionEngine.AreaWaitOutputs(
+                // At a deadlock retreat point it is looked at again at once (the engine holds it if it must).
+                step.OutputValues = JobExecutionEngine.RetreatArrivalOutputs(JobExecutionEngine.AreaWaitOutputs(
                     step.OutputValues,
                     step.OutputValues[JobExecutionEngine.AreaWaitSinceKey].GetDateTimeOffset(),
                     step.OutputValues[JobExecutionEngine.AreaQueueZoneKey].GetString() ?? "",
                     "at the queue point",
-                    utcNow);
+                    utcNow), utcNow);
                 step.Status = JobStepStatus.WAITING;
                 finished = true;
                 break;
