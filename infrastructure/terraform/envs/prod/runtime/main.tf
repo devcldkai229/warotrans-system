@@ -195,6 +195,10 @@ locals {
   system_environment = merge(local.system_lab_settings, local.production, {
     ASPNETCORE_FORWARDEDHEADERS_ENABLED        = "true"
     Lab__Enabled                               = "false"
+    # A robot that boots (systemd autostart) comes online unlocalized: the Host asks it to scan-match itself against
+    # its last pose / home / endpoints, standing still (no spin); an unsure match is left to a person.
+    FleetLocalization__AutoOnConnect = "true"
+    FleetLocalization__AutoAllowSpin = "false"
     LiveCamera__Provider                       = "CloudRelay"
     ReverseProxy__TrustCloudFrontProto         = "true"
     ReverseProxy__TrustCloudFrontViewerAddress = "true"

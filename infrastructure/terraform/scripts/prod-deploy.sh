@@ -79,7 +79,7 @@ PY
 
 migrate() {
   runtime_running || die "migrate needs the runtime (prod-start.sh): the task runs on the business nodes"
-  guard_enter "database migration"
+  guard_enter "database migration" "${ALLOW_EVIDENCE_BACKLOG:-}"
   local rds snap cluster family arn code reason
   rds="$(prod_out persistent rds_identifier)"
   snap="warotrans-prod-pre-migrate-$(date -u +%Y%m%d%H%M%S)"
@@ -102,7 +102,7 @@ migrate() {
 
 deploy_services() {
   runtime_running || die "the runtime is not running: scripts/prod-start.sh starts it with the recorded release"
-  guard_enter "release $(release_get | "$PY" -c 'import json,sys;print(json.load(sys.stdin).get("git_sha","?"))')"
+  guard_enter "release $(release_get | "$PY" -c 'import json,sys;print(json.load(sys.stdin).get("git_sha","?"))')"  "${ALLOW_EVIDENCE_BACKLOG:-}"
   local plan cluster s
   plan="$(tf_plan runtime)"
   terraform -chdir="$PROD_DIR/runtime" show -no-color "$(winpath "$plan")" | grep -E '^(Plan:|No changes)' || true
