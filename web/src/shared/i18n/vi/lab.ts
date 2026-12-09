@@ -34,8 +34,13 @@ export const vi_lab: Record<string, string> = {
     'Làm hỏng sẽ gây ngẫu nhiên một trong các lỗi dưới đây; hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot đã hoạt động lại). Bấm Sửa để gỡ lỗi, robot hoạt động lại. Robot thật cũng bị (gateway chạy với LAB_ENABLED=true).',
   'Drive broken: it stops dead, its move fails with ROBOT_DRIVE_FAULT, every new move is refused.':
     'Hỏng truyền động: robot đứng khựng, lệnh đang chạy hỏng với ROBOT_DRIVE_FAULT, mọi lệnh di chuyển mới bị từ chối.',
-  'Navigation keeps aborting: its next moves are sent to an unreachable goal and fail (NAV_ABORT_LOOP).':
-    'Dẫn đường liên tục bị hủy: các lệnh di chuyển kế tiếp bị đổi sang đích không tới được và thất bại (NAV_ABORT_LOOP).',
+  'Software faults (developer, Jira)': 'Lỗi phần mềm (developer, Jira)',
+  'Inject one, then run a trip on that robot. Open the incident in AI investigation: the AI should name a DEVELOPER owner; create the IssueReport, then send it to Jira. Repair ends the fault.':
+    'Gây một lỗi, rồi cho robot đó chạy một chuyến. Mở sự cố trong AI investigation: AI phải chỉ ra người chịu trách nhiệm là DEVELOPER; tạo IssueReport rồi gửi sang Jira. Bấm Sửa để gỡ lỗi.',
+  'Navigation keeps aborting: its next 4 moves are sent to an unreachable goal and fail. The AI should find NAV_ABORT_LOOP with no hardware, obstacle or link cause: a navigation software fault.':
+    'Dẫn đường liên tục bị hủy: 4 lệnh di chuyển kế tiếp bị đổi sang đích không tới được và thất bại. AI phải tìm ra NAV_ABORT_LOOP mà không có nguyên nhân phần cứng, vật cản hay mất kết nối: lỗi phần mềm dẫn đường.',
+  'Stale command result: 2 s after its next command result, the robot reports the same command again with the opposite outcome. The AI should find STALE_COMMAND_RESULT: a gateway software fault.':
+    'Kết quả lệnh cũ: 2 giây sau khi báo kết quả lệnh kế tiếp, robot báo lại chính lệnh đó với kết quả ngược lại. AI phải tìm ra STALE_COMMAND_RESULT: lỗi phần mềm gateway.',
   'Move frozen: it accepts the next move but never drives (MOVE_STUCK); Repair fails that move.':
     'Lệnh di chuyển bị treo: robot nhận lệnh kế tiếp nhưng không chạy (MOVE_STUCK); bấm Sửa thì lệnh đó báo thất bại.',
   'Wrong map: it proposes its plans with another map fingerprint, traffic refuses them (MAP_FINGERPRINT_MISMATCH).':
