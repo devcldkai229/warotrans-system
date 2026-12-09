@@ -134,7 +134,7 @@ web() {
   bucket="$(json_get "$(prod_out persistent web_bucket)" id)"
   dist="$(prod_out edge distribution_id)"
   sha="$(git -C "$(winpath "$REPO")" rev-parse --short=12 HEAD)"
-  (cd "$REPO/web" && npm ci --no-audit --no-fund && VITE_API_URL= VITE_AI_ENABLED="${AI:-true}" npm run build) || die "web build failed"
+  (cd "$REPO/web" && npm ci --no-audit --no-fund && VITE_API_URL= VITE_AI_ENABLED="${AI:-true}" VITE_LAB_ENABLED="${LAB:-true}" npm run build) || die "web build failed"
   # Old hashed assets stay (no --delete): a browser holding the previous index still loads its chunks.
   aws s3 sync --only-show-errors --exclude index.html --cache-control "public,max-age=31536000,immutable" \
     "$(winpath "$REPO/web/dist")" "s3://$bucket/" || die "asset upload failed"
