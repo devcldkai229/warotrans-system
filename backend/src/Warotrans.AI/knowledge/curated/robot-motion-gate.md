@@ -2,7 +2,7 @@
 id: robot.motion-gate
 title: The robot's motion gate — which closures are waiting, protection, or a fault
 subsystem: robot-gate
-keys: [gate, cmd_vel, motion gate, _grant_block_reason, motion_block_reason, NO_GRANT, EXPIRED, AUTHORITY_SILENT, LINK_DOWN, STALE_EPOCH, OUTSIDE_RESERVATION, IN_RELEASED_RESOURCE, POSE_UNKNOWN, FINGERPRINT_MISMATCH, STALE_PLAN_REVISION, PLAN_HASH_MISMATCH, EXPIRED_ON_ARRIVAL, RENEW_NOT_APPLIED, SCAN_STALE, NO_SCAN, OBSTACLE_IN_FOOTPRINT, SPIN_NOT_CLEAR, REAR_NOT_CLEAR, GATE_BLOCK_WITH_GRANT, authority_loss_timeout_sec]
+keys: [gate, cmd_vel, motion gate, _grant_block_reason, motion_block_reason, NO_GRANT, EXPIRED, AUTHORITY_SILENT, LINK_DOWN, STALE_EPOCH, OUTSIDE_RESERVATION, IN_RELEASED_RESOURCE, POSE_UNKNOWN, FINGERPRINT_MISMATCH, STALE_PLAN_REVISION, PLAN_HASH_MISMATCH, EXPIRED_ON_ARRIVAL, RENEW_NOT_APPLIED, SCAN_STALE, NO_SCAN, OBSTACLE_IN_FOOTPRINT, SPIN_NOT_CLEAR, REAR_NOT_CLEAR, GATE_BLOCK_WITH_GRANT, authority_loss_timeout_sec, DRIVE_FAULT, ROBOT_DRIVE_FAULT, ROBOT_REPORTED_FAULT, drive fault]
 sources:
   - warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet/semantic_traffic_client.py (_grant_block_reason, motion_block_reason, recovery_block_reason)
   - warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet/cmd_vel_authority_gate.py
@@ -36,3 +36,13 @@ RBT-001 and RBT-002 run the same gateway code.
   was already expired when it arrived — typical of a **clock offset** between robot and Host), `RENEW_NOT_APPLIED`.
 
 Detector GATE_BLOCK_WITH_GRANT counts only group 3 (≥ 15 s), plus STALE_EPOCH lasting ≥ 60 s.
+
+**4. The robot itself cannot drive (a fault, not traffic):**
+- `DRIVE_FAULT` with the robot reporting `ROBOT_DRIVE_FAULT` (telemetry error, command result, quarantine reason
+  `NAVIGATE:ROBOT_DRIVE_FAULT`): the robot's drive reported itself broken. It stops dead, its running move fails and it
+  refuses every new NAVIGATE / STEP_BACK until the drive is repaired. Detector ROBOT_REPORTED_FAULT.
+  - The cause is physical until the evidence says otherwise: motor, motor driver, encoder, wiring, a blocked wheel.
+    Owner TECHNICIAN (inspect the drive); the cargo is stuck on a robot that cannot move: payload recovery.
+  - The quarantine, the failed step and the paused job that follow are CONSEQUENCES of the fault, not its cause.
+  - Call it a software defect (DEVELOPER) only with evidence of one: the gateway restarting or crashing, the fault
+    code appearing while the drive kept moving, or other robots on the same code reporting it at once.

@@ -142,8 +142,9 @@ export interface ChatMessage {
   sentences?: { text: string; evidence_ids: string[]; kind?: 'FACT' | 'EXPLANATION' | 'NEXT_STEP'; new_paragraph?: boolean }[]
   insufficient?: boolean
   dropped?: number
-  /** DRAFT_TICKET: the person asked for a ticket; the page opens the draft for them to review (nothing is created). */
-  intent?: 'ANSWER' | 'DRAFT_TICKET'
+  /** DRAFT_TICKET: the person asked for a ticket; the page opens the draft for them to review (nothing is created).
+   *  OFF_TOPIC: the question was outside the incident and the system; the answer is a fixed refusal. */
+  intent?: 'ANSWER' | 'DRAFT_TICKET' | 'OFF_TOPIC'
 }
 
 export interface CaseView {

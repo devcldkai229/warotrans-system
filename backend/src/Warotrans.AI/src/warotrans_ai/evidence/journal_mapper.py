@@ -38,6 +38,12 @@ def _inner(e: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     return env, inner
 
 
+def _unlab(reason: str) -> str:
+    """A lab fault must look like the real one: the robot's gate names a lab breakdown LAB_DRIVE_FAULT, the AI sees
+    DRIVE_FAULT (the lab's own events never reach the AI either, see LAB_EVENT_PREFIX)."""
+    return reason[4:] if reason.startswith("LAB_") else reason
+
+
 def _short(guid: str | None) -> str:
     return (guid or "")[:8]
 
@@ -131,7 +137,7 @@ def map_event(e: dict[str, Any]) -> EvidenceItem | None:
         # does not move (lab 2026-11-24: OUTSIDE_RESERVATION for 10 min while the Host saw it Authorized).
         kind = EvidenceKind.ROBOT_STATE
         rp = e.get("payload") if isinstance(e.get("payload"), dict) else {}
-        reason = str(rp.get("reason") or "")
+        reason = _unlab(str(rp.get("reason") or ""))
         attrs.update(event="gate", open=bool(rp.get("open")), reason=reason,
                      has_grant=reason not in GATE_WAITING_REASONS
                      and not reason.split(":")[0].split(" ")[0] in GATE_WAITING_PREFIXES)
@@ -170,6 +176,8 @@ def map_event(e: dict[str, Any]) -> EvidenceItem | None:
         attrs.update(event=etype)
 
     summary = str(e.get("message") or etype)
+    if etype == "gate":
+        summary = summary.replace("LAB_", "")   # "gate closed: LAB_DRIVE_FAULT" -> "...: DRIVE_FAULT"
     if untrusted:
         summary = f"{robot} reported {etype} ({e.get('severity')})"
     return EvidenceItem(id=f"rec:{e['id']}", kind=kind, at=_ts(e.get("occurredAtUtc")), source=str(e.get("sourceSystem")),

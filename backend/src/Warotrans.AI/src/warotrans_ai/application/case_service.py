@@ -209,7 +209,7 @@ class CaseService:
     def _technician_notes(self, case_id: str) -> list[dict[str, Any]]:
         """What people told the AI in this case's chat (questions, observations on site, what they checked), as
         reported observations `note:N`: the chat may cite them and a new investigation reads them. A message asking
-        for a ticket is not a note."""
+        for a ticket, or one refused as outside the chat's scope, is not a note."""
         msgs = self.repo.chat(case_id)
         notes: list[dict[str, Any]] = []
         for k, m in enumerate(msgs):
@@ -217,7 +217,7 @@ class CaseService:
             if m.get("role") != "user" or not text:
                 continue
             reply = msgs[k + 1] if k + 1 < len(msgs) and msgs[k + 1].get("role") == "assistant" else {}
-            if reply.get("intent") == "DRAFT_TICKET":
+            if reply.get("intent") in ("DRAFT_TICKET", "OFF_TOPIC"):   # a ticket request or a refused question
                 continue
             notes.append({"id": f"note:{len(notes) + 1}", "actor": m.get("actor") or "technician",
                           "at": m.get("at"), "text": text[:600]})

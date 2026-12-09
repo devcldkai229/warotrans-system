@@ -248,3 +248,14 @@ def test_stale_epoch_is_a_gate_fault_only_when_it_lasts_a_minute() -> None:
     long = [robot_event("gate", 17 + 10 * k, open=False, reason="STALE_EPOCH", changed=k == 0) for k in range(8)]
     long.append(robot_event("gate", 100, open=True, reason="OK", changed=True))
     assert codes(long).get("GATE_BLOCK_WITH_GRANT") == {"RBT-002"}
+
+
+def test_lab_breakdown_gate_reason_looks_like_a_real_drive_fault() -> None:
+    """PR-01 closes the robot's gate with LAB_DRIVE_FAULT: the AI must see a drive fault, not that it was a lab test."""
+    from warotrans_ai.evidence.journal_mapper import map_event
+
+    item = map_event({"id": "g1", "eventType": "gate", "sourceSystem": "robot:RBT-002", "occurredAtUtc": at(5),
+                      "message": "gate closed: LAB_DRIVE_FAULT", "payload": {"open": False, "reason": "LAB_DRIVE_FAULT"}})
+    assert item is not None
+    assert item.attributes["reason"] == "DRIVE_FAULT"
+    assert "LAB" not in item.summary
