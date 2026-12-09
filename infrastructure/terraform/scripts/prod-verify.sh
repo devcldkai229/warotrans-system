@@ -30,11 +30,10 @@ origin_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$OR
 check A31a "origin not reachable without CloudFront (got $origin_code: 000 or 403)" grep -qE '^(000|403)$' <<<"$origin_code"
 check A33d "plain http of the origin closed (no listener 80 reachable)" \
   bash -c '! curl -s -o /dev/null --max-time 8 "http://$1/health"' _ "$ORIGIN_DOMAIN"
-# The Host's fallback policy (authenticated user) answers an UNMAPPED /api route with 401 before routing could say 404,
-# and Production refuses Lab:Enabled at start (ProductionConfiguration): the Lab route must look exactly like a route
-# that does not exist.
-lab_code="$(code_of "https://$DOMAIN/api/lab/scenarios")"; none_code="$(code_of "https://$DOMAIN/api/no-such-route-verify")"
-check A31b "Fault Injection Lab not mapped in Production (lab $lab_code = unmapped $none_code, 401/404)" bash -c '[[ "$1" == "$2" && "$1" =~ ^(401|404)$ ]]' _ "$lab_code" "$none_code"
+# The Fault Injection Lab is on in Production since 2026-12-09 (owner decision, Lab:Enabled + Lab:AllowInProduction):
+# its routes need an Admin or Technician, so without a token they answer 401 (as an unmapped /api route does too).
+lab_code="$(code_of "https://$DOMAIN/api/lab/scenarios")"
+check A31b "Fault Injection Lab refuses without sign-in (got $lab_code: 401)" eq "$lab_code" 401
 # Only /api/* reaches the Host; /openapi/* goes to the private web bucket (403/404), and the Host maps it in Development only.
 oa_code="$(code_of "https://$DOMAIN/openapi/v1.json")"
 check A31d "OpenAPI document not served in Production (got $oa_code: 403/404)" grep -qE '^(403|404)$' <<<"$oa_code"

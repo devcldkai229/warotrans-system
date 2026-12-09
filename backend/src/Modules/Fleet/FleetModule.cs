@@ -162,7 +162,7 @@ public static class FleetModule
         group.MapTrafficOperatorEndpoints();
         Features.TechnicalTickets.TechnicalTicketEndpoints.MapTechnicalTickets(group);
         var lab = endpoints.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Features.Lab.LabOptions>>();
-        Features.Lab.LabEndpoints.MapLab(endpoints, lab.Value.Enabled);
+        Features.Lab.LabEndpoints.MapLab(endpoints, lab.Value.Enabled, lab.Value.AllowInProduction);
         return endpoints;
     }
 }

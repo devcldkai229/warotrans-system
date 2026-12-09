@@ -20,7 +20,7 @@ namespace WaroTrans.Fleet.Features.Lab;
 /// </summary>
 public static class LabEndpoints
 {
-    public static IEndpointRouteBuilder MapLab(this IEndpointRouteBuilder endpoints, bool enabled)
+    public static IEndpointRouteBuilder MapLab(this IEndpointRouteBuilder endpoints, bool enabled, bool allowInProduction = false)
     {
         if (!enabled)
         {
@@ -28,7 +28,7 @@ public static class LabEndpoints
         }
 
         var environment = endpoints.ServiceProvider.GetService<IHostEnvironment>();
-        if (environment?.IsProduction() == true)
+        if (environment?.IsProduction() == true && !allowInProduction)
         {
             throw new InvalidOperationException(
                 "Lab:Enabled=true is refused in Production: the Fault Injection Lab can stop or disturb robots.");

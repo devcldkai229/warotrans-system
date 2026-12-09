@@ -20,9 +20,14 @@ public static class ProductionConfiguration
 
         if (!migrateOnly)
         {
+            // The Fault Injection Lab can stop or disturb robots: on a Production Host only when explicitly allowed too
+            // (Lab:AllowInProduction, owner decision 2026-12-09 for the defence demo).
+            if (!configuration.GetValue("Lab:AllowInProduction", false))
+            {
+                guard.RequireFalse("Lab:Enabled");
+            }
+
             guard
-                // The Fault Injection Lab can stop or disturb robots: never on a Host that drives real work.
-                .RequireFalse("Lab:Enabled")
                 .RequirePublicOrCloudHost("Mqtt:Host")
                 .RequireTrue("Mqtt:UseTls")
                 .RequireOneOf("Mqtt:Port", "8883", "443")

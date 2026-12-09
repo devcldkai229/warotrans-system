@@ -194,7 +194,9 @@ locals {
   system_lab_settings = jsondecode(file("${path.module}/system-settings.json")).settings
   system_environment = merge(local.system_lab_settings, local.production, {
     ASPNETCORE_FORWARDEDHEADERS_ENABLED        = "true"
-    Lab__Enabled                               = "false"
+    # Fault Injection Lab on production: owner decision 2026-12-09 (defence demo). Both flags are needed.
+    Lab__Enabled                               = "true"
+    Lab__AllowInProduction                     = "true"
     # A robot that boots (systemd autostart) comes online unlocalized: the Host asks it to scan-match itself against
     # its last pose / home / endpoints, standing still (no spin); an unsure match is left to a person.
     FleetLocalization__AutoOnConnect = "true"
