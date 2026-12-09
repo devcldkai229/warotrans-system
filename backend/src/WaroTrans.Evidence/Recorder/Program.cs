@@ -173,6 +173,7 @@ IngestTransportEventsEndpoint.Map(api);
 WaroTrans.Evidence.Recorder.Features.Integrations.UploadBacklog.UploadBacklogEndpoint.Map(api);
 GetJournalEndpoints.Map(api);
 IssueRobotCredentialEndpoint.Map(api);
+WaroTrans.Evidence.Recorder.Features.Admin.ResetJournals.ResetJournalsEndpoint.Map(api);
 var edge = api.MapGroup("/edge")
     .RequireAuthorization(RobotAuthenticationHandler.Policy)
     .RequireRateLimiting(EdgeRateLimit);

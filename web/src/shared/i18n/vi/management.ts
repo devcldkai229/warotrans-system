@@ -158,10 +158,10 @@ export const vi_management: Record<string, string> = {
   'Print blank labels': 'In tem trống',
   'Reset containers': 'Reset container',
   'Resetting…': 'Đang reset…',
-  'Reset every container to CREATED? Their transport requests, jobs, inbound vouchers, issues and notifications are deleted for good.':
-    'Đưa mọi container về trạng thái CREATED? Các transport request, job, phiếu nhập kho, sự cố và thông báo liên quan sẽ bị xóa vĩnh viễn.',
-  '{containers} containers reset; {requests} transport requests, {jobs} jobs and {vouchers} vouchers deleted.':
-    'Đã reset {containers} container; đã xóa {requests} transport request, {jobs} job và {vouchers} phiếu kho.',
+  'Reset every container to CREATED? Their transport requests, jobs, inbound vouchers, transport journals, issues and notifications are deleted for good.':
+    'Đưa mọi container về trạng thái CREATED? Các transport request, job, phiếu nhập kho, nhật ký hành trình, sự cố và thông báo liên quan sẽ bị xóa vĩnh viễn.',
+  '{containers} containers reset; {requests} transport requests, {jobs} jobs, {vouchers} vouchers and {journals} transport journals deleted.':
+    'Đã reset {containers} container; đã xóa {requests} transport request, {jobs} job, {vouchers} phiếu kho và {journals} nhật ký hành trình.',
   'How many blank labels? (1-200)': 'In bao nhiêu tem trống? (1-200)',
   'Container labels': 'Tem container',
   'Blank container labels': 'Tem container trống',

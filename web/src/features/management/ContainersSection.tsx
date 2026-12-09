@@ -18,6 +18,7 @@ import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { CONTAINER_STATUS_TONE } from '@/shared/ui/statusTones'
 import { EmptyRow, Table, Td, Th, Tr } from '@/shared/ui/Table'
 import { listManagedContainers, resetAllContainers, type ManagedContainer } from './api'
+import { evidenceApi } from '@/shared/api/evidence'
 import { ContainerPhysicalDialog } from './ContainerPhysicalDialog'
 import { RecoverContainerDialog } from './RecoverContainerDialog'
 import { SectionHead } from './SectionHead'
@@ -88,14 +89,16 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
 
   // Demo reset (Admin): every container back to CREATED, its requests, jobs and inbound vouchers deleted.
   const resetAll = async () => {
-    if (!window.confirm(t('Reset every container to CREATED? Their transport requests, jobs, inbound vouchers, issues and notifications are deleted for good.'))) return
+    if (!window.confirm(t('Reset every container to CREATED? Their transport requests, jobs, inbound vouchers, transport journals, issues and notifications are deleted for good.'))) return
     setResetting(true)
     try {
       const r = await resetAllContainers()
+      // Then the transport journals (Evidence Recorder): only after the Host reset went through (it refuses while work runs).
+      const j = await evidenceApi.resetJournals()
       changed()
       void queryClient.invalidateQueries()
-      window.alert(t('{containers} containers reset; {requests} transport requests, {jobs} jobs and {vouchers} vouchers deleted.', {
-        containers: r.containers, requests: r.transportRequests, jobs: r.jobs, vouchers: r.stockVouchers,
+      window.alert(t('{containers} containers reset; {requests} transport requests, {jobs} jobs, {vouchers} vouchers and {journals} transport journals deleted.', {
+        containers: r.containers, requests: r.transportRequests, jobs: r.jobs, vouchers: r.stockVouchers, journals: j.journals,
       }))
     } catch (error) {
       window.alert(error instanceof ApiError ? error.message : String(error))

@@ -194,6 +194,9 @@ export const evidenceApi = {
   events: (journalId: string) => apiFetch<EvidenceEvent[]>(`${BASE}/journals/${journalId}/events`),
   spans: (recordingId: string) => apiFetch<RecordingSpans>(`${BASE}/recordings/${recordingId}/spans`),
   grant: (assetId: string) => apiFetch<PlaybackGrant>(`${BASE}/media/${assetId}/playback-grant`, { method: 'POST' }),
+  /** Demo reset (Admin): every transport journal and its evidence deleted; robot credentials kept. */
+  resetJournals: () =>
+    apiFetch<{ journals: number; runs: number; recordings: number }>(`${BASE}/admin/journals/reset`, { method: 'POST' }),
   annotations: (journalId: string) => apiFetch<Annotation[]>(`${BASE}/journals/${journalId}/annotations`),
   addAnnotation: (journalId: string, body: { atUtc: string; runId: string | null; category: string; note: string }) =>
     apiFetch<Annotation>(`${BASE}/journals/${journalId}/annotations`, { method: 'POST', body: JSON.stringify(body) }),
