@@ -73,7 +73,7 @@ class InvestigationResult(BaseModel):
 
 
 def run_investigation(manifest: EvidenceManifest, gateway: ModelGateway, *, max_usd: float = 0.10,
-                      max_tokens: int = 60_000, checkpointer: Any = None, language: str = "en",
+                      max_tokens: int = 10_000_000, checkpointer: Any = None, language: str = "en",
                       utc_offset: float = 0.0) -> InvestigationResult:
     started = time.monotonic()
     occurrences = run_detectors(manifest)
@@ -103,7 +103,7 @@ def run_investigation(manifest: EvidenceManifest, gateway: ModelGateway, *, max_
 
 
 def run_truth_investigation(manifest: EvidenceManifest, gateway: Any, *, knowledge: Any = None, fleet: Any = None,
-                            max_usd: float = 0.10, max_tokens: int = 60_000, language: str = "en",
+                            max_usd: float = 5.0, max_tokens: int = 10_000_000, language: str = "en",
                             utc_offset: float = 0.0, max_turns: int = 7, max_tool_calls: int = 25,
                             max_seconds: float = 120.0, critic_model: str | None = None) -> InvestigationResult:
     """The truth agent (agents.truth): tools over the evidence, Truth Map accounting, one critic pass."""

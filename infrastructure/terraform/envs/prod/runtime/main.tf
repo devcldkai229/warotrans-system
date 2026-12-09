@@ -57,7 +57,7 @@ variable "enable_ai" {
 variable "ai_total_usd_budget" {
   description = "Hard cap of all OpenAI spend (table ai.model_spend, survives restarts)."
   type        = string
-  default     = "5"
+  default     = "1000"
 }
 
 variable "business_instance_type" {
@@ -334,7 +334,11 @@ locals {
     AI_SVC_USER         = "svc-ai"
     AI_SPEND_STORE      = "db"
     AI_TOTAL_USD_BUDGET = var.ai_total_usd_budget
-    AI_MAX_USD_PER_RUN  = "0.10"
+    AI_MAX_USD_PER_RUN  = "5.0"
+    AI_MAX_TOKENS       = "10000000"
+    AI_MAX_RUN_SECONDS  = "900"
+    AI_MAX_TOOL_CALLS   = "200"
+    AI_MAX_AGENT_TURNS  = "12"
   }
   ai_secrets = {
     OPENAI_API_KEY  = format(local.ref["ai"], "openai_api_key")
