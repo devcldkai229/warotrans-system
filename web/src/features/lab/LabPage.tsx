@@ -1,17 +1,34 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api/client'
-import { BREAKDOWN_SCENARIO, labApi, type LabInjection } from '@/shared/api/lab'
+import { BREAKDOWN_SCENARIO, labApi, type LabInjection, type LabScenario } from '@/shared/api/lab'
 import { t } from '@/shared/i18n'
 import { formatDateTimeFull } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 
+/**
+ * What "Break down" picks from, at random: robot faults that really stop the robot's work and that Repair undoes at once
+ * (the clear message reaches the robot). Not IOT-01 (it cuts the link the repair would travel on) nor IOT-02 (a robot
+ * without lidar could still drive on a stale costmap).
+ */
+const BREAKDOWN_POOL = [BREAKDOWN_SCENARIO, 'NAV-01', 'NAV-02', 'MAP-01']
+
+/** What each fault of the pool does to the robot, shown beside it. */
+const BREAKDOWN_EFFECT: Record<string, string> = {
+  [BREAKDOWN_SCENARIO]: 'Drive broken: it stops dead, its move fails with ROBOT_DRIVE_FAULT, every new move is refused.',
+  'NAV-01': 'Navigation keeps aborting: its next moves are sent to an unreachable goal and fail (NAV_ABORT_LOOP).',
+  'NAV-02': 'Move frozen: it accepts the next move but never drives (MOVE_STUCK); Repair fails that move.',
+  'MAP-01': 'Wrong map: it proposes its plans with another map fingerprint, traffic refuses them (MAP_FINGERPRINT_MISMATCH).',
+}
+
+const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)]
+
 const message = (error: unknown) => (error instanceof ApiError || error instanceof Error ? error.message : String(error))
 
 /**
  * Fault Injection Lab: its own page at /lab, Admin or Technician only (test benches only: the Host maps /api/lab only with
- * Lab:Enabled). On top, a robot breakdown (PR-01) per robot, undone with one click, for payload recovery demos on the
+ * Lab:Enabled). On top, a robot breakdown (a random fault of BREAKDOWN_POOL) per robot, undone with one click, for payload recovery demos on the
  * simulated or real robots (a real robot's gateway needs LAB_ENABLED=true); below, every injection. No timer to choose: a breakdown lasts until Repair
  * (the robot keeps a one-hour safety limit of its own in case the Host forgets it).
  */
@@ -39,7 +56,7 @@ export function LabPage() {
 
   return (
     <Frame>
-      <Breakdowns robots={robots.data ?? []} injections={injections.data ?? []} onChange={refresh} />
+      <Breakdowns scenarios={scenarios.data ?? []} robots={robots.data ?? []} injections={injections.data ?? []} onChange={refresh} />
       <Injections injections={injections.data ?? []} onChange={refresh} />
     </Frame>
   )
@@ -62,13 +79,15 @@ function Frame({ children }: { children: React.ReactNode }) {
 }
 
 /** PR-01 per robot: break it down (simulated or real robots) and repair it again, for the payload recovery flow. */
-function Breakdowns({ robots, injections, onChange }: {
+function Breakdowns({ scenarios, robots, injections, onChange }: {
+  scenarios: LabScenario[]
   robots: Awaited<ReturnType<typeof labApi.robots>>
   injections: LabInjection[]
   onChange: () => void
 }) {
   const [error, setError] = useState<string | null>(null)
-  const active = (code: string) => injections.find((i) => i.scenarioId === BREAKDOWN_SCENARIO && i.status === 'ACTIVE' && i.robotCode === code)
+  const active = (code: string) => injections.find((i) => BREAKDOWN_POOL.includes(i.scenarioId) && i.status === 'ACTIVE' && i.robotCode === code)
+  const pool = scenarios.filter((s) => BREAKDOWN_POOL.includes(s.id))
   const run = useMutation({
     mutationFn: (work: () => Promise<unknown>) => work(),
     onSuccess: () => setError(null),
@@ -76,7 +95,11 @@ function Breakdowns({ robots, injections, onChange }: {
     onSettled: onChange,
   })
   const breakDown = (codes: string[]) => () =>
-    Promise.all(codes.filter((code) => !active(code)).map((code) => labApi.inject({ scenarioId: BREAKDOWN_SCENARIO, robotCode: code })))
+    Promise.all(codes.filter((code) => !active(code)).map((code) => {
+      // One fault of the pool at random, for as long as the robot allows: it lasts until Repair.
+      const fault = pick(pool)
+      return labApi.inject({ scenarioId: fault.id, robotCode: code, ttlSeconds: fault.maxTtlSeconds ?? fault.defaultTtlSeconds })
+    }))
   // Broken down on the robot but unknown to this backend (it was restarted: injections are kept in memory, the robot keeps
   // its fault up to an hour): a new breakdown replaces the robot's one and is stopped at once (2026-12-04).
   const orphaned = (code: string) => !active(code) && robots.find((r) => r.code === code)?.errorCode === 'ROBOT_DRIVE_FAULT'
@@ -96,7 +119,7 @@ function Breakdowns({ robots, injections, onChange }: {
         <h2 className="font-semibold">💥 {t('Robot breakdown')}</h2>
         <span className="text-xs text-muted">PR-01</span>
         <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="danger" disabled={run.isPending || all.every((c) => active(c))} onClick={() => run.mutate(breakDown(all))}>
+          <Button size="sm" variant="danger" disabled={run.isPending || pool.length === 0 || all.every((c) => active(c))} onClick={() => run.mutate(breakDown(all))}>
             {t('Break all robots')}
           </Button>
           <Button size="sm" variant="surface" disabled={run.isPending || !all.some((c) => active(c) || orphaned(c))} onClick={() => run.mutate(repair(all))}>
@@ -105,13 +128,17 @@ function Breakdowns({ robots, injections, onChange }: {
         </div>
       </div>
       <p className="mt-1 text-xs text-ink-2">
-        {t('The robot stops dead, reports ROBOT_DRIVE_FAULT and its running move fails; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair: it drives again. Real robots react too (their gateway runs with LAB_ENABLED=true): the motors are held, the robot can still be pushed by hand.')}
+        {t('Break down gives the robot one of these faults at random; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair undoes the fault and the robot works again. Real robots react too (their gateway runs with LAB_ENABLED=true).')}
       </p>
+      <ul className="mt-1 list-disc pl-5 text-xs text-ink-2">
+        {BREAKDOWN_POOL.map((id) => <li key={id}><b>{id}</b> · {t(BREAKDOWN_EFFECT[id])}</li>)}
+      </ul>
       <table className="mt-3 w-full text-sm">
         <thead className="text-left text-xs text-ink-2">
           <tr>
             <th className="py-1.5">{t('Robot')}</th>
             <th className="py-1.5">{t('State')}</th>
+            <th className="py-1.5">{t('Fault')}</th>
             <th className="py-1.5">{t('Broken since')}</th>
             <th />
           </tr>
@@ -128,6 +155,9 @@ function Breakdowns({ robots, injections, onChange }: {
                   </StatusBadge>
                   {r.errorCode ? <span className="ml-2 font-mono text-xs text-red-ink">{r.errorCode}</span> : null}
                 </td>
+                <td className="py-2 text-xs">
+                  {broken ? <><b className="font-mono">{broken.scenarioId}</b> · {t(broken.title)}</> : orphaned(r.code) ? <b className="font-mono">{BREAKDOWN_SCENARIO}</b> : '—'}
+                </td>
                 <td className="py-2 text-xs text-muted">{broken ? formatDateTimeFull(broken.injectedAt) : '—'}</td>
                 <td className="py-2 text-right">
                   {broken || orphaned(r.code) ? (
@@ -139,7 +169,7 @@ function Breakdowns({ robots, injections, onChange }: {
               </tr>
             )
           })}
-          {robots.length === 0 ? <tr><td colSpan={4} className="py-3 text-ink-2">{t('No robot yet.')}</td></tr> : null}
+          {robots.length === 0 ? <tr><td colSpan={5} className="py-3 text-ink-2">{t('No robot yet.')}</td></tr> : null}
         </tbody>
       </table>
       {error ? <p className="mt-2 text-xs text-red-ink">{error}</p> : null}

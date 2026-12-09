@@ -30,8 +30,16 @@ export const vi_lab: Record<string, string> = {
   'Robot breakdown': 'Robot hỏng',
   'Break all robots': 'Làm hỏng tất cả robot',
   'Repair all robots': 'Sửa tất cả robot',
-  'The robot stops dead, reports ROBOT_DRIVE_FAULT and its running move fails; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair: it drives again. Real robots react too (their gateway runs with LAB_ENABLED=true): the motors are held, the robot can still be pushed by hand.':
-    'Robot đứng im, báo lỗi ROBOT_DRIVE_FAULT và lệnh di chuyển đang chạy bị hỏng; hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot đã hoạt động lại). Sửa: robot chạy lại được. Robot thật cũng phản ứng (gateway chạy với LAB_ENABLED=true): động cơ bị giữ, vẫn đẩy tay được. Robot hỏng cho tới khi bấm Sửa.',
+  'Break down gives the robot one of these faults at random; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair undoes the fault and the robot works again. Real robots react too (their gateway runs with LAB_ENABLED=true).':
+    'Làm hỏng sẽ gây ngẫu nhiên một trong các lỗi dưới đây; hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot đã hoạt động lại). Bấm Sửa để gỡ lỗi, robot hoạt động lại. Robot thật cũng bị (gateway chạy với LAB_ENABLED=true).',
+  'Drive broken: it stops dead, its move fails with ROBOT_DRIVE_FAULT, every new move is refused.':
+    'Hỏng truyền động: robot đứng khựng, lệnh đang chạy hỏng với ROBOT_DRIVE_FAULT, mọi lệnh di chuyển mới bị từ chối.',
+  'Navigation keeps aborting: its next moves are sent to an unreachable goal and fail (NAV_ABORT_LOOP).':
+    'Dẫn đường liên tục bị hủy: các lệnh di chuyển kế tiếp bị đổi sang đích không tới được và thất bại (NAV_ABORT_LOOP).',
+  'Move frozen: it accepts the next move but never drives (MOVE_STUCK); Repair fails that move.':
+    'Lệnh di chuyển bị treo: robot nhận lệnh kế tiếp nhưng không chạy (MOVE_STUCK); bấm Sửa thì lệnh đó báo thất bại.',
+  'Wrong map: it proposes its plans with another map fingerprint, traffic refuses them (MAP_FINGERPRINT_MISMATCH).':
+    'Sai bản đồ: robot gửi kế hoạch với fingerprint bản đồ khác, traffic từ chối (MAP_FINGERPRINT_MISMATCH).',
   'Broken since': 'Hỏng từ lúc',
   'Repair': 'Sửa',
   'Break down': 'Làm hỏng',
