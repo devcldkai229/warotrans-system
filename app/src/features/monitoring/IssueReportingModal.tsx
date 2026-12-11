@@ -48,6 +48,7 @@ export interface IssueSubmitInput {
 interface IssueReportingModalProps {
   visible: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
   onSubmit: (input: IssueSubmitInput) => Promise<IssueAndPauseOutcome>;
   onRefreshJob?: () => Promise<unknown>;
   robotCode?: string;
@@ -85,6 +86,7 @@ const CATEGORIES: {
 export function IssueReportingModal({
   visible,
   onClose,
+  onDismiss,
   onSubmit,
   onRefreshJob,
   robotCode = 'Unassigned',
@@ -155,7 +157,32 @@ export function IssueReportingModal({
     }
   };
 
-  if (!visible) return null;
+  const [iosKeepMounted, setIosKeepMounted] = useState(visible);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    if (visible) setIosKeepMounted(true);
+  }, [visible]);
+
+  if (!visible) {
+    if (Platform.OS === 'ios' && iosKeepMounted) {
+      return (
+        <Modal
+          visible={false}
+          animationType="slide"
+          transparent={false}
+          onRequestClose={isSubmitting ? () => {} : onClose}
+          onDismiss={() => {
+            setIosKeepMounted(false);
+            onDismiss?.();
+          }}
+        >
+          <View />
+        </Modal>
+      );
+    }
+    return null;
+  }
 
   const formLocked = Boolean(createdIssue) || Boolean(isSubmitting);
 
@@ -165,6 +192,10 @@ export function IssueReportingModal({
       animationType="slide"
       transparent={false}
       onRequestClose={isSubmitting ? () => {} : onClose}
+      onDismiss={() => {
+        setIosKeepMounted(false);
+        onDismiss?.();
+      }}
     >
       <View style={styles.fullScreenContainer}>
         <SubScreenHeader
@@ -175,7 +206,7 @@ export function IssueReportingModal({
 
         <KeyboardAvoidingView
           style={styles.keyboardBody}
-          behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
         <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           {createdIssue && (

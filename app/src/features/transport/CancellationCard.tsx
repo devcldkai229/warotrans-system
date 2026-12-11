@@ -11,6 +11,7 @@ import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { Scanner, type ScanFeedback } from '../../shared/scan/Scanner';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
+import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { Button, SharpMinus, SharpPlus, StatusPill, Text } from '../../shared/ui';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -251,17 +252,19 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
   });
   const [chosen, setChosen] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const list = points.data ?? [];
   const selected = chosen ?? list.find(point => point.free)?.endpointId ?? null;
 
   const send = async () => {
     if (!selected) return;
     setSending(true);
+    setSubmitError(null);
     try {
       await sendCancelledCargoToRecovery(requestId, item.jobId, selected);
       onSent(list.find(point => point.endpointId === selected)?.code ?? '');
     } catch (failure) {
-      toast.error(getUserErrorMessage(failure, 'The robot could not be sent to the recovery point.'));
+      setSubmitError(getUserErrorMessage(failure, 'The robot could not be sent to the recovery point.'));
     } finally {
       setSending(false);
     }
@@ -335,6 +338,7 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
                       onPress={() => {
                         triggerHaptic('tap');
                         setChosen(point.endpointId);
+                        if (submitError) setSubmitError(null);
                       }}
                       style={({ pressed }) => [
                         styles.pointRow,
@@ -368,6 +372,13 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
                   </React.Fragment>
                 );
               })}
+            </View>
+          ) : null}
+          {submitError ? (
+            <View style={styles.dangerCallout}>
+              <Text variant="body" color="dangerText" accessibilityRole="alert">
+                {submitError}
+              </Text>
             </View>
           ) : null}
         </ScrollView>
@@ -404,6 +415,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
   const [shelfId, setShelfId] = useState<string | null>(null);
   const [level, setLevel] = useState('1');
   const [scanning, setScanning] = useState(false);
+  const modalSlot = useModalSlot<'sheet' | 'scanner'>(scanning ? 'scanner' : 'sheet');
   const shelves = useQuery({
     queryKey: ['storage-locations', warehouseId, 'active'],
     queryFn: () => listStorageLocations({ warehouseId, activeOnly: true }),
@@ -429,7 +441,13 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
 
   return (
     <>
-      <BottomSheet autoHeight onClose={onDone} accessibilityLabel={t('Unload By Scan')}>
+      <BottomSheet
+        visible={modalSlot.active === 'sheet'}
+        autoHeight
+        onClose={onDone}
+        onDismiss={modalSlot.notifyDismissed}
+        accessibilityLabel={t('Unload By Scan')}
+      >
         <View style={styles.sheetWrap}>
           <View style={styles.sheetHeader}>
             <View style={styles.headerMeta}>
@@ -580,11 +598,12 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
         </View>
       </BottomSheet>
       <Scanner
-        visible={scanning}
+        visible={modalSlot.active === 'scanner'}
         continuous
         expect={['CONTAINER']}
         title="Scan Each Container"
         onClose={() => setScanning(false)}
+        onDismiss={modalSlot.notifyDismissed}
         onScanResult={barcode => onScan(barcode)}
       />
     </>

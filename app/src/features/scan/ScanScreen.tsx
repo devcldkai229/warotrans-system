@@ -6,6 +6,7 @@ import { Scanner } from '../../shared/scan/Scanner';
 import { resolveScan, type ContainerTask, type ScanTarget } from '../../shared/scan/scanRouter';
 import { createScanApi } from '../../shared/scan/scanApi';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
+import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { Button, StatusPill, Text, ToggleSwitch } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -29,47 +30,75 @@ const api = createScanApi();
 export function ScanScreen() {
   const { styles } = useThemedStyles(createStyles);
   const { goBack, replace } = useNavigation();
-  const [round, setRound] = useState(0);
   const [resolving, setResolving] = useState(false);
   const [target, setTarget] = useState<Extract<ScanTarget, { type: 'container' }> | null>(null);
   const [inspect, setInspect] = useState<ContainerTask | null>(null);
+  const modalSlot = useModalSlot<'scanner' | 'card' | 'inspect'>(
+    inspect && target ? 'inspect' : target ? 'card' : 'scanner',
+  );
 
   const onScan = async (_raw: string, scanned: Parameters<typeof resolveScan>[0]) => {
     setResolving(true);
-    const result = await resolveScan(scanned, api);
-    setResolving(false);
-    if (result.type === 'route') { replace(result.screen as never, result.params); return; }
-    if (result.type === 'container') { setTarget(result); return; }
-    triggerHaptic('error');
-    toast.error(result.message);
-    setRound(value => value + 1); // a fresh scanner for the next try
+    try {
+      const result = await resolveScan(scanned, api);
+      if (result.type === 'route') {
+        replace(result.screen as never, result.params);
+        return;
+      }
+      if (result.type === 'container') {
+        setTarget(result);
+        return;
+      }
+      return { ok: false, message: result.message };
+    } finally {
+      setResolving(false);
+    }
   };
 
   return <View style={styles.screen}>
-    {!target ? <Scanner key={round} visible title="Scan QR Code"
-      manualLabel="Code" placeholder="Enter code or barcode" busy={resolving}
-      onClose={goBack} onScanResult={(raw, scanned) => { void onScan(raw, scanned); }} /> : null}
-    {target ? <ContainerCard container={target.container} tasks={target.tasks}
-      onClose={goBack} onScanAgain={() => { setTarget(null); setRound(value => value + 1); }}
+    <Scanner
+      visible={modalSlot.active === 'scanner'}
+      title="Scan QR Code"
+      manualLabel="Code"
+      placeholder="Enter code or barcode"
+      busy={resolving}
+      onClose={goBack}
+      onDismiss={modalSlot.notifyDismissed}
+      onScanResult={(raw, scanned) => onScan(raw, scanned)}
+    />
+    {target ? <ContainerCard
+      visible={modalSlot.active === 'card'}
+      container={target.container}
+      tasks={target.tasks}
+      onClose={goBack}
+      onDismiss={modalSlot.notifyDismissed}
+      onScanAgain={() => setTarget(null)}
       onInspect={setInspect}
       onOpenJob={task => replace('job_detail', { jobId: task.jobId, modal: 'verify' })}
       onViewDetails={() => {
         triggerHaptic('tap');
         replace('container_detail', { containerId: target.container.id, barcode: target.container.barcode });
-      }} /> : null}
-    {inspect && target ? <InspectionSheet task={inspect} container={target.container} onClose={() => setInspect(null)}
-      onDone={() => { setInspect(null); setTarget(null); setRound(value => value + 1); }} /> : null}
+      }}
+    /> : null}
+    {inspect && target ? <InspectionSheet
+      visible={modalSlot.active === 'inspect'}
+      task={inspect}
+      container={target.container}
+      onClose={() => setInspect(null)}
+      onDismiss={modalSlot.notifyDismissed}
+      onDone={() => { setInspect(null); setTarget(null); }}
+    /> : null}
   </View>;
 }
 
-function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOpenJob, onViewDetails }: {
-  container: ContainerListItem; tasks: ContainerTask[]; onClose: () => void; onScanAgain: () => void;
-  onInspect: (task: ContainerTask) => void; onOpenJob: (task: ContainerTask) => void; onViewDetails: () => void;
+function ContainerCard({ visible = true, container, tasks, onClose, onDismiss, onScanAgain, onInspect, onOpenJob, onViewDetails }: {
+  visible?: boolean; container: ContainerListItem; tasks: ContainerTask[]; onClose: () => void; onDismiss?: () => void;
+  onScanAgain: () => void; onInspect: (task: ContainerTask) => void; onOpenJob: (task: ContainerTask) => void; onViewDetails: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
   const places = usePlaceDirectory();
   const location = formatContainerLocation(container, places);
-  return <BottomSheet onClose={onClose} accessibilityLabel="Scanned container" autoHeight>
+  return <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} accessibilityLabel="Scanned container" autoHeight>
     <ScrollView contentContainerStyle={styles.sheet}>
       <View style={styles.head}>
         <View style={styles.headIcon}><Box size={22} color={colors.primaryText} /></View>
@@ -103,7 +132,7 @@ function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOp
 }
 
 /** Quality inspection: the result goes to the job's INSPECTION_CONFIRM step; a failure needs a reason. */
-export function InspectionSheet({ task, container, onClose, onDone }: { task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDone: () => void }) {
+export function InspectionSheet({ visible = true, task, container, onClose, onDismiss, onDone }: { visible?: boolean; task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDismiss?: () => void; onDone: () => void }) {
   const { styles, colors } = useThemedStyles(createStyles);
   const [result, setResult] = useState<'PASSED' | 'FAILED' | null>(null);
   const [note, setNote] = useState('');
@@ -163,7 +192,7 @@ export function InspectionSheet({ task, container, onClose, onDone }: { task: Pi
     && (result === 'PASSED' || (defects.length > 0 && removed && (!needsCustomNote || Boolean(note.trim()))));
 
   return (
-    <BottomSheet onClose={pending ? () => {} : onClose} accessibilityLabel="Inspection" autoHeight>
+    <BottomSheet visible={visible} onClose={pending ? () => {} : onClose} onDismiss={onDismiss} accessibilityLabel="Inspection" autoHeight>
       <View style={styles.inspectHeader}>
         <View style={styles.inspectHeaderMeta}>
           <Text variant="title" numberOfLines={1}>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BackHandler,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -633,6 +634,25 @@ export function TransportComposerScreen() {
       setStep('containers');
     } else goBack();
   };
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    if (receipt || step === 'containers') return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (step === 'review') {
+        setStep('places');
+        return true;
+      }
+      if (step === 'places') {
+        setPlaceSelectMode(false);
+        setPlaceSelectedIds([]);
+        setStep('containers');
+        return true;
+      }
+      return false;
+    });
+    return () => listener.remove();
+  }, [receipt, step]);
 
   const uniqueSources = [
     ...new Set(
@@ -1852,7 +1872,7 @@ export function TransportComposerScreen() {
           {step === 'review' ? (
             <KeyboardAvoidingView
               style={styles.stepBody}
-              behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
               keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
             >
               <ScrollView

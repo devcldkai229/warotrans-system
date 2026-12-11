@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -84,21 +85,28 @@ export const toast = {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const [currentToast, setCurrentToast] = useState<ToastOptions | null>(null);
   const animValue = useRef(new Animated.Value(0)).current;
+  const toastSeqRef = useRef(0);
   const isWeb = Platform.OS === 'web';
 
-  const hideToast = () => {
+  const hideToast = (expectedSeq?: number) => {
+    const targetSeq = expectedSeq ?? toastSeqRef.current;
     Animated.timing(animValue, {
       toValue: 0,
       duration: 180,
       useNativeDriver: !isWeb,
-    }).start(() => {
-      setCurrentToast(null);
+    }).start(({ finished }) => {
+      if (finished && toastSeqRef.current === targetSeq) {
+        setCurrentToast(null);
+      }
     });
   };
 
   const showToast = (options: ToastOptions) => {
+    toastSeqRef.current += 1;
+    animValue.stopAnimation();
     setCurrentToast(options);
     animValue.setValue(0);
     Animated.timing(animValue, {
@@ -117,9 +125,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!currentToast) return;
+    const seq = toastSeqRef.current;
     const duration = currentToast.duration ?? 3200;
     const timer = setTimeout(() => {
-      hideToast();
+      hideToast(seq);
     }, duration);
     return () => clearTimeout(timer);
   }, [currentToast]);
@@ -151,7 +160,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
       {/* Floating Sonner-Style Toast Banner */}
       {currentToast && (
-        <View style={styles.toastContainer} pointerEvents="box-none">
+        <View
+          style={[
+            styles.toastContainer,
+            { top: Platform.OS === 'web' ? 54 : Math.max(insets.top, 12) + 8 },
+          ]}
+          pointerEvents="box-none"
+          accessibilityLiveRegion="polite"
+        >
           <Animated.View
             style={[
               styles.toastCard,
@@ -162,7 +178,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ]}
           >
             <Pressable
-              onPress={hideToast}
+              onPress={() => hideToast()}
               style={styles.toastPressable}
               accessibilityRole="alert"
               accessibilityLabel={translateText(currentToast.message)}

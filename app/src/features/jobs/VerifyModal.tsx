@@ -16,6 +16,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { BarcodeScanField, Button, StatusPill, Text, TextField } from '../../shared/ui';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
+import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { ApiError, confirmHandover, failJobContainer, getContainerByBarcode } from '../../shared/api';
@@ -48,6 +49,7 @@ interface VerifyModalProps {
   otherContainers?: OtherContainerInfo[];
   isBulkMode?: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
   onSuccess: (code: string, updatedJob?: JobDetailResponse | null) => void;
   onReportIssue: () => void;
   onRefreshJob: () => Promise<JobDetailResponse>;
@@ -76,6 +78,7 @@ export function VerifyModal({
   otherContainers = [],
   isBulkMode = false,
   onClose,
+  onDismiss,
   onSuccess,
   onReportIssue,
   onRefreshJob,
@@ -100,6 +103,18 @@ export function VerifyModal({
   const status = handoverStatus(step, jobStatus);
   const handoverProblems = problemsFor('HANDOVER');
   const needsCustomFailNote = failCode.includes('OTHER');
+  const desiredModal: 'sheet' | 'container_scan' | 'shelf_scan' | null = !visible
+    ? null
+    : isScannerOpen
+      ? 'container_scan'
+      : isShelfScannerOpen
+        ? 'shelf_scan'
+        : 'sheet';
+  const modalSlot = useModalSlot(desiredModal);
+  const handleModalDismiss = () => {
+    modalSlot.notifyDismissed();
+    if (!visible) onDismiss?.();
+  };
 
   useEffect(() => {
     submissionVersion.current++;
@@ -172,7 +187,6 @@ export function VerifyModal({
     } else {
       triggerHaptic('error');
       setMismatch(true);
-      toast.error(`Barcode mismatch: scanned ${code}, expected ${targetContainer}.`);
     }
   };
 
@@ -183,47 +197,21 @@ export function VerifyModal({
     handleVerify(scanned);
   };
 
-  if (!visible) return null;
-
-  if (isScannerOpen) {
-    return (
-      <BarcodeScannerHUD
-        visible={isScannerOpen}
-        targetBarcode={targetContainer}
-        expect={['CONTAINER']}
-        onClose={() => setIsScannerOpen(false)}
-        onScanResult={handleScannerResult}
-      />
-    );
-  }
-
-  if (isShelfScannerOpen) {
-    return (
-      <BarcodeScannerHUD
-        visible={isShelfScannerOpen}
-        targetBarcode={targetShelf}
-        expect={['LOCATION']}
-        onClose={() => setIsShelfScannerOpen(false)}
-        onScanResult={(scanned) => {
-          triggerHaptic('tap');
-          setIsShelfScannerOpen(false);
-          setShelfCode(scanned);
-        }}
-      />
-    );
-  }
-
   const effectiveFailReason = needsCustomFailNote
     ? (failReason ?? '').trim()
     : (handoverProblems.find((problem) => problem.code === failCode[0])?.label ?? failCode[0] ?? '');
-  const canFailSubmit = Boolean(failCode.length) && (!needsCustomFailNote || Boolean(effectiveFailReason)) && !isSubmitting;
+  const canFailSubmit =
+    Boolean(failCode.length) && (!needsCustomFailNote || Boolean(effectiveFailReason)) && !isSubmitting;
 
   return (
-    <BottomSheet
-      onClose={isSubmitting ? () => {} : onClose}
-      accessibilityLabel="Confirm handover"
-      autoHeight
-    >
+    <>
+      <BottomSheet
+        visible={modalSlot.active === 'sheet'}
+        onClose={isSubmitting ? () => {} : onClose}
+        onDismiss={handleModalDismiss}
+        accessibilityLabel="Confirm handover"
+        autoHeight
+      >
       {!mismatch ? (
         <ScrollView
           style={styles.sheetScroll}
@@ -510,6 +498,27 @@ export function VerifyModal({
         </View>
       )}
     </BottomSheet>
+    <BarcodeScannerHUD
+      visible={modalSlot.active === 'container_scan'}
+      targetBarcode={targetContainer}
+      expect={['CONTAINER']}
+      onClose={() => setIsScannerOpen(false)}
+      onDismiss={handleModalDismiss}
+      onScanResult={handleScannerResult}
+    />
+    <BarcodeScannerHUD
+      visible={modalSlot.active === 'shelf_scan'}
+      targetBarcode={targetShelf}
+      expect={['LOCATION']}
+      onClose={() => setIsShelfScannerOpen(false)}
+      onDismiss={handleModalDismiss}
+      onScanResult={(scanned) => {
+        triggerHaptic('tap');
+        setIsShelfScannerOpen(false);
+        setShelfCode(scanned);
+      }}
+    />
+    </>
   );
 }
 

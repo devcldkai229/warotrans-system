@@ -7,7 +7,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.warotrans.app"
     },
     "android": {
@@ -29,8 +29,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow WaroTrans to read QR codes and barcodes from your photos.",
-          "cameraPermission": false,
+          "photosPermission": "Allow WaroTrans to choose evidence photos and scan QR or barcode images from your library.",
+          "cameraPermission": "Allow WaroTrans to scan barcodes and capture warehouse issue photos.",
           "microphonePermission": false
         }
       ],

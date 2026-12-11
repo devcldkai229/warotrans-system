@@ -144,13 +144,15 @@ export function BottomTabBar() {
   const { styles, colors, isDark } = useThemedStyles(createStyles);
   const barBg = isDark ? colors.surfaceSubtle : colors.surface;
   const activePillBg = isDark ? colors.surfaceMuted : colors.surfaceMuted;
-  // For an icon-only tab bar (no labels beneath glyphs), adding the full 34pt Face ID
-  // inset below a centered row leaves ~49pt of blank whitespace under the icons. Trim the
-  // excess while keeping icons well above the ~13pt iOS home indicator.
+  // For an icon-only tab bar on iOS Face ID devices, trimming 14pt keeps icons comfortably
+  // above the ~13pt home indicator without ~49pt of blank whitespace. On Android (3-button or
+  // gesture nav), keep the full system inset so the bar never sinks beneath the nav bar.
   const bottomInset =
-    insets.bottom > 16
+    Platform.OS === 'ios' && insets.bottom > 16
       ? Math.max(insets.bottom - 14, 16)
-      : (insets.bottom || FALLBACK_BOTTOM_INSET);
+      : insets.bottom > 0
+        ? insets.bottom
+        : FALLBACK_BOTTOM_INSET;
 
   const handleTabPress = (tab: MainTab) => {
     triggerHaptic('tap');

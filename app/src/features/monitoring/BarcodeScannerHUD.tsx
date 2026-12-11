@@ -33,7 +33,8 @@ export interface ScanFeedback { ok: boolean; message: string }
 interface BarcodeScannerHUDProps {
   visible: boolean;
   onClose: () => void;
-  /** The code as scanned or typed. In continuous mode it may answer with feedback for the scanned list. */
+  onDismiss?: () => void;
+  /** The code as scanned or typed. Returning `{ ok: false, message }` keeps the scanner open and shows inline feedback. */
   onScanResult: (barcode: string, scanned: ScannedCode) => void | ScanFeedback | Promise<ScanFeedback | void>;
   /** Only these kinds are accepted; another kind is told what it is and the scanner keeps going. */
   expect?: ScanKind[];
@@ -70,6 +71,7 @@ const WEB_INPUT_NO_OUTLINE: TextStyle | null =
 export function BarcodeScannerHUD({
   visible,
   onClose,
+  onDismiss,
   onScanResult,
   title = 'Scan QR Code',
   subtitle,
@@ -88,6 +90,14 @@ export function BarcodeScannerHUD({
   const [cameraActive, setCameraActive] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualFocused, setManualFocused] = useState(false);
+  const [iosKeepMounted, setIosKeepMounted] = useState(visible);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    if (visible) {
+      setIosKeepMounted(true);
+    }
+  }, [visible]);
   const [manualBarcode, setManualBarcode] = useState('');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const scanned = useRef(false);
@@ -176,9 +186,27 @@ export function BarcodeScannerHUD({
     }
     if (!continuous) {
       scanned.current = true;
-      triggerHaptic('success');
-      triggerCornerFeedback('ok');
-      await onScanResult(code.code, code);
+      try {
+        const feedback = await onScanResult(code.code, code);
+        if (feedback && !feedback.ok) {
+          scanned.current = false;
+          triggerHaptic('error');
+          triggerCornerFeedback('bad');
+          setNotice({ ok: false, message: feedback.message });
+          return;
+        }
+        triggerHaptic('success');
+        triggerCornerFeedback('ok');
+      } catch (err: unknown) {
+        scanned.current = false;
+        triggerHaptic('error');
+        triggerCornerFeedback('bad');
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : translateText('Could not process this code. Try again.');
+        setNotice({ ok: false, message });
+      }
       return;
     }
     busy.current = true;
@@ -194,6 +222,14 @@ export function BarcodeScannerHUD({
       setNotice(entry);
       setHistory((previous) => [entry, ...previous].slice(0, 30));
       setManualBarcode('');
+    } catch (err: unknown) {
+      triggerHaptic('error');
+      triggerCornerFeedback('bad');
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : translateText('Could not process this code. Try again.');
+      setNotice({ ok: false, message });
     } finally {
       busy.current = false;
     }
@@ -227,7 +263,25 @@ export function BarcodeScannerHUD({
     }
   };
 
-  if (!visible) return null;
+  if (!visible) {
+    if (Platform.OS === 'ios' && iosKeepMounted) {
+      return (
+        <Modal
+          visible={false}
+          animationType="fade"
+          transparent
+          onRequestClose={onClose}
+          onDismiss={() => {
+            setIosKeepMounted(false);
+            onDismiss?.();
+          }}
+        >
+          <View />
+        </Modal>
+      );
+    }
+    return null;
+  }
 
   const hasCamera = Boolean(cameraActive && permission?.granted);
   const resolvedSubtitle = subtitle
@@ -247,7 +301,16 @@ export function BarcodeScannerHUD({
   const bottomPad = Math.max(insets.bottom, Platform.OS === 'ios' ? 26 : 18);
 
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      transparent
+      onRequestClose={onClose}
+      onDismiss={() => {
+        setIosKeepMounted(false);
+        onDismiss?.();
+      }}
+    >
       <View
         style={styles.root}
         onLayout={(event) => {

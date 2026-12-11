@@ -2,6 +2,9 @@ import { useAuth } from '../auth/authContext';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BackHandler,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -47,6 +50,7 @@ import {
   submitIssueAndOptionalPause,
 } from './jobData';
 import { VerifyModal } from './VerifyModal';
+import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { HandoverActionsCard } from './HandoverActionsCard';
 import { HandoverStopCard } from './HandoverStopCard';
 import { isWaitingForHandoverOffer, shouldUseLegacyStepHandover } from './handoverData';
@@ -103,6 +107,15 @@ export function JobDetailScreen() {
   const [issueModalCategory, setIssueModalCategory] = useState<IncidentCategory | undefined>(undefined);
   const [issueModalContainerId, setIssueModalContainerId] = useState<string | undefined>(undefined);
   const [showMenu, setShowMenu] = useState(false);
+
+  useEffect(() => {
+    if (!showMenu || Platform.OS === 'web') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setShowMenu(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [showMenu]);
   const [showFullJobNo, setShowFullJobNo] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [showOtherContainers, setShowOtherContainers] = useState(false);
@@ -159,6 +172,9 @@ export function JobDetailScreen() {
   const activeStop = stopsQuery.data?.find(item => item.jobId === job.id);
   const allowLegacyStepHandover = shouldUseLegacyStepHandover(job, activeStop);
   const waitingForHandoverOffer = isWaitingForHandoverOffer(job, activeStop);
+  const modalSlot = useModalSlot<'verify' | 'issue'>(
+    isIssueOpen ? 'issue' : isVerifyOpen && allowLegacyStepHandover ? 'verify' : null,
+  );
   const issuesQuery = useQuery({
     queryKey: ['job-issues', session?.id, job.id],
     queryFn: ({ signal }) => listIssues({ jobId: job.id }, signal),
@@ -550,6 +566,10 @@ export function JobDetailScreen() {
       )}
 
       {/* Main Content Body */}
+      <KeyboardAvoidingView
+        style={styles.scrollArea}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={[
@@ -910,6 +930,7 @@ export function JobDetailScreen() {
 
         {!isTerminal ? <ReportProblemCard onPress={() => setIsIssueOpen(true)} /> : null}
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Sticky Bottom Action Console (hidden on terminal states & active handover scan) */}
       {showBottomConsole ? (
@@ -1047,7 +1068,8 @@ export function JobDetailScreen() {
 
       {/* Verification Modal Sheet */}
       <VerifyModal
-        visible={isVerifyOpen && allowLegacyStepHandover}
+        visible={modalSlot.active === 'verify'}
+        onDismiss={modalSlot.notifyDismissed}
         targetContainer={verificationContainer?.code || targetContainer}
         targetContainerId={verificationContainer?.containerId}
         jobStepId={verificationStepId || undefined}
@@ -1068,7 +1090,8 @@ export function JobDetailScreen() {
 
       {/* Issue Reporting Modal */}
       <IssueReportingModal
-        visible={isIssueOpen}
+        visible={modalSlot.active === 'issue'}
+        onDismiss={modalSlot.notifyDismissed}
         robotCode={job.robot}
         jobId={job.id}
         containerCode={activeContainer?.code}

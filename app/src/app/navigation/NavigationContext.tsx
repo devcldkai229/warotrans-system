@@ -120,7 +120,13 @@ function initialEntry(): Entry {
   if (Platform.OS === 'web' && typeof window !== 'undefined') return parseNavigationUrl(window.location.href);
   return { screen: 'home', params: {} };
 }
-export function NavigationProvider({ children }: { children: ReactNode }) {
+export function NavigationProvider({
+  children,
+  hardwareBackEnabled = true,
+}: {
+  children: ReactNode;
+  hardwareBackEnabled?: boolean;
+}) {
   const [stack, setStack] = useState<Entry[]>(() => [initialEntry()]);
   const stackRef = useRef(stack);
   const [activeJobCount, setActiveJobCount] = useState(0);
@@ -160,16 +166,18 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       window.addEventListener('popstate', onPop);
       return () => window.removeEventListener('popstate', onPop);
     }
-    const hardware = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (stackRef.current.length === 1 && stackRef.current[0].screen === 'home') return false;
-      goBack(); return true;
-    });
+    const hardware = hardwareBackEnabled
+      ? BackHandler.addEventListener('hardwareBackPress', () => {
+          if (stackRef.current.length === 1 && stackRef.current[0].screen === 'home') return false;
+          goBack(); return true;
+        })
+      : null;
     let mounted = true;
     const open = (url: string) => { try { applyStack([parseNavigationUrl(url)]); } catch {} };
     void Linking.getInitialURL().then(url => { if (url && mounted) open(url); });
     const links = Linking.addEventListener('url', ({ url }) => open(url));
-    return () => { mounted = false; hardware.remove(); links.remove(); };
-  }, [applyStack, goBack]);
+    return () => { mounted = false; hardware?.remove(); links.remove(); };
+  }, [applyStack, goBack, hardwareBackEnabled]);
   return (
     <NavigationContext.Provider value={{
       currentScreen: current.screen, activeTab: tabFor(current.screen), params: current.params,

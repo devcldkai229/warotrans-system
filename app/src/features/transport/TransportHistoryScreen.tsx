@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  BackHandler,
   Platform,
   Pressable,
   RefreshControl,
@@ -121,6 +122,15 @@ export function TransportHistoryScreen() {
   const [filter, setFilter] = useState<TabFilter>('TOTAL');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!typeMenuOpen || Platform.OS === 'web') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setTypeMenuOpen(false);
+      return true;
+    });
+    return () => back.remove();
+  }, [typeMenuOpen]);
   const [menuAnchorTop, setMenuAnchorTop] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [queueingId, setQueueingId] = useState<string | null>(null);

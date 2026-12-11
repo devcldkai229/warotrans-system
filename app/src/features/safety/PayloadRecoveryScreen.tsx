@@ -634,7 +634,7 @@ export function PayloadRecoveryScreen() {
 
       <KeyboardAvoidingView
         style={styles.keyboardBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           contentContainerStyle={[

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
+  BackHandler,
   Easing,
   FlatList,
   Platform,
@@ -95,6 +96,15 @@ export function InventoryLookupScreen() {
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [selectedLevel, setSelectedLevel] = useState<LevelFilterKey>('ALL');
   const [filterSheet, setFilterSheet] = useState<FilterSheetKind>(null);
+
+  useEffect(() => {
+    if (!filterSheet || Platform.OS === 'web') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      setFilterSheet(null);
+      return true;
+    });
+    return () => back.remove();
+  }, [filterSheet]);
   const [filterAnchor, setFilterAnchor] = useState<{
     left: number;
     top: number;

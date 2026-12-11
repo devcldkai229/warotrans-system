@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusPill, Text } from '../../shared/ui';
 import { RefreshCw } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
@@ -37,12 +38,13 @@ const SHEET_FALLBACK_HEIGHT = 124;
 
 export function JobLiveMapScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const { params, dockHeight, goBack, navigate } = useNavigation();
   const { lastJobUpdate } = useRealtime();
   const dockInset = dockReservedSpace(dockHeight);
   const [sheetHeight, setSheetHeight] = useState(0);
-  const sheetBottom = SHEET_GAP;
+  const sheetBottom = Math.max(insets.bottom, SHEET_GAP);
   const dockZoneBottom = sheetBottom + (sheetHeight || SHEET_FALLBACK_HEIGHT) + DOCK_ZONE_GAP;
   const [selectedRobot, setSelectedRobot] = useState<string>(params?.robotId || '');
   const [endpointSheetOpen, setEndpointSheetOpen] = useState(false);

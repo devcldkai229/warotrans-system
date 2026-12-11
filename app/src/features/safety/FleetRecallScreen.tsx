@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,6 +9,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -60,6 +61,7 @@ const hasActiveRobotCommand = (robot: RobotUiItem) =>
 
 export function FleetRecallScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const { goBack } = useNavigation();
   const { success: showToastSuccess, error: showToastError } = useToast();
   const { robotTelemetry, robotConnectivity, isConnected } = useRealtime();
@@ -71,11 +73,13 @@ export function FleetRecallScreen() {
   const [auditLog, setAuditLog] = useState<RecallAuditEntry[]>([]);
 
   const [selectedRobotForRecall, setSelectedRobotForRecall] = useState<RobotUiItem | null>(null);
+  const mountedRef = useRef(true);
 
-  const fetchFleet = async () => {
-    setIsLoading(true);
+  const fetchFleet = async (showInitialSpinner = false) => {
+    if (showInitialSpinner) setIsLoading(true);
     try {
       const res = await listRobots();
+      if (!mountedRef.current) return;
       if (res && res.items) {
         setRobots(previous => res.items.map(robot => {
           const pending = previous.find(item => item.id === robot.id);
@@ -88,14 +92,18 @@ export function FleetRecallScreen() {
     } catch (err: any) {
       console.warn('Failed to load fleet robots:', err);
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchFleet();
-    const poll = setInterval(fetchFleet, 10000);
-    return () => clearInterval(poll);
+    mountedRef.current = true;
+    void fetchFleet(true);
+    const poll = setInterval(() => { void fetchFleet(false); }, 10000);
+    return () => {
+      mountedRef.current = false;
+      clearInterval(poll);
+    };
   }, []);
 
   // Merge backend robot entities with live SignalR telemetry and connectivity updates
@@ -247,7 +255,13 @@ export function FleetRecallScreen() {
         }
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Global Emergency Stop / Recall All Banner */}
         <View style={styles.emergencyCard}>
           <View style={styles.emergencyTopRow}>
@@ -368,7 +382,9 @@ export function FleetRecallScreen() {
                         <Text variant="caption" color={colors.textSecondary}>Pose (X, Y)</Text>
                       </View>
                       <Text style={styles.metricValue}>
-                        {robot.poseX.toFixed(1)}m, {robot.poseY.toFixed(1)}m
+                        {Number.isFinite(robot.poseX) && Number.isFinite(robot.poseY)
+                          ? `${robot.poseX.toFixed(1)}m, ${robot.poseY.toFixed(1)}m`
+                          : '—'}
                       </Text>
                     </View>
 

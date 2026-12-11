@@ -5,6 +5,7 @@ import type { StockVoucherDetail } from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { Button, Card, CurvedChevronRight, Text, TextField } from '../../shared/ui';
+import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { InboundBatchEditor } from './InboundBatchEditor';
 import { InboundBatchSummary } from './InboundBatchSummary';
@@ -45,6 +46,11 @@ export function VoucherDraftWorkspace({ data, accountId, writable, preparation }
   const [productFor, setProductFor] = useState<string | null>(null);
   const [scanFor, setScanFor] = useState<string | null>(null);
   const [lookup, setLookup] = useState<string | null>(null);
+  const hasValidProductFor =
+    Boolean(productFor) && writable && data.lines.some((line) => line.containerId === productFor);
+  const modalSlot = useModalSlot<'scan' | 'product'>(
+    scanFor && writable ? 'scan' : hasValidProductFor ? 'product' : null,
+  );
   const [contentError, setContentError] = useState<string | null>(null);
 
   const ids = data.lines.map((line) => line.containerId);
@@ -337,32 +343,33 @@ export function VoucherDraftWorkspace({ data, accountId, writable, preparation }
         </View>
       ) : null}
 
-      {!!productFor && writable && data.lines.some((line) => line.containerId === productFor) ? (
+      {hasValidProductFor && modalSlot.active === 'product' ? (
         <ReceivingProductPicker
-          selectedProduct={prep.value.contents[productFor]?.product || null}
+          selectedProduct={prep.value.contents[productFor!]?.product || null}
           initialBarcode={lookup}
           onClose={() => setProductFor(null)}
           onSelect={(product) => {
-            editContent(productFor, { product });
+            editContent(productFor!, { product });
             setProductFor(null);
           }}
         />
       ) : null}
 
-      {!!scanFor && writable ? (
-        <BarcodeScannerHUD
-          visible
-          title="Scan Product Barcode"
-          manualLabel="Product Or Supplier Barcode"
-          onClose={() => setScanFor(null)}
-          onScanResult={(barcode) => {
-            editContent(scanFor, { product: null });
-            setLookup(barcode);
-            setProductFor(scanFor);
-            setScanFor(null);
-          }}
-        />
-      ) : null}
+      <BarcodeScannerHUD
+        visible={modalSlot.active === 'scan'}
+        title="Scan Product Barcode"
+        manualLabel="Product Or Supplier Barcode"
+        onClose={() => setScanFor(null)}
+        onDismiss={modalSlot.notifyDismissed}
+        onScanResult={(barcode) => {
+          const targetId = scanFor;
+          if (!targetId) return;
+          editContent(targetId, { product: null });
+          setLookup(barcode);
+          setProductFor(targetId);
+          setScanFor(null);
+        }}
+      />
     </>
   );
 }

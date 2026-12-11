@@ -15,6 +15,7 @@ if (__DEV__) {
 import { Wifi } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { AppErrorBoundary } from './src/app/ErrorBoundary';
 import { AppNavigator } from './src/app/navigation/AppNavigator';
 import { NavigationProvider } from './src/app/navigation/NavigationContext';
 import { QueryProvider } from './src/app/providers/QueryProvider';
@@ -37,9 +38,14 @@ function AuthenticatedShell() {
     <ActivityIndicator size="large" color={colors.primary} />
     <Text style={{ fontSize: 15, color: colors.textSecondary }}>{t('Connecting to the server…')}</Text>
   </View>;
+  const hardwareBackEnabled = Boolean(session && !session.mustChangePassword);
   return (
-    <NavigationProvider key={session?.id || 'signed-out'}>
-      <ToastProvider><RealtimeProvider><AppNavigator /></RealtimeProvider></ToastProvider>
+    <NavigationProvider key={session?.id || 'signed-out'} hardwareBackEnabled={hardwareBackEnabled}>
+      <RealtimeProvider>
+        <AppErrorBoundary>
+          <AppNavigator />
+        </AppErrorBoundary>
+      </RealtimeProvider>
     </NavigationProvider>
   );
 }
@@ -296,9 +302,13 @@ function ThemedAppShell() {
       <QueryProvider>
         <GestureHandlerRootView style={styles.appContainer}>
           <StatusBar style={isDark ? 'light' : 'dark'} />
-          <AuthProvider>
-            <AuthenticatedShell />
-          </AuthProvider>
+          <ToastProvider>
+            <AppErrorBoundary>
+              <AuthProvider>
+                <AuthenticatedShell />
+              </AuthProvider>
+            </AppErrorBoundary>
+          </ToastProvider>
         </GestureHandlerRootView>
       </QueryProvider>
     </SafeAreaProvider>

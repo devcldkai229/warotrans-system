@@ -16,7 +16,9 @@ import { ThemeColors } from '../theme/colors';
 import { useThemedStyles } from '../theme/ThemeContext';
 
 interface BottomSheetProps {
+  visible?: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
   children: React.ReactNode;
   accessibilityLabel?: string;
   autoHeight?: boolean;
@@ -32,7 +34,9 @@ const WEB_FLOATING_GLASS_STYLE: ViewStyle | null =
     : null;
 
 export function BottomSheet({
+  visible = true,
   onClose,
+  onDismiss,
   children,
   accessibilityLabel = 'task details',
   autoHeight = false,
@@ -42,11 +46,26 @@ export function BottomSheet({
   const styles = useThemedStyles(createStyles);
   const [expanded, setExpanded] = useState(false);
   const [availableHeight, setAvailableHeight] = useState(0);
+  const [iosKeepMounted, setIosKeepMounted] = useState(visible);
   const dragY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const useNativeDriver = Platform.OS !== 'web';
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    if (visible) {
+      setIosKeepMounted(true);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (visible) {
+      closingRef.current = false;
+      dragY.setValue(0);
+    }
+  }, [visible, dragY]);
 
   useEffect(() => {
     return () => {
@@ -113,11 +132,40 @@ export function BottomSheet({
           : '72%') as DimensionValue,
       };
 
+  if (!visible) {
+    if (Platform.OS === 'ios' && iosKeepMounted) {
+      return (
+        <Modal
+          visible={false}
+          transparent
+          animationType="slide"
+          onRequestClose={onClose}
+          onDismiss={() => {
+            setIosKeepMounted(false);
+            onDismiss?.();
+          }}
+        >
+          <View />
+        </Modal>
+      );
+    }
+    return null;
+  }
+
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      onDismiss={() => {
+        setIosKeepMounted(false);
+        onDismiss?.();
+      }}
+    >
       <KeyboardAvoidingView
         style={styles.keyboard}
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View
           style={[styles.overlay, floating && styles.overlayFloating]}

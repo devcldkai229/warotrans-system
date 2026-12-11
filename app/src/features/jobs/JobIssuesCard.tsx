@@ -10,6 +10,7 @@ import { typography } from '../../shared/theme/typography';
 import type { IssueReportResponse } from '../../shared/types/contracts';
 import { BarcodeScanField, Button, Card, StatusPill, Text, TextField } from '../../shared/ui';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
+import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { IssuePhotoSection } from '../safety/IssuePhotoSection';
 import { isBlockingHandoverIssue } from './handoverData';
@@ -39,8 +40,11 @@ export function JobIssuesCard({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorsById, setErrorsById] = useState<Record<string, string | null>>({});
 
-  if (!issues.length) return null;
   const activeIssue = issues.find(item => item.id === activeIssueId) ?? null;
+  const modalSlot = useModalSlot<'resolve' | 'scanner'>(
+    scannerIssueId ? 'scanner' : activeIssue ? 'resolve' : null,
+  );
+  if (!issues.length) return null;
 
   const openResolveForm = (issue: IssueReportResponse) => {
     triggerHaptic('tap');
@@ -207,10 +211,12 @@ export function JobIssuesCard({
 
       {activeIssue ? (
         <BottomSheet
+          visible={modalSlot.active === 'resolve'}
           autoHeight
           onClose={() => {
             if (!busyId) setActiveIssueId(null);
           }}
+          onDismiss={modalSlot.notifyDismissed}
           accessibilityLabel="Verify and resolve issue"
         >
           <View style={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}>
@@ -280,8 +286,9 @@ export function JobIssuesCard({
       ) : null}
 
       <Scanner
-        visible={Boolean(scannerIssueId)}
+        visible={modalSlot.active === 'scanner'}
         onClose={() => setScannerIssueId(null)}
+        onDismiss={modalSlot.notifyDismissed}
         expect={['CONTAINER']}
         title="Verify Expected Container"
         manualLabel="Container Barcode"

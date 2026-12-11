@@ -3007,4 +3007,7 @@ export const vi: Record<string, string> = {
   'Shelf full': 'Kệ đầy',
   'Level full': 'Tầng đầy',
   'Do not scan the shelf': 'Không quét kệ',
+  'Something went wrong': 'Đã xảy ra sự cố hiển thị',
+  'An unexpected display error occurred. Try reloading the screen.': 'Ứng dụng gặp lỗi hiển thị ngoài ý muốn. Hãy thử tải lại màn hình.',
+  'Could not process this code. Try again.': 'Không thể xử lý mã này. Hãy thử lại.',
 };

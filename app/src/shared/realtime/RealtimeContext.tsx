@@ -69,8 +69,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let cancelled = false;
-    const versions = { ...telemetryVersions.current };
     async function hydrateLiveState() {
+      const versions = { ...telemetryVersions.current };
       const fleet = await listRobots().catch(() => null);
       if (cancelled || getAccessToken() !== accessToken) return;
       if (fleet) {

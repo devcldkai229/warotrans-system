@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { AlertCircle, Check, Eye, EyeOff, Globe, ShieldCheck } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { ApiError } from '../../shared/api/client';
@@ -338,6 +338,10 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
     return (
       <View style={styles.screen}>
         <SubScreenHeader title="Change Password" onBack={goBack} />
+        <KeyboardAvoidingView
+          style={styles.scroll}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.voluntaryContent}
@@ -363,6 +367,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
 
           {passwordForm}
         </ScrollView>
+        </KeyboardAvoidingView>
       </View>
     );
   }
@@ -370,6 +375,10 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
   const langLabel = language === 'vi' ? 'Tiếng Việt' : 'English';
 
   return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
     <ScrollView
       style={styles.screen}
       contentContainerStyle={[styles.forcedContent, { paddingTop: topInset + 16 }]}
@@ -402,6 +411,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
       </View>
       {passwordForm}
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

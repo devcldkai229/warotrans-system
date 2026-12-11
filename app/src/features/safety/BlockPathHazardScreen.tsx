@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -205,6 +205,7 @@ export function BlockPathHazardScreen() {
     locations[locationKind === 'edge' ? 'edges' : locationKind === 'zone' ? 'zones' : 'endpoints'];
 
   useEffect(() => {
+    if (!mapQuery.data) return;
     if (!activeLocationOptions.length) {
       if (selectedLocationId) setSelectedLocationId('');
       return;
@@ -212,14 +213,15 @@ export function BlockPathHazardScreen() {
     if (!activeLocationOptions.some((item) => item.id === selectedLocationId)) {
       setSelectedLocationId(activeLocationOptions[0].id);
     }
-  }, [activeLocationOptions, selectedLocationId]);
+  }, [mapQuery.data, activeLocationOptions, selectedLocationId]);
 
   useEffect(() => {
+    if (!mapQuery.data) return;
     if (!locations.edges.length && locationKind === 'edge') {
       if (locations.zones.length) setLocationKind('zone');
       else if (locations.endpoints.length) setLocationKind('endpoint');
     }
-  }, [locations.edges.length, locations.zones.length, locations.endpoints.length, locationKind]);
+  }, [mapQuery.data, locations.edges.length, locations.zones.length, locations.endpoints.length, locationKind]);
 
   const selectedLocation = useMemo(
     () => activeLocationOptions.find((item) => item.id === selectedLocationId) ?? null,
@@ -376,6 +378,10 @@ export function BlockPathHazardScreen() {
         }
       />
 
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
@@ -794,6 +800,7 @@ export function BlockPathHazardScreen() {
           </View>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Location Picker Sheet */}
       {pickerOpen ? (

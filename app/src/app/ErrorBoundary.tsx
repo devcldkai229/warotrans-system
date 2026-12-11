@@ -1,0 +1,151 @@
+import React, { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AlertTriangle, RotateCcw } from 'lucide-react-native';
+import { t } from '../shared/i18n';
+import { type ThemeColors } from '../shared/theme/colors';
+import { useTheme } from '../shared/theme/ThemeContext';
+
+interface ErrorBoundaryInnerProps {
+  children: ReactNode;
+  colors: ThemeColors;
+  onReset?: () => void;
+}
+
+interface ErrorBoundaryState {
+  error: Error | null;
+}
+
+class ErrorBoundaryInner extends Component<ErrorBoundaryInnerProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('[AppErrorBoundary] Unhandled render error:', {
+      name: error?.name,
+      message: error?.message,
+      componentStack: info?.componentStack,
+    });
+  }
+
+  private handleReset = () => {
+    this.setState({ error: null });
+    this.props.onReset?.();
+  };
+
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+
+    const { colors } = this.props;
+    return (
+      <View
+        style={[styles.container, { backgroundColor: colors.background }]}
+        accessibilityRole="alert"
+      >
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={[styles.iconWell, { backgroundColor: colors.dangerBg }]}>
+            <AlertTriangle size={26} color={colors.dangerText} />
+          </View>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>
+            {t('Something went wrong')}
+          </Text>
+          <Text style={[styles.message, { color: colors.textSecondary }]}>
+            {t('An unexpected display error occurred. Try reloading the screen.')}
+          </Text>
+          <Pressable
+            onPress={this.handleReset}
+            accessibilityRole="button"
+            accessibilityLabel={t('Try Again')}
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: colors.darkAction },
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            <RotateCcw size={16} color={colors.darkActionText} />
+            <Text style={[styles.buttonText, { color: colors.darkActionText }]}>
+              {t('Try Again')}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+}
+
+export function AppErrorBoundary({
+  children,
+  onReset,
+}: {
+  children: ReactNode;
+  onReset?: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <ErrorBoundaryInner colors={colors} onReset={onReset}>
+      {children}
+    </ErrorBoundaryInner>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 24,
+    alignItems: 'center',
+    gap: 12,
+  },
+  iconWell: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  message: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  button: {
+    marginTop: 8,
+    minHeight: 46,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+  },
+  buttonPressed: {
+    opacity: 0.82,
+  },
+  buttonText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+});
