@@ -138,6 +138,7 @@ export async function teleopRobot(
       method: 'POST',
       body: JSON.stringify(payload),
       signal,
+      allowRefresh: false,
     },
     boundToken,
   );

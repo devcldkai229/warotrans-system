@@ -12,7 +12,7 @@ import {
   TrafficUpdatedEvent,
 } from './realtimeClient';
 import { triggerHaptic } from '../utils/haptics';
-import { getAccessToken, onAccessTokenChange } from '../api/client';
+import { getAccessToken, onSessionChange } from '../api/client';
 import { listRobots } from '../api/fleetApi';
 import { useNotificationInbox, type NotificationInboxState } from './useNotificationInbox';
 import { useHandoverStopHeartbeat } from './useHandoverStopHeartbeat';
@@ -145,7 +145,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       setLastTrafficUpdate(event);
     });
 
-    const unsubToken = onAccessTokenChange((token) => {
+    const unsubToken = onSessionChange((token) => {
       setAuthToken(token);
       telemetryVersions.current = {};
       setRobotTelemetry({});
@@ -155,8 +155,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       setLastJobUpdate(null);
       setLastHandoverStopsChange(null);
       setLastTrafficUpdate(null);
-      // When token becomes available or changes on login/logout, reconnect with Bearer token
-      realtimeClient.restart().catch(() => {});
+      // Only reset live state and reconnect on an actual sign-in / sign-out / account switch,
+      // not on silent in-session JWT rotation.
+      if (token) {
+        realtimeClient.restart().catch(() => {});
+      } else {
+        realtimeClient.stop().catch(() => {});
+      }
     });
 
     return () => {

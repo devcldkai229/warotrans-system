@@ -876,6 +876,7 @@ function MapCanvas({
                 zoom={camera.settledZoom}
                 sceneCamera={camera.sceneCamera}
                 uri={preview.uri}
+                headers={preview.headers}
                 imageAttempt={preview.imageAttempt}
                 onImageLoad={preview.onImageLoad}
                 onImageError={preview.onImageError}

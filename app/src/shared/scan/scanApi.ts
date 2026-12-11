@@ -1,4 +1,4 @@
-import { ApiError } from '../api/client';
+import { ApiError, onSessionChange } from '../api/client';
 import { getContainerByBarcode, listStockVouchers, listStorageLocations, resolveProduct } from '../api/warehouseApi';
 import { listTransportRequests } from '../api/transportApi';
 import { getJobDetail, listJobSummaries } from '../api/executionApi';
@@ -12,8 +12,31 @@ const orNull = async <T>(load: () => Promise<T>): Promise<T | null> => {
 
 /** The scan router's lookups on the existing APIs: exact code only, a missing one is null. */
 export function createScanApi(): ScanApi {
-  let warehouse: Promise<string> | null = null;
-  const warehouseId = () => (warehouse ??= getOperatingContext().then(context => context.warehouse.id));
+  let warehouse: { id: string; expiresAt: number } | null = null;
+  let inFlightWarehouse: Promise<string> | null = null;
+  if (typeof onSessionChange === 'function') {
+    onSessionChange(() => {
+      warehouse = null;
+      inFlightWarehouse = null;
+    });
+  }
+  const warehouseId = async (): Promise<string> => {
+    if (warehouse && Date.now() < warehouse.expiresAt) {
+      return warehouse.id;
+    }
+    if (!inFlightWarehouse) {
+      inFlightWarehouse = getOperatingContext()
+        .then((context) => {
+          const id = context.warehouse.id;
+          warehouse = { id, expiresAt: Date.now() + 30_000 };
+          return id;
+        })
+        .finally(() => {
+          inFlightWarehouse = null;
+        });
+    }
+    return inFlightWarehouse;
+  };
   return {
     container: code => orNull(() => getContainerByBarcode(code)),
     async voucher(code) {

@@ -87,8 +87,8 @@ export async function logoutSession(refreshToken?: string | null): Promise<void>
 }
 
 /** `GET /api/identity/me/capabilities`. Works with a temporary password too. */
-export async function getCapabilities(): Promise<CapabilitiesDto> {
-  return apiFetch<CapabilitiesDto>('/api/identity/me/capabilities', { method: 'GET' });
+export async function getCapabilities(accessToken?: string): Promise<CapabilitiesDto> {
+  return apiFetch<CapabilitiesDto>('/api/identity/me/capabilities', { method: 'GET' }, accessToken);
 }
 
 /**

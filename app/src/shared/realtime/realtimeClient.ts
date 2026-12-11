@@ -152,8 +152,25 @@ class RealtimeClient {
   }
 
   public async start(): Promise<void> {
-    if (this.connection?.state === HubConnectionState.Connected || this.isConnecting) {
+    if (this.isConnecting) {
       return;
+    }
+    const existingState = this.connection?.state;
+    if (
+      existingState === HubConnectionState.Connected ||
+      existingState === HubConnectionState.Connecting ||
+      existingState === HubConnectionState.Reconnecting
+    ) {
+      return;
+    }
+    if (this.connection) {
+      const stale = this.connection;
+      this.connection = null;
+      try {
+        await stale.stop();
+      } catch {
+        // quiet cleanup of disconnected handle
+      }
     }
 
     this.isConnecting = true;
@@ -180,56 +197,71 @@ class RealtimeClient {
       this.connection = conn;
 
       conn.on('robotConnectivityChanged', (data: RobotConnectivityEvent) => {
+        if (this.connection !== conn) return;
         this.connectivityListeners.forEach((fn) => fn(data));
       });
 
       conn.on('robotTelemetryUpdated', (data: RobotTelemetryEvent) => {
+        if (this.connection !== conn) return;
         this.telemetryListeners.forEach((fn) => fn(data));
       });
 
       // Backend NotificationsHub sends "notificationCreated" to the person / role it is for (OPS-03).
       conn.on('notificationCreated', (data: ServerNotificationEvent) => {
+        if (this.connection !== conn) return;
         const event = toLiveNotification(data);
         this.notificationListeners.forEach((fn) => fn(event));
       });
 
       conn.on('notificationReceived', (data: LiveNotificationEvent) => {
+        if (this.connection !== conn) return;
         this.notificationListeners.forEach((fn) => fn(data));
       });
 
       conn.on('transportRequestUpdated', (data: TransportStatusEvent) => {
+        if (this.connection !== conn) return;
         this.transportStatusListeners.forEach((fn) => fn(data));
       });
 
       conn.on('transportRequestStatusChanged', (data: TransportStatusEvent) => {
+        if (this.connection !== conn) return;
         this.transportStatusListeners.forEach((fn) => fn(data));
       });
 
       conn.on('jobUpdated', (data: JobUpdatedRealtimeEvent) => {
+        if (this.connection !== conn) return;
         this.jobUpdatedListeners.forEach((fn) => fn(data));
       });
 
       conn.on('handoverStopsChanged', (data: HandoverStopsChangedEvent) => {
+        if (this.connection !== conn) return;
         this.handoverStopsChangedListeners.forEach((fn) => fn(data));
       });
 
       conn.on('robotHealthUpdated', (data: RobotHealthEvent) => {
+        if (this.connection !== conn) return;
         this.healthListeners.forEach((fn) => fn(data));
       });
 
       conn.on('trafficUpdated', (data: TrafficUpdatedEvent) => {
+        if (this.connection !== conn) return;
         this.trafficListeners.forEach((fn) => fn(data));
       });
 
       conn.onreconnecting(() => {
+        if (this.connection !== conn) return;
         this.notifyConnectionState(false);
       });
 
       conn.onreconnected(() => {
+        if (this.connection !== conn) return;
         this.notifyConnectionState(true);
       });
 
       conn.onclose(() => {
+        if (this.connection !== conn) return;
+        this.connection = null;
+        this.isConnecting = false;
         this.notifyConnectionState(false);
       });
 
@@ -237,6 +269,13 @@ class RealtimeClient {
       if (this.connection === conn) {
         this.isConnecting = false;
         this.notifyConnectionState(true);
+      } else {
+        // stop() or another session superseded this connection while negotiating.
+        try {
+          await conn.stop();
+        } catch {
+          // quiet shutdown
+        }
       }
     } catch (err) {
       // Ignore intentional cancellation when stop()/restart() is called during negotiation

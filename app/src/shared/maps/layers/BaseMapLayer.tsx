@@ -18,6 +18,7 @@ interface Props {
   zoom: number;
   sceneCamera?: MapCamera;
   uri: string | null;
+  headers?: Record<string, string>;
   imageAttempt: number;
   onImageLoad: () => void;
   onImageError: () => void;
@@ -32,13 +33,19 @@ export const BaseMapLayer = memo(function BaseMapLayer({
   zoom,
   sceneCamera = FIT_CAMERA,
   uri,
+  headers,
   imageAttempt,
   onImageLoad,
   onImageError,
 }: Props) {
   const { colors, isDark } = useTheme();
   const raster = !model || scan;
-  const displayUri = useCrispMapRaster(uri, raster, isDark);
+  const displayUri = useCrispMapRaster(uri, raster, isDark, headers);
+  const imageSource = displayUri
+    ? displayUri.startsWith('data:') || !headers
+      ? { uri: displayUri }
+      : { uri: displayUri, headers }
+    : null;
   const sz = Math.max(1, sceneCamera.zoom);
   const sx = sceneCamera.x;
   const sy = sceneCamera.y;
@@ -72,7 +79,7 @@ export const BaseMapLayer = memo(function BaseMapLayer({
           overflow: 'hidden',
         }}
       >
-        {raster && displayUri ? (
+        {raster && imageSource ? (
           <View
             style={[
               StyleSheet.absoluteFill,
@@ -81,7 +88,7 @@ export const BaseMapLayer = memo(function BaseMapLayer({
           >
             <Image
               key={`${map.id}:${uri}:${imageAttempt}:${isDark ? 'dark' : 'light'}`}
-              source={{ uri: displayUri }}
+              source={imageSource}
               accessibilityLabel={`Published occupancy map ${map.code}`}
               onLoad={onImageLoad}
               onError={onImageError}

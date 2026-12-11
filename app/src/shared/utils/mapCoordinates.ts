@@ -43,7 +43,7 @@ export function isBackendMapAssetUri(
   }
   try {
     const resolved = new URL(trimmed, `${base.origin}/`);
-    return resolved.origin === base.origin;
+    return resolved.origin === base.origin && resolved.pathname.startsWith('/map-assets/');
   } catch {
     return false;
   }
@@ -86,6 +86,9 @@ export function resolveMapPreviewUri(
     const rawUrl = `${apiBaseUrl.replace(/\/+$/, '')}/${trimmed.replace(/^\/+/, '')}`;
     const resolved = new URL(rawUrl);
     if (resolved.origin !== base.origin) return null;
+    if (!resolved.pathname.startsWith('/map-assets/')) {
+      return resolved.toString();
+    }
     resolved.searchParams.delete('access_token');
     return appendAccessToken(resolved.toString(), accessToken);
   } catch {

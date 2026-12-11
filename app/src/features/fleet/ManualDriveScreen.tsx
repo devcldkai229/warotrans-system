@@ -18,7 +18,7 @@ import {
   stopRobot,
   teleopRobot,
 } from '../../shared/api';
-import { onAccessTokenChange } from '../../shared/api/client';
+import { onSessionChange } from '../../shared/api/client';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { formatBattery } from '../../shared/formatBattery';
@@ -212,7 +212,7 @@ export function ManualDriveScreen() {
   }, []);
 
   useEffect(() => {
-    return onAccessTokenChange(() => {
+    return onSessionChange(() => {
       controllerRef.current?.interrupt({ skipZeroSend: true });
       setTargetVelocity({ linear: 0, angular: 0 });
       setLeaseDesired(false);

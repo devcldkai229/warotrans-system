@@ -9,7 +9,11 @@ import {
   type SessionResponse,
 } from '../../shared/api/identityApi';
 import { initialsFor } from '../../shared/auth/roles';
-import { setAccessToken, onSessionExpired } from '../../shared/api/client';
+import {
+  advanceSessionEpoch,
+  onSessionExpired,
+  setAccessToken,
+} from '../../shared/api/client';
 import {
   clearAllStoredAuth,
   getStoredRefreshToken,
@@ -18,6 +22,7 @@ import {
   saveStoredUserSession,
 } from '../../shared/api/secureStore';
 import { clearWarehouseSnapshots } from '../../shared/api/warehouseApi';
+import { clearCrispMapRasterCache } from '../../shared/maps/hooks/useCrispMapRaster';
 import { queryClient } from '../../app/providers/QueryProvider';
 import { restoreSession } from './restoreSession';
 
@@ -76,18 +81,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!password) throw new Error('A password is required.');
     const res = await loginWithCredentials(trimmed, password);
     authVersion.current += 1;
+    advanceSessionEpoch();
     clearWarehouseSnapshots();
+    clearCrispMapRasterCache();
+    await queryClient.cancelQueries();
     queryClient.clear();
     await clearAllStoredAuth();
     return adoptSession(res, zone || 'Inbound Dock 01');
   };
 
-  /** Stores a token pair and builds the UI session from the server's capabilities for it. */
+  /** Verifies capabilities first, then stores the token pair and activates the UI session. */
   const adoptSession = async (res: SessionResponse, zone: string): Promise<UserSession> => {
+    const capabilities = await getCapabilities(res.accessToken);
     await saveStoredAccessToken(res.accessToken);
     if (res.refreshToken) await saveStoredRefreshToken(res.refreshToken);
     setAccessToken(res.accessToken);
-    const capabilities = await getCapabilities();
     const fullName = res.account.fullName || res.account.username;
     const nextSession: UserSession = {
       id: res.account.id, username: res.account.username, fullName,
@@ -111,24 +119,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const clearSession = () => {
+  const clearSession = (options: { skipClearStorage?: boolean } = {}) => {
     authVersion.current += 1;
     if (Platform.OS === 'web' && typeof window !== 'undefined') window.history.replaceState(null, '', window.location.pathname);
+    advanceSessionEpoch();
     setAccessToken(null);
     clearWarehouseSnapshots();
+    clearCrispMapRasterCache();
+    void queryClient.cancelQueries();
     queryClient.clear();
-    void clearAllStoredAuth();
+    if (!options.skipClearStorage) {
+      void clearAllStoredAuth();
+    }
     setSession(null);
     setConnectionError(null);
     setIsLoading(false);
   };
-  useEffect(() => onSessionExpired(clearSession), []);
+  useEffect(() => onSessionExpired(() => clearSession()), []);
 
   const logout = () => {
-    const token = getStoredRefreshToken();
-    // Revoke the captured refresh session after local state is removed.
-    clearSession();
-    void token.then(refreshToken => logoutSession(refreshToken)).catch(() => {});
+    // Capture the refresh token before clearing SecureStore so native IPC cannot race and drop revocation.
+    const tokenPromise = getStoredRefreshToken().catch(() => null);
+    clearSession({ skipClearStorage: true });
+    const logoutVersion = authVersion.current;
+    void tokenPromise
+      .then(async (refreshToken) => {
+        if (authVersion.current === logoutVersion) {
+          await clearAllStoredAuth();
+        }
+        await logoutSession(refreshToken);
+      })
+      .catch(() => {});
   };
 
   const updateZone = (zone: string) => {

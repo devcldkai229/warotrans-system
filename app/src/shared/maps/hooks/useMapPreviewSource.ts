@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import {
   getAccessToken,
   getApiBaseUrl,
@@ -14,6 +15,7 @@ import {
 
 export interface MapPreviewSource {
   uri: string | null;
+  headers?: Record<string, string>;
   hasPreviewAsset: boolean;
   imageAttempt: number;
   isLoading: boolean;
@@ -113,9 +115,14 @@ export function useMapPreviewSource(
     };
   }, [mapId, previewImageUri, enabled, isBackendAsset]);
 
+  const useHeaderAuth = Platform.OS !== 'web';
   const resolvedUri = useMemo(
-    () => (authError ? null : resolveMapPreviewUri(previewImageUri, apiBaseUrl, token)),
-    [authError, previewImageUri, apiBaseUrl, token],
+    () => (authError ? null : resolveMapPreviewUri(previewImageUri, apiBaseUrl, useHeaderAuth ? null : token)),
+    [authError, previewImageUri, apiBaseUrl, useHeaderAuth, token],
+  );
+  const headers = useMemo<Record<string, string> | undefined>(
+    () => (useHeaderAuth && isBackendAsset && token ? { Authorization: `Bearer ${token}` } : undefined),
+    [useHeaderAuth, isBackendAsset, token],
   );
 
   const imageKey = `${mapId ?? ''}:${resolvedUri ?? ''}:${imageAttempt}`;
@@ -172,6 +179,7 @@ export function useMapPreviewSource(
 
   return {
     uri: resolvedUri,
+    headers,
     hasPreviewAsset,
     imageAttempt,
     isLoading,

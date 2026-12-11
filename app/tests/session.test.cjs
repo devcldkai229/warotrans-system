@@ -200,3 +200,113 @@ test('leaving recovery while a profile check is pending cannot restore the previ
   assert.equal((await request).kind, 'cancelled');
   assert.equal(state.client.getAccessToken(), null);
 });
+
+test('caller-bound write calls auto-refresh on 401 and do not trigger onSessionChange during same-session rotation', async () => {
+  let refreshes = 0;
+  const sessionEvents = [];
+  const tokenEvents = [];
+  const { client } = clientFor(async (url, init) => {
+    if (url.endsWith('/refresh')) {
+      refreshes += 1;
+      return Response.json({ accessToken: 'fresh-token', refreshToken: 'rotated-refresh' });
+    }
+    if (init.headers.get('Authorization') === 'Bearer fresh-token') {
+      return Response.json({ stopped: true });
+    }
+    return new Response(null, { status: 401 });
+  });
+  client.onSessionChange((token) => sessionEvents.push(token));
+  client.onAccessTokenChange((token) => tokenEvents.push(token));
+  client.setAccessToken('expired-token');
+  assert.deepEqual(sessionEvents, ['expired-token']);
+
+  const result = await client.apiFetch(
+    '/api/fleet/robots/r1/commands/stop',
+    { method: 'POST', body: '{}' },
+    client.getAccessToken(),
+  );
+  assert.equal(result.stopped, true);
+  assert.equal(refreshes, 1);
+  assert.equal(client.getAccessToken(), 'fresh-token');
+  assert.deepEqual(tokenEvents, ['expired-token', 'fresh-token']);
+  assert.deepEqual(sessionEvents, ['expired-token'], 'silent token rotation must not fire onSessionChange');
+});
+
+test('allowRefresh: false (teleop) never refreshes or retries on 401', async () => {
+  let refreshes = 0;
+  const { client } = clientFor(async (url) => {
+    if (url.endsWith('/refresh')) { refreshes += 1; return Response.json({ accessToken: 'fresh', refreshToken: 'rot' }); }
+    return new Response(null, { status: 401 });
+  });
+  client.setAccessToken('expired-token');
+  await assert.rejects(
+    () => client.apiFetch('/api/fleet/robots/r1/teleop', { method: 'POST', body: '{}', allowRefresh: false }, client.getAccessToken()),
+    error => error.status === 401,
+  );
+  assert.equal(refreshes, 0);
+});
+
+test('account switch while a request is in flight cannot replay User A request with User B token', async () => {
+  let resolveFirst;
+  let started;
+  const ready = new Promise(resolve => { started = resolve; });
+  const seenAuthHeaders = [];
+  const { client } = clientFor(async (url, init) => {
+    seenAuthHeaders.push(`${url}:${init.headers.get('Authorization')}`);
+    if (url.endsWith('/api/user-a-write')) {
+      if (seenAuthHeaders.length === 1) {
+        started();
+        return new Promise(resolve => { resolveFirst = resolve; });
+      }
+      return Response.json({ replayed: true });
+    }
+    return Response.json({ ok: true });
+  });
+
+  client.setAccessToken('token-user-a');
+  const pendingWrite = client.apiFetch('/api/user-a-write', { method: 'POST', body: '{}' });
+  await ready;
+
+  // User A logs out and User B logs in before User A's 401 arrives
+  client.advanceSessionEpoch();
+  client.setAccessToken(null);
+  client.setAccessToken('token-user-b');
+
+  resolveFirst(new Response(null, { status: 401 }));
+  await assert.rejects(() => pendingWrite, error => error.status === 401);
+  assert.deepEqual(seenAuthHeaders, ['http://localhost:5090/api/user-a-write:Bearer token-user-a']);
+});
+
+test('scanApi recovers after a transient getOperatingContext failure and resets on session change', async () => {
+  let calls = 0;
+  let sessionCb = null;
+  const load = createLoader({
+    'src/shared/api/client.ts': {
+      ApiError: class ApiError extends Error { constructor(status) { super(); this.status = status; } },
+      onSessionChange: (cb) => { sessionCb = cb; return () => {}; },
+    },
+    'src/shared/api/warehouseApi.ts': {
+      getContainerByBarcode: async () => null,
+      listStockVouchers: async ({ warehouseId }) => ({ items: [{ id: `v-${warehouseId}`, code: 'V-1' }] }),
+      listStorageLocations: async () => ({ items: [] }),
+      resolveProduct: async () => null,
+    },
+    'src/shared/api/transportApi.ts': { listTransportRequests: async () => ({ items: [] }) },
+    'src/shared/api/executionApi.ts': { getJobDetail: async () => null, listJobSummaries: async () => ({ items: [] }) },
+    'src/shared/api/operatingContextApi.ts': {
+      getOperatingContext: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error('offline');
+        return { warehouse: { id: `wh-${calls}` } };
+      },
+    },
+  });
+  const { createScanApi } = load('src/shared/scan/scanApi.ts');
+  const api = createScanApi();
+  await assert.rejects(() => api.voucher('V-1'), /offline/);
+  const second = await api.voucher('V-1');
+  assert.deepEqual({ ...second }, { id: 'v-wh-2', warehouseId: 'wh-2' });
+  sessionCb?.('new-user-token');
+  const third = await api.voucher('V-1');
+  assert.deepEqual({ ...third }, { id: 'v-wh-3', warehouseId: 'wh-3' });
+});

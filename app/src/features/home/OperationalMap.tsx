@@ -95,7 +95,7 @@ function LegacyOperationalMap({ map, fleet, selectedRobotId, onSelectRobot, bott
       <Pressable style={styles.tool} accessibilityRole="button" accessibilityLabel="Map layers and locations" onPress={() => setLayersOpen(true)}><Layers size={19} color={colors.textPrimary} /></Pressable>
     </View>
     {sceneVisible && viewport.width > 0 && viewport.height > 0 ? <View style={[styles.floor, { position: 'absolute', left, top: sceneTop, width: viewport.width, height: viewport.height }]}>
-      {raster && preview.uri ? <Image key={imageKey} source={{ uri: preview.uri }} accessibilityLabel={`Published occupancy map ${map.code}`} resizeMode="stretch"
+      {raster && preview.uri ? <Image key={imageKey} source={preview.headers ? { uri: preview.uri, headers: preview.headers } : { uri: preview.uri }} accessibilityLabel={`Published occupancy map ${map.code}`} resizeMode="stretch"
         onLoad={preview.onImageLoad} onError={preview.onImageError}
         style={{ position: 'absolute', width: map.imageWidthPixels * s, height: map.imageHeightPixels * s,
           left: (viewport.width - map.imageWidthPixels * s) / 2, top: (viewport.height - map.imageHeightPixels * s) / 2,

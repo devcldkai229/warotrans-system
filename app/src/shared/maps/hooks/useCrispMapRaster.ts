@@ -2,8 +2,23 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { upscalePngNearestNeighbor } from '../crispMapRaster';
 
-const MAX_CACHE_ENTRIES = 12;
+const MAX_CACHE_ENTRIES = 4;
+const RASTER_TIMEOUT_MS = 15_000;
 const crispRasterCache = new Map<string, string>();
+
+export function clearCrispMapRasterCache(): void {
+  crispRasterCache.clear();
+}
+
+function stableCacheUri(uri: string): string {
+  try {
+    const parsed = new URL(uri);
+    parsed.searchParams.delete('access_token');
+    return parsed.toString();
+  } catch {
+    return uri.replace(/([?&])access_token=[^&]*&?/i, '$1').replace(/[?&]$/, '');
+  }
+}
 
 function cacheCrispUri(key: string, value: string): void {
   if (crispRasterCache.has(key)) {
@@ -24,7 +39,10 @@ function cacheCrispUri(key: string, value: string): void {
  * Fetches binary bytes reliably across iOS/Android React Native using XMLHttpRequest
  * (`responseType = 'arraybuffer'`), avoiding `whatwg-fetch`'s missing `response.arrayBuffer()`.
  */
-function fetchArrayBufferNative(uri: string): { promise: Promise<Uint8Array | null>; abort: () => void } {
+function fetchArrayBufferNative(
+  uri: string,
+  headers?: Record<string, string>,
+): { promise: Promise<Uint8Array | null>; abort: () => void } {
   let xhr: XMLHttpRequest | null = null;
   const promise = new Promise<Uint8Array | null>((resolve) => {
     if (typeof XMLHttpRequest === 'undefined') {
@@ -34,6 +52,12 @@ function fetchArrayBufferNative(uri: string): { promise: Promise<Uint8Array | nu
     xhr = new XMLHttpRequest();
     xhr.open('GET', uri, true);
     xhr.responseType = 'arraybuffer';
+    xhr.timeout = RASTER_TIMEOUT_MS;
+    if (headers) {
+      for (const [key, value] of Object.entries(headers)) {
+        xhr.setRequestHeader(key, value);
+      }
+    }
     xhr.onload = () => {
       if (xhr && xhr.status >= 200 && xhr.status < 300 && xhr.response instanceof ArrayBuffer) {
         resolve(new Uint8Array(xhr.response));
@@ -42,6 +66,7 @@ function fetchArrayBufferNative(uri: string): { promise: Promise<Uint8Array | nu
       }
     };
     xhr.onerror = () => resolve(null);
+    xhr.ontimeout = () => resolve(null);
     xhr.onabort = () => resolve(null);
     try {
       xhr.send();
@@ -72,9 +97,11 @@ export function useCrispMapRaster(
   uri: string | null,
   enabled: boolean,
   isDark = false,
+  headers?: Record<string, string>,
 ): string | null {
   const shouldProcess = Platform.OS !== 'web' && enabled && Boolean(uri);
-  const cacheKey = uri ? `${isDark ? 'dark' : 'light'}:${uri}` : '';
+  const cacheKey = uri ? `${isDark ? 'dark' : 'light'}:${stableCacheUri(uri)}` : '';
+  const authHeader = headers?.Authorization ?? '';
   const [state, setState] = useState<{ key: string; dataUri: string | null; failed?: boolean } | null>(() => {
     if (!shouldProcess || !cacheKey) return null;
     const cached = crispRasterCache.get(cacheKey);
@@ -91,7 +118,7 @@ export function useCrispMapRaster(
     }
 
     let cancelled = false;
-    const req = fetchArrayBufferNative(uri);
+    const req = fetchArrayBufferNative(uri, authHeader ? { Authorization: authHeader } : undefined);
 
     void req.promise.then((bytes) => {
       if (cancelled) return;
@@ -112,7 +139,7 @@ export function useCrispMapRaster(
       cancelled = true;
       req.abort();
     };
-  }, [uri, cacheKey, isDark, shouldProcess]);
+  }, [uri, cacheKey, isDark, shouldProcess, authHeader]);
 
   if (!shouldProcess || !uri) return uri;
   if (state && state.key === cacheKey) {
@@ -121,6 +148,6 @@ export function useCrispMapRaster(
   }
   const cached = crispRasterCache.get(cacheKey);
   if (cached) return cached;
-  // In dark mode on native, avoid flashing the un-inverted bright white PNG while decoding.
-  return isDark ? null : uri;
+  // Wait for XHR decoding instead of launching a redundant parallel <Image> network download.
+  return null;
 }
