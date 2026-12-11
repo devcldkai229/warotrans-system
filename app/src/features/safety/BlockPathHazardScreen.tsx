@@ -475,7 +475,12 @@ export function BlockPathHazardScreen() {
                 <View style={styles.cardPad}>
                   <IssuePhotoSection
                     issue={activeIssue}
-                    canUpload={canCreate}
+                    canUpload={
+                      canCreate &&
+                      (session?.role !== 'STAFF' ||
+                        activeIssue.reportedBy === session?.id ||
+                        activeIssue.assigneeId === session?.id)
+                    }
                     onUploaded={(updated) => {
                       if (submittedTicket?.id === updated.id) {
                         setSubmittedTicket(updated);

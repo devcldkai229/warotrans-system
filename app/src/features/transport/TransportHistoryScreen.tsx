@@ -80,7 +80,7 @@ function classifyCategory(workflowCode?: string | null): TransportOrder['categor
 }
 
 function classifyTab(rawStatus: string): TransportOrder['status'] {
-  if (rawStatus === 'COMPLETED') return 'COMPLETED';
+  if (rawStatus === 'COMPLETED' || rawStatus === 'PARTIALLY_COMPLETED') return 'COMPLETED';
   if (rawStatus === 'CANCELLED' || rawStatus === 'REJECTED' || rawStatus === 'FAILED') {
     return 'CANCELLED';
   }

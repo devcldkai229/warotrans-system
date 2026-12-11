@@ -265,7 +265,7 @@ export function TransportRequestDetailScreen() {
   const canRepeat = Boolean(
     data &&
       canCreateTransport &&
-      ['COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(data.status),
+      ['COMPLETED', 'PARTIALLY_COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(data.status),
   );
 
   const meterTone =

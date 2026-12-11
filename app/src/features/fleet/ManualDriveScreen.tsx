@@ -184,6 +184,9 @@ export function ManualDriveScreen() {
   leaseDesiredRef.current = leaseDesired;
   const robotIdRef = useRef(selectedRobotId);
   robotIdRef.current = selectedRobotId;
+  const appActiveRef = useRef(appActive);
+  appActiveRef.current = appActive;
+  const aliveRef = useRef(true);
 
   useEffect(() => {
     controllerRef.current?.syncCanDrive();
@@ -243,7 +246,12 @@ export function ManualDriveScreen() {
           sequenced: true,
           leaseId: leaseTrackerRef.current.leaseId ?? undefined,
         });
-        if (cancelled) return;
+        if (cancelled || !aliveRef.current || robotIdRef.current !== selectedRobotId || !appActiveRef.current) {
+          if (granted.heldByMe) {
+            void releaseManualLease(selectedRobotId, granted.leaseId).catch(() => {});
+          }
+          return;
+        }
         leaseTrackerRef.current.syncLease(granted);
         client.setQueryData(['manual-lease', session?.id, selectedRobotId], granted);
         setLeaseError(null);
@@ -273,7 +281,9 @@ export function ManualDriveScreen() {
   }, [canDrivePermission, selectedRobotId, leaseDesired, appActive, client, session?.id]);
 
   useEffect(() => {
+    aliveRef.current = true;
     return () => {
+      aliveRef.current = false;
       const activeRobot = robotIdRef.current;
       const hadLease = leaseDesiredRef.current || leaseRef.current?.heldByMe;
       const leaseIdToRelease = leaseTrackerRef.current.leaseId;
@@ -334,36 +344,51 @@ export function ManualDriveScreen() {
         await releaseManualLease(selectedRobotId, leaseIdToRelease);
         await leaseQuery.refetch();
       } else {
+        const targetRobotId = selectedRobotId;
         setLinkInterrupted(false);
         setInterruptedNotice(false);
-        const granted = await acquireManualLease(selectedRobotId, { sequenced: true });
+        const granted = await acquireManualLease(targetRobotId, { sequenced: true });
+        if (!aliveRef.current || robotIdRef.current !== targetRobotId || !appActiveRef.current) {
+          if (granted.heldByMe) {
+            void releaseManualLease(targetRobotId, granted.leaseId).catch(() => {});
+          }
+          return;
+        }
         leaseTrackerRef.current.syncLease(granted);
-        client.setQueryData(['manual-lease', session?.id, selectedRobotId], granted);
+        client.setQueryData(['manual-lease', session?.id, targetRobotId], granted);
         setLeaseDesired(true);
       }
     } catch (failure) {
+      if (!aliveRef.current) return;
       setLeaseDesired(false);
       leaseTrackerRef.current.clear();
       setLeaseError(getUserErrorMessage(failure, 'Could not switch manual lease state. Refresh and try again.'));
       void leaseQuery.refetch();
     } finally {
-      setLeaseBusy(false);
+      if (aliveRef.current) setLeaseBusy(false);
     }
   };
 
   const handleTakeover = async (reason: string) => {
     if (!selectedRobotId) return;
+    const targetRobotId = selectedRobotId;
     setLeaseError(null);
     setLinkInterrupted(false);
     setInterruptedNotice(false);
     leaseTrackerRef.current.clear();
-    const granted = await acquireManualLease(selectedRobotId, {
+    const granted = await acquireManualLease(targetRobotId, {
       takeover: true,
       reason,
       sequenced: true,
     });
+    if (!aliveRef.current || robotIdRef.current !== targetRobotId || !appActiveRef.current) {
+      if (granted.heldByMe) {
+        void releaseManualLease(targetRobotId, granted.leaseId).catch(() => {});
+      }
+      return;
+    }
     leaseTrackerRef.current.syncLease(granted);
-    client.setQueryData(['manual-lease', session?.id, selectedRobotId], granted);
+    client.setQueryData(['manual-lease', session?.id, targetRobotId], granted);
     setLeaseDesired(true);
     setTakeoverOpen(false);
   };

@@ -182,6 +182,35 @@ export function confirmChargerUnplugged(id: string, force = false) {
 export function localizeRobot(id: string, endpointId: string) {
   return apiFetch<{ commandId: string }>(`/api/fleet/robots/${id}/commands/localize`, { method: 'POST', body: JSON.stringify({ endpointId }) });
 }
+export interface EmergencyStopResult {
+  robotId: string;
+  robotCode: string;
+  robotOnline: boolean;
+  stopCommandId: string | null;
+  pausedJobs: string[];
+  clearedCommands: number;
+  message: string;
+}
+
+/**
+ * Software emergency stop (`POST /api/workflow-execution/robots/{id}/emergency-stop`): pauses running Jobs of the
+ * robot first (preventing MOVE failures), sends STOP when online, and clears open commands. Not a physical E-stop.
+ */
+export async function emergencyStopRobot(robotId: string, reason?: string): Promise<EmergencyStopResult> {
+  const result = await apiFetch<EmergencyStopResult>(
+    `/api/workflow-execution/robots/${encodeURIComponent(robotId)}/emergency-stop`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason?.trim() || null }),
+    },
+    callerToken(),
+  );
+  if (!result || result.robotId !== robotId || typeof result.robotOnline !== 'boolean') {
+    throw new ApiError(502, 'emergency_stop_invalid', 'Could not verify the emergency stop result. Refresh and check robot state.');
+  }
+  return result;
+}
+
 export function cancelRobotCommand(id: string, reason?: string, targetCommandId?: string | null) {
   return apiFetch<{ commandId: string; targetCommandId: string; robotId: string; status: string }>(
     `/api/fleet/robots/${id}/commands/cancel`, { method: 'POST', body: JSON.stringify({ targetCommandId: targetCommandId ?? null, reason }) });

@@ -72,6 +72,14 @@ test('notification links use verified entity IDs and the role; unknown/web-only 
     plain(notificationDestination({ ...item, kind: 'WAREHOUSE_HAZARD', entityType: 'ISSUE', entityId: 'iss-1' }, issueSession)),
     { screen: 'block_path', params: { issueId: 'iss-1' } },
   );
+  assert.equal(
+    notificationDestination({ ...item, kind: 'ISSUE_REPORTED', entityType: 'ISSUE', entityId: 'iss-2' }, issueSession),
+    null,
+  );
+  assert.equal(
+    notificationDestination({ ...item, kind: 'ISSUE_ASSIGNED', entityType: 'ISSUE', entityId: 'iss-3' }, issueSession),
+    null,
+  );
   assert.deepEqual(
     plain(notificationDestination({ ...item, kind: 'JOB_RECOVERY_REQUIRED', entityType: 'RECOVERY', entityId: 'job-9' }, session)),
     { screen: 'payload_recovery', params: { jobId: 'job-9' } },

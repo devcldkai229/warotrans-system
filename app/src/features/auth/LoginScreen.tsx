@@ -214,7 +214,7 @@ export function LoginScreen() {
 
             <Button
               label={t(isSubmitting ? 'Signing In...' : 'Sign In')}
-              icon={<LogIn size={18} color="#ffffff" strokeWidth={2.4} />}
+              icon={<LogIn size={18} color={colors.darkActionText} strokeWidth={2.4} />}
               onPress={handleLogin}
               size="lg"
               variant="primary"

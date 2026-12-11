@@ -102,6 +102,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: res.account.role as UserSession['role'], zone,
       avatarInitials: initialsFor(fullName),
       mustChangePassword: capabilities.mustChangePassword,
+      robotScope: capabilities.robotScope
+        ? {
+            allRobots: Boolean(capabilities.robotScope.allRobots),
+            robotIds: Array.isArray(capabilities.robotScope.robotIds) ? capabilities.robotScope.robotIds : [],
+          }
+        : undefined,
     };
     await saveStoredUserSession(nextSession);
     setSession(nextSession);

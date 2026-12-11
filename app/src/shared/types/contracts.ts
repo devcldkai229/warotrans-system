@@ -788,6 +788,29 @@ export interface IssueEvidenceDto {
   addedAt: UtcDateTime | null;
 }
 
+export type ContainerHoldOutcome =
+  | 'RELEASE'
+  | 'ADJUST_QUANTITY'
+  | 'REPACK'
+  | 'RELABEL'
+  | 'RESTACK'
+  | 'FOUND'
+  | 'SCRAP'
+  | 'LOST';
+
+export interface ContainerHoldSnapshotResponse {
+  containerId: string;
+  barcode: string;
+  status: string;
+  holdReasonCode: string | null;
+  holdIssueId: string | null;
+  heldAt: UtcDateTime | null;
+  storageLocationId: string | null;
+  levelNo: number | null;
+  holdEndpointId: string | null;
+  contentsQuantity: number | null;
+}
+
 export interface IssueReportResponse {
   id: string;
   code: string;
@@ -813,6 +836,12 @@ export interface IssueReportResponse {
   allowedTransitions: string[];
   problemCode: HandoverProblemCode | string | null;
   hazard?: HazardLocationResponse | null;
+  blocksHandover?: boolean;
+  defects?: string[];
+  removedFromJob?: boolean;
+  containerHold?: ContainerHoldSnapshotResponse | null;
+  containerOutcomes?: string[];
+  containerOutcome?: string | null;
 }
 
 export interface ListIssuesResponse {
@@ -977,6 +1006,8 @@ export interface UserSession {
   avatarInitials: string;
   /** True while the account still holds a temporary password: only the change-password screen opens. */
   mustChangePassword?: boolean;
+  /** Robots this account may inspect/operate (`GET /api/identity/auth/capabilities`). */
+  robotScope?: { allRobots: boolean; robotIds: string[] };
 }
 
 export interface RobotSummary {

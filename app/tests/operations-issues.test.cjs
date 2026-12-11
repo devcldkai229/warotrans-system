@@ -350,3 +350,40 @@ test('issuePhotoData validates JPEG/PNG magic bytes, 2 MiB ceiling and uploadIss
     error => error.code === 'issue_photo_request_invalid',
   );
 });
+
+test('transitionIssue sends containerOutcome and contentsQuantity for held containers and rejects invalid quantities', async () => {
+  const calls = [];
+  const ops = loadOps(async (path, init = {}, token) => {
+    calls.push({ path, body: JSON.parse(init.body), token });
+    return sampleIssue({ status: 'RESOLVED', version: 3, containerOutcome: 'ADJUST_QUANTITY' });
+  }, 'admin-token');
+
+  await ops.transitionIssue('iss-1', {
+    status: 'RESOLVED',
+    expectedVersion: 2,
+    resolution: 'Recounted undamaged stock',
+    containerOutcome: 'ADJUST_QUANTITY',
+    contentsQuantity: 7,
+  });
+
+  assert.deepEqual(plain(calls[0].body), {
+    status: 'RESOLVED',
+    expectedVersion: 2,
+    resolution: 'Recounted undamaged stock',
+    scannedBarcode: null,
+    containerOutcome: 'ADJUST_QUANTITY',
+    contentsQuantity: 7,
+  });
+  assert.equal(calls[0].token, 'admin-token');
+
+  await assert.rejects(
+    () => ops.transitionIssue('iss-1', {
+      status: 'RESOLVED',
+      expectedVersion: 2,
+      resolution: 'Zero left',
+      containerOutcome: 'ADJUST_QUANTITY',
+      contentsQuantity: 0,
+    }),
+    error => error.code === 'issue_resolve_invalid',
+  );
+});

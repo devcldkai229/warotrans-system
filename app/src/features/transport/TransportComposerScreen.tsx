@@ -171,9 +171,11 @@ export function TransportComposerScreen() {
     [params?.containers, params?.container],
   );
   const routeKey = routeBarcodes.join('|');
+  const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
   const context = useQuery({
     queryKey: ['composer-context', session?.id, repeatId, routeWarehouseId, routeKey],
     queryFn: () => loadComposer(repeatId, routeBarcodes, routeWarehouseId),
+    enabled: canStartJobs,
     retry: false,
     staleTime: 0,
   });
@@ -208,14 +210,13 @@ export function TransportComposerScreen() {
   const [outboundGate, setOutboundGate] = useState<ComposerPlace | null>(null);
   const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const lock = useRef(false);
-  const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
 
   const workflow = data?.workflows.find((item) => item.id === workflowId);
   const kind = workflowKindOf(workflow?.code);
   const schema = useQuery({
     queryKey: ['workflow-input-schema', workflowId, data?.map.id],
     queryFn: () => getWorkflowRequestInputSchema(workflowId, data?.map.id),
-    enabled: !!workflowId,
+    enabled: canStartJobs && !!workflowId,
   });
   const staffFields = schema.data?.workflowInputs ?? [];
   const places = useMemo(
@@ -306,7 +307,10 @@ export function TransportComposerScreen() {
     const inboundAllowed = allowedPlaces('INBOUND', 'source', places);
     return inboundAllowed.length === 1 ? inboundAllowed[0] : null;
   }, [fixedPickupPlace, places]);
-  const canUsePlaceSelect = kind !== 'OUTBOUND' && selectedItems.length >= 3;
+  const canUsePlaceSelect =
+    kind !== 'OUTBOUND' &&
+    selectedItems.length >= 3 &&
+    (!fixedDropoffPlace || (!fixedPickupPlace && kind !== 'INTERNAL'));
   const isPlaceSelectActive = placeSelectMode && canUsePlaceSelect;
   const activePlaceSelectedIds = useMemo(
     () => placeSelectedIds.filter((id) => selectedSet.has(id)),
@@ -617,7 +621,7 @@ export function TransportComposerScreen() {
   const problems = selectedItems.map((item) =>
     kind === 'OUTBOUND'
       ? outboundMovementProblem(effectiveMovements[item.id], gates.length > 0)
-      : movementProblem(movements[item.id]),
+      : movementProblem(effectiveMovements[item.id]),
   );
   const readyTripsCount = problems.filter((problem) => !problem).length;
   const placesReady = selectedItems.length > 0 && readyTripsCount === selectedItems.length;
@@ -749,6 +753,20 @@ export function TransportComposerScreen() {
         total: 3,
       })}`;
 
+  if (!canStartJobs) {
+    return (
+      <View style={styles.screen}>
+        <ScreenHeader title="New Transport Request" canGoBack onBack={goBack} />
+        <EmptyState
+          title="Staff & Admin Only"
+          message="Creating transport requests is available to warehouse staff and administrators."
+          actionTitle="Go Back"
+          onAction={goBack}
+        />
+      </View>
+    );
+  }
+
   if (!data) {
     return (
       <View style={styles.screen}>
@@ -787,11 +805,14 @@ export function TransportComposerScreen() {
 
   const allHaveSource = selectedItems.every((item) => Boolean(effectiveMovements[item.id]?.source));
   const showSourceBulk =
+    !fixedPickupPlace &&
     kind !== 'OUTBOUND' &&
     !(kind === 'INTERNAL' && allHaveSource) &&
     !(kind === 'INBOUND' && allowedSourceCount <= 1 && allHaveSource);
+  const showDestinationBulk = !fixedDropoffPlace;
 
   const canEditSourceFor = (movement: Movement | undefined): boolean => {
+    if (fixedPickupPlace) return false;
     if ((kind === 'INTERNAL' || kind === 'OUTBOUND') && movement?.source) return false;
     if (kind === 'INBOUND' && allowedSourceCount <= 1 && movement?.source) return false;
     return true;
@@ -1355,7 +1376,7 @@ export function TransportComposerScreen() {
                   </>
                 ) : (
                   <>
-                    {selectedItems.length > 1 ? (
+                    {selectedItems.length > 1 && (showSourceBulk || showDestinationBulk) ? (
                       <View style={styles.groupedSurface}>
                         {showSourceBulk ? (
                           <>
@@ -1414,65 +1435,67 @@ export function TransportComposerScreen() {
                               </Text>
                               <CurvedChevronRight size={16} color={colors.textPrimary} />
                             </Pressable>
-                            <View style={styles.bulkDivider} />
+                            {showDestinationBulk ? <View style={styles.bulkDivider} /> : null}
                           </>
                         ) : null}
 
-                        <Pressable
-                          disabled={isPlaceSelectActive && selectedSubsetCount === 0}
-                          onPress={() => {
-                            triggerHaptic('tap');
-                            setPick({
-                              end: 'destination',
-                              containerIds: isPlaceSelectActive ? activePlaceSelectedIds : null,
-                            });
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel={
-                            isPlaceSelectActive
-                              ? selectedSubsetCount > 0
-                                ? t('Deliver {count} to', { count: selectedSubsetCount })
-                                : t('Deliver selected to')
-                              : t('Deliver all to')
-                          }
-                          style={({ pressed }) => [
-                            styles.bulkActionRow,
-                            isPlaceSelectActive &&
-                              selectedSubsetCount === 0 &&
-                              styles.bulkActionRowDisabled,
-                            pressed && styles.surfacePressed,
-                          ]}
-                        >
-                          <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
-                          <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
-                            {isPlaceSelectActive
-                              ? selectedSubsetCount > 0
-                                ? t('Deliver {count} to', { count: selectedSubsetCount })
-                                : t('Deliver selected to')
-                              : t('Deliver all to')}
-                          </Text>
-                          <Text
-                            variant="bodyMedium"
-                            fontWeight={
-                              (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
-                                ? '600'
-                                : '400'
+                        {showDestinationBulk ? (
+                          <Pressable
+                            disabled={isPlaceSelectActive && selectedSubsetCount === 0}
+                            onPress={() => {
+                              triggerHaptic('tap');
+                              setPick({
+                                end: 'destination',
+                                containerIds: isPlaceSelectActive ? activePlaceSelectedIds : null,
+                              });
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              isPlaceSelectActive
+                                ? selectedSubsetCount > 0
+                                  ? t('Deliver {count} to', { count: selectedSubsetCount })
+                                  : t('Deliver selected to')
+                                : t('Deliver all to')
                             }
-                            color={
-                              (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
-                                ? 'textPrimary'
-                                : 'textMuted'
-                            }
-                            numberOfLines={1}
+                            style={({ pressed }) => [
+                              styles.bulkActionRow,
+                              isPlaceSelectActive &&
+                                selectedSubsetCount === 0 &&
+                                styles.bulkActionRowDisabled,
+                              pressed && styles.surfacePressed,
+                            ]}
                           >
-                            {isPlaceSelectActive
-                              ? selectedSubsetCount === 0
-                                ? t('Select containers')
-                                : (subsetDestLabel ?? t('Select'))
-                              : (commonDestinationLabel ?? t('Select'))}
-                          </Text>
-                          <CurvedChevronRight size={16} color={colors.textPrimary} />
-                        </Pressable>
+                            <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
+                            <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
+                              {isPlaceSelectActive
+                                ? selectedSubsetCount > 0
+                                  ? t('Deliver {count} to', { count: selectedSubsetCount })
+                                  : t('Deliver selected to')
+                                : t('Deliver all to')}
+                            </Text>
+                            <Text
+                              variant="bodyMedium"
+                              fontWeight={
+                                (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
+                                  ? '600'
+                                  : '400'
+                              }
+                              color={
+                                (isPlaceSelectActive ? subsetDestLabel : commonDestinationLabel)
+                                  ? 'textPrimary'
+                                  : 'textMuted'
+                              }
+                              numberOfLines={1}
+                            >
+                              {isPlaceSelectActive
+                                ? selectedSubsetCount === 0
+                                  ? t('Select containers')
+                                  : (subsetDestLabel ?? t('Select'))
+                                : (commonDestinationLabel ?? t('Select'))}
+                            </Text>
+                            <CurvedChevronRight size={16} color={colors.textPrimary} />
+                          </Pressable>
+                        ) : null}
                       </View>
                     ) : null}
 
@@ -1668,19 +1691,22 @@ export function TransportComposerScreen() {
                           }
 
                           if (!canEditSource) {
+                            const destEditable = !fixedDropoffPlace;
                             return (
                               <React.Fragment key={item.id}>
                                 {index > 0 ? <View style={styles.insetRowDivider} /> : null}
                                 <Pressable
+                                  disabled={!destEditable}
                                   onPress={() => {
+                                    if (!destEditable) return;
                                     triggerHaptic('tap');
                                     setPick({ end: 'destination', containerIds: [item.id] });
                                   }}
-                                  accessibilityRole="button"
+                                  accessibilityRole={destEditable ? 'button' : 'text'}
                                   accessibilityLabel={`${item.barcode}, ${sourceText} to ${destText}`}
                                   style={({ pressed }) => [
                                     styles.tripRow,
-                                    pressed && styles.surfacePressed,
+                                    destEditable && pressed && styles.surfacePressed,
                                   ]}
                                 >
                                   <View style={styles.tripTopRow}>
@@ -1700,7 +1726,9 @@ export function TransportComposerScreen() {
                                     >
                                       {item.productName}
                                     </Text>
-                                    <CurvedChevronRight size={16} color={colors.textPrimary} />
+                                    {destEditable ? (
+                                      <CurvedChevronRight size={16} color={colors.textPrimary} />
+                                    ) : null}
                                   </View>
 
                                   <View style={styles.tripRouteRow}>
@@ -1794,15 +1822,17 @@ export function TransportComposerScreen() {
                                   <View style={styles.inlineNodeDivider} />
 
                                   <Pressable
+                                    disabled={Boolean(fixedDropoffPlace)}
                                     onPress={() => {
+                                      if (fixedDropoffPlace) return;
                                       triggerHaptic('tap');
                                       setPick({ end: 'destination', containerIds: [item.id] });
                                     }}
-                                    accessibilityRole="button"
+                                    accessibilityRole={fixedDropoffPlace ? 'text' : 'button'}
                                     accessibilityLabel={`${t('Deliver to')}: ${destText}`}
                                     style={({ pressed }) => [
                                       styles.inlineNodeRow,
-                                      pressed && styles.inlineNodePressed,
+                                      !fixedDropoffPlace && pressed && styles.inlineNodePressed,
                                     ]}
                                   >
                                     <Text variant="caption" color="textSecondary" style={styles.inlineRole}>
@@ -1823,7 +1853,9 @@ export function TransportComposerScreen() {
                                     >
                                       {destText}
                                     </Text>
-                                    <CurvedChevronRight size={15} color={colors.textPrimary} />
+                                    {!fixedDropoffPlace ? (
+                                      <CurvedChevronRight size={15} color={colors.textPrimary} />
+                                    ) : null}
                                   </Pressable>
                                 </View>
 
@@ -2350,12 +2382,13 @@ function ReceiptView({
       ? t('Request Queued')
       : t('Request Submitted');
 
+  const firstStartError = receipt.started.find((item) => Boolean(item.error))?.error ?? null;
   const statusSubtitle = !receipt.queued
     ? receipt.queueError || t('Submitted — not queued yet.')
     : firstRunningRobot && jobs.length === 1
       ? t('Running on {robot}', { robot: firstRunningRobot })
       : anyStartDeferred && startedCleanCount === 0
-        ? t('Waiting for a free robot')
+        ? firstStartError || t('Waiting for a free robot')
         : sentToRobotQueue && jobs.length === 1
           ? t('Waiting for a free robot')
           : jobs.length === 1
@@ -2466,14 +2499,23 @@ function ReceiptView({
               {jobs.map((job, index) => {
                 const start = receipt.started.find((item) => item.jobId === job.jobId);
                 const isRunning = Boolean(start?.robot && !start.error);
-                const isQueued = Boolean((start && !start.error) || sentToRobotQueue);
-                const statusLabel = isRunning ? 'Running' : isQueued ? 'Queued' : 'Planned';
-                const statusTone = isRunning ? 'info' : 'neutral';
+                const isStartFailed = Boolean(start?.error);
+                const isQueued = Boolean(start && !start.error);
+                const statusLabel = isRunning
+                  ? 'Running'
+                  : isStartFailed
+                    ? 'Start Deferred'
+                    : isQueued
+                      ? 'Queued'
+                      : 'Planned';
+                const statusTone = isRunning ? 'info' : isStartFailed ? 'warning' : 'neutral';
                 const jobSubtitle = start?.robot && !start.error
                   ? t('Running on {robot}', { robot: start.robot })
-                  : isQueued
-                    ? t('Waiting for a free robot')
-                    : t('Planned');
+                  : start?.error
+                    ? start.error
+                    : isQueued
+                      ? t('Waiting for a free robot')
+                      : t('Planned');
 
                 return (
                   <React.Fragment key={job.jobId}>

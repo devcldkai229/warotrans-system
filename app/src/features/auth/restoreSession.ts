@@ -40,6 +40,12 @@ export async function restoreSession(isCurrent: () => boolean = () => true): Pro
       role: account.role as UserSession['role'],
       avatarInitials: initialsFor(fullName),
       mustChangePassword: capabilities.mustChangePassword,
+      robotScope: capabilities?.robotScope
+        ? {
+            allRobots: Boolean(capabilities.robotScope.allRobots),
+            robotIds: Array.isArray(capabilities.robotScope.robotIds) ? capabilities.robotScope.robotIds : [],
+          }
+        : undefined,
     } };
   } catch (error) {
     if (!isCurrent()) return { kind: 'cancelled' };

@@ -462,10 +462,11 @@ export function isStopStateInFlight(state?: string | null): boolean {
 export function stopStatePresentation(state?: string | null): { label: string; tone: SemanticTone } {
   switch (state) {
     case 'STOPPED_VERIFIED':
-      return { label: 'Stopped', tone: 'success' };
-    case 'REQUESTED':
+      return { label: 'Stopped (Verified)', tone: 'success' };
     case 'ACCEPTED':
-      return { label: 'Stopping', tone: 'warning' };
+      return { label: 'Robot Stopping', tone: 'warning' };
+    case 'REQUESTED':
+      return { label: 'Stop Requested', tone: 'warning' };
     case 'REJECTED':
       return { label: 'Rejected', tone: 'danger' };
     case 'UNKNOWN':

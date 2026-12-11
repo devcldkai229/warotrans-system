@@ -575,30 +575,32 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
         <BottomSheet onClose={() => setAreaPickerOpen(false)} accessibilityLabel="Choose an area" autoHeight>
           <View style={styles.areaSheet}>
             <Text variant="title">Filter by area</Text>
-            <View style={styles.areaListGroup}>
-              {[{ id: null as string | null, name: 'All areas' }, ...places.areas].map((item, idx) => {
-                const chosen = item.id === areaId;
-                return (
-                  <Pressable
-                    key={item.id ?? 'all'}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: chosen }}
-                    onPress={() => { triggerHaptic('tap'); setAreaId(item.id); setAreaPickerOpen(false); }}
-                    style={({ pressed }) => [
-                      styles.areaOption,
-                      idx > 0 && styles.areaOptionBorder,
-                      chosen && styles.areaOptionActive,
-                      pressed && { opacity: 0.78 },
-                    ]}
-                  >
-                    <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? 'primaryText' : 'textPrimary'} fontWeight={chosen ? '600' : '500'}>
-                      {item.name}
-                    </Text>
-                    {chosen ? <Check size={17} color={colors.primary} strokeWidth={2.4} /> : null}
-                  </Pressable>
-                );
-              })}
-            </View>
+            <ScrollView style={styles.areaListScroll} bounces={false}>
+              <View style={styles.areaListGroup}>
+                {[{ id: null as string | null, name: 'All areas' }, ...places.areas].map((item, idx) => {
+                  const chosen = item.id === areaId;
+                  return (
+                    <Pressable
+                      key={item.id ?? 'all'}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: chosen }}
+                      onPress={() => { triggerHaptic('tap'); setAreaId(item.id); setAreaPickerOpen(false); }}
+                      style={({ pressed }) => [
+                        styles.areaOption,
+                        idx > 0 && styles.areaOptionBorder,
+                        chosen && styles.areaOptionActive,
+                        pressed && { opacity: 0.78 },
+                      ]}
+                    >
+                      <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? 'primaryText' : 'textPrimary'} fontWeight={chosen ? '600' : '500'}>
+                        {item.name}
+                      </Text>
+                      {chosen ? <Check size={17} color={colors.primary} strokeWidth={2.4} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
           </View>
         </BottomSheet>
       ) : null}
@@ -759,6 +761,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   areaSelectActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
   areaSheet: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  areaListScroll: { maxHeight: 340 },
   areaListGroup: {
     borderRadius: radii.lg,
     borderWidth: StyleSheet.hairlineWidth,

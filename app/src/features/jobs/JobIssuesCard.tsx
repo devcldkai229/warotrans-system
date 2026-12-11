@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getUserErrorMessage, resolveOwnHandoverIssue, transitionIssue } from '../../shared/api';
+import { useAuth } from '../auth/authContext';
+import { getIssue, getUserErrorMessage, resolveOwnHandoverIssue, transitionIssue } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import { Scanner } from '../../shared/scan/Scanner';
 import type { ThemeColors } from '../../shared/theme/colors';
+import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import type { IssueReportResponse } from '../../shared/types/contracts';
@@ -15,6 +17,17 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { IssuePhotoSection } from '../safety/IssuePhotoSection';
 import { isBlockingHandoverIssue } from './handoverData';
 import { formatIssueDescription, humanizeProblemCode } from './jobData';
+
+const CONTAINER_OUTCOME_LABELS: Record<string, string> = {
+  RELEASE: 'Release Back to Use',
+  ADJUST_QUANTITY: 'Adjust Quantity',
+  REPACK: 'Repack & Relabel',
+  RELABEL: 'Relabel Container',
+  RESTACK: 'Restack Safely',
+  FOUND: 'Found',
+  SCRAP: 'Scrap Container',
+  LOST: 'Mark Lost',
+};
 
 interface JobIssuesCardProps {
   issues: IssueReportResponse[];
@@ -31,16 +44,23 @@ export function JobIssuesCard({
   canManageIssues,
   onIssueUpdated,
 }: JobIssuesCardProps) {
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
+  const { session } = useAuth();
   const insets = useSafeAreaInsets();
   const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
+  const [detailIssue, setDetailIssue] = useState<IssueReportResponse | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [scannedBarcode, setScannedBarcode] = useState('');
   const [resolution, setResolution] = useState('');
+  const [containerOutcome, setContainerOutcome] = useState<string | null>(null);
+  const [contentsQuantity, setContentsQuantity] = useState('');
   const [scannerIssueId, setScannerIssueId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorsById, setErrorsById] = useState<Record<string, string | null>>({});
+  const detailReqRef = useRef(0);
 
   const activeIssue = issues.find(item => item.id === activeIssueId) ?? null;
+  const resolvedIssue = activeIssue && detailIssue?.id === activeIssue.id ? detailIssue : activeIssue;
   const modalSlot = useModalSlot<'resolve' | 'scanner'>(
     scannerIssueId ? 'scanner' : activeIssue ? 'resolve' : null,
   );
@@ -48,14 +68,71 @@ export function JobIssuesCard({
 
   const openResolveForm = (issue: IssueReportResponse) => {
     triggerHaptic('tap');
+    const reqId = ++detailReqRef.current;
     setActiveIssueId(issue.id);
+    setDetailIssue(null);
     setScannedBarcode('');
     setResolution('');
+    const presetOutcomes = issue.containerOutcomes ?? [];
+    setContainerOutcome(presetOutcomes.length === 1 ? presetOutcomes[0] : null);
+    setContentsQuantity('');
     setErrorsById(prev => ({ ...prev, [issue.id]: null }));
+
+    // listIssues omits live containerHold; fetch full issue detail so held-container outcomes & version are authoritative.
+    if (canManageIssues && issue.issueType === 'CONTAINER') {
+      setDetailLoading(true);
+      void getIssue(issue.id)
+        .then((full) => {
+          if (detailReqRef.current !== reqId) return;
+          setDetailIssue(full);
+          const outcomes = full.containerOutcomes ?? [];
+          if (outcomes.length === 1) {
+            setContainerOutcome(outcomes[0]);
+          }
+          if (typeof full.containerHold?.contentsQuantity === 'number' && full.problemCode !== 'CONTENTS_DAMAGED') {
+            setContentsQuantity(String(full.containerHold.contentsQuantity));
+          }
+        })
+        .catch(() => {
+          // Keep list snapshot if detail fetch fails; server still validates on submit.
+        })
+        .finally(() => {
+          if (detailReqRef.current === reqId) setDetailLoading(false);
+        });
+    } else {
+      setDetailLoading(false);
+    }
   };
 
+  const isHeldByIssue = Boolean(
+    resolvedIssue?.containerHold && resolvedIssue.containerHold.holdIssueId === resolvedIssue.id,
+  );
+  const availableOutcomes = resolvedIssue?.containerOutcomes ?? [];
+  const requiresOutcome = Boolean(
+    resolvedIssue && canManageIssues && isHeldByIssue && availableOutcomes.length > 0,
+  );
+  const requiresQuantity = requiresOutcome && containerOutcome === 'ADJUST_QUANTITY';
+  const parsedQuantity = contentsQuantity.trim() ? Number(contentsQuantity.trim()) : Number.NaN;
+  const heldQty = resolvedIssue?.containerHold?.contentsQuantity ?? null;
+  const damagedQtyTooHigh =
+    requiresQuantity &&
+    resolvedIssue?.problemCode === 'CONTENTS_DAMAGED' &&
+    typeof heldQty === 'number' &&
+    Number.isFinite(parsedQuantity) &&
+    parsedQuantity >= heldQty;
+  const quantityValid =
+    !requiresQuantity || (Number.isFinite(parsedQuantity) && parsedQuantity > 0 && !damagedQtyTooHigh);
+  const isBlockingProblemCode = Boolean(
+    resolvedIssue &&
+      (resolvedIssue.problemCode === 'WRONG_CONTAINER' || resolvedIssue.problemCode === 'MISSING_CONTAINER'),
+  );
+  const requiresBarcode = Boolean(
+    resolvedIssue &&
+      (canManageIssues ? isBlockingProblemCode && !isHeldByIssue : Boolean(resolvedIssue.problemCode)),
+  );
+
   const handleResolve = async (issue: IssueReportResponse) => {
-    if (busyId) return;
+    if (busyId || detailLoading) return;
     setBusyId(issue.id);
     setErrorsById(prev => ({ ...prev, [issue.id]: null }));
     try {
@@ -64,7 +141,9 @@ export function JobIssuesCard({
           status: 'RESOLVED',
           expectedVersion: issue.version,
           resolution,
-          scannedBarcode: issue.problemCode ? scannedBarcode : null,
+          scannedBarcode: requiresBarcode ? scannedBarcode : null,
+          containerOutcome: requiresOutcome ? containerOutcome : null,
+          contentsQuantity: requiresQuantity ? parsedQuantity : null,
         });
       } else {
         await resolveOwnHandoverIssue(issue.id, {
@@ -75,8 +154,11 @@ export function JobIssuesCard({
       }
       triggerHaptic('success');
       setActiveIssueId(null);
+      setDetailIssue(null);
       setScannedBarcode('');
       setResolution('');
+      setContainerOutcome(null);
+      setContentsQuantity('');
       await onIssueUpdated();
     } catch (failure) {
       setErrorsById(prev => ({
@@ -124,6 +206,11 @@ export function JobIssuesCard({
           issue.allowedTransitions.includes('RESOLVED') &&
           (canManageIssues || (canCreateIssue && Boolean(issue.problemCode)));
         const canClose = canManageIssues && issue.allowedTransitions.includes('CLOSED');
+        const canUploadPhoto =
+          canCreateIssue &&
+          (session?.role !== 'STAFF' ||
+            issue.reportedBy === session?.id ||
+            issue.assigneeId === session?.id);
         const busy = busyId === issue.id;
         const issueError = errorsById[issue.id];
         const issueTitle = issue.problemCode ? t(humanizeProblemCode(issue.problemCode)) : issue.code;
@@ -166,7 +253,7 @@ export function JobIssuesCard({
 
             <IssuePhotoSection
               issue={issue}
-              canUpload={canCreateIssue}
+              canUpload={canUploadPhoto}
               compact
               onUploaded={onIssueUpdated}
               onRefreshIssue={onIssueUpdated}
@@ -182,7 +269,7 @@ export function JobIssuesCard({
               <View style={styles.actionsRow}>
                 {canResolve ? (
                   <Button
-                    title="Verify & Resolve"
+                    title={blocking || !canManageIssues ? 'Verify & Resolve' : 'Resolve Issue'}
                     variant="secondary"
                     size="sm"
                     disabled={!!busyId}
@@ -209,26 +296,43 @@ export function JobIssuesCard({
         );
       })}
 
-      {activeIssue ? (
+      {resolvedIssue ? (
         <BottomSheet
           visible={modalSlot.active === 'resolve'}
           autoHeight
           onClose={() => {
-            if (!busyId) setActiveIssueId(null);
+            if (!busyId) {
+              detailReqRef.current += 1;
+              setActiveIssueId(null);
+              setDetailIssue(null);
+            }
           }}
           onDismiss={modalSlot.notifyDismissed}
           accessibilityLabel="Verify and resolve issue"
         >
-          <View style={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+          <ScrollView
+            bounces={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}
+          >
             <View style={{ gap: 2 }}>
-              <Text variant="headline">Verify & Resolve</Text>
+              <Text variant="headline">{requiresBarcode ? 'Verify & Resolve' : 'Resolve Issue'}</Text>
               <Text variant="caption" color="textSecondary">
-                {activeIssue.code}
-                {activeIssue.containerId ? ` · ${containerLabel(activeIssue.containerId)}` : ''}
+                {resolvedIssue.code}
+                {resolvedIssue.containerId ? ` · ${containerLabel(resolvedIssue.containerId)}` : ''}
               </Text>
             </View>
 
-            {activeIssue.problemCode ? (
+            {detailLoading ? (
+              <View style={styles.detailLoadingRow}>
+                <ActivityIndicator size="small" color={colors.textPrimary} />
+                <Text variant="caption" color="textSecondary">
+                  {t('Checking held container status…')}
+                </Text>
+              </View>
+            ) : null}
+
+            {requiresBarcode ? (
               <BarcodeScanField
                 label="Expected Container Barcode"
                 value={scannedBarcode}
@@ -236,11 +340,71 @@ export function JobIssuesCard({
                 onSubmit={() => {}}
                 onOpenScanner={() => {
                   triggerHaptic('tap');
-                  setScannerIssueId(activeIssue.id);
+                  setScannerIssueId(resolvedIssue.id);
                 }}
                 showVerifyButton={false}
-                disabled={busyId === activeIssue.id}
+                disabled={busyId === resolvedIssue.id || detailLoading}
               />
+            ) : null}
+
+            {requiresOutcome ? (
+              <View style={styles.outcomeSection}>
+                <Text variant="label" color="textSecondary">
+                  {t('Container Outcome')}
+                </Text>
+                <View style={styles.outcomeGrid}>
+                  {availableOutcomes.map((outcome) => {
+                    const selected = containerOutcome === outcome;
+                    return (
+                      <Pressable
+                        key={outcome}
+                        disabled={busyId === resolvedIssue.id || detailLoading}
+                        onPress={() => {
+                          triggerHaptic('tap');
+                          setContainerOutcome(outcome);
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        style={({ pressed }) => [
+                          styles.outcomeChip,
+                          selected && styles.outcomeChipSelected,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text
+                          variant="caption"
+                          fontWeight={selected ? '700' : '600'}
+                          color={selected ? 'primaryText' : 'textPrimary'}
+                        >
+                          {t(CONTAINER_OUTCOME_LABELS[outcome] ?? outcome)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {requiresQuantity ? (
+              <View style={{ gap: 4 }}>
+                <TextField
+                  value={contentsQuantity}
+                  onChangeText={(text) => setContentsQuantity(text.replace(/[^0-9.]/g, ''))}
+                  label={t('Remaining Good Quantity')}
+                  placeholder={
+                    typeof heldQty === 'number'
+                      ? t('Current quantity: {qty}', { qty: heldQty })
+                      : t('Enter counted quantity')
+                  }
+                  keyboardType="decimal-pad"
+                  editable={busyId !== resolvedIssue.id && !detailLoading}
+                />
+                {damagedQtyTooHigh && typeof heldQty === 'number' ? (
+                  <Text variant="caption" color="dangerText">
+                    {t('Enter a quantity less than {qty}.', { qty: heldQty })}
+                  </Text>
+                ) : null}
+              </View>
             ) : null}
 
             <TextField
@@ -249,12 +413,12 @@ export function JobIssuesCard({
               label="Resolution Note"
               placeholder="Describe how this container issue was corrected"
               multiline
-              editable={busyId !== activeIssue.id}
+              editable={busyId !== resolvedIssue.id && !detailLoading}
             />
 
-            {errorsById[activeIssue.id] ? (
+            {errorsById[resolvedIssue.id] ? (
               <Text variant="caption" color="dangerText">
-                {errorsById[activeIssue.id]}
+                {errorsById[resolvedIssue.id]}
               </Text>
             ) : null}
 
@@ -263,14 +427,17 @@ export function JobIssuesCard({
               variant="primary"
               size="lg"
               fullWidth
-              loading={busyId === activeIssue.id}
+              loading={busyId === resolvedIssue.id}
               disabled={
-                busyId === activeIssue.id ||
+                busyId === resolvedIssue.id ||
+                detailLoading ||
                 !resolution.trim() ||
-                (Boolean(activeIssue.problemCode) && !scannedBarcode.trim())
+                (requiresBarcode && !scannedBarcode.trim()) ||
+                (requiresOutcome && !containerOutcome) ||
+                !quantityValid
               }
               onPress={() => {
-                void handleResolve(activeIssue);
+                void handleResolve(resolvedIssue);
               }}
             />
             <Button
@@ -278,10 +445,14 @@ export function JobIssuesCard({
               variant="ghost"
               size="md"
               fullWidth
-              disabled={busyId === activeIssue.id}
-              onPress={() => setActiveIssueId(null)}
+              disabled={busyId === resolvedIssue.id}
+              onPress={() => {
+                detailReqRef.current += 1;
+                setActiveIssueId(null);
+                setDetailIssue(null);
+              }}
             />
-          </View>
+          </ScrollView>
         </BottomSheet>
       ) : null}
 
@@ -326,6 +497,36 @@ const createStyles = (colors: ThemeColors) =>
       paddingHorizontal: 20,
       paddingTop: 16,
       gap: 12,
+    },
+    detailLoadingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    outcomeSection: {
+      gap: 8,
+    },
+    outcomeGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    outcomeChip: {
+      minHeight: 38,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceSubtle,
+      justifyContent: 'center',
+    },
+    outcomeChipSelected: {
+      borderColor: colors.primary,
+      backgroundColor: colors.primaryLight,
+    },
+    pressed: {
+      opacity: 0.72,
     },
     actionsRow: {
       flexDirection: 'row',

@@ -5,6 +5,7 @@ const createLoader = require('./load-module.cjs');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const {
+  allowedManualDisposition,
   candidateReasonLabel,
   eligibleRecoveryEndpoints,
   recoveryActionReasonLabel,
@@ -291,4 +292,46 @@ test('payloadRecoveryData waits for the technician and follows the ranked transf
   ], map);
   assert.deepEqual(ranked.map(e => e.code), ['EP-PARKING-A']);
   assert.equal(rankedRecoveryEndpoints([], map), null);
+});
+
+test('payloadRecoveryData enforces phase-aware scan targets (partial unload, split-trip takeover, manual disposition)', () => {
+  const splitRecovery = makeRecovery({
+    fromRobotId: 'rbt-1',
+    claimedBy: 'staff-a',
+    containers: [
+      { containerId: 'ctn-1', barcode: 'CTN-0001', holderType: 'STAFF', holderId: 'staff-a', inTrip: true },
+      { containerId: 'ctn-2', barcode: 'CTN-0002', holderType: 'STAFF', holderId: 'staff-a', inTrip: false },
+      { containerId: 'ctn-3', barcode: 'CTN-0003', holderType: 'ROBOT', holderId: 'rbt-1', inTrip: false },
+    ],
+  });
+  const allScanned = { 'ctn-1': 'CTN-0001', 'ctn-2': 'CTN-0002', 'ctn-3': 'CTN-0003' };
+
+  // Unload only targets containers still physically on the failed robot (excludes already-unloaded ctn-1/ctn-2).
+  const unload = recoveryScanProgress(splitRecovery, allScanned, 'unload');
+  assert.equal(unload.total, 1);
+  assert.deepEqual(plain(unload.scans), [{ containerId: 'ctn-3', barcode: 'CTN-0003' }]);
+
+  // Takeover targets ALL containers held by claimedBy regardless of split-trip inTrip flag.
+  const takeover = recoveryScanProgress(splitRecovery, allScanned, 'takeover');
+  assert.equal(takeover.total, 2);
+  assert.equal(takeover.complete, true);
+  assert.deepEqual(plain(takeover.scans), [
+    { containerId: 'ctn-1', barcode: 'CTN-0001' },
+    { containerId: 'ctn-2', barcode: 'CTN-0002' },
+  ]);
+
+  // Transfer still only loads containers belonging to the active split trip.
+  const transfer = recoveryScanProgress(splitRecovery, allScanned, 'transfer');
+  assert.equal(transfer.total, 1);
+  assert.deepEqual(plain(transfer.scans), [{ containerId: 'ctn-1', barcode: 'CTN-0001' }]);
+
+  // Manual disposition is strictly gated by the administrator's decision.
+  assert.equal(allowedManualDisposition({ decision: { decision: 'QUARANTINE' } }), 'QUARANTINE_CARGO');
+  assert.equal(allowedManualDisposition({ decision: { decision: 'RETURN_TO_STORAGE' } }), 'RETURN_TO_STORAGE');
+  assert.equal(allowedManualDisposition({ decision: { decision: 'CANCEL_REMAINING' } }), 'RETURN_TO_STORAGE');
+  assert.equal(allowedManualDisposition({ decision: { decision: 'WAIT_FOR_ROBOT' } }), null);
+  assert.equal(allowedManualDisposition({ decision: null }), null);
+
+  // Assessment reason says robot cannot move (not repaired).
+  assert.match(recoveryActionReasonLabel('recovery_assessment_required'), /cannot move/i);
 });

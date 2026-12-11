@@ -85,6 +85,11 @@ export function CreateContainerScreen() {
   const [printing, setPrinting] = useState(false);
   const unitsInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const lock = useRef(false);
+  const printLock = useRef(false);
+  const batchRequestRef = useRef<{ fingerprint: string; requestId: string }>({
+    fingerprint: '',
+    requestId: '',
+  });
   const allowed = sessionIs(session, ROLES.adminOrStaff);
   const number = Number.parseInt(count, 10) || 0;
   const setNumber = (next: number) => setCount(String(Math.max(1, Math.min(200, next))));
@@ -120,10 +125,24 @@ export function CreateContainerScreen() {
         ...newBatchGroup([], String(number), perBox.trim()),
         product: packageBarcode.trim() ? { ...product, supplierBarcode: packageBarcode.trim() } : product,
       };
-      const body = buildContainerBatchBody(operating.data.warehouse.id, createBatchRequestId(), batchTotal([group]), [
-        group,
+      const fingerprint = JSON.stringify([
+        operating.data.warehouse.id,
+        product.id,
+        packageBarcode.trim(),
+        number,
+        perBox.trim(),
       ]);
+      if (batchRequestRef.current.fingerprint !== fingerprint || !batchRequestRef.current.requestId) {
+        batchRequestRef.current = { fingerprint, requestId: createBatchRequestId() };
+      }
+      const body = buildContainerBatchBody(
+        operating.data.warehouse.id,
+        batchRequestRef.current.requestId,
+        batchTotal([group]),
+        [group],
+      );
       const result = await createContainerBatch(body);
+      batchRequestRef.current = { fingerprint: '', requestId: '' };
       triggerHaptic('success');
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
       setCreated({ codes: result.items.map(item => item.barcode), ids: result.items.map(item => item.id), product });
@@ -136,6 +155,7 @@ export function CreateContainerScreen() {
   };
 
   const reset = () => {
+    batchRequestRef.current = { fingerprint: '', requestId: '' };
     setCreated(null);
     setProduct(null);
     setPackageBarcode('');
@@ -178,6 +198,8 @@ export function CreateContainerScreen() {
   };
 
   const printBlank = async () => {
+    if (printLock.current) return;
+    printLock.current = true;
     const amount = Math.max(1, Math.min(200, Number.parseInt(blankCount, 10) || 0));
     setPrinting(true);
     setError(null);
@@ -190,6 +212,7 @@ export function CreateContainerScreen() {
     } catch (failure) {
       setError(getUserErrorMessage(failure, 'The labels could not be printed.'));
     } finally {
+      printLock.current = false;
       setPrinting(false);
     }
   };

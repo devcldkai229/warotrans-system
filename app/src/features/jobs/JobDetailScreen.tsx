@@ -55,7 +55,7 @@ import { HandoverActionsCard } from './HandoverActionsCard';
 import { HandoverStopCard } from './HandoverStopCard';
 import { isWaitingForHandoverOffer, shouldUseLegacyStepHandover } from './handoverData';
 import { JobIssuesCard } from './JobIssuesCard';
-import { ROLES, sessionIs } from '../../shared/auth/roles';
+import { canAccessRobot, ROLES, sessionIs } from '../../shared/auth/roles';
 import { IncidentCategory, IssueReportingModal, type IssueSubmitInput } from '../monitoring/IssueReportingModal';
 import {
   getJobAction,
@@ -286,17 +286,19 @@ export function JobDetailScreen() {
     }
   };
 
+  const canReadAssignedRobot = canAccessRobot(session, job.assignedRobotId);
+
   // The robot: name and last known state from the API, speed / battery / online from the live hub when it reports.
   const robotQuery = useQuery({
     queryKey: ['job-robot', job.assignedRobotId],
     queryFn: () => getRobot(job.assignedRobotId!),
-    enabled: !!job.assignedRobotId,
+    enabled: Boolean(job.assignedRobotId && canReadAssignedRobot),
     refetchInterval: 15_000,
   });
   const stopStateQuery = useQuery({
     queryKey: ['robot-stop-state', job.assignedRobotId],
     queryFn: ({ signal }) => getRobotStopState(job.assignedRobotId!, signal),
-    enabled: Boolean(job.assignedRobotId && (job.status === 'PAUSED' || pauseNotice)),
+    enabled: Boolean(job.assignedRobotId && canReadAssignedRobot && (job.status === 'PAUSED' || pauseNotice)),
     refetchInterval: q => isStopStateInFlight(q.state.data?.state) ? 2_000 : job.status === 'PAUSED' ? 5_000 : false,
     retry: false,
   });
@@ -305,10 +307,10 @@ export function JobDetailScreen() {
     setIsPullRefreshing(true);
     try {
       const tasks: Promise<unknown>[] = [refreshJob().catch(() => {})];
-      if (job.assignedRobotId) tasks.push(robotQuery.refetch());
+      if (job.assignedRobotId && canReadAssignedRobot) tasks.push(robotQuery.refetch());
       if (canOperate && job.id && job.status === 'RUNNING') tasks.push(refetchStops());
       if (canReadIssues && job.id) tasks.push(refetchIssues());
-      if (job.assignedRobotId && (job.status === 'PAUSED' || Boolean(pauseNotice))) {
+      if (job.assignedRobotId && canReadAssignedRobot && (job.status === 'PAUSED' || Boolean(pauseNotice))) {
         tasks.push(stopStateQuery.refetch());
       }
       await Promise.all(tasks);
@@ -317,6 +319,7 @@ export function JobDetailScreen() {
     }
   }, [
     canOperate,
+    canReadAssignedRobot,
     canReadIssues,
     job.assignedRobotId,
     job.id,
@@ -356,18 +359,20 @@ export function JobDetailScreen() {
       setJob(mapJobDetailToAppJobItem(updated, session?.id));
       setPauseSheetOpen(false);
       setPauseNotice(null);
-      void stopStateQuery.refetch();
+      if (canReadAssignedRobot) void stopStateQuery.refetch();
       toast.success('Job paused. Checking robot stop state.');
     } catch (error: unknown) {
       if (activeJobId.current === job.id && isUncertainCommandError(error)) {
         setPauseNotice(t('The pause result could not be confirmed. Refresh the job and robot stop state before retrying.'));
         void refreshJob().catch(() => {});
-        void stopStateQuery.refetch();
+        if (canReadAssignedRobot) void stopStateQuery.refetch();
       }
       throw new Error(getUserErrorMessage(error, 'Job could not be paused.'));
     }
   };
-  const canOperateRecovery = sessionIs(session, ROLES.adminOrStaff);
+  const canOperateRecovery =
+    sessionIs(session, ROLES.staffOrTechnician) &&
+    (session?.role !== 'TECHNICIAN' || !job.assignedRobotId || canReadAssignedRobot);
   /** The robot cannot go on with its cargo: open a payload recovery (a technician assesses it first), then go there. */
   const handleRequestRecovery = async () => {
     if (!job || isRequestingRecovery) return;
@@ -423,7 +428,11 @@ export function JobDetailScreen() {
         job.activeTaskId,
         { reason: input.category, note: description },
         stepIdForIssue,
-        { jobId: job.id, containerId: targetContainerId, robotId: job.assignedRobotId },
+        {
+          jobId: job.id,
+          containerId: targetContainerId,
+          robotId: canReadAssignedRobot ? job.assignedRobotId : undefined,
+        },
       ),
       pauseJob: input.pauseJob ? () => pauseJob(job.id, description.slice(0, 500)) : undefined,
     });
@@ -652,7 +661,7 @@ export function JobDetailScreen() {
                   />
                 </View>
               ) : null}
-              {job.assignedRobotId ? (
+              {job.assignedRobotId && canReadAssignedRobot ? (
                 <View style={styles.stopSection}>
                   <View style={styles.cardHeaderRow}>
                     <Text variant="caption" fontWeight="600" color={colors.textSecondary}>
@@ -850,11 +859,13 @@ export function JobDetailScreen() {
         {waitingForHandoverOffer ? (
           <Card padding="md" gap={8}>
             <View style={styles.cardHeaderRow}>
-              <Text variant="headline">{t('Waiting for Handover')}</Text>
+              <Text variant="headline">{canOperate ? t('Waiting for Handover') : t('Waiting for Staff Handover')}</Text>
               <StatusPill status="WAITING" size="sm" />
             </View>
             <Text variant="body" color={colors.textSecondary}>
-              {t('Waiting for this stop to open for handover. Refresh to check again.')}
+              {canOperate
+                ? t('Waiting for this stop to open for handover. Refresh to check again.')
+                : t('Warehouse staff handle cargo handover at this stop.')}
             </Text>
             {canOperate ? (
               <Button
@@ -1001,7 +1012,7 @@ export function JobDetailScreen() {
                 }
                 accessibilityLabel="Initiate emergency cargo rescue"
               />
-            ) : inspectionStep ? (
+            ) : inspectionStep && canOperate ? (
               <View style={{ gap: 8 }}>
                 {inspectable.length ? inspectable.map(container => (
                   <Button
@@ -1014,7 +1025,7 @@ export function JobDetailScreen() {
                   />
                 )) : <Text variant="caption" color="textSecondary">{t('Every container on board has been inspected.')}</Text>}
               </View>
-            ) : isWaiting && allowLegacyStepHandover ? (
+            ) : isWaiting && allowLegacyStepHandover && canOperate ? (
               <View style={styles.consoleSplitRow}>
                 {canPause ? (
                   <Button

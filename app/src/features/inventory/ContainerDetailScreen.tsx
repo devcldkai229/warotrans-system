@@ -176,8 +176,9 @@ export function ContainerDetailScreen() {
 
   const warehouseId = contextQuery.data?.warehouseId ?? '';
   const tasks = contextQuery.data?.tasks ?? [];
-  const canRecover = !!container && canRecoverContainer(container, sessionIs(session, ROLES.adminOrStaff));
-  const canMove = !!container && canMoveContainer(container, sessionIs(session, ROLES.adminOrStaff));
+  const canOperate = sessionIs(session, ROLES.adminOrStaff);
+  const canRecover = !!container && canRecoverContainer(container, canOperate);
+  const canMove = !!container && canMoveContainer(container, canOperate);
 
   const recoverLocationsQuery = useQuery({
     queryKey: ['recover-locations', warehouseId],
@@ -278,7 +279,7 @@ export function ContainerDetailScreen() {
           ) : null}
 
           {/* Priority 0: Waiting job tasks surfaced at top for 1-tap confirmation */}
-          {tasks.length > 0 ? (
+          {canOperate && tasks.length > 0 ? (
             <View style={styles.priorityCard}>
               <View style={styles.priorityHeader}>
                 <View style={styles.priorityDot} />

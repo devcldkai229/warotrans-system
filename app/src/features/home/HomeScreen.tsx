@@ -4,6 +4,7 @@ import {
   LayoutAnimation,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
   type ViewStyle,
@@ -373,8 +374,13 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
             />
           </View>
         ) : (
-          /* Expanded Mode: Full inspection */
-          <>
+          /* Expanded Mode: Full inspection (scrollable so small screens never clip above header) */
+          <ScrollView
+            style={styles.expandedScroll}
+            contentContainerStyle={styles.expandedScrollContent}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+          >
             {/* Top row: Status pill + Action controls */}
             <View style={styles.expandedTopBar}>
               <StatusPill status={activeJob.status} label={activeStatusLabel} size="sm" dot />
@@ -542,16 +548,16 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                     pressed && styles.fleetRecallLinkPressed,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="Cancel active robot commands"
+                  accessibilityLabel="Fleet emergency stop"
                 >
                   <ShieldAlert size={14} color={destructiveColor} />
                   <Text color={destructiveColor} style={styles.fleetRecallLinkText}>
-                    Cancel Commands
+                    Emergency Stop
                   </Text>
                 </Pressable>
               </View>
             )}
-          </>
+          </ScrollView>
         )}
       </View>
       ) : null}
@@ -603,6 +609,12 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   peekSheetCompact: {
     paddingTop: 12,
     paddingBottom: 12,
+  },
+  expandedScroll: {
+    maxHeight: 380,
+  },
+  expandedScrollContent: {
+    gap: 8,
   },
   collapsedRow: {
     flexDirection: 'row',

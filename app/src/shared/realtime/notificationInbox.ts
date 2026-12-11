@@ -70,7 +70,7 @@ export function notificationDestination(item: LiveNotificationEvent, session: Us
   if (item.entityType === 'REQUEST' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'transport_detail' as const, params: { requestId: item.entityId } };
   }
-  if (item.entityType === 'ISSUE' && sessionIs(session, ROLES.everyone)) {
+  if (item.entityType === 'ISSUE' && item.kind === 'WAREHOUSE_HAZARD' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'block_path' as const, params: { issueId: item.entityId } };
   }
   if (item.entityType === 'RECOVERY' && sessionIs(session, ROLES.everyone)) {

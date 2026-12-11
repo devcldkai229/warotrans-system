@@ -178,7 +178,12 @@ export function VerifyModal({
       } catch (err: any) {
         if (attempt !== submissionVersion.current) return;
         setVerificationError(err?.message || 'Handover confirmation failed');
-        if (err instanceof ApiError && ['job_not_running', 'job_step_not_waiting'].includes(err.code || '')) {
+        if (
+          err instanceof ApiError &&
+          (err.status === 0 ||
+            err.status >= 500 ||
+            ['job_not_running', 'job_step_not_waiting'].includes(err.code || ''))
+        ) {
           try { await onRefreshJob(); } catch { /* Keep the original confirmation error visible. */ }
         }
       } finally {
@@ -423,16 +428,33 @@ export function VerifyModal({
                 disabled={!canFailSubmit}
                 loading={isSubmitting}
                 onPress={() => {
+                  if (submissionPending.current || isSubmitting) return;
+                  const attempt = ++submissionVersion.current;
+                  submissionPending.current = true;
                   setIsSubmitting(true);
+                  setVerificationError(null);
                   failJobContainer(jobStepId, targetContainerId, effectiveFailReason, failCode[0])
                     .then((res) => {
+                      if (attempt !== submissionVersion.current) return;
                       toast.success('Container reported failed. The job goes on without it.');
                       setFailReason(null);
                       setFailCode([]);
                       onSuccess(targetContainer ?? '', res && 'status' in res && res.id ? (res as unknown as JobDetailResponse) : null);
                     })
-                    .catch((err: Error) => setVerificationError(err?.message || 'The report failed'))
-                    .finally(() => setIsSubmitting(false));
+                    .catch(async (err: unknown) => {
+                      if (attempt !== submissionVersion.current) return;
+                      const message = err instanceof Error ? err.message : 'The report failed';
+                      setVerificationError(message || 'The report failed');
+                      if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || ['job_not_running', 'job_step_not_waiting'].includes(err.code || ''))) {
+                        try { await onRefreshJob(); } catch { /* Keep the original failure error visible. */ }
+                      }
+                    })
+                    .finally(() => {
+                      if (attempt === submissionVersion.current) {
+                        submissionPending.current = false;
+                        setIsSubmitting(false);
+                      }
+                    });
                 }}
                 size="md"
                 fullWidth

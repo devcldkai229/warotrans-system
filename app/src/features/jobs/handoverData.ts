@@ -155,8 +155,11 @@ export function stopScanProgress(
 }
 
 export function isBlockingHandoverIssue(
-  issue: Pick<IssueReportResponse, 'problemCode' | 'status'>,
+  issue: Pick<IssueReportResponse, 'problemCode' | 'status' | 'blocksHandover'>,
 ): boolean {
+  if (typeof issue.blocksHandover === 'boolean') {
+    return issue.blocksHandover;
+  }
   return (
     (issue.problemCode === 'WRONG_CONTAINER' || issue.problemCode === 'MISSING_CONTAINER') &&
     ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'].includes(issue.status)

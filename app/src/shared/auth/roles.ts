@@ -13,6 +13,7 @@ export const ROLES = {
   staff: ['STAFF'],
   technician: ['TECHNICIAN'],
   adminOrStaff: ['ADMIN', 'STAFF'],
+  staffOrTechnician: ['STAFF', 'TECHNICIAN'],
   /** Robot care (return to park, charger, manual drive, restart): the robot side and its supervisor. */
   adminOrTechnician: ['ADMIN', 'TECHNICIAN'],
 } as const satisfies Record<string, RoleSet>;
@@ -21,6 +22,20 @@ export const ROLES = {
 export function sessionIs(session: UserSession | null | undefined, roles: RoleSet): boolean {
   const role = session?.role;
   return role != null && (roles as readonly string[]).includes(role);
+}
+
+/**
+ * True when the session may inspect or operate `robotId` according to `/api/identity/me/capabilities` (`robotScope`).
+ * Falls back to `true` when `robotScope` is absent on legacy cached sessions so the server remains authoritative.
+ */
+export function canAccessRobot(
+  session: UserSession | null | undefined,
+  robotId: string | null | undefined,
+): boolean {
+  if (!session || !robotId) return false;
+  const scope = session.robotScope;
+  if (!scope || scope.allRobots) return true;
+  return scope.robotIds.includes(robotId);
 }
 
 /** Initials for the avatar: first letters of the first two words. */

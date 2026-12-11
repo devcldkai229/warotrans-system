@@ -48,7 +48,7 @@ export function OfflineBannerHUD() {
         <View style={styles.queueHeader}><Text style={styles.queueTitle}>If An Action Fails</Text></View>
         <Text style={styles.taskLabel}>Reconnect, reopen the Job or request, and check its current status before trying again. The server may have received an action even if its response was lost.</Text>
       </View>
-      <Button label="Check Connection" icon={<RefreshCw size={18} color="#ffffff" />}
+      <Button label="Check Connection" icon={<RefreshCw size={18} color={colors.darkActionText} />}
         onPress={() => { void connection.refetch(); }} loading={connection.isFetching} size="lg" />
     </ScrollView>
   </View>;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -47,7 +47,7 @@ import {
   unloadRecoveryCargo,
   type MapVersionDetailDto,
 } from '../../shared/api';
-import { ROLES, sessionIs } from '../../shared/auth/roles';
+import { canAccessRobot, ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { t } from '../../shared/i18n';
 import { useRealtimeEvents } from '../../shared/realtime';
@@ -60,7 +60,6 @@ import { typography } from '../../shared/theme/typography';
 import type {
   JobDetailResponse,
   JobRecoveryResponse,
-  RecoveryRobotCandidateResponse,
   RecoveryEndpointCandidateResponse,
   RobotResponse,
 } from '../../shared/types/contracts';
@@ -76,17 +75,18 @@ import {
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { humanizeEndpointCode, JOB_STATUS_PRESENTATION } from '../jobs/jobData';
 import {
-  eligibleRecoveryEndpoints,
+  allowedManualDisposition,
   recoveryDecisionLabel,
   recoveryExceptionLabel,
   recoveryWaitingLabel,
-  rankedRecoveryEndpoints,
   recoveryPhaseLabel,
   waitsForTechnician,
   recoveryActionReasonLabel,
   recoveryPhaseFromCase,
   recoveryScanProgress,
+  recoveryScanTargets,
   recordRecoveryScan,
+  type RecoveryScanMode,
 } from './payloadRecoveryData';
 
 type BusyAction =
@@ -131,8 +131,6 @@ export function PayloadRecoveryScreen() {
   const [resolvedJobId, setResolvedJobId] = useState(requestedJobId);
   const [job, setJob] = useState<JobDetailResponse | null>(null);
   const [recovery, setRecovery] = useState<JobRecoveryResponse | null>(null);
-  const [candidates, setCandidates] = useState<RecoveryRobotCandidateResponse[]>([]);
-  const [rankedPoints, setRankedPoints] = useState<RecoveryEndpointCandidateResponse[]>([]);
   const [robots, setRobots] = useState<RobotResponse[]>([]);
   const [map, setMap] = useState<MapVersionDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -193,19 +191,14 @@ export function PayloadRecoveryScreen() {
 
       if (!loadedJob) {
         setRecovery(null);
-        setCandidates([]);
         setMap(null);
         return;
       }
 
-      const [recoveryResult, robotsResult, mapResult, candidatesResult, pointsResult] = await Promise.allSettled([
+      const [recoveryResult, robotsResult, mapResult] = await Promise.allSettled([
         getJobRecovery(loadedJob.id),
         listRobots(),
         getMapVersionDetail(loadedJob.mapVersionId),
-        Promise.resolve<RecoveryRobotCandidateResponse[]>([]),
-        loadedJob.status === 'RECOVERY_REQUIRED'
-          ? listRecoveryEndpointCandidates(loadedJob.id, 'TARGET')
-          : Promise.resolve([]),
       ]);
 
       if (loadRequestRef.current !== reqId) return;
@@ -216,14 +209,10 @@ export function PayloadRecoveryScreen() {
       const loadedRecovery = recoveryResult.value;
       const loadedRobots = robotsResult.status === 'fulfilled' ? robotsResult.value.items : [];
       const loadedMap = mapResult.status === 'fulfilled' ? mapResult.value : null;
-      const loadedCandidates = candidatesResult.status === 'fulfilled' ? candidatesResult.value : [];
-      const loadedPoints = pointsResult.status === 'fulfilled' ? pointsResult.value : [];
-      setRankedPoints(loadedPoints);
 
       setRecovery(loadedRecovery);
       setRobots(loadedRobots);
       setMap(loadedMap);
-      setCandidates(loadedCandidates);
       setLoadError(null);
 
       const nextCaseKey = loadedRecovery
@@ -284,7 +273,8 @@ export function PayloadRecoveryScreen() {
     return () => clearInterval(timer);
   }, [appActive, resolvedJobId, recovery?.status, recovery?.robotArrived, recovery?.buttonArmed, loadRecoveryData]);
 
-  const canCarry = isRecoveryActionAllowed(recovery, 'SOURCE_CARRY');
+  const inRobotScope = !recovery?.fromRobotId || canAccessRobot(session, recovery.fromRobotId);
+  const canCarry = inRobotScope && isRecoveryActionAllowed(recovery, 'SOURCE_CARRY');
   useEffect(() => {
     if (!canCarry || !resolvedJobId) {
       setSourcePoints([]);
@@ -297,20 +287,14 @@ export function PayloadRecoveryScreen() {
     return () => { live = false; };
   }, [canCarry, resolvedJobId, recovery?.version]);
 
-  // Transfer points as the server ranked them (free, nearest the cargo, never the failed robot's place).
-  const endpoints = useMemo(() => rankedRecoveryEndpoints(rankedPoints, map) ?? eligibleRecoveryEndpoints(map), [rankedPoints, map]);
   const technicianFirst = waitsForTechnician(recovery);
   const phaseText = recoveryPhaseLabel(recovery?.phase);
   const robotCodeFor = useCallback(
     (id: string | null | undefined, fallback = '—') => {
       if (!id) return fallback;
-      return (
-        robots.find(r => r.id === id)?.code
-        || candidates.find(c => c.robotId === id)?.robotCode
-        || fallback
-      );
+      return robots.find(r => r.id === id)?.code || fallback;
     },
-    [robots, candidates],
+    [robots],
   );
   const endpointLabelFor = useCallback(
     (id: string | null | undefined, fallback = '—') => {
@@ -322,7 +306,12 @@ export function PayloadRecoveryScreen() {
   );
 
   const phase = recoveryPhaseFromCase(recovery, session?.id);
-  const scanProgress = recoveryScanProgress(recovery, scannedByContainerId);
+  const transferProgress = recoveryScanProgress(recovery, scannedByContainerId, 'transfer');
+  const unloadProgress = recoveryScanProgress(recovery, scannedByContainerId, 'unload');
+  const takeoverProgress = recoveryScanProgress(recovery, scannedByContainerId, 'takeover');
+  const deliverProgress = recoveryScanProgress(recovery, scannedByContainerId, 'deliver');
+  const resolveProgress = recoveryScanProgress(recovery, scannedByContainerId, 'resolve');
+  const manualDisposition = allowedManualDisposition(recovery);
 
   const canClaim = canOperate && isRecoveryActionAllowed(recovery, 'CLAIM');
   const canRelease = canOperate && isRecoveryActionAllowed(recovery, 'RELEASE');
@@ -333,10 +322,16 @@ export function PayloadRecoveryScreen() {
   const canArmButton = canOperate && isRecoveryActionAllowed(recovery, 'ARM_BUTTON');
   const canUnloadCargo = canOperate && isRecoveryActionAllowed(recovery, 'UNLOAD');
   const canResolveManually = canOperate && isRecoveryActionAllowed(recovery, 'RESOLVE_MANUALLY');
-  // The server decides who may assess (a technician): its availableActions, not a local permission guess.
-  const canAssess = isRecoveryActionAllowed(recovery, 'ASSESS');
-  const assessReason = recoveryActionReasonLabel(getRecoveryAction(recovery, 'ASSESS')?.reason);
-  const carryReason = recoveryActionReasonLabel(getRecoveryAction(recovery, 'SOURCE_CARRY')?.reason);
+  // The server decides who may assess (a technician in robot scope): its availableActions + robotScope.
+  const canAssess = inRobotScope && isRecoveryActionAllowed(recovery, 'ASSESS');
+  const assessReason =
+    isTechnician && !inRobotScope
+      ? t('This robot is outside your assigned robot scope.')
+      : recoveryActionReasonLabel(getRecoveryAction(recovery, 'ASSESS')?.reason);
+  const carryReason =
+    isTechnician && !inRobotScope
+      ? t('This robot is outside your assigned robot scope.')
+      : recoveryActionReasonLabel(getRecoveryAction(recovery, 'SOURCE_CARRY')?.reason);
   const failedCode = robotCodeFor(recovery?.fromRobotId, t('the failed robot'));
   // A place the failed robot may be carried to: free, or where it already stands, or one the map has no way to.
   const carryPlaces = sourcePoints.filter(p => !p.unsuitable || p.unsuitable === 'failed_robot_there' || p.unsuitable === 'no_path');
@@ -417,7 +412,7 @@ export function PayloadRecoveryScreen() {
     </>
   ));
   // Technician: the robot works again before its cargo was taken off; an administrator decides whether it carries on.
-  const canReportRecovered = isRecoveryActionAllowed(recovery, 'REPORT_RECOVERED');
+  const canReportRecovered = inRobotScope && isRecoveryActionAllowed(recovery, 'REPORT_RECOVERED');
   const renderRecoveredCard = () => (!job || !recovery || !canReportRecovered ? null : (
     <Card padding="md" gap={10}>
       <Text variant="headline">{t('Robot Works Again?')}</Text>
@@ -517,12 +512,16 @@ export function PayloadRecoveryScreen() {
       const updated = await fn();
       triggerHaptic('success');
       setRecovery(updated);
-      if (kind === 'takeover' || kind === 'deliver') {
+      if (kind === 'takeover' || kind === 'deliver' || kind === 'unload' || kind === 'resolve') {
         scansRef.current = {};
         setScannedByContainerId({});
         setScanError(null);
         setManualCode('');
         setScannerOpen(false);
+        if (kind === 'deliver' || kind === 'resolve') {
+          setPlaceCode('');
+          setPlaceLevel('');
+        }
       }
       void loadRecoveryData({ quiet: true });
     } catch (failure) {
@@ -533,6 +532,26 @@ export function PayloadRecoveryScreen() {
     }
   };
 
+  const activeScanMode: RecoveryScanMode = canTakeOver
+    ? 'takeover'
+    : phase === 'confirm'
+      ? 'transfer'
+      : canDeliverByHand
+        ? 'deliver'
+        : canUnloadCargo && !canResolveManually
+          ? 'unload'
+          : 'resolve';
+  const activeScanProgress =
+    activeScanMode === 'takeover'
+      ? takeoverProgress
+      : activeScanMode === 'transfer'
+        ? transferProgress
+        : activeScanMode === 'deliver'
+          ? deliverProgress
+          : activeScanMode === 'unload'
+            ? unloadProgress
+            : resolveProgress;
+
   const applyRecoveryScan = (rawCode: string): ScanFeedback => {
     const outcome = recordRecoveryScan(recovery, scansRef.current, rawCode);
     if (!outcome.ok || !outcome.containerId) {
@@ -540,11 +559,24 @@ export function PayloadRecoveryScreen() {
       setScanError(msg);
       return { ok: false, message: msg };
     }
+    if (activeScanMode === 'unload' || activeScanMode === 'takeover' || activeScanMode === 'deliver') {
+      const eligible = recoveryScanTargets(recovery, activeScanMode);
+      if (!eligible.some(item => item.containerId === outcome.containerId)) {
+        const msg =
+          activeScanMode === 'unload'
+            ? t('This container was already unloaded from the failed robot.')
+            : activeScanMode === 'takeover'
+              ? t('This container is not held by the current operator.')
+              : t('Unload this container off the failed robot before delivering by hand.');
+        setScanError(msg);
+        return { ok: false, message: msg };
+      }
+    }
     scansRef.current = outcome.nextScanned;
     setScannedByContainerId(outcome.nextScanned);
     setManualCode('');
     setScanError(null);
-    const nextProgress = recoveryScanProgress(recovery, outcome.nextScanned);
+    const nextProgress = recoveryScanProgress(recovery, outcome.nextScanned, activeScanMode);
     if (nextProgress.complete) {
       setScannerOpen(false);
     }
@@ -559,7 +591,7 @@ export function PayloadRecoveryScreen() {
   };
 
   const handleConfirmTransfer = async () => {
-    if (!recovery || !job || busy || !canConfirm || !scanProgress.complete || !recovery.toRobotId) return;
+    if (!recovery || !job || busy || !canConfirm || !transferProgress.complete || !recovery.toRobotId) return;
     triggerHaptic('tap');
     setBusy('confirm');
     setActionError(null);
@@ -569,7 +601,7 @@ export function PayloadRecoveryScreen() {
         recovery.id,
         recovery.version,
         recovery.toRobotId,
-        scanProgress.scans,
+        transferProgress.scans,
         note,
       );
       triggerHaptic('success');
@@ -578,7 +610,7 @@ export function PayloadRecoveryScreen() {
         job: updatedJob,
         carrierCode: robotCodeFor(recovery.toRobotId, 'Rescue Robot'),
         endpointCode: endpointLabelFor(recovery.recoveryEndpointId, 'Transfer Point'),
-        count: scanProgress.total,
+        count: transferProgress.total,
       });
     } catch (failure) {
       setActionError(getUserErrorMessage(failure, 'Payload transfer confirmation failed. Refresh and try again.'));
@@ -757,7 +789,11 @@ export function PayloadRecoveryScreen() {
           />
         ) : (
           <View style={styles.stack}>
-            <View style={styles.stepperRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.stepperRow}
+            >
               {[
                 {
                   label: t('1. Assess'),
@@ -803,7 +839,7 @@ export function PayloadRecoveryScreen() {
                   </Text>
                 </View>
               ))}
-            </View>
+            </ScrollView>
 
             {/* Incident Banner */}
             <Card padding="md" gap={10}>
@@ -908,20 +944,19 @@ export function PayloadRecoveryScreen() {
                   error={scanError}
                   disabled={!!busy}
                 />
+                <Text variant="caption" color="textSecondary">
+                  {t('{done} of {total} scanned', { done: takeoverProgress.done, total: takeoverProgress.total })}
+                </Text>
                 <Button
                   title={t('Scanned — I Take Over')}
                   variant="primary"
                   size="lg"
                   fullWidth
                   loading={busy === 'takeover'}
-                  disabled={!!busy}
+                  disabled={!!busy || (takeoverProgress.total > 0 && !takeoverProgress.complete)}
                   onPress={() => {
-                    const held = recovery.containers
-                      .filter(c => c.holderType === 'STAFF' && c.holderId === recovery.claimedBy)
-                      .map(c => c.containerId);
-                    const scans = scanProgress.scans.filter(scan => held.includes(scan.containerId));
                     void runRecoveryMutation('takeover', () =>
-                      confirmRecoveryOperatorHandover(job.id, recovery.id, recovery.version, scans),
+                      confirmRecoveryOperatorHandover(job.id, recovery.id, recovery.version, takeoverProgress.scans),
                     );
                   }}
                 />
@@ -954,7 +989,7 @@ export function PayloadRecoveryScreen() {
                         ) : null}
                       </View>
                     </View>
-                    {recovery.status === 'TARGET_ASSIGNED' ? (
+                    {(recovery.status === 'TARGET_ASSIGNED' || canTakeOver || canUnloadCargo || canResolveManually || canDeliverByHand) ? (
                       <StatusPill
                         status={scanned ? 'CONFIRMED' : 'WAITING'}
                         label={scanned ? t('Scanned') : t('To Scan')}
@@ -1100,7 +1135,10 @@ export function PayloadRecoveryScreen() {
                       disabled={!!busy}
                     />
                     <Text variant="caption" color="textSecondary">
-                      {t('{done} of {total} scanned', { done: scanProgress.done, total: scanProgress.total })}
+                      {t('{done} of {total} scanned', {
+                        done: canUnloadCargo && !canResolveManually ? unloadProgress.done : resolveProgress.done,
+                        total: canUnloadCargo && !canResolveManually ? unloadProgress.total : resolveProgress.total,
+                      })}
                     </Text>
                     {canUnloadCargo ? (
                       <Button
@@ -1108,64 +1146,74 @@ export function PayloadRecoveryScreen() {
                         variant="primary"
                         size="md"
                         fullWidth
-                        disabled={!!busy || scanProgress.scans.length === 0}
+                        loading={busy === 'unload'}
+                        disabled={!!busy || unloadProgress.scans.length === 0}
                         onPress={() =>
                           void runRecoveryMutation('unload', () =>
-                            unloadRecoveryCargo(job.id, recovery.id, recovery.version, scanProgress.scans, 'STAFF', note),
+                            unloadRecoveryCargo(job.id, recovery.id, recovery.version, unloadProgress.scans, 'STAFF', note),
                           )
                         }
                       />
                     ) : null}
-                    {canResolveManually ? (
+                    {canResolveManually && manualDisposition ? (
                       <View style={styles.secondaryDispositionGroup}>
                         <Text variant="caption" color="textSecondary">
                           {t('The administrator decided: take the scanned cargo off this job')}
                         </Text>
-                        <TextField
-                          label={t('Shelf Label (Return to Storage)')}
-                          value={placeCode}
-                          onChangeText={setPlaceCode}
-                          placeholder={t('Scan the label of the shelf you put it on (any shelf of this warehouse)')}
-                          maxLength={100}
-                          editable={!busy}
-                        />
-                        <TextField
-                          label={t('Shelf Level (Optional)')}
-                          value={placeLevel}
-                          onChangeText={(text) => setPlaceLevel(text.replace(/[^0-9]/g, ''))}
-                          placeholder={t('Empty: its own level on its own shelf, else 1')}
-                          keyboardType="number-pad"
-                          maxLength={2}
-                          editable={!busy}
-                        />
-                        <Button
-                          title={t('Return to Storage')}
-                          variant="secondary"
-                          size="md"
-                          fullWidth
-                          disabled={!!busy || scanProgress.scans.length === 0 || !placeCode.trim()}
-                          onPress={() =>
-                            void runRecoveryMutation('resolve', () =>
-                              resolveRecoveryManually(job.id, recovery.id, recovery.version, 'RETURN_TO_STORAGE', scanProgress.scans, null, note, placeCode,
-                                placeLevel ? Number(placeLevel) : null),
-                            )
-                          }
-                        />
-                        <Button
-                          title={t('Quarantine')}
-                          variant="danger"
-                          size="md"
-                          fullWidth
-                          disabled={!!busy || scanProgress.scans.length === 0}
-                          onPress={() =>
-                            void runRecoveryMutation('resolve', () =>
-                              resolveRecoveryManually(job.id, recovery.id, recovery.version, 'QUARANTINE_CARGO', scanProgress.scans, 'OTHER', note),
-                            )
-                          }
-                        />
-                        <Text variant="caption" color="textSecondary">
-                          Containers taken off the Job are held under a container issue; resolving it says which shelf they go back to.
-                        </Text>
+                        {manualDisposition === 'RETURN_TO_STORAGE' ? (
+                          <>
+                            <TextField
+                              label={t('Shelf Label (Return to Storage)')}
+                              value={placeCode}
+                              onChangeText={setPlaceCode}
+                              placeholder={t('Scan the label of the shelf you put it on (any shelf of this warehouse)')}
+                              maxLength={100}
+                              editable={!busy}
+                            />
+                            <TextField
+                              label={t('Shelf Level (Optional)')}
+                              value={placeLevel}
+                              onChangeText={(text) => setPlaceLevel(text.replace(/[^0-9]/g, ''))}
+                              placeholder={t('Empty: its own level on its own shelf, else 1')}
+                              keyboardType="number-pad"
+                              maxLength={2}
+                              editable={!busy}
+                            />
+                            <Button
+                              title={t('Return to Storage')}
+                              variant="secondary"
+                              size="md"
+                              fullWidth
+                              loading={busy === 'resolve'}
+                              disabled={!!busy || resolveProgress.scans.length === 0 || !placeCode.trim()}
+                              onPress={() =>
+                                void runRecoveryMutation('resolve', () =>
+                                  resolveRecoveryManually(job.id, recovery.id, recovery.version, 'RETURN_TO_STORAGE', resolveProgress.scans, null, note, placeCode,
+                                    placeLevel ? Number(placeLevel) : null),
+                                )
+                              }
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              title={t('Quarantine')}
+                              variant="danger"
+                              size="md"
+                              fullWidth
+                              loading={busy === 'resolve'}
+                              disabled={!!busy || resolveProgress.scans.length === 0}
+                              onPress={() =>
+                                void runRecoveryMutation('resolve', () =>
+                                  resolveRecoveryManually(job.id, recovery.id, recovery.version, 'QUARANTINE_CARGO', resolveProgress.scans, 'OTHER', note),
+                                )
+                              }
+                            />
+                            <Text variant="caption" color="textSecondary">
+                              Containers taken off the Job are held under a container issue; resolving it says which shelf they go back to.
+                            </Text>
+                          </>
+                        )}
                       </View>
                     ) : null}
                   </Card>
@@ -1260,14 +1308,14 @@ export function PayloadRecoveryScreen() {
                       editable={!busy}
                     />
                     <Button
-                      title={t('Delivered at the Destination — Confirm ({done}/{total})', { done: scanProgress.done, total: scanProgress.total })}
+                      title={t('Delivered at the Destination — Confirm ({done}/{total})', { done: deliverProgress.done, total: deliverProgress.total })}
                       variant="primary"
                       size="lg"
                       fullWidth
                       loading={busy === 'deliver'}
-                      disabled={!!busy || scanProgress.scans.length === 0 || !placeCode.trim()}
+                      disabled={!!busy || deliverProgress.scans.length === 0 || !placeCode.trim()}
                       onPress={() => void runRecoveryMutation('deliver', () =>
-                        confirmRecoveryManualDelivery(job.id, recovery.id, recovery.version, scanProgress.scans, note, placeCode))}
+                        confirmRecoveryManualDelivery(job.id, recovery.id, recovery.version, deliverProgress.scans, note, placeCode))}
                     />
                   </Card>
                 ) : null}
@@ -1345,13 +1393,13 @@ export function PayloadRecoveryScreen() {
                           {canArmButton ? (
                             <Button
                               title={t('Arm Rescue Robot Button ({done}/{total})', {
-                                done: scanProgress.done,
-                                total: scanProgress.total,
+                                done: transferProgress.done,
+                                total: transferProgress.total,
                               })}
                               variant="secondary"
                               size="md"
                               loading={busy === 'arm_button'}
-                              disabled={!!busy || !scanProgress.complete || !recovery.toRobotId}
+                              disabled={!!busy || !transferProgress.complete || !recovery.toRobotId}
                               onPress={() => {
                                 if (!recovery.toRobotId) return;
                                 const targetId = recovery.toRobotId;
@@ -1361,7 +1409,7 @@ export function PayloadRecoveryScreen() {
                                     recovery.id,
                                     recovery.version,
                                     targetId,
-                                    scanProgress.scans,
+                                    transferProgress.scans,
                                     note,
                                   ),
                                 );
@@ -1371,13 +1419,13 @@ export function PayloadRecoveryScreen() {
                           ) : null}
                           <Button
                             title={t('Confirm Payload Transfer ({done}/{total})', {
-                              done: scanProgress.done,
-                              total: scanProgress.total,
+                              done: transferProgress.done,
+                              total: transferProgress.total,
                             })}
                             variant="primary"
                             size="md"
                             loading={busy === 'confirm'}
-                            disabled={!!busy || !canConfirm || !scanProgress.complete}
+                            disabled={!!busy || !canConfirm || !transferProgress.complete}
                             onPress={() => {
                               void handleConfirmTransfer();
                             }}
@@ -1400,7 +1448,7 @@ export function PayloadRecoveryScreen() {
         visible={scannerOpen}
         onClose={() => setScannerOpen(false)}
         expect={['CONTAINER']}
-        continuous={!scanProgress.complete}
+        continuous={!activeScanProgress.complete}
         title="Scan Recovery Containers"
         manualLabel="Container Barcode"
         onScanResult={(barcode) => applyRecoveryScan(barcode)}
@@ -1448,17 +1496,18 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
+      paddingRight: 4,
     },
     stepperPill: {
-      flex: 1,
       minHeight: 32,
-      paddingHorizontal: 6,
+      paddingHorizontal: 10,
       borderRadius: radii.pill,
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.surface,
       alignItems: 'center',
       justifyContent: 'center',
+      flexShrink: 0,
     },
     stepperPillActive: {
       borderColor: colors.darkAction,

@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Check, Crosshair } from 'lucide-react-native';
 import type { EndpointDto } from '../api/navigationApi';
 import { getUserErrorMessage } from '../api/client';
+import { t } from '../i18n';
 import type { ThemeColors } from '../theme/colors';
 import type { ThemeShadows } from '../theme/shadows';
 import { useThemedStyles } from '../theme/ThemeContext';
@@ -32,21 +33,44 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, ma
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [localizeState, setLocalizeState] = useState<'pending' | 'confirmed' | null>(null);
+  const seenNonLocalizedRef = useRef(false);
   const chosen = options.find(endpoint => endpoint.id === selected);
+
+  useEffect(() => {
+    if (localizeState !== 'pending') return;
+    if (localizationStatus !== 'LOCALIZED') {
+      seenNonLocalizedRef.current = true;
+    } else if (seenNonLocalizedRef.current) {
+      setLocalizeState('confirmed');
+    }
+  }, [localizationStatus, localizeState]);
 
   const send = async () => {
     if (!chosen || busy) return;
     setBusy(true); setError(null);
-    try { await onLocalize(chosen.id); setSentTo(chosen.code); setOpen(false); }
-    catch (failure) { setError(getUserErrorMessage(failure, 'The robot could not be localized.')); }
-    finally { setBusy(false); }
+    try {
+      await onLocalize(chosen.id);
+      seenNonLocalizedRef.current = localizationStatus !== 'LOCALIZED';
+      setSentTo(chosen.code);
+      setLocalizeState('pending');
+      setOpen(false);
+    } catch (failure) {
+      setError(getUserErrorMessage(failure, 'The robot could not be localized.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <View style={styles.box}>
-      {sentTo ? <Text variant="caption" color={localizationStatus === 'LOCALIZED' ? colors.successText : colors.textSecondary}>
-        {localizationStatus === 'LOCALIZED' ? `${robotCode} is localized (set at ${sentTo}).` : `Sent: ${robotCode} stands at ${sentTo}. Waiting for the robot to confirm…`}
-      </Text> : null}
+      {sentTo ? (
+        <Text variant="caption" color={localizeState === 'confirmed' ? colors.successText : colors.textSecondary}>
+          {localizeState === 'confirmed'
+            ? t('{robot} is localized (set at {point}).', { robot: robotCode, point: sentTo })
+            : t('Localize requested for {point} · awaiting robot confirmation…', { point: sentTo })}
+        </Text>
+      ) : null}
       {!open ? (
         <Button title="Localize Robot Here…" variant="secondary" size="md" icon={Crosshair} fullWidth disabled={!isOnline}
           onPress={() => { setOpen(true); setError(null); }} />

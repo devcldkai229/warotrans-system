@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   PanResponder,
   Platform,
@@ -88,6 +89,7 @@ export function RobotFloatingSheet({
 }: RobotFloatingSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
+  const queryClient = useQueryClient();
   const { navigate } = useNavigation();
 
   const onCloseRef = useRef(onClose);
@@ -315,6 +317,10 @@ export function RobotFloatingSheet({
           batteryPercent={robot.batteryPercent}
           chargingSince={robot.chargingSince}
           chargeFullAt={robot.chargeFullAt}
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ['map-fleet'] });
+            void queryClient.invalidateQueries({ queryKey: ['job-robot', robot.id] });
+          }}
         />
 
         {onLocalizeRobot ? (

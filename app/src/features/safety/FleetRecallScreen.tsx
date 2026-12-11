@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -14,11 +13,9 @@ import {
   AlertOctagon,
   AlertTriangle,
   Battery,
-  BatteryMedium,
   CheckCircle2,
   Compass,
   History,
-  Power,
   Radio,
   RefreshCw,
   ShieldAlert,
@@ -26,6 +23,8 @@ import {
   WifiOff,
 } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
+import { useAuth } from '../auth/authContext';
+import { canAccessRobot } from '../../shared/auth/roles';
 import { useToast } from '../../shared/context/ToastContext';
 import { Button } from '../../shared/components/Button';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
@@ -38,31 +37,31 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { Text } from '../../shared/ui/Text';
 import { StatusPill } from '../../shared/ui/StatusPill';
 import { useRealtime } from '../../shared/realtime';
-import { cancelRobotCommand, listRobots, RobotDto } from '../../shared/api';
+import { emergencyStopRobot, getUserErrorMessage, listRobots, RobotDto } from '../../shared/api';
 import { formatBattery } from '../../shared/formatBattery';
+import { t } from '../../shared/i18n';
 
 interface RobotUiItem extends Omit<RobotDto, 'status'> {
   status: string;
-  recalledAt?: string;
-  pendingTargetCommandId?: string | null;
+  stoppedAt?: string;
 }
 
 interface RecallAuditEntry {
   id: string;
   robotCode: string;
   reason: string;
+  summary: string;
   timestamp: string;
-  status: 'CANCEL_REQUESTED_202';
+  online: boolean;
 }
 
 const nowTimeLabel = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const hasActiveRobotCommand = (robot: RobotUiItem) =>
-  Boolean(robot.currentCommandId) || robot.status.toUpperCase() === 'BUSY' || robot.status.toUpperCase() === 'EXECUTING';
 
 export function FleetRecallScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const { goBack } = useNavigation();
+  const { session } = useAuth();
   const { success: showToastSuccess, error: showToastError } = useToast();
   const { robotTelemetry, robotConnectivity, isConnected } = useRealtime();
 
@@ -72,7 +71,6 @@ export function FleetRecallScreen() {
   const [isRecallingAll, setIsRecallingAll] = useState(false);
   const [auditLog, setAuditLog] = useState<RecallAuditEntry[]>([]);
 
-  const [selectedRobotForRecall, setSelectedRobotForRecall] = useState<RobotUiItem | null>(null);
   const mountedRef = useRef(true);
 
   const fetchFleet = async (showInitialSpinner = false) => {
@@ -81,13 +79,18 @@ export function FleetRecallScreen() {
       const res = await listRobots();
       if (!mountedRef.current) return;
       if (res && res.items) {
-        setRobots(previous => res.items.map(robot => {
-          const pending = previous.find(item => item.id === robot.id);
-          const stillPending = Boolean(pending?.pendingTargetCommandId && pending.pendingTargetCommandId === robot.currentCommandId);
-          return { ...robot, currentCommandId: robot.currentCommandId ?? null,
-            recalledAt: stillPending ? pending?.recalledAt : undefined,
-            pendingTargetCommandId: stillPending ? pending?.pendingTargetCommandId : null };
-        }));
+        setRobots(previous =>
+          res.items
+            .filter(robot => canAccessRobot(session, robot.id))
+            .map(robot => {
+              const prev = previous.find(item => item.id === robot.id);
+              return {
+                ...robot,
+                currentCommandId: robot.currentCommandId ?? null,
+                stoppedAt: prev?.stoppedAt,
+              };
+            }),
+        );
       }
     } catch (err: any) {
       console.warn('Failed to load fleet robots:', err);
@@ -104,7 +107,7 @@ export function FleetRecallScreen() {
       mountedRef.current = false;
       clearInterval(poll);
     };
-  }, []);
+  }, [session?.id]);
 
   // Merge backend robot entities with live SignalR telemetry and connectivity updates
   const mergedRobots = useMemo(() => {
@@ -115,7 +118,6 @@ export function FleetRecallScreen() {
       return {
         ...robot,
         isOnline: liveConn ? liveConn.isOnline : robot.isOnline,
-        // A cancel acceptance is pending until a later fleet refresh confirms robot state.
         status: liveConn?.status || robot.status,
         batteryPercent:
           liveTelem && typeof liveTelem.batteryPercent === 'number'
@@ -141,94 +143,109 @@ export function FleetRecallScreen() {
     });
   }, [robots, robotTelemetry, robotConnectivity]);
 
-  const handleRecallSingle = async (robot: RobotUiItem, reasonText?: string) => {
-    const selectedReason = reasonText || 'Operator manual emergency recall from mobile console';
-    const reason = `Operator recall from Mobile App (${selectedReason})`;
-    const hasActiveCommand = hasActiveRobotCommand(robot);
-    if (!hasActiveCommand || !robot.isOnline) { showToastError('There is no active online command to cancel.'); return; }
+  const handleStopSingle = async (robot: RobotUiItem, reasonText?: string) => {
+    if (!canAccessRobot(session, robot.id)) {
+      showToastError(t('This robot is outside your assigned robot scope.'));
+      return;
+    }
+    const reason = reasonText || 'Software emergency stop from mobile app';
     triggerHaptic('warning');
     setRecallingMap((prev) => ({ ...prev, [robot.id]: true }));
 
     try {
-      const response = await cancelRobotCommand(robot.id, reason, robot.currentCommandId);
+      const result = await emergencyStopRobot(robot.id, reason);
       triggerHaptic('success');
-      showToastSuccess(`Cancel Requested (202 Accepted) for ${robot.code} · Awaiting Robot ACK`);
+      showToastSuccess(result.message);
 
-      // Add to audit trail
       setAuditLog((prev) => [
         {
-          id: `REC-${Math.floor(1000 + Math.random() * 9000)}`,
+          id: `STOP-${Math.floor(1000 + Math.random() * 9000)}`,
           robotCode: robot.code,
           reason,
+          summary: result.message,
           timestamp: nowTimeLabel(),
-          status: 'CANCEL_REQUESTED_202',
+          online: result.robotOnline,
         },
         ...prev,
       ]);
 
-      // Record acceptance without claiming a physical stop or navigation ACK.
       setRobots((prev) =>
         prev.map((r) =>
           r.id === robot.id
-            ? { ...r, pendingTargetCommandId: response.targetCommandId, recalledAt: nowTimeLabel() }
+            ? { ...r, stoppedAt: nowTimeLabel() }
             : r,
         ),
       );
-    } catch (err: any) {
+      void fetchFleet(false);
+    } catch (err: unknown) {
       triggerHaptic('error');
-      showToastError(`Recall failed for ${robot.code}: ${err?.message || 'Network error'}`);
+      showToastError(`${robot.code}: ${getUserErrorMessage(err, 'Emergency stop failed.')}`);
     } finally {
       setRecallingMap((prev) => ({ ...prev, [robot.id]: false }));
-      setSelectedRobotForRecall(null);
     }
   };
 
-  const handleRecallAllRobots = async () => {
+  const handleStopAllRobots = async () => {
     triggerHaptic('error');
     setIsRecallingAll(true);
 
     try {
-      const targets = mergedRobots.filter(robot => robot.isOnline && hasActiveRobotCommand(robot) && !robot.recalledAt);
-      if (!targets.length) { showToastSuccess('No active online commands require cancellation.'); return; }
+      const targets = mergedRobots.filter(robot => canAccessRobot(session, robot.id));
+      if (!targets.length) {
+        showToastError(t('No robots available in your scope to stop.'));
+        return;
+      }
 
       const results = await Promise.allSettled(
         targets.map((r) =>
-          cancelRobotCommand(r.id, 'Global facility emergency recall issued by Shift Supervisor', r.currentCommandId),
+          emergencyStopRobot(r.id, 'Fleet-wide software emergency stop from mobile app'),
         ),
       );
 
-      const accepted = targets.filter((robot, index) => results[index].status === 'fulfilled');
-      const failed = targets.filter((robot, index) => results[index].status === 'rejected');
-      if (failed.length) showToastError(`Recall failed for ${failed.map((r) => r.code).join(', ')} · Retry Required`);
+      const accepted: { robot: RobotUiItem; summary: string; online: boolean }[] = [];
+      const failed: RobotUiItem[] = [];
+      results.forEach((res, index) => {
+        if (res.status === 'fulfilled') {
+          accepted.push({
+            robot: targets[index],
+            summary: res.value.message,
+            online: res.value.robotOnline,
+          });
+        } else {
+          failed.push(targets[index]);
+        }
+      });
+
+      if (failed.length) {
+        showToastError(`Stop failed for ${failed.map((r) => r.code).join(', ')} · Retry Required`);
+      }
       if (!accepted.length) return;
 
       triggerHaptic('success');
-      showToastSuccess(`Emergency Fleet Recall sent (${accepted.length} commands · 202 Accepted · Awaiting ACK)`);
+      showToastSuccess(t('Software emergency stop sent to {count} robot(s).', { count: accepted.length }));
 
       setAuditLog((prev) => [
-        ...accepted.map((robot): RecallAuditEntry => ({
+        ...accepted.map((entry): RecallAuditEntry => ({
           id: `ALL-${Math.floor(1000 + Math.random() * 9000)}`,
-          robotCode: robot.code,
-          reason: 'Global emergency stop / recall all',
+          robotCode: entry.robot.code,
+          reason: 'Fleet-wide software emergency stop',
+          summary: entry.summary,
           timestamp: nowTimeLabel(),
-          status: 'CANCEL_REQUESTED_202',
+          online: entry.online,
         })),
         ...prev,
       ]);
 
-      // Keep accepted cancellations pending until fleet state is refreshed.
       setRobots((prev) =>
-        prev.map((r) => {
-          const target = accepted.find((robot) => robot.id === r.id);
-          return target ? {
-            ...r,
-            pendingTargetCommandId: target.currentCommandId,
-            recalledAt: nowTimeLabel(),
-          } : r;
-        }),
+        prev.map((r) =>
+          accepted.some((item) => item.robot.id === r.id)
+            ? { ...r, stoppedAt: nowTimeLabel() }
+            : r,
+        ),
       );
-    } catch (err: any) {
-      showToastError(`Global recall error: ${err?.message || 'Request failed'}`);
+      void fetchFleet(false);
+    } catch (err: unknown) {
+      showToastError(getUserErrorMessage(err, 'Fleet emergency stop failed.'));
     } finally {
       setIsRecallingAll(false);
     }
@@ -238,13 +255,13 @@ export function FleetRecallScreen() {
     <View style={styles.container}>
       <SubScreenHeader
         label="Safety & Fleet Controls"
-        title="Fleet Command Cancellation"
+        title="Fleet Emergency Stop"
         onBack={goBack}
         rightAction={
           <Pressable
             onPress={() => {
               triggerHaptic('tap');
-              fetchFleet();
+              void fetchFleet();
             }}
             style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
             accessibilityRole="button"
@@ -262,38 +279,38 @@ export function FleetRecallScreen() {
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Global Emergency Stop / Recall All Banner */}
+        {/* Global Software Emergency Stop Banner */}
         <View style={styles.emergencyCard}>
           <View style={styles.emergencyTopRow}>
             <AlertOctagon size={20} color={colors.danger} strokeWidth={2.2} style={{ marginTop: 2 }} />
             <View style={styles.emergencyTextWrap}>
               <Text variant="headline" style={styles.emergencyTitle}>
-                Facility Emergency Recall
+                Software Emergency Stop
               </Text>
               <Text variant="caption" style={styles.emergencySubtitle}>
-                Request cancellation of active commands across the fleet. Await robot ACK; idle units are skipped.
+                Pauses running jobs, holds robot motion, and clears open commands. Does not replace the physical E-stop button on the robot.
               </Text>
             </View>
           </View>
 
           <Button
-            label={isRecallingAll ? 'Dispatching Global Recall...' : 'Recall All Fleet Robots'}
+            label={isRecallingAll ? 'Stopping All Robots...' : 'Emergency Stop All Robots'}
             variant="danger"
             size="lg"
             loading={isRecallingAll}
-            disabled={isRecallingAll}
+            disabled={isRecallingAll || mergedRobots.length === 0}
             onPress={() => {
               if (Platform.OS === 'web') {
-                if (window.confirm('Are you sure you want to trigger an Emergency Recall for ALL robots?')) {
-                  handleRecallAllRobots();
+                if (window.confirm('Trigger software emergency stop for ALL robots in scope? Running jobs will be paused.')) {
+                  void handleStopAllRobots();
                 }
               } else {
                 Alert.alert(
-                  'Emergency Recall All Robots',
-                  'This requests cancellation of active robot commands. Robot ACK is required to confirm a stop; idle robots are skipped. Continue?',
+                  'Emergency Stop All Robots',
+                  'This pauses running jobs, stops online robots, and clears open commands. Does not replace a physical E-stop. Continue?',
                   [
                     { text: 'Cancel', style: 'cancel' },
-                    { text: 'Issue Recall All', style: 'destructive', onPress: handleRecallAllRobots },
+                    { text: 'Stop All Robots', style: 'destructive', onPress: () => { void handleStopAllRobots(); } },
                   ],
                 );
               }
@@ -329,7 +346,7 @@ export function FleetRecallScreen() {
         ) : (
           <View style={styles.robotList}>
             {mergedRobots.map((robot) => {
-              const isRecallingThis = recallingMap[robot.id] || false;
+              const isStoppingThis = recallingMap[robot.id] || false;
               const isOnline = robot.isOnline;
 
               return (
@@ -356,8 +373,8 @@ export function FleetRecallScreen() {
                       </View>
                       <StatusPill
                         status={robot.status}
-                        label={robot.recalledAt ? 'Recalling' : undefined}
-                        tone={robot.recalledAt ? 'warning' : undefined}
+                        label={robot.stoppedAt ? 'Stop Sent' : undefined}
+                        tone={robot.stoppedAt ? 'warning' : undefined}
                         size="sm"
                         dot
                       />
@@ -411,13 +428,19 @@ export function FleetRecallScreen() {
                   {/* Individual Emergency Action */}
                   <View style={styles.robotActionRow}>
                     <Button
-                      label={isRecallingThis ? 'Canceling...' : `Cancel Command · ${robot.code}`}
-                      variant={robot.status === 'PAUSED' ? 'secondary' : 'danger'}
+                      label={
+                        isStoppingThis
+                          ? 'Stopping...'
+                          : isOnline
+                            ? `Emergency Stop · ${robot.code}`
+                            : `Pause & Clear Commands · ${robot.code}`
+                      }
+                      variant="danger"
                       size="md"
-                      loading={isRecallingThis}
-                      disabled={isRecallingThis || !isOnline || !hasActiveRobotCommand(robot) || Boolean(robot.recalledAt)}
-                      icon={<AlertTriangle size={16} color={robot.status === 'PAUSED' ? colors.textPrimary : '#ffffff'} />}
-                      onPress={() => handleRecallSingle(robot)}
+                      loading={isStoppingThis}
+                      disabled={isStoppingThis}
+                      icon={<AlertTriangle size={16} color="#ffffff" />}
+                      onPress={() => { void handleStopSingle(robot); }}
                       style={styles.singleRecallBtn}
                     />
                   </View>
@@ -428,40 +451,44 @@ export function FleetRecallScreen() {
         )}
 
         {/* Audit Log Section */}
-        <View style={styles.auditSection}>
-          <View style={styles.auditHeader}>
-            <History size={16} color={colors.textSecondary} />
-            <Text variant="title" color={colors.textPrimary} style={styles.auditTitle}>
-              Recall Dispatch Log
-            </Text>
-          </View>
+        {auditLog.length > 0 ? (
+          <View style={styles.auditSection}>
+            <View style={styles.auditHeader}>
+              <History size={16} color={colors.textSecondary} />
+              <Text variant="title" color={colors.textPrimary} style={styles.auditTitle}>
+                Emergency Stop Log
+              </Text>
+            </View>
 
-          <View style={styles.auditCard}>
-            {auditLog.map((log, idx) => (
-              <View
-                key={log.id}
-                style={[
-                  styles.auditRow,
-                  idx < auditLog.length - 1 && styles.auditRowBorder,
-                ]}
-              >
-                <View style={styles.auditRowTop}>
-                  <Text style={styles.auditRobotCode}>{log.robotCode}</Text>
-                  <View style={styles.auditStatusBadge}>
-                    <CheckCircle2 size={12} color={colors.success} />
-                    <Text style={styles.auditStatusText}>202 CANCEL SENT</Text>
+            <View style={styles.auditCard}>
+              {auditLog.map((log, idx) => (
+                <View
+                  key={log.id}
+                  style={[
+                    styles.auditRow,
+                    idx < auditLog.length - 1 && styles.auditRowBorder,
+                  ]}
+                >
+                  <View style={styles.auditRowTop}>
+                    <Text style={styles.auditRobotCode}>{log.robotCode}</Text>
+                    <View style={styles.auditStatusBadge}>
+                      <CheckCircle2 size={12} color={log.online ? colors.success : colors.warning} />
+                      <Text style={[styles.auditStatusText, !log.online && { color: colors.warningText }]}>
+                        {log.online ? 'STOP SENT' : 'OFFLINE · JOBS PAUSED'}
+                      </Text>
+                    </View>
                   </View>
+                  <Text variant="caption" color={colors.textSecondary} style={styles.auditReason}>
+                    {log.summary}
+                  </Text>
+                  <Text variant="caption" color={colors.textMuted} style={styles.auditTime}>
+                    {log.timestamp} · {log.id}
+                  </Text>
                 </View>
-                <Text variant="caption" color={colors.textSecondary} style={styles.auditReason}>
-                  {log.reason}
-                </Text>
-                <Text variant="caption" color={colors.textMuted} style={styles.auditTime}>
-                  {log.timestamp} · {log.id}
-                </Text>
-              </View>
-            ))}
+              ))}
+            </View>
           </View>
-        </View>
+        ) : null}
       </ScrollView>
     </View>
   );

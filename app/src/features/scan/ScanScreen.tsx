@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, X, XCircle } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
+import { useAuth } from '../auth/authContext';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { Scanner } from '../../shared/scan/Scanner';
 import { resolveScan, type ContainerTask, type ScanTarget } from '../../shared/scan/scanRouter';
 import { createScanApi } from '../../shared/scan/scanApi';
@@ -29,6 +31,8 @@ const api = createScanApi();
  */
 export function ScanScreen() {
   const { styles } = useThemedStyles(createStyles);
+  const { session } = useAuth();
+  const canOperate = sessionIs(session, ROLES.adminOrStaff);
   const { goBack, replace } = useNavigation();
   const [resolving, setResolving] = useState(false);
   const [target, setTarget] = useState<Extract<ScanTarget, { type: 'container' }> | null>(null);
@@ -69,12 +73,13 @@ export function ScanScreen() {
     {target ? <ContainerCard
       visible={modalSlot.active === 'card'}
       container={target.container}
-      tasks={target.tasks}
+      tasks={canOperate ? target.tasks : []}
+      canOperate={canOperate}
       onClose={goBack}
       onDismiss={modalSlot.notifyDismissed}
       onScanAgain={() => setTarget(null)}
       onInspect={setInspect}
-      onOpenJob={task => replace('job_detail', { jobId: task.jobId, modal: 'verify' })}
+      onOpenJob={task => replace('job_detail', { jobId: task.jobId, modal: canOperate ? 'verify' : undefined })}
       onViewDetails={() => {
         triggerHaptic('tap');
         replace('container_detail', { containerId: target.container.id, barcode: target.container.barcode });
@@ -91,8 +96,8 @@ export function ScanScreen() {
   </View>;
 }
 
-function ContainerCard({ visible = true, container, tasks, onClose, onDismiss, onScanAgain, onInspect, onOpenJob, onViewDetails }: {
-  visible?: boolean; container: ContainerListItem; tasks: ContainerTask[]; onClose: () => void; onDismiss?: () => void;
+function ContainerCard({ visible = true, container, tasks, canOperate = true, onClose, onDismiss, onScanAgain, onInspect, onOpenJob, onViewDetails }: {
+  visible?: boolean; container: ContainerListItem; tasks: ContainerTask[]; canOperate?: boolean; onClose: () => void; onDismiss?: () => void;
   onScanAgain: () => void; onInspect: (task: ContainerTask) => void; onOpenJob: (task: ContainerTask) => void; onViewDetails: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
@@ -125,7 +130,11 @@ function ContainerCard({ visible = true, container, tasks, onClose, onDismiss, o
         ? <Button key={task.stepId} title={t('Inspect ({job})', { job: task.jobNo })} icon={ClipboardCheck} fullWidth onPress={() => onInspect(task)} />
         : <Button key={task.stepId} title={task.operation === 'PICKUP_CONFIRM' ? t('Confirm loading ({job})', { job: task.jobNo }) : t('Confirm unloading ({job})', { job: task.jobNo })}
             icon={task.operation === 'PICKUP_CONFIRM' ? Truck : PackageCheck} fullWidth onPress={() => onOpenJob(task)} />)}
-      {!tasks.length ? <Text variant="caption" color="textSecondary">No job is waiting for this container right now.</Text> : null}
+      {!tasks.length ? (
+        <Text variant="caption" color="textSecondary">
+          {canOperate ? 'No job is waiting for this container right now.' : 'View details to inspect this container.'}
+        </Text>
+      ) : null}
       <Button title="Scan Another Code" icon={ScanLine} variant="ghost" fullWidth onPress={onScanAgain} />
     </ScrollView>
   </BottomSheet>;
