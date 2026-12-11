@@ -1,3 +1,4 @@
+# RETIRED once infrastructure/terraform/envs/demo carries RETIRED (production: deploy-prod.yml, scripts/prod-deploy.sh).
 # Manual CD of the AWS demo (design §8 C): deploys images ALREADY in ECR (publish-images.yml) by digest.
 # Runs in the GitHub environment "demo" (required reviewers). Optional one-off migration task first; then for each
 # selected service a new task definition revision with the pinned digest, service update, wait for steady state, smoke
@@ -41,6 +42,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: demo
     steps:
+      - uses: actions/checkout@v4
+      - name: demo retired?
+        run: |
+          if [ -f infrastructure/terraform/envs/demo/persistent/RETIRED ]; then
+            echo "::error::the demo is retired: production uses deploy-prod.yml / scripts/prod-deploy.sh"; exit 1
+          fi
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/warotrans-demo-github-deploy

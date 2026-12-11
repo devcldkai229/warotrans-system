@@ -259,33 +259,20 @@ public sealed partial class JobExecutionEngineTests
         Assert.NotNull(escalated.EscalatedAt);
     }
 
-    [Theory]
-    [InlineData("NORMAL", false)] // the free robot first does the work queued before the rescue
-    [InlineData("HIGH", true)]    // the rescue goes before every queued Job
-    public async Task The_rescue_waits_its_turn_unless_an_administrator_makes_it_high(string priority, bool rescueFirst)
+    [Fact]
+    public async Task A_payload_recovery_goes_before_a_job_queued_earlier_without_any_priority_set()
     {
         var (jobId, _, _, _) = await SecuredRecoveryAsync();
         var queued = await ProvisionAnotherAsync();
         await QueueSinceAsync(queued, minutesAgo: 5); // queued before the system asked for a rescue robot
         var second = _fleet.AddRobot(_mapVersionId);
-        if (priority == "HIGH")
-            await Phased().SetRecoveryPriorityAsync(jobId, await As(jobId, Boss, "ADMIN"), priority, "cargo is urgent");
 
         await Queue().TickAsync();
 
         var recovery = await CaseOf(jobId);
         var job = await _db.Jobs.AsNoTracking().SingleAsync(j => j.Id == queued);
-        if (rescueFirst)
-        {
-            Assert.Equal(second, recovery.ToRobotId);
-            Assert.Equal(JobStatus.QUEUED, job.Status);
-        }
-        else
-        {
-            Assert.Equal(JobRecoveryStatuses.Open, recovery.Status);
-            Assert.NotEqual(JobStatus.QUEUED, job.Status);
-            Assert.StartsWith(RecoveryWaiting.Queued, recovery.WaitingReason);
-        }
+        Assert.Equal(second, recovery.ToRobotId);
+        Assert.Equal(JobStatus.QUEUED, job.Status);
     }
 
     /// <summary>A robot that fails before it picked anything up has no cargo to rescue: no case; the Job goes to another robot.</summary>

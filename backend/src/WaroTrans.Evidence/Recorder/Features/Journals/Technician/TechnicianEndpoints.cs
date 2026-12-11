@@ -132,7 +132,7 @@ internal static class TechnicianEndpoints
             return (null, NotFound("run"));
         }
 
-        return (await visibility.ForAsync(http, ct)).Allows([run.RobotSourceId]) ? (run, null) : (null, Forbidden());
+        return await RobotVisibility.AllowsRunAsync(await visibility.ForAsync(http, ct), db, run, ct) ? (run, null) : (null, Forbidden());
     }
 
     // ------------------------------------------------------------------ journals

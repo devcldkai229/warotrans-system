@@ -40,6 +40,7 @@ import { RequestCloseActions } from './RequestCloseActions'
 import { RequestDetailPanel } from './RequestDetailPanel'
 import { queueAndStart } from './runOnRobot'
 import { t } from '@/shared/i18n'
+import { PayloadRecoveryTag, PinnedPayloadRecoveries } from './payloadRecovery'
 function RequestCard({
 
   request,
@@ -69,6 +70,7 @@ function RequestCard({
       <header className="flex items-center justify-between gap-2">
         <span className="font-mono text-xs font-medium">{request.requestCode}</span>
         <span className="flex items-center gap-1.5">
+          {request.payloadRecovery ? <PayloadRecoveryTag recovery={request.payloadRecovery} /> : null}
           {/* Still running with a failed line: shown here, the request status stays IN_PROGRESS until it closes. */}
           {request.status === 'IN_PROGRESS' && (request.details ?? []).some((d) => d.status === 'FAILED') ? (
             <StatusBadge tone="red">{t('⚠ Failed line')}</StatusBadge>
@@ -506,6 +508,11 @@ export function TransportRequestsPage() {
             {!listQuery.isLoading && !listQuery.error && requests.length === 0 ? (
               <p className="px-3 py-4 text-xs text-muted">{t('No transport requests yet. Create one to get started.')}</p>
             ) : null}
+            <PinnedPayloadRecoveries
+              items={listQuery.data?.payloadRecoveries ?? []}
+              selectedId={selectedId}
+              onSelect={selectRequest}
+            />
             {REQUEST_STATUS_GROUPS.map((status) => {
               const group = grouped.get(status) ?? []
               const expanded = open.has(status)

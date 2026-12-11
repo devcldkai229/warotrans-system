@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars (git-ignored). No secret belongs in this file.
+# state_bucket is given by the scripts (-var state_bucket=...).
+region                      = "ap-southeast-1"
+resource_suffix             = "dev" # adopted names, see variables.tf
+bucket_name                 = "warotrans-ob-storage"
+public_map_assets           = true
+raw_retention_days          = 90
+playback_retention_days     = 30
+mongo_backup_retention_days = 30
+cloudfront_key_version      = "prod-v1"
+signing_key_parameter_name  = "/warotrans/evidence/prod/cloudfront-private-key"
+domain                      = "synctis.in"
+# alert_email               = "ops@example.com"

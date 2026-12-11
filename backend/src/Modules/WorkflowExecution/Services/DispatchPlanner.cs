@@ -55,8 +55,7 @@ public sealed class DispatchPlanner(
         IReadOnlySet<Guid> RequestIds,
         Guid? EndpointId,
         IReadOnlyList<DispatchCandidate> Candidates,
-        string? BlockingReason,
-        bool HighPriority = false);
+        string? BlockingReason);
 
     /// <summary>What the dispatcher decided to start: this work on this robot, with the decision to store.</summary>
     public sealed record Pick(WorkItem Item, Guid RobotId, JobExecutionEngine.PlannedDispatch Plan);
@@ -170,11 +169,36 @@ public sealed class DispatchPlanner(
         var assigned = new Dictionary<Guid, (WorkItem Item, string Why)>(); // robot → work
         var taken = new HashSet<Guid>(); // work already given a robot
 
+        // Step 1b: payload recoveries before any other work, the one opened first first (no priority to set: cargo stuck on
+        // a failed robot always goes first). A rescue robot an Administrator named waits for that robot; otherwise the
+        // eligible free robot with the lowest score goes.
+        foreach (var item in items.Where(i => i.Recovery))
+        {
+            Guid? pick = null;
+            if (item.ReservedRobotId is { } named)
+            {
+                if (!assigned.ContainsKey(named) && CostOfNamed(item, named) is not null) pick = named;
+            }
+            else
+            {
+                pick = robots.Where(r => !assigned.ContainsKey(r))
+                    .Select(r => (Robot: r, Cost: Cost(item, r)))
+                    .Where(x => x.Cost is not null)
+                    .OrderBy(x => x.Cost)
+                    .Select(x => (Guid?)x.Robot)
+                    .FirstOrDefault();
+            }
+
+            if (pick is not { } robot) continue;
+            assigned[robot] = (item, item.ReservedRobotId is null ? DispatchExplanations.PayloadRecoveryFirst : DispatchExplanations.OperatorReserved);
+            taken.Add(item.JobId);
+        }
+
         // Step 2: a robot that just finished a trip takes the next trip of the same request.
         var lastRequests = await LastRequestsAsync(robots, cancellationToken);
         foreach (var robot in robots.OrderByDescending(r => lastRequests.TryGetValue(r, out var l) ? l.EndedAt : DateTimeOffset.MinValue))
         {
-            if (!lastRequests.TryGetValue(robot, out var last)) continue;
+            if (assigned.ContainsKey(robot) || !lastRequests.TryGetValue(robot, out var last)) continue;
             var next = items
                 .Where(i => !i.Recovery && !taken.Contains(i.JobId) && (i.ReservedRobotId is null || i.ReservedRobotId == robot)
                             && i.RequestIds.Overlaps(last.RequestIds) && CostOfNamed(i, robot) is not null)
@@ -196,10 +220,10 @@ public sealed class DispatchPlanner(
 
         // Step 4: the rest, matched together with the free robots for the least total score.
         var pool = items.Where(i => i.ReservedRobotId is null && !taken.Contains(i.JobId)).ToList();
-        // A HIGH recovery goes before everything; a NORMAL one waits its turn in the queue like any Job.
-        var headJob = pool.FirstOrDefault(i => !i.HighPriority);
+        // Recoveries no robot could take yet stay at the head of the window; the Jobs are windowed by queue score.
+        var headJob = pool.FirstOrDefault(i => !i.Recovery);
         var window = pool
-            .Where(i => i.HighPriority || headJob is null || i.QueueScore >= headJob.QueueScore - options.Value.SwapWindowMinutes)
+            .Where(i => i.Recovery || headJob is null || i.QueueScore >= headJob.QueueScore - options.Value.SwapWindowMinutes)
             .Take(Math.Max(1, options.Value.BatchMaxJobs))
             .ToList();
         var free = robots.Where(r => !assigned.ContainsKey(r) && window.Any(i => Cost(i, r) is not null))
@@ -230,6 +254,11 @@ public sealed class DispatchPlanner(
                     new Dictionary<string, string>
                     {
                         ["previousJob"] = lastRequests.TryGetValue(robot, out var last) ? last.JobNo : ""
+                    })),
+                DispatchExplanations.PayloadRecoveryFirst => (DispatchSources.System, new DispatchExplanation(DispatchExplanations.PayloadRecoveryFirst,
+                    new Dictionary<string, string>
+                    {
+                        ["openedAt"] = item.Since.ToString("O", CultureInfo.InvariantCulture)
                     })),
                 DispatchExplanations.OperatorReserved => (DispatchSources.Operator, new DispatchExplanation(DispatchExplanations.OperatorReserved,
                     new Dictionary<string, string>
@@ -281,13 +310,16 @@ public sealed class DispatchPlanner(
                         && (!secured || c.Phase == null || c.SourceSecuredAt != null))
             .Select(c => new
             {
-                c.JobId, c.Job.JobNo, c.RescueMode, c.RescueRobotId, c.RescueRequestedBy, c.RescueRequestedAt, c.CreatedAt,
-                c.Priority, JobPriority = c.Job.Priority, c.Job.DeadlineAt
+                c.JobId, c.Job.JobNo, c.RescueMode, c.RescueRobotId, c.RescueRequestedBy, c.RescueRequestedAt,
+                // First come, first served: when the cargo got stuck (a later trip of a split rescue keeps its first case's time).
+                OpenedAt = c.ParentCaseId == null
+                    ? c.CreatedAt
+                    : db.JobRecoveryCases.Where(p => p.Id == c.ParentCaseId).Select(p => p.CreatedAt).FirstOrDefault()
             })
             .ToListAsync(cancellationToken);
 
         var items = new List<WorkItem>();
-        foreach (var c in cases.OrderBy(c => c.RescueRequestedAt ?? c.CreatedAt))
+        foreach (var c in cases.OrderBy(c => c.OpenedAt).ThenBy(c => c.JobNo, StringComparer.Ordinal))
         {
             try
             {
@@ -299,14 +331,11 @@ public sealed class DispatchPlanner(
                     continue;
                 }
 
-                // HIGH: before every queued Job. NORMAL: in the queue by when it was asked for, so the robot first does the
-                // work queued before it (and the next trip of its own request).
-                var high = c.Priority == RecoveryPriorities.High;
-                var since = c.RescueRequestedAt ?? c.CreatedAt;
-                var score = high ? double.MaxValue : JobQueuePolicy.Score(c.JobPriority, c.DeadlineAt, since, now, options.Value);
+                // A payload recovery always goes before every queued Job; among recoveries, the one opened first.
+                var since = c.OpenedAt == default ? c.RescueRequestedAt ?? now : c.OpenedAt;
                 items.Add(new WorkItem(c.JobId, c.JobNo, true, c.RescueMode == RescueModes.Robot ? c.RescueRobotId : null,
-                    c.RescueRequestedBy, c.RescueRequestedAt, score, since, "",
-                    new HashSet<Guid>(), endpoint, candidates, null, high));
+                    c.RescueRequestedBy, c.RescueRequestedAt, double.MaxValue, since, "",
+                    new HashSet<Guid>(), endpoint, candidates, null));
             }
             catch (AppException ex)
             {
@@ -341,9 +370,10 @@ public sealed class DispatchPlanner(
             }
         }
 
-        // HIGH recoveries first, then everything by queue score (older first on a tie).
+        // Payload recoveries first (opened first, first), then the Jobs by queue score (older first on a tie).
         return items
-            .OrderByDescending(i => i.HighPriority)
+            .OrderByDescending(i => i.Recovery)
+            .ThenBy(i => i.Recovery ? i.Since : DateTimeOffset.MinValue)
             .ThenByDescending(i => i.QueueScore)
             .ThenBy(i => i.Since)
             .ThenBy(i => i.JobNo, StringComparer.Ordinal)

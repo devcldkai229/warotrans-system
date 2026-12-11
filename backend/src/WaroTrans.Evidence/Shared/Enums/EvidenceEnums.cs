@@ -132,7 +132,10 @@ public enum AccessAction
     DOWNLOAD,
     EXPORT,
     ANNOTATE,
-    GRANT
+    GRANT,
+
+    /// <summary>Demo reset: every journal deleted by an Admin.</summary>
+    RESET
 }
 
 public enum AccessResult

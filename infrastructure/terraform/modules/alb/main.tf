@@ -1,6 +1,8 @@
-# Internet-facing ALB behind CloudFront: HTTP 80 from CloudFront's origin-facing addresses only (security group), and
+# Internet-facing ALB behind CloudFront: reachable from CloudFront's origin-facing addresses only (security group), and
 # only requests carrying the secret origin header CloudFront adds are forwarded (listener rules); anything else gets
-# 403. /api/evidence/* goes to the Evidence Recorder, everything else to the System API.
+# 403. /api/evidence/* goes to the Evidence Recorder, /api/ai/* to WaroTrans.AI, everything else to the System API.
+# Without certificate_arn (demo) the rules sit on HTTP 80. With it (prod) they sit on HTTPS 443 (TLS 1.3/1.2 policy)
+# and port 80 only answers 403 (the security group admits 443 alone, design §5.2).
 
 variable "name" {
   type = string
@@ -26,6 +28,17 @@ variable "origin_verify_header" {
 variable "origin_verify_value" {
   type      = string
   sensitive = true
+}
+
+variable "certificate_arn" {
+  description = "Regional ACM certificate (prod: origin.synctis.in + synctis.in, CloudFront forwards Host: synctis.in); null = HTTP only."
+  type        = string
+  default     = null
+}
+
+variable "ssl_policy" {
+  type    = string
+  default = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 }
 
 resource "aws_lb" "this" {
@@ -105,8 +118,30 @@ resource "aws_lb_listener" "http" {
   }
 }
 
+resource "aws_lb_listener" "https" {
+  count             = var.certificate_arn == null ? 0 : 1
+  load_balancer_arn = aws_lb.this.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = var.ssl_policy
+  certificate_arn   = var.certificate_arn
+  default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Forbidden"
+      status_code  = "403"
+    }
+  }
+}
+
+locals {
+  # The listener that carries the forwarding rules: HTTPS when a certificate is given, else HTTP.
+  front_listener_arn = var.certificate_arn == null ? aws_lb_listener.http.arn : aws_lb_listener.https[0].arn
+}
+
 resource "aws_lb_listener_rule" "recorder" {
-  listener_arn = aws_lb_listener.http.arn
+  listener_arn = local.front_listener_arn
   priority     = 10
   action {
     type             = "forward"
@@ -126,7 +161,7 @@ resource "aws_lb_listener_rule" "recorder" {
 }
 
 resource "aws_lb_listener_rule" "ai" {
-  listener_arn = aws_lb_listener.http.arn
+  listener_arn = local.front_listener_arn
   priority     = 15
   action {
     type             = "forward"
@@ -146,7 +181,7 @@ resource "aws_lb_listener_rule" "ai" {
 }
 
 resource "aws_lb_listener_rule" "system" {
-  listener_arn = aws_lb_listener.http.arn
+  listener_arn = local.front_listener_arn
   priority     = 20
   action {
     type             = "forward"
@@ -162,6 +197,11 @@ resource "aws_lb_listener_rule" "system" {
 
 output "dns_name" {
   value = aws_lb.this.dns_name
+}
+
+output "zone_id" {
+  description = "For the Route 53 alias of origin.<domain>."
+  value       = aws_lb.this.zone_id
 }
 
 output "arn_suffix" {

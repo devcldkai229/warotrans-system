@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { robotCameraStreamUrl } from '@/shared/api/fleet'
+import { useLiveCameraRelay } from './useLiveCameraRelay'
 import { cx } from '@/shared/lib/cx'
 import { Icon, type IconName } from '@/shared/ui/Icon'
 import { t } from '@/shared/i18n'
@@ -29,7 +30,8 @@ function saveWidth(width: number) {
 }
 
 /**
- * Live camera of the robot (MJPEG through the backend). A small frame in the bottom-right corner, resized by
+ * Live camera of the robot. Production: the cloud relay (the robot pushes JPEG frames out while someone watches;
+ * see useLiveCameraRelay). Development: the robot's MJPEG stream relayed by the backend. A small frame in the bottom-right corner, resized by
  * dragging its top-left corner, or full screen. One <img> in both modes, so switching does not reconnect.
  * The stream is independent of the robot gateway, so it shows even while the robot is offline for MQTT.
  */
@@ -41,6 +43,7 @@ export function CameraPanel({ robotId }: { robotId: string }) {
   const [loaded, setLoaded] = useState(false)
   const [nonce, setNonce] = useState(() => Date.now())
   const drag = useRef<{ x: number; width: number } | null>(null)
+  const relay = useLiveCameraRelay(robotId, !hidden, nonce)
 
   useEffect(() => {
     if (!fullscreen) return
@@ -87,14 +90,41 @@ export function CameraPanel({ robotId }: { robotId: string }) {
     )
   }
 
-  const status = failed ? 'unavailable' : loaded ? 'live' : 'connecting'
+  const relayed = relay.mode === 'relay'
+  const status = relayed
+    ? relay.src && !relay.stale
+      ? t('live')
+      : relay.src
+        ? t('no recent frame')
+        : relay.error
+          ? t('unavailable')
+          : t('waiting for the robot')
+    : relay.mode === 'detecting'
+      ? t('connecting')
+      : failed
+        ? t('unavailable')
+        : loaded
+          ? t('live')
+          : t('connecting')
+  const dot = relayed
+    ? relay.src && !relay.stale ? 'bg-green' : relay.error ? 'bg-red' : 'bg-amber'
+    : failed ? 'bg-red' : loaded ? 'bg-green' : 'bg-amber'
 
   return (
     <section
       className={cx('overflow-hidden bg-ink', fullscreen ? 'fixed inset-0 z-[60]' : 'relative rounded-lg shadow-float')}
       style={fullscreen ? undefined : { width: Math.min(width, maxWidth()), aspectRatio: '16 / 9' }}
     >
-      {failed ? (
+      {relayed || relay.mode === 'detecting' ? (
+        relay.src ? (
+          <img
+            src={relay.src}
+            alt={t('Robot camera')}
+            draggable={false}
+            className={cx('absolute inset-0 size-full object-contain select-none', relay.stale && 'opacity-60')}
+          />
+        ) : null
+      ) : failed ? (
         <div className="absolute inset-0 grid place-items-center text-center text-xs text-surface/80">
           <div>
             <p>{t('Camera not available.')}</p>
@@ -116,7 +146,7 @@ export function CameraPanel({ robotId }: { robotId: string }) {
       {/* Overlay bar: status and controls, readable over any picture */}
       <div className="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-ink/70 to-transparent px-2 py-1.5 text-xs text-surface">
         <span className={cx('flex items-center gap-1.5', !fullscreen && 'pl-4')}>
-          <span className={cx('size-2 rounded-full', failed ? 'bg-red' : loaded ? 'bg-green' : 'bg-amber')} />{t('Camera · {status}', { status })}</span>
+          <span className={cx('size-2 rounded-full', dot)} />{t('Camera · {status}', { status })}</span>
         <span className="flex items-center gap-0.5">
           <OverlayButton icon="refresh" label={t('Reconnect camera')} onClick={retry} />
           <OverlayButton

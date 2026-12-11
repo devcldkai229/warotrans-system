@@ -43,6 +43,13 @@ public interface IFleetModule
     Task<IReadOnlyList<RobotSnapshot>> GetRobotsOnMapAsync(Guid mapVersionId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<RobotSnapshot>>([]);
 
+    /// <summary>
+    /// Every enabled robot, online or not (N3: telling one robot off the network from the whole fleet losing it at once).
+    /// Default: none (test doubles).
+    /// </summary>
+    Task<IReadOnlyList<RobotSnapshot>> GetEnabledRobotsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<RobotSnapshot>>([]);
+
     /// <summary>BOTH-01: the robot's most recent command, whatever its kind. Null when it has none.</summary>
     Task<RobotCommandSummary?> GetLatestCommandAsync(Guid robotId, CancellationToken cancellationToken = default) =>
         Task.FromResult<RobotCommandSummary?>(null);
@@ -261,7 +268,9 @@ public sealed record RobotSnapshot(
     int? MaxContainers = null,
     IReadOnlyList<string>? Capabilities = null,
     // The fault the robot reports in its telemetry (ROBOT_DRIVE_FAULT: a broken drive, Fault Injection Lab PR-01); null: none.
-    string? ErrorCode = null);
+    string? ErrorCode = null,
+    // Per-robot dispatch minimum (operating limits); null: Fleet:Battery:MinDispatchPercent.
+    decimal? MinDispatchBatteryPercent = null);
 
 /// <summary>
 /// FL-06: whether a robot still holds a Job that is going on. Fleet owns this contract and WorkflowExecution implements it, because

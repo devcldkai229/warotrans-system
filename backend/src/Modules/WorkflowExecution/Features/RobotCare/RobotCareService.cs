@@ -115,7 +115,8 @@ public sealed class RobotCareService(
     ILogger<RobotCareService> logger,
     WaroTrans.Fleet.Traffic.ISegmentedTrafficCoordinator? traffic = null,
     Services.FreeEndpointSelector? freeEndpoints = null,
-    IOptions<WaroTrans.Fleet.Traffic.TrafficOptions>? trafficOptions = null)
+    IOptions<WaroTrans.Fleet.Traffic.TrafficOptions>? trafficOptions = null,
+    IOptions<WaroTrans.Fleet.Features.Dispatch.BatteryOptions>? battery = null)
 {
     /// <summary>Codes configured as wait points (FleetIdle fallback + Traffic deadlock retreat), see <see cref="Services.WaitPoints"/>.</summary>
     private IReadOnlyList<string> WaitPointCodes() =>
@@ -332,6 +333,7 @@ public sealed class RobotCareService(
         }
 
         var now = clock.GetUtcNow();
+        var swapped = await AdvanceParkingSwapsAsync(now, cancellationToken);
         var snapshot = await traffic.GetTrafficSnapshotAsync(cancellationToken);
         var pairs = snapshot.Robots
             .Where(r => r.BlockingOwner is not null && r.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None)
@@ -407,9 +409,15 @@ public sealed class RobotCareService(
 
             logger.LogInformation("Robot {Waiter} lets the robot making way for it pass ({Result})", waiterId, freed.Ok ? "freed" : freed.Reason);
         }
-        var sent = 0;
+        var sent = swapped;
         foreach (var (waiterId, blockerId) in due)
         {
+            // Two robots swapping parking places: the swap moves them (AdvanceParkingSwapsAsync).
+            if (InParkingSwap(blockerId) || InParkingSwap(waiterId))
+            {
+                continue;
+            }
+
             var blocker = await fleet.GetRobotAsync(blockerId, cancellationToken);
             var waiter = await fleet.GetRobotAsync(waiterId, cancellationToken);
             if (blocker is null || waiter is null)
@@ -469,7 +477,26 @@ public sealed class RobotCareService(
             // the other is not going to, instead of stepping aside to free floor. In the V024 west room every patch of
             // free floor lay on the other robot's way home, and the two kept making way for each other (sim 2026-11-25,
             // after D1). A parked robot is passed in the narrow band.
-            if (!await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == waiterId && a.EndedAt == null, cancellationToken)
+            var waiterIdle = !await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == waiterId && a.EndedAt == null, cancellationToken);
+            var blockerParkedOn = waiterIdle
+                ? (await navigation.GetEndpointsOnMapAsync(blocker.CurrentMapVersionId, cancellationToken))
+                    .FirstOrDefault(e => e.EndpointType == EndpointType.PARK && Distance(blocker, e) <= ParkedRadius(e))
+                : null;
+            if (blockerParkedOn is not null)
+            {
+                // Both idle and the one in the way already parked (lab V032 2026-12-07 after H1: RBT-001 on EP-PARKING-B
+                // held ZONE-EAST-S, RBT-002's only way to EP-PARKING-A; it was "parked" again on the spot it stood on every
+                // 20 s and RBT-002 waited for good). Any free parking will do, no robot owns one: the parked robot drives on
+                // to the place the other was heading for, the other takes the one it leaves.
+                if (await StartParkingSwapAsync(blocker, blockerParkedOn, waiter, now, cancellationToken))
+                {
+                    sent++;
+                }
+
+                continue;
+            }
+
+            if (waiterIdle
                 && await ChooseFreeEndpointAsync(blocker, e => e.EndpointType == EndpointType.PARK, cancellationToken, ParkWorkflow) is { } parkId
                 && await navigation.GetEndpointPoseAsync(parkId, cancellationToken) is { IsEnabled: true } park)
             {
@@ -734,10 +761,16 @@ public sealed class RobotCareService(
         // Intents end with their NAVIGATE; close them whether auto-return is on or not.
         await fleet.SettlePositioningAsync(cancellationToken);
 
-        if (!idle.Value.AutoReturnToPark
-            || await db.Jobs.AsNoTracking().AnyAsync(j => j.Status == JobStatus.QUEUED, cancellationToken))
+        if (!idle.Value.AutoReturnToPark)
         {
             return 0;
+        }
+
+        // N1: a robot below its dispatch minimum takes no work, so it charges even while work waits in the queue.
+        var charging = await SendLowBatteryRobotsToChargeAsync(cancellationToken);
+        if (await db.Jobs.AsNoTracking().AnyAsync(j => j.Status == JobStatus.QUEUED, cancellationToken))
+        {
+            return charging;
         }
 
         var now = clock.GetUtcNow();
@@ -774,7 +807,7 @@ public sealed class RobotCareService(
                 madeWayRecently = LastYield.TryGetValue(robot.Id, out var y) && (now - y).TotalSeconds < 15;
             }
 
-            if (blocking.Contains(robot.Id) || madeWayRecently
+            if (blocking.Contains(robot.Id) || madeWayRecently || InParkingSwap(robot.Id)
                 || Execution.JobExecutionEngine.IsIdleRerouted(robot.Id, now)
                 || Execution.JobExecutionEngine.IsRescuerCalledBack(robot.Id, now)
                 || positioning.Contains(robot.Id)
@@ -788,26 +821,18 @@ public sealed class RobotCareService(
 
             var holdsJob = await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == robot.Id && a.EndedAt == null, cancellationToken);
             var endpoints = await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken);
-            // Parked = on a parking place that is not another robot's home (standing on RBT-002's home, RBT-001 still
-            // goes back to its own).
-            var otherHomes = (trafficOptions?.Value.RobotHomeEndpoints ?? new Dictionary<string, string>())
-                .Where(h => h.Key != robot.Code).Select(h => h.Value).ToHashSet(StringComparer.Ordinal);
-            // On another robot's home it stays while its own home is taken (lab 2026-11-25: two robots on each other's
-            // homes were sent "home" to the place they stood on, again and again).
+            // Any parking place is the robot's (operator 2026-12-07: "whichever parking is free, no fighting over it"):
+            // standing on one, it is parked. Traffic:RobotHomeEndpoints only says where it was put after a Host start.
             var onPark = endpoints.Where(e => e.EndpointType == EndpointType.PARK && Distance(robot, e) <= ParkedRadius(e)).ToList();
-            var alreadyParked = onPark.Any(e => !otherHomes.Contains(e.Code))
-                                || (onPark.Count > 0 && await FreeHomeAsync(robot, cancellationToken) is null);
-            if (holdsJob || alreadyParked)
+            if (holdsJob || onPark.Count > 0)
             {
                 continue;
             }
 
-            // Its own home first (Traffic:RobotHomeEndpoints), then a parking place; when all are taken, a wait point
-            // (= queue = recovery point), unless the robot already stands on one. Lab 2026-11-25 (V024): RBT-001, idle at
-            // SHELF-A-1 after a Job, was sent to the nearest free place, EP-PARKING-B (RBT-002's home), and stood in the
-            // way of RBT-002 coming down the same corridor; the two then met head-on.
-            var target = await FreeHomeAsync(robot, cancellationToken)
-                         ?? await ChooseFreeEndpointAsync(robot, e => e.EndpointType == EndpointType.PARK, cancellationToken, ParkWorkflow);
+            // A free parking place, one whose way is clear of the zones other robots hold first, then the nearest; when all
+            // are taken, a wait point (= queue = recovery point), unless the robot already stands on one. Two idle robots
+            // that still end up in each other's way swap places (StartParkingSwapAsync).
+            var target = await FreeReachableParkAsync(robot, endpoints, cancellationToken);
             if (target is null)
             {
                 var atFallback = endpoints.Any(e => IsRecoveryPoint(e) && Distance(robot, e) <= ParkedRadius(e));
@@ -835,6 +860,60 @@ public sealed class RobotCareService(
             catch (AppException refused)
             {
                 logger.LogInformation("Robot {RobotCode} stays where it is: {Code}", robot.Code, refused.Code);
+            }
+        }
+
+        return sent + charging;
+    }
+
+    /// <summary>
+    /// N1: an idle robot whose battery is below its dispatch minimum (per robot, else Fleet:Battery:MinDispatchPercent) gets
+    /// no new work; left where it is it would stay useless. It is sent to a free charger (ROBOT_CHARGING workflow: a person
+    /// confirms the plug). Only with FleetIdle:AutoReturnToPark on, like every drive nobody asked for; with it off the
+    /// Administrators already get RobotBatteryLow. A robot already at a charger, charging, holding a Job or under manual
+    /// control is left alone; no free charger: it stays (parking logic still applies) and is tried again next round.
+    /// </summary>
+    private async Task<int> SendLowBatteryRobotsToChargeAsync(CancellationToken cancellationToken)
+    {
+        if (battery?.Value is not { } options)
+        {
+            return 0;
+        }
+
+        var now = clock.GetUtcNow();
+        var positioning = await fleet.GetPositioningRobotIdsAsync(cancellationToken);
+        var sent = 0;
+        foreach (var candidate in await fleet.GetIdleRobotsAsync(cancellationToken))
+        {
+            var robot = candidate.Robot;
+            var minimum = robot.MinDispatchBatteryPercent ?? options.MinDispatchPercent;
+            if (robot.Status is RobotStatus.CHARGING or RobotStatus.MAINTENANCE
+                || robot.InManualMode || robot.MotionHeld || positioning.Contains(robot.Id)
+                || robot.BatteryPercent is not { } percent || percent >= minimum
+                || robot.BatteryMeasuredAt is not { } measured || (now - measured).TotalSeconds > options.StaleSeconds
+                || robot.LocalizationStatus != LocalizationStatus.LOCALIZED
+                || robot.LastTelemetryAt is not { } seen || (now - seen).TotalSeconds > FreshPoseSeconds
+                || await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == robot.Id && a.EndedAt == null, cancellationToken))
+            {
+                continue;
+            }
+
+            var endpoints = await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken);
+            if (endpoints.Any(e => e.EndpointType == EndpointType.CHARGER && Distance(robot, e) <= ParkedRadius(e)))
+            {
+                continue;
+            }
+
+            try
+            {
+                var job = await GoToChargerAsync(robot.Id, null, null, cancellationToken);
+                sent++;
+                logger.LogWarning("Robot {RobotCode} battery {Percent:F0} % is below its dispatch minimum {Minimum:F0} %: sent to charge ({JobNo})",
+                    robot.Code, percent, minimum, job.JobNo);
+            }
+            catch (AppException refused)
+            {
+                logger.LogInformation("Robot {RobotCode} battery {Percent:F0} % needs charging but was not sent: {Code}", robot.Code, percent, refused.Code);
             }
         }
 
@@ -1277,6 +1356,225 @@ public sealed class RobotCareService(
 
             return true;
         };
+    }
+
+    /// <summary>
+    /// The free parking place an idle robot goes to: no robot on it or heading for it, a way clear of the zones other
+    /// robots hold first, then the nearest. Null when every parking place is taken.
+    /// </summary>
+    private async Task<Guid?> FreeReachableParkAsync(
+        RobotSnapshot robot, IReadOnlyList<EndpointPoseWithType> endpoints, CancellationToken cancellationToken)
+    {
+        var parks = endpoints.Where(e => e.IsEnabled && e.EndpointType == EndpointType.PARK).ToList();
+        if (parks.Count == 0)
+        {
+            return null;
+        }
+
+        var taken = await TakenEndpointsAsync(robot, parks, cancellationToken);
+        var clear = await ClearOfOthersAsync(robot, cancellationToken);
+        return parks.Where(e => !taken.Contains(e.Id))
+            .OrderByDescending(e => clear(e.X, e.Y))
+            .ThenBy(e => Distance(robot, e))
+            .Select(e => (Guid?)e.Id)
+            .FirstOrDefault();
+    }
+
+    // ------------------------------------------------------------------ parking swap (two idle robots)
+
+    /// <summary>A parking swap in progress: the parked robot drives on to <see cref="To"/>, the waiter takes <see cref="Leaves"/>.</summary>
+    private sealed class ParkingSwap
+    {
+        public required Guid To { get; init; }
+        public required Guid Waiter { get; init; }
+        public required Guid Leaves { get; init; }
+        public required DateTimeOffset Since { get; init; }
+        public bool ParkedRobotSent { get; set; }
+    }
+
+    /// <summary>Parked robot → its swap. A swap not done in <see cref="ParkingSwapSeconds"/> is given up.</summary>
+    private static readonly Dictionary<Guid, ParkingSwap> ParkingSwaps = [];
+
+    private const double ParkingSwapSeconds = 90;
+
+    /// <summary>The parked robot counts as gone from its place this far from it (its body clear of the waiter's way in).</summary>
+    private const double ParkingSwapLeftMeters = 0.7;
+
+    /// <summary>The robot takes part in a parking swap now: the idle return leaves it alone.</summary>
+    private static bool InParkingSwap(Guid robotId)
+    {
+        lock (YieldLock)
+        {
+            return ParkingSwaps.ContainsKey(robotId) || ParkingSwaps.Values.Any(s => s.Waiter == robotId);
+        }
+    }
+
+    /// <summary>
+    /// Two idle robots, one parked in the way of the other going to park: no robot owns a parking place, so the parked one
+    /// drives on to the place the other was heading for (when its way there is clear of the zones others hold) and the
+    /// other takes the place it leaves. The waiter's trip is stopped first; <see cref="AdvanceParkingSwapsAsync"/> does
+    /// the rest. False when no swap fits (the waiter is not heading for another parking place, or the way is not clear).
+    /// </summary>
+    private async Task<bool> StartParkingSwapAsync(
+        RobotSnapshot parked, EndpointPoseWithType parkedOn, RobotSnapshot waiter, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (InParkingSwap(parked.Id) || InParkingSwap(waiter.Id))
+        {
+            return false;
+        }
+
+        var wanted = await fleet.GetRecentPositioningTargetAsync(waiter.Id, TimeSpan.FromMinutes(2), cancellationToken);
+        var target = wanted is { } wantedId
+            ? (await navigation.GetEndpointsOnMapAsync(parked.CurrentMapVersionId, cancellationToken))
+                .FirstOrDefault(e => e.Id == wantedId && e.IsEnabled && e.EndpointType == EndpointType.PARK && e.Id != parkedOn.Id)
+            : null;
+        if (target is null)
+        {
+            logger.LogInformation("Robot {Parked} parked at {Park} is in the way of {Waiter}, which is not going to another parking place: no swap",
+                parked.Code, parkedOn.Code, waiter.Code);
+            return false;
+        }
+
+        var clear = await ClearOfOthersAsync(parked, cancellationToken);
+        if (!clear(target.X, target.Y))
+        {
+            logger.LogInformation("Robot {Parked} cannot take {Target} from {Waiter}: its way there runs through a zone another robot holds",
+                parked.Code, target.Code, waiter.Code);
+            return false;
+        }
+
+        await fleet.YieldPositioningAsync(waiter.Id, Guid.Empty, cancellationToken);
+        lock (YieldLock)
+        {
+            ParkingSwaps[parked.Id] = new ParkingSwap { To = target.Id, Waiter = waiter.Id, Leaves = parkedOn.Id, Since = now };
+            LastYield[parked.Id] = now;
+            LastYield[waiter.Id] = now;
+        }
+
+        logger.LogInformation("Parking swap: {Parked} parked at {Park} is in the way of {Waiter} going to {Target}; {Parked} drives on to {Target}, {Waiter} takes {Park}",
+            parked.Code, parkedOn.Code, waiter.Code, target.Code, parked.Code, target.Code, waiter.Code, parkedOn.Code);
+        return true;
+    }
+
+    /// <summary>
+    /// Drives the parking swaps on, one call per RobotCare pass: once the waiter's trip has ended the parked robot goes to
+    /// the place the waiter wanted; once it is on its way the waiter goes to the place it leaves (traffic holds the waiter
+    /// back until the parked robot has left the zone). Each trip home is a positioning intent, one per robot and place.
+    /// </summary>
+    private async Task<int> AdvanceParkingSwapsAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        List<(Guid Parked, ParkingSwap Swap)> swaps;
+        lock (YieldLock)
+        {
+            swaps = ParkingSwaps.Select(s => (s.Key, s.Value)).ToList();
+        }
+
+        var started = 0;
+        foreach (var (parkedId, swap) in swaps)
+        {
+            void Done()
+            {
+                lock (YieldLock)
+                {
+                    ParkingSwaps.Remove(parkedId);
+                }
+            }
+
+            if ((now - swap.Since).TotalSeconds > ParkingSwapSeconds)
+            {
+                logger.LogWarning("Parking swap of robot {Parked} given up after {Seconds} s", parkedId, ParkingSwapSeconds);
+                Done();
+                continue;
+            }
+
+            var positioning = await fleet.GetPositioningRobotIdsAsync(cancellationToken);
+            var parked = await fleet.GetRobotAsync(parkedId, cancellationToken);
+            var waiter = await fleet.GetRobotAsync(swap.Waiter, cancellationToken);
+            if (parked is null || waiter is null)
+            {
+                Done();
+                continue;
+            }
+
+            if (!swap.ParkedRobotSent)
+            {
+                // Both trips that are still out end first (the waiter's to the place wanted, the parked robot's re-park).
+                var waiterOut = positioning.Contains(waiter.Id);
+                var parkedOut = positioning.Contains(parked.Id);
+                if (waiterOut)
+                {
+                    await fleet.YieldPositioningAsync(waiter.Id, Guid.Empty, cancellationToken);
+                }
+
+                if (parkedOut)
+                {
+                    await fleet.YieldPositioningAsync(parked.Id, Guid.Empty, cancellationToken);
+                }
+
+                if (waiterOut || parkedOut)
+                {
+                    continue;
+                }
+
+                if (await navigation.GetEndpointPoseAsync(swap.To, cancellationToken) is not { IsEnabled: true } to)
+                {
+                    Done();
+                    continue;
+                }
+
+                try
+                {
+                    await fleet.StartReturnToParkAsync(parked.Id, to.Id, to.X, to.Y, to.Yaw, cancellationToken);
+                    swap.ParkedRobotSent = true;
+                    started++;
+                }
+                catch (AppException refused)
+                {
+                    logger.LogInformation("Parking swap: robot {Parked} cannot drive on to {Target}: {Code}", parked.Code, to.Code, refused.Code);
+                }
+
+                continue;
+            }
+
+            if (positioning.Contains(waiter.Id))
+            {
+                Done();
+                continue;
+            }
+
+            if (await navigation.GetEndpointPoseAsync(swap.Leaves, cancellationToken) is not { IsEnabled: true } leaves)
+            {
+                Done();
+                continue;
+            }
+
+            // Only once the parked robot is really off that place: sent at once, the waiter drove at the robot still
+            // standing there and the two held each other's way (lab V032 2026-12-07 CA8: 6 min, both NAVIGATEs RUNNING).
+            if (Math.Sqrt(Math.Pow(parked.PoseX - leaves.X, 2) + Math.Pow(parked.PoseY - leaves.Y, 2)) < ParkingSwapLeftMeters)
+            {
+                if (!positioning.Contains(parked.Id))
+                {
+                    logger.LogInformation("Parking swap: robot {Parked} did not leave {Park}; swap given up", parked.Code, leaves.Code);
+                    Done();
+                }
+
+                continue;
+            }
+
+            try
+            {
+                await fleet.StartReturnToParkAsync(waiter.Id, leaves.Id, leaves.X, leaves.Y, leaves.Yaw, cancellationToken);
+                logger.LogInformation("Parking swap: robot {Waiter} takes {Park}, which robot {Parked} left", waiter.Code, leaves.Code, parked.Code);
+                started++;
+                Done();
+            }
+            catch (AppException refused)
+            {
+                logger.LogInformation("Parking swap: robot {Waiter} cannot take {Park} yet: {Code}", waiter.Code, leaves.Code, refused.Code);
+            }
+        }
+
+        return started;
     }
 
     private double OccupiedRadius(EndpointPoseWithType endpoint) => Math.Max(endpoint.PositionTolerance, idle.Value.OccupiedRadiusMeters);

@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.5.0" # import blocks
+  required_version = ">= 1.10.0" # S3 native state locking
 
   required_providers {
     aws = {
@@ -16,7 +16,8 @@ provider "aws" {
     tags = {
       Project     = "WaroTrans"
       Component   = "Evidence"
-      Environment = var.environment
+      Environment = "prod"
+      Stack       = "evidence"
       ManagedBy   = "Terraform"
     }
   }

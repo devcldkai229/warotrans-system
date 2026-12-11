@@ -136,7 +136,12 @@ public sealed class GetTransportRequestHandler(
             request.RejectedAt,
             jobs,
             TransportRequestActionPolicy.Evaluate(request, jobs, currentUser.IsIn),
-            names.GetValueOrDefault(request.RequestedBy));
+            names.GetValueOrDefault(request.RequestedBy),
+            (await jobControl.GetOpenPayloadRecoveriesAsync(cancellationToken))
+                .Where(r => r.TransportRequestId == request.Id)
+                .OrderBy(r => r.QueuePosition)
+                .Select(WaroTrans.Transportation.Features.ListTransportRequests.ListTransportRequestsHandler.Badge)
+                .FirstOrDefault());
     }
 
     private static WarehouseStockPostingResponse? WaitingForPosting(PendingStockHandover? handover) => handover is null

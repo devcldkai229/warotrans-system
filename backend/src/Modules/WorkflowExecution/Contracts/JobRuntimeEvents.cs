@@ -16,6 +16,13 @@ public sealed record JobContainerStatusChanged(
     public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;
     public Guid? HandoverConfirmedBy { get; init; }
     public string? FailureCode { get; init; }
+
+    /// <summary>N7, DELIVERED: the shelf the person really put the container on (scanned), when not the planned one or
+    /// when the shelf was scanned; null: the request detail's destination.</summary>
+    public Guid? PutawayStorageLocationId { get; init; }
+    public short? PutawayLevelNo { get; init; }
+    /// <summary>Why it is not the planned place: SHELF_FULL, LEVEL_FULL, SHELF_BLOCKED.</summary>
+    public string? PutawayReason { get; init; }
 }
 
 /// <summary>Job status changed (e.g. RUNNING, COMPLETED, FAILED). Consumed by realtime UI.</summary>

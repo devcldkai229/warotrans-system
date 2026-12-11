@@ -265,6 +265,16 @@ describe('video holes', () => {
     expect(videoHoles([span(100, 10_000), span(10_150, 20_000)], [], T0, T0 + 20_000)).toEqual([])
   })
 
+  it('does not call video that is still coming or being processed missing', () => {
+    const recording = [{ fromUtc: iso(0), toUtc: iso(40_000), reason: 'RECORDING' }]
+    expect(videoHoles([], recording, T0, T0 + 60_000)).toEqual([{ fromMs: T0, toMs: T0 + 60_000, reason: 'RECORDING', nextVideoMs: null }])
+    const processing = [{ fromUtc: iso(0), toUtc: iso(40_000), reason: 'PROCESSING' }]
+    expect(videoHoles([], processing, T0, T0 + 60_000)[0].reason).toBe('PROCESSING')
+    // After the first minute is processed, the rest of the trip is still on its way.
+    const tail = [{ fromUtc: iso(60_000), toUtc: iso(90_000), reason: 'RECORDING' }]
+    expect(videoHoles([span(0, 60_000)], tail, T0, T0 + 90_000).map((h) => h.reason)).toEqual(['RECORDING'])
+  })
+
   it('finds the hole under the cursor', () => {
     const holes = videoHoles([span(0, 10_000), span(14_000, 20_000)], [], T0, T0 + 20_000)
     expect(holeAt(holes, T0 + 12_000)?.reason).toBe('RECORDING_STOPPED')

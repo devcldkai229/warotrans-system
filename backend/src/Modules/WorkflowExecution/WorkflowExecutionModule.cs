@@ -102,6 +102,8 @@ public static class WorkflowExecutionModule
 
         // Job execution (GĐ 3)
         services.AddScoped<JobExecutionEngine>();
+        services.AddSingleton<IDispatchFreeze, Features.Maintenance.DispatchFreeze>();
+        services.AddScoped<IWorkSafetySummary, Features.Maintenance.WorkSafetySummaryQuery>();
         services.AddSingleton<StockHandoverDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<StockHandoverDispatcher>());
         services.AddScoped<JobQueries>();

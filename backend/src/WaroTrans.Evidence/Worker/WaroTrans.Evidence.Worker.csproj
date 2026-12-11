@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shared\WaroTrans.Evidence.Shared.csproj" />
+    <ProjectReference Include="..\..\WaroTrans.BuildingBlocks\WaroTrans.BuildingBlocks.csproj" />
   </ItemGroup>
 
   <ItemGroup>

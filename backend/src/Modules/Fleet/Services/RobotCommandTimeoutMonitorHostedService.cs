@@ -35,6 +35,20 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
 
     private DateTimeOffset? _lastTick;
 
+    /// <summary>When this Host process started: a RESULT sent before that may have gone nowhere.</summary>
+    private static readonly DateTimeOffset HostStartedAt = DateTimeOffset.UtcNow;
+
+    /// <summary>N10: the error code of a NAVIGATE whose RESULT was lost while the Host was down.</summary>
+    public const string ResultLostCode = "COMMAND_RESULT_LOST";
+
+    /// <summary>The broker had this long, link up, to hand over what it kept for the Host (persistent session).</summary>
+    private const double ResultLostAfterStartSeconds = 30;
+
+    /// <summary>The robot must say it is not navigating this long before its NAVIGATE is judged finished unseen.</summary>
+    private const double ResultLostIdleSeconds = 10;
+
+    private readonly Dictionary<Guid, DateTimeOffset> _idleSince = [];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -124,6 +138,85 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
         return set;
     }
 
+    /// <summary>
+    /// N10, Host restart mid-trip. A NAVIGATE the robot finished while the Host was down sent its RESULT to nobody when the
+    /// broker keeps no session for the Host (local/lab broker: Mqtt:PersistentSession off), so the MOVE step stayed
+    /// EXECUTING until the RESULT timeout (10 min) failed it. Here: a NAVIGATE acknowledged before this Host started,
+    /// whose robot is online with fresh telemetry, not navigating, not held, not waiting in traffic, for
+    /// <see cref="ResultLostIdleSeconds"/>, once the Host has been up and linked <see cref="ResultLostAfterStartSeconds"/>
+    /// (a kept RESULT would have arrived): CANCEL is sent (in case the robot does still run it) and the command ends
+    /// ABORTED with <see cref="ResultLostCode"/>. The Job pauses on it and WorkflowExecution resumes it on the same robot,
+    /// which drives the MOVE again (already at the goal: it ends at once).
+    /// </summary>
+    private async Task EndResultsLostAcrossRestartAsync(IServiceScope scope, DateTimeOffset utcNow, CancellationToken cancellationToken)
+    {
+        if ((utcNow - HostStartedAt).TotalSeconds < ResultLostAfterStartSeconds)
+        {
+            return;
+        }
+
+        var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
+        var open = await db.RobotCommands
+            .Where(c => c.Type == RobotCommandType.NAVIGATE_TO_POSE
+                        && (c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING)
+                        && c.AckedAt != null && c.AckedAt < HostStartedAt)
+            .ToListAsync(cancellationToken);
+        foreach (var gone in _idleSince.Keys.Except(open.Select(c => c.Id)).ToList())
+        {
+            _idleSince.Remove(gone);
+        }
+
+        if (open.Count == 0)
+        {
+            return;
+        }
+
+        var waiters = scope.ServiceProvider.GetService<ISegmentedTrafficCoordinator>() is { } traffic
+            ? TrafficWaiters(await traffic.GetTrafficSnapshotAsync(cancellationToken))
+            : [];
+        foreach (var command in open)
+        {
+            var robot = await db.Robots.FirstOrDefaultAsync(r => r.Id == command.RobotId, cancellationToken);
+            var idle = robot is { IsOnline: true, MotionHeld: false }
+                       && robot.LastTelemetryAt is { } seen && (utcNow - seen).TotalSeconds <= 5
+                       && robot.NavigationStatus is not (NavigationStatus.NAVIGATING or NavigationStatus.PAUSED) and not null
+                       && !waiters.Contains(robot.Id);
+            if (!idle)
+            {
+                _idleSince.Remove(command.Id);
+                continue;
+            }
+
+            var since = _idleSince.TryGetValue(command.Id, out var at) ? at : _idleSince[command.Id] = utcNow;
+            if ((utcNow - since).TotalSeconds < ResultLostIdleSeconds)
+            {
+                continue;
+            }
+
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<IssueCancelCommandHandler>().HandleAsync(
+                    command.RobotId, new IssueCancelCommandRequest(command.Id), cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogInformation("CANCEL of command {CommandId} whose RESULT was lost not sent: {Reason}", command.Id, ex.Message);
+            }
+
+            var aborted = await scope.ServiceProvider.GetRequiredService<InFlightCommandAborter>()
+                .AbortAsync(robot!, ResultLostCode, utcNow, cancellationToken, onlyCommandId: command.Id);
+            await db.SaveChangesAsync(cancellationToken);
+            _idleSince.Remove(command.Id);
+            if (aborted > 0)
+            {
+                logger.LogWarning(
+                    "Robot {RobotCode}: NAVIGATE {CommandId} acked before the Host restart, robot {NavStatus} for {Seconds:F0} s and no RESULT: "
+                    + "ended as {Code}; the trip goes on on the same robot",
+                    robot!.Code, command.Id, robot.NavigationStatus, (utcNow - since).TotalSeconds, ResultLostCode);
+            }
+        }
+    }
+
     private async Task TickAsync(CancellationToken cancellationToken)
     {
         if (!ingressGate.IsActive)
@@ -154,6 +247,8 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
 
             return;
         }
+
+        await EndResultsLostAcrossRestartAsync(scope, DateTimeOffset.UtcNow, cancellationToken);
 
         // The robot has `timeout` to ACK from when the broker took the command, not from when the row was saved.
         var stale = await db.RobotCommands

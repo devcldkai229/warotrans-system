@@ -1,8 +1,11 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using WaroTrans.BuildingBlocks.Authorization;
+using WaroTrans.Evidence.Entities;
+using WaroTrans.Evidence.Persistence;
 
 namespace WaroTrans.Evidence.Recorder.Services;
 
@@ -21,6 +24,24 @@ internal sealed class RobotVisibility(CoreApiClient core, IMemoryCache cache, IL
         public static readonly Scope Nothing = new(false, new HashSet<Guid>());
 
         public bool Allows(IEnumerable<Guid?> robots) => AllRobots || robots.Any(r => r is { } id && RobotIds.Contains(id));
+    }
+
+    /// <summary>
+    /// A run (its camera, path and plans) is visible when its own robot is in scope or, operator 2026-12-06, when any
+    /// robot of its journal is: the Technician of one robot of a request two robots work on sees both robots' screens,
+    /// since what one robot did (blocking, waiting, rescuing) explains the other. A journal with none of their robots
+    /// stays closed.
+    /// </summary>
+    public static async Task<bool> AllowsRunAsync(Scope scope, EvidenceDbContext db, RobotRunEvidence run, CancellationToken ct)
+    {
+        if (scope.Allows([run.RobotSourceId]))
+        {
+            return true;
+        }
+
+        var journalRobots = await db.Runs.AsNoTracking().Where(r => r.JournalId == run.JournalId)
+            .Select(r => r.RobotSourceId).ToListAsync(ct);
+        return scope.Allows(journalRobots);
     }
 
     public async Task<Scope> ForAsync(HttpContext context, CancellationToken cancellationToken)

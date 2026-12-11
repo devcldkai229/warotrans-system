@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { ActionAvailability, TransportRequestAction, TransportRequestStatus } from './contracts'
+import type { ActionAvailability, PayloadRecoveryBadge, TransportRequestAction, TransportRequestStatus } from './contracts'
 
 export interface CreateTransportRequestDetailBody {
   sequenceNo: number
@@ -79,11 +79,21 @@ export interface TransportRequestListItem {
   detailCount: number
   details: TransportRequestListDetail[]
   availableActions: ActionAvailability<TransportRequestAction>[]
+  payloadRecovery?: PayloadRecoveryBadge | null
+}
+
+/** A request pinned at the top of the list because of an open payload recovery (served first, opened first first). */
+export interface PinnedPayloadRecovery {
+  transportRequestId: string
+  requestCode: string
+  status: TransportRequestStatus | string
+  recovery: PayloadRecoveryBadge
 }
 
 export interface ListTransportRequestsResponse {
   items: TransportRequestListItem[]
   total: number
+  payloadRecoveries?: PinnedPayloadRecovery[]
 }
 
 export interface TransportRequestDetailItem {
@@ -132,6 +142,7 @@ export interface TransportRequestDetailDto {
   rejectedAt: string | null
   jobs: { jobId: string; jobNo: string; status: string; transportRequestId: string }[]
   availableActions: ActionAvailability<TransportRequestAction>[]
+  payloadRecovery?: PayloadRecoveryBadge | null
 }
 
 export function createTransportRequest(body: CreateTransportRequestBody) {

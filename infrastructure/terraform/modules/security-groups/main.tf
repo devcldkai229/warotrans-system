@@ -21,6 +21,16 @@ variable "dynamic_port_to" {
   default = 65535
 }
 
+variable "alb_ingress_port" {
+  description = "The one CloudFront -> ALB port (80 demo, 443 prod). One rule only: the CloudFront prefix list weighs ~55 of the 60 inbound rules a security group may have, a second rule referencing it fails the apply."
+  type        = number
+  default     = 80
+  validation {
+    condition     = contains([80, 443], var.alb_ingress_port)
+    error_message = "alb_ingress_port must be 80 or 443."
+  }
+}
+
 data "aws_ec2_managed_prefix_list" "cloudfront" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
 }
@@ -67,8 +77,8 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
   description       = "CloudFront origin-facing"
   prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront.id
   ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
+  from_port         = var.alb_ingress_port
+  to_port           = var.alb_ingress_port
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_business" {

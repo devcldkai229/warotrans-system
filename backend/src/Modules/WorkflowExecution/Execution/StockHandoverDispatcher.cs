@@ -74,12 +74,22 @@ public sealed class StockHandoverDispatcher(
         var status = handover.Type == HandoverType.PICKUP ? JobContainerStatus.ONBOARD : JobContainerStatus.DELIVERED;
         try
         {
+            // N7: the outbox row has the confirmation's id; a drop-off whose shelf was scanned carries that shelf.
+            var putaway = handover.Type == HandoverType.DROPOFF
+                ? JobExecutionEngine.PutawayFromEvidence(await db.HandoverConfirmations.AsNoTracking()
+                    .Where(c => c.Id == handover.Id)
+                    .Select(c => c.Evidence)
+                    .FirstOrDefaultAsync(cancellationToken))
+                : null;
             await events.PublishAsync(new JobContainerStatusChanged(
                 handover.JobId, handover.TransportRequestId, handover.ContainerId, status.ToString())
             {
                 EventId = handover.Id,
                 OccurredAt = handover.ConfirmedAt,
-                HandoverConfirmedBy = handover.ConfirmedBy
+                HandoverConfirmedBy = handover.ConfirmedBy,
+                PutawayStorageLocationId = putaway?.Location,
+                PutawayLevelNo = putaway?.Level,
+                PutawayReason = putaway?.Reason
             }, cancellationToken);
             db.StockHandovers.Remove(handover);
         }

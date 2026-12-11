@@ -20,6 +20,7 @@ public static class CreateTransportRequestEndpoint
         })
         .RequireRoles(AppRoles.AdminOrStaff)
         .Audited("transport_request.created", "REQUEST", null)
+        .AddEndpointFilter<WaroTrans.WorkflowExecution.Contracts.DispatchFreezeFilter>()
         .WithName("CreateTransportRequest")
         .WithSummary("Submit a TransportRequest with its Container movement Details")
         .WithDescription("Validates Warehouse, MapVersion, Endpoints, Containers and the selected PUBLISHED Workflow, then persists the request (SUBMITTED) and all Details (PENDING) atomically. Does not plan or create Jobs.");

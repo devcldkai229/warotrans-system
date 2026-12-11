@@ -47,7 +47,6 @@ public sealed class AuthorizationBaselineTests(WaroTransWebApplicationFactory fa
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/decision"] = "ADMIN",
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/escalate"] = "ADMIN",
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/operator"] = "ADMIN",
-        ["POST /api/workflow-execution/jobs/{id:guid}/recovery/priority"] = "ADMIN",
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/recall"] = "ADMIN",
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/rescue-robot"] = "ADMIN",
         ["POST /api/workflow-execution/jobs/{id:guid}/recovery/rescue-robot/clear"] = "ADMIN",

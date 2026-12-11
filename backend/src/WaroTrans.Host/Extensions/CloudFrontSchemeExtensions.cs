@@ -1,29 +1,36 @@
+using WaroTrans.BuildingBlocks.Http;
+
 namespace WaroTrans.Host.Extensions;
 
 /// <summary>
-/// In AWS the browser talks HTTPS to CloudFront and CloudFront talks HTTP to the ALB, so the request reaches the Host
-/// as <c>http</c> (X-Forwarded-Proto from the ALB says http too). The refresh cookie is <c>Secure</c> only on HTTPS
-/// requests, so with <c>ReverseProxy:TrustCloudFrontProto=true</c> the scheme is taken from CloudFront's
-/// <c>CloudFront-Forwarded-Proto</c> header. Only switch it on behind an ALB that admits CloudFront alone (origin
-/// prefix list + secret origin header): anyone else could otherwise claim HTTPS.
+/// In AWS the browser talks HTTPS to CloudFront and CloudFront talks to the ALB, so the request reaches the Host with
+/// the ALB's scheme. The refresh cookie is <c>Secure</c> only on HTTPS requests, so with
+/// <c>ReverseProxy:TrustCloudFrontProto=true</c> the scheme is taken from CloudFront's <c>CloudFront-Forwarded-Proto</c>
+/// header, but only on a request that carries the secret origin header (<see cref="ReverseProxyOptions"/>): a header
+/// sent by anyone else is ignored.
 /// </summary>
 public static class CloudFrontSchemeExtensions
 {
-    public const string HeaderName = "CloudFront-Forwarded-Proto";
+    public const string HeaderName = ViewerAddress.CloudFrontProtoHeader;
 
     public static IApplicationBuilder UseCloudFrontScheme(this WebApplication app)
     {
-        if (!app.Configuration.GetValue<bool>("ReverseProxy:TrustCloudFrontProto"))
+        var options = app.Configuration.GetSection(ReverseProxyOptions.SectionName).Get<ReverseProxyOptions>()
+                      ?? new ReverseProxyOptions();
+        if (!options.TrustCloudFrontProto)
         {
             return app;
         }
 
         return app.Use((context, next) =>
         {
-            var proto = context.Request.Headers[HeaderName].ToString();
-            if (proto is "https" or "http")
+            if (ViewerAddress.CameThroughCloudFront(context.Request, options))
             {
-                context.Request.Scheme = proto;
+                var proto = context.Request.Headers[HeaderName].ToString();
+                if (proto is "https" or "http")
+                {
+                    context.Request.Scheme = proto;
+                }
             }
 
             return next(context);

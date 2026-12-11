@@ -18,6 +18,7 @@ using WaroTrans.Transportation.IntegrationEvents;
 using WaroTrans.Host.Diagnostics;
 using WaroTrans.Host.Extensions;
 using WaroTrans.Host.Hubs;
+using WaroTrans.Host.Maintenance;
 using WaroTrans.Host.Realtime;
 using WaroTrans.Host.Reporting;
 using WaroTrans.Identity;
@@ -30,6 +31,9 @@ using WaroTrans.WorkflowExecution.Contracts;
 
 var builder = WebApplication.CreateBuilder(args);
 var migrateOnly = args.Contains(DatabaseMigrationExtensions.MigrateSwitch, StringComparer.Ordinal);
+
+// Production refuses Local/laptop settings, development secrets and the Fault Injection Lab before anything starts.
+builder.ValidateProductionConfiguration(migrateOnly);
 
 if (!migrateOnly)
 {
@@ -152,6 +156,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors();
 
+// Sign-in limits per viewer (Identity: login 10/min, refresh 60/min in Production).
+app.UseRateLimiter();
+
 app.UseAuthentication();
 
 // A temporary password opens only "who am I", change password and sign out (IDN-01).
@@ -209,7 +216,9 @@ app.MapNavigationEndpoints();
 app.MapOperationsEndpoints();
 app.MapEvidenceBridgeEndpoints();
 app.MapReportEndpoints();
+app.MapContainerResetEndpoints();
 app.MapSystemInfoEndpoints();
+app.MapDeploymentEndpoints();
 
 app.Run();
 

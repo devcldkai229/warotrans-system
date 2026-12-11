@@ -41,6 +41,8 @@ public static class EvidenceBridgeModule
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddScoped<EvidenceOutboxWriter>();
+        services.AddScoped<Features.LiveCamera.LiveCameraRelayClient>();
+        services.AddScoped<WaroTrans.EvidenceBridge.Contracts.IEvidenceUploadBacklog, Features.Reconciliation.EvidenceUploadBacklogClient>();
         services.AddScoped<EvidenceEventCapture>();
         AddCapture<JobStatusChanged>(services);
         AddCapture<JobStepStatusChanged>(services);
@@ -72,6 +74,7 @@ public static class EvidenceBridgeModule
     {
         var group = app.MapGroup("/api/evidence-bridge").WithTags("EvidenceBridge");
         GetRequestRunsEndpoint.Map(group);
+        Features.LiveCamera.LiveCameraRelayEndpoints.Map(app);
         return app;
     }
 

@@ -35,7 +35,6 @@ import {
   BROKEN_PARTS,
   HOLDER_LABEL,
   matchScan,
-  PRIORITY_LABEL,
   reasonText,
   waitingText,
   recoverySteps,
@@ -55,7 +54,7 @@ type Act = (run: () => Promise<unknown>) => void
  * 1 the technician confirms it cannot move (it is held), 2-3 staff take on the case and scan the cargo off it,
  * 4 the technician carries the robot to a parking place (it sets its place there, so other robots drive on),
  * 5 the system chooses a rescue robot and the transfer point, 6-7 staff scan the cargo onto it and resume the Job.
- * The Administrator only assigns people, sets the priority, names another robot and decides exceptions. Staff work on the
+ * The Administrator only assigns people, names another robot and decides exceptions. Staff work on the
  * mobile app; here their steps are shown, not done. Every button follows what the server allows (availableActions).
  */
 export function JobRecoveryPanel({
@@ -194,7 +193,7 @@ function RecoveryCase({
           </Step>
 
           <Step n={5} state={state('SEND')} who={t('🤖 System')} title={t('A rescue robot comes')}
-            meaning={t('The system chooses the robot and the transfer point. With NORMAL priority the robot first finishes the work queued before; HIGH sends it first.')}
+            meaning={t('The system chooses the robot and the transfer point. A payload recovery goes before every queued job; the case opened first goes first.')}
             done={recovery.toRobotId
               ? recovery.robotArrived
                 ? t('{robot} is waiting at {place}', { robot: rescuer, place: endpointCode(recovery.recoveryEndpointId) })
@@ -520,7 +519,6 @@ function SystemStep({ recovery, robotCode, endpointCode }: {
           : t('The system is choosing a robot and a transfer point…')}
       </p>
       {recovery.waitingReason ? <p className="text-muted">⏳ {waitingText(recovery.waitingReason)}</p> : null}
-      <p className="text-muted">{t('Priority')}: {t(PRIORITY_LABEL[recovery.priority ?? 'NORMAL'])}</p>
     </div>
   )
 }

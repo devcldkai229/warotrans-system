@@ -145,6 +145,19 @@ public sealed class JobContainerStatusChangedHandler(
             return null;
         }
 
+        // N7: the shelf the person scanned at the drop-off is where the container is (a full destination shelf: another
+        // one, with the reason). The detail follows it, so the request and the stock show the same place.
+        if (type == StockPostingType.DELIVERY && integrationEvent.PutawayStorageLocationId is { } putaway
+            && (detail.DestinationStorageLocationId != putaway || detail.DestinationLevelNo != integrationEvent.PutawayLevelNo))
+        {
+            logger.LogWarning("Container {ContainerId}: put on shelf {Actual} level {Level} instead of {Planned} level {PlannedLevel} ({Reason})",
+                detail.ContainerId, putaway, integrationEvent.PutawayLevelNo, detail.DestinationStorageLocationId, detail.DestinationLevelNo,
+                integrationEvent.PutawayReason);
+            detail.DestinationStorageLocationId = putaway;
+            detail.DestinationLevelNo = integrationEvent.PutawayLevelNo;
+            detail.UpdatedAt = DateTimeOffset.UtcNow;
+        }
+
         var posting = new StockPosting
         {
             Id = Guid.NewGuid(),

@@ -88,9 +88,6 @@ public sealed class JobRecoveryCase
 
     // ---------------------------------------------------------------- who is responsible (set by an Administrator)
 
-    /// <summary><see cref="RecoveryPriorities"/>: NORMAL waits behind work queued before it; HIGH goes before every queued Job.</summary>
-    public string Priority { get; set; } = RecoveryPriorities.Normal;
-
     /// <summary>The technician in charge of the failed robot; null: any technician the robot is assigned to.</summary>
     public Guid? TechnicianId { get; set; }
 
@@ -128,13 +125,6 @@ public sealed class JobRecoveryCase
     public int TripNo { get; set; } = 1;
 
     public Job Job { get; set; } = null!;
-}
-
-public static class RecoveryPriorities
-{
-    public const string Normal = "NORMAL";
-    public const string High = "HIGH";
-    public static readonly string[] All = [Normal, High];
 }
 
 /// <summary>What an Administrator has to decide on a recovery case.</summary>

@@ -40,6 +40,35 @@ public sealed partial class JobExecutionEngine
     /// <summary>MOVE output of a deadlock retreat: the robot it gave way to.</summary>
     public const string RetreatFromRobotKey = "retreatFromRobotId";
 
+    /// <summary>
+    /// MOVE output of a deadlock retreat: when the robot reached its retreat point. It holds there up to
+    /// <see cref="DeadlockHoldSeconds"/> from then, except that it drives on at once when the other robot's MOVE is over
+    /// and the robot stands at the queue point of its own free goal bay (lab V032 2026-12-08: RBT-002 stood 4 s at
+    /// EP-QUEUE-A of a free INBOUND after RBT-001 had reached QUALITY-INSPECTION).
+    /// </summary>
+    public const string RetreatArrivedAtKey = "retreatArrivedAt";
+
+    /// <summary>
+    /// Wake time at the retreat point: at once (next look) when the robot gave way to a known MOVE - the engine then
+    /// decides whether it may drive on - else after <see cref="DeadlockHoldSeconds"/> as before.
+    /// </summary>
+    public static Dictionary<string, JsonElement> RetreatArrivalOutputs(Dictionary<string, JsonElement> outputs, DateTimeOffset now)
+    {
+        if (outputs.TryGetValue(AreaQueueZoneKey, out var zone) && zone.ValueKind == JsonValueKind.String
+            && zone.GetString() == DeadlockRetreatZone && outputs.ContainsKey(RetreatFromStepKey))
+        {
+            outputs[RetreatArrivedAtKey] = JsonSerializer.SerializeToElement(now);
+            outputs[WaitUntilKey] = JsonSerializer.SerializeToElement(now.AddSeconds(WaitRecheckSeconds));
+        }
+
+        return outputs;
+    }
+
+    /// <summary>Still inside the short hold after reaching the retreat point (<see cref="RetreatArrivedAtKey"/>).</summary>
+    public static bool InRetreatArrivalHold(IReadOnlyDictionary<string, JsonElement> outputs, DateTimeOffset now) =>
+        outputs.TryGetValue(RetreatArrivedAtKey, out var at) && at.ValueKind == JsonValueKind.String
+        && (now - at.GetDateTimeOffset()).TotalSeconds < DeadlockHoldSeconds;
+
     /// <summary>A robot that backed off waits for the other robot's MOVE to end, but no longer than this.</summary>
     public const double RetreatMaxHoldSeconds = 90;
 

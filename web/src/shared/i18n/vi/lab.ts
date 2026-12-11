@@ -23,15 +23,28 @@ export const vi_lab: Record<string, string> = {
   'Review & push to Jira…': 'Xem lại và đẩy lên Jira…',
   'Push to Jira': 'Đẩy lên Jira',
   'Investigating…': 'Đang điều tra…',
-  'Test benches only, no sign-in. Every fault can be undone: stop it, or it ends by itself after its time.':
-    'Chỉ dùng trên máy thử, không cần đăng nhập. Mọi lỗi đều gỡ được: bấm dừng, hoặc tự hết khi hết thời gian.',
+  'Test benches only (Admin or Technician). Break a robot down to run the payload recovery; Repair makes it drive again.':
+    'Chỉ dùng trên máy thử (Admin hoặc Kỹ thuật viên). Làm hỏng robot để chạy luồng payload recovery; bấm Sửa để robot chạy lại.',
   'The Fault Injection Lab is off on this backend (Lab:Enabled). The home simulation stack turns it on.':
     'Backend này đang tắt Fault Injection Lab (Lab:Enabled). Bộ giả lập ở nhà tự bật nó.',
   'Robot breakdown': 'Robot hỏng',
   'Break all robots': 'Làm hỏng tất cả robot',
   'Repair all robots': 'Sửa tất cả robot',
-  'The robot stops dead, reports ROBOT_DRIVE_FAULT and its running move fails; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair: it drives again. Real robots react too (their gateway runs with LAB_ENABLED=true): the motors are held, the robot can still be pushed by hand. It lasts an hour at most.':
-    'Robot đứng im, báo lỗi ROBOT_DRIVE_FAULT và lệnh di chuyển đang chạy bị hỏng; hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot đã hoạt động lại). Sửa: robot chạy lại được. Robot thật cũng phản ứng (gateway chạy với LAB_ENABLED=true): động cơ bị giữ, vẫn đẩy tay được. Kéo dài tối đa 1 giờ.',
+  'Break down gives the robot one of these faults at random; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair undoes the fault and the robot works again. Real robots react too (their gateway runs with LAB_ENABLED=true).':
+    'Làm hỏng sẽ gây ngẫu nhiên một trong các lỗi dưới đây; hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot đã hoạt động lại). Bấm Sửa để gỡ lỗi, robot hoạt động lại. Robot thật cũng bị (gateway chạy với LAB_ENABLED=true).',
+  'Drive broken: it stops dead, its move fails with ROBOT_DRIVE_FAULT, every new move is refused.':
+    'Hỏng truyền động: robot đứng khựng, lệnh đang chạy hỏng với ROBOT_DRIVE_FAULT, mọi lệnh di chuyển mới bị từ chối.',
+  'Software faults (developer, Jira)': 'Lỗi phần mềm (developer, Jira)',
+  'Inject one, then run a trip on that robot. Open the incident in AI investigation: the AI should name a DEVELOPER owner; create the IssueReport, then send it to Jira. Repair ends the fault.':
+    'Gây một lỗi, rồi cho robot đó chạy một chuyến. Mở sự cố trong AI investigation: AI phải chỉ ra người chịu trách nhiệm là DEVELOPER; tạo IssueReport rồi gửi sang Jira. Bấm Sửa để gỡ lỗi.',
+  'Navigation keeps aborting: its next 4 moves are sent to an unreachable goal and fail. The AI should find NAV_ABORT_LOOP with no hardware, obstacle or link cause: a navigation software fault.':
+    'Dẫn đường liên tục bị hủy: 4 lệnh di chuyển kế tiếp bị đổi sang đích không tới được và thất bại. AI phải tìm ra NAV_ABORT_LOOP mà không có nguyên nhân phần cứng, vật cản hay mất kết nối: lỗi phần mềm dẫn đường.',
+  'Stale command result: 2 s after its next command result, the robot reports the same command again with the opposite outcome. The AI should find STALE_COMMAND_RESULT: a gateway software fault.':
+    'Kết quả lệnh cũ: 2 giây sau khi báo kết quả lệnh kế tiếp, robot báo lại chính lệnh đó với kết quả ngược lại. AI phải tìm ra STALE_COMMAND_RESULT: lỗi phần mềm gateway.',
+  'Move frozen: it accepts the next move but never drives (MOVE_STUCK); Repair fails that move.':
+    'Lệnh di chuyển bị treo: robot nhận lệnh kế tiếp nhưng không chạy (MOVE_STUCK); bấm Sửa thì lệnh đó báo thất bại.',
+  'Wrong map: it proposes its plans with another map fingerprint, traffic refuses them (MAP_FINGERPRINT_MISMATCH).':
+    'Sai bản đồ: robot gửi kế hoạch với fingerprint bản đồ khác, traffic từ chối (MAP_FINGERPRINT_MISMATCH).',
   'Broken since': 'Hỏng từ lúc',
   'Repair': 'Sửa',
   'Break down': 'Làm hỏng',

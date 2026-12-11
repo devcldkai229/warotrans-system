@@ -1196,9 +1196,7 @@ export function PayloadRecoveryScreen() {
                       </View>
                     ) : null}
                     <Text variant="caption" color="textSecondary">
-                      {recovery.priority === 'HIGH'
-                        ? t('Priority: HIGH (goes before queued jobs)')
-                        : t('Priority: NORMAL (after the jobs queued before it)')}
+                      {t('A payload recovery goes before every queued job; the case opened first goes first.')}
                     </Text>
                   </Card>
                 ) : null}

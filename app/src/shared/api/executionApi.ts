@@ -71,7 +71,11 @@ interface RuntimeJob extends JobDetailResponse {
 export interface HandoverConfirmRequest {
   jobStepId: string; scannedContainerBarcode?: string | null; containerId?: string | null;
   notes?: string | null; note?: string | null;
+  /** N7, drop-off at a shelf: the shelf label scanned, its level, and why it is not the planned place. */
+  locationCode?: string | null; levelNo?: number | null; putawayReason?: PutawayReason | null;
 }
+/** Why a container was put on another shelf than the planned one (server: JobExecutionEngine.PutawayReasons). */
+export type PutawayReason = 'SHELF_FULL' | 'LEVEL_FULL' | 'SHELF_BLOCKED';
 export type ConfirmHandoverBody = HandoverConfirmationBody;
 export type ConfirmHandoverResponse = HandoverConfirmationResponse;
 const text = (value: unknown) => typeof value === 'string' ? value : '';
@@ -237,7 +241,11 @@ export function handoverConfirmBody(request: HandoverConfirmRequest) {
   const id = [request.containerId, request.scannedContainerBarcode].find(value => typeof value === 'string' && UUID.test(value)) || null;
   const scanned = typeof request.scannedContainerBarcode === 'string' && request.scannedContainerBarcode.trim()
     && !UUID.test(request.scannedContainerBarcode) ? request.scannedContainerBarcode.trim() : null;
-  return { containerId: id, note: request.note || request.notes || null, scannedBarcode: scanned };
+  const locationCode = request.locationCode?.trim() || null;
+  return {
+    containerId: id, note: request.note || request.notes || null, scannedBarcode: scanned,
+    ...(locationCode ? { locationCode, levelNo: request.levelNo ?? null, putawayReason: request.putawayReason ?? null } : {}),
+  };
 }
 /** WH-03: take a waiting human step (or extend your claim). 409 human_task_claimed when someone else holds it. */
 export async function claimJobStep(stepId: string): Promise<JobDetailResponse> {

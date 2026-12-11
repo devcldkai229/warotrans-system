@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "Host settings of production = the lab robots' RealRobot launch profile (Semantic, Zones, V032 queue points and",
+    "corridors, robot homes). scripts/check-system-settings.py compares this file with the profile (CI job terraform).",
+    "Lab__Enabled stays false: the Host refuses to start in Production with it on (ProductionConfiguration)."
+  ],
+  "settings": {
+    "FleetIdle__AutoReturnToPark": "true",
+    "FleetIdle__FallbackEndpointCodes": "EP-QUEUE-B",
+    "FleetIdle__GoalCorridors": "EP-INBOUND=1.00,2.05,2.45,2.90;EP-OUTBOUND=3.70,1.82,4.50,2.90;EP-QUALITY-INSPECTION=3.75,0.72,4.50,1.76",
+    "FleetIdle__GoalQueueEndpoints": "EP-INBOUND=EP-QUEUE-A,EP-OUTBOUND=EP-QUEUE-B,EP-QUALITY-INSPECTION=EP-QUEUE-B",
+    "FleetIdle__IdleSeconds": "3",
+    "ManualDrive__AllowMotionWhileJobPaused": "true",
+    "Traffic__Footprint__LengthMeters": "0.32",
+    "Traffic__Footprint__PaddingMeters": "0.0",
+    "Traffic__Footprint__WidthMeters": "0.27",
+    "Traffic__Mode": "Semantic",
+    "Traffic__RequireCoordinatorLease": "true",
+    "Traffic__RobotFootprints__RBT-001__CenterOffsetMeters": "0.05",
+    "Traffic__RobotFootprints__RBT-001__LengthMeters": "0.32",
+    "Traffic__RobotFootprints__RBT-001__WidthMeters": "0.26",
+    "Traffic__RobotFootprints__RBT-002__CenterOffsetMeters": "0.0",
+    "Traffic__RobotFootprints__RBT-002__LengthMeters": "0.27",
+    "Traffic__RobotFootprints__RBT-002__WidthMeters": "0.24",
+    "Traffic__SemanticCellSizeMeters": "0.10",
+    "Traffic__SemanticHorizonMeters": "20",
+    "Traffic__SemanticLaneHalfWidthMeters": "0.14",
+    "Traffic__SemanticPathToleranceMeters": "0.15",
+    "Traffic__SemanticPrefixGrant": "true",
+    "Traffic__SemanticResourceModel": "Zones",
+    "Traffic__SemanticZoneLookahead": "4",
+    "Traffic__SemanticZoneMarginMeters": "0.05",
+    "Traffic__SemanticZoneRequestMeters": "0.6",
+    "Traffic__StandingMarginMeters": "0.0",
+    "Traffic__WaitBodyGapMeters": "0.10",
+    "WorkflowExecution__NavigationBlockedAutoResume__MaxResumes": "20",
+    "Traffic__RobotHomeEndpoints__RBT-001": "EP-PARKING-A",
+    "Traffic__RobotHomeEndpoints__RBT-002": "EP-PARKING-B",
+    "Lab__Enabled": "false"
+  }
+}

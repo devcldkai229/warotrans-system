@@ -347,19 +347,29 @@ interface GapLike {
   reason: string
 }
 
+/**
+ * Not missing evidence: the robot is still recording (video arrives in ~1 min chunks, processed as it comes) or the
+ * Recorder is still transcoding. Shown on the camera, never counted as a hole in the record.
+ */
+export const PENDING_HOLE_REASONS: ReadonlySet<string> = new Set(['RECORDING', 'PROCESSING'])
+
 /** Holes shorter than this are a frame or two at a boundary: not worth a warning. */
 export const MIN_HOLE_MS = 300
 
 /**
  * Every stretch of a run with no picture, from the run's start to its end: before the camera started, between two
  * pieces of video (the server's reason when it knows one, else "the robot stopped recording" between recordings), after
- * the last frame. A run with no video at all is one NO_RECORDING hole.
+ * the last frame. A run with no video at all is one NO_RECORDING hole (RECORDING / PROCESSING while it is still coming).
  */
 export function videoHoles(spans: SpanLike[], gaps: GapLike[], runStartMs: number, runEndMs: number): VideoHole[] {
   if (runEndMs <= runStartMs) return []
   const sorted = spans.map((s) => [Date.parse(s.utcStart), Date.parse(s.utcEnd)] as const).sort((a, b) => a[0] - b[0])
-  if (sorted.length === 0) return [{ fromMs: runStartMs, toMs: runEndMs, reason: 'NO_RECORDING', nextVideoMs: null }]
   const known = gaps.map((g) => ({ from: Date.parse(g.fromUtc), to: Date.parse(g.toUtc), reason: g.reason }))
+  if (sorted.length === 0) {
+    // Nothing playable yet is not "no video" while the robot is still sending it or it is being processed.
+    const pending = known.find((g) => PENDING_HOLE_REASONS.has(g.reason))?.reason
+    return [{ fromMs: runStartMs, toMs: runEndMs, reason: pending ?? 'NO_RECORDING', nextVideoMs: null }]
+  }
   const reasonFor = (from: number, to: number, fallback: HoleReason): HoleReason =>
     known.find((g) => g.from < to && g.to > from && g.reason !== 'NO_VIDEO' && g.reason !== 'NOT_YET_RECORDED')?.reason ?? fallback
   const holes: VideoHole[] = []

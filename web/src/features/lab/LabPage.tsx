@@ -1,29 +1,46 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api/client'
 import { BREAKDOWN_SCENARIO, labApi, type LabInjection, type LabScenario } from '@/shared/api/lab'
 import { t } from '@/shared/i18n'
 import { formatDateTimeFull } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
-import { controlClass } from '@/shared/ui/controlClass'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
-import { LAB_GUIDE, TTL_HINT } from './labGuide'
 
-const EXECUTOR_HINT: Record<string, string> = {
-  ROBOT: 'The robot does it (its gateway must run with LAB_ENABLED); it ends by itself after the TTL.',
-  HOST: 'The backend does it.',
-  OPERATOR: 'You do it (scan the wrong label, do not confirm, restart the backend); the Lab only records when.',
+/**
+ * What "Break down" picks from, at random: robot faults that really stop the robot's work and that Repair undoes at once
+ * (the clear message reaches the robot). Not IOT-01 (it cuts the link the repair would travel on) nor IOT-02 (a robot
+ * without lidar could still drive on a stale costmap).
+ */
+const BREAKDOWN_POOL = [BREAKDOWN_SCENARIO, 'NAV-02', 'MAP-01']
+
+/**
+ * Faults that look like a software defect, for the AI -> developer -> Jira demo. Both only touch the robot's next commands
+ * and end on Repair; on the real robots (lab 2026-12-05) the AI named a DEVELOPER owner for both.
+ */
+const DEVELOPER_FAULTS = ['NAV-01', 'OPS-04']
+
+const DEVELOPER_EFFECT: Record<string, string> = {
+  'NAV-01': 'Navigation keeps aborting: its next 4 moves are sent to an unreachable goal and fail. The AI should find NAV_ABORT_LOOP with no hardware, obstacle or link cause: a navigation software fault.',
+  'OPS-04': 'Stale command result: 2 s after its next command result, the robot reports the same command again with the opposite outcome. The AI should find STALE_COMMAND_RESULT: a gateway software fault.',
 }
 
-/** Robot select value meaning "one injection on each robot". */
-const EVERY_ROBOT = '*'
+/** What each fault of the pool does to the robot, shown beside it. */
+const BREAKDOWN_EFFECT: Record<string, string> = {
+  [BREAKDOWN_SCENARIO]: 'Drive broken: it stops dead, its move fails with ROBOT_DRIVE_FAULT, every new move is refused.',
+  'NAV-02': 'Move frozen: it accepts the next move but never drives (MOVE_STUCK); Repair fails that move.',
+  'MAP-01': 'Wrong map: it proposes its plans with another map fingerprint, traffic refuses them (MAP_FINGERPRINT_MISMATCH).',
+}
+
+const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)]
 
 const message = (error: unknown) => (error instanceof ApiError || error instanceof Error ? error.message : String(error))
 
 /**
- * Fault Injection Lab: its own page at /lab, no sign-in (test benches only: the Host maps /api/lab only with
- * Lab:Enabled). On top, a robot breakdown (PR-01) per robot, undone with one click, for payload recovery demos on the
- * simulated or real robots (a real robot's gateway needs LAB_ENABLED=true); below, any fault of the catalogue and every injection.
+ * Fault Injection Lab: its own page at /lab, Admin or Technician only (test benches only: the Host maps /api/lab only with
+ * Lab:Enabled). On top, a robot breakdown (a random fault of BREAKDOWN_POOL) per robot, undone with one click, for payload recovery demos on the
+ * simulated or real robots (a real robot's gateway needs LAB_ENABLED=true); below, every injection. No timer to choose: a breakdown lasts until Repair
+ * (the robot keeps a one-hour safety limit of its own in case the Host forgets it).
  */
 export function LabPage() {
   const qc = useQueryClient()
@@ -49,8 +66,8 @@ export function LabPage() {
 
   return (
     <Frame>
-      <Breakdowns robots={robots.data ?? []} injections={injections.data ?? []} onChange={refresh} />
-      <AnyFault scenarios={scenarios.data ?? []} robots={robots.data ?? []} onChange={refresh} />
+      <Breakdowns scenarios={scenarios.data ?? []} robots={robots.data ?? []} injections={injections.data ?? []} onChange={refresh} />
+      <DeveloperFaults scenarios={scenarios.data ?? []} robots={robots.data ?? []} injections={injections.data ?? []} onChange={refresh} />
       <Injections injections={injections.data ?? []} onChange={refresh} />
     </Frame>
   )
@@ -63,7 +80,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         <header>
           <h1 className="text-2xl font-semibold">🧪 {t('Fault Injection Lab')}</h1>
           <p className="mt-1 text-sm text-ink-2">
-            {t('Test benches only, no sign-in. Every fault can be undone: stop it, or it ends by itself after its time.')}
+            {t('Test benches only (Admin or Technician). Break a robot down to run the payload recovery; Repair makes it drive again.')}
           </p>
         </header>
         {children}
@@ -73,13 +90,15 @@ function Frame({ children }: { children: React.ReactNode }) {
 }
 
 /** PR-01 per robot: break it down (simulated or real robots) and repair it again, for the payload recovery flow. */
-function Breakdowns({ robots, injections, onChange }: {
+function Breakdowns({ scenarios, robots, injections, onChange }: {
+  scenarios: LabScenario[]
   robots: Awaited<ReturnType<typeof labApi.robots>>
   injections: LabInjection[]
   onChange: () => void
 }) {
   const [error, setError] = useState<string | null>(null)
-  const active = (code: string) => injections.find((i) => i.scenarioId === BREAKDOWN_SCENARIO && i.status === 'ACTIVE' && i.robotCode === code)
+  const active = (code: string) => injections.find((i) => BREAKDOWN_POOL.includes(i.scenarioId) && i.status === 'ACTIVE' && i.robotCode === code)
+  const pool = scenarios.filter((s) => BREAKDOWN_POOL.includes(s.id))
   const run = useMutation({
     mutationFn: (work: () => Promise<unknown>) => work(),
     onSuccess: () => setError(null),
@@ -87,7 +106,11 @@ function Breakdowns({ robots, injections, onChange }: {
     onSettled: onChange,
   })
   const breakDown = (codes: string[]) => () =>
-    Promise.all(codes.filter((code) => !active(code)).map((code) => labApi.inject({ scenarioId: BREAKDOWN_SCENARIO, robotCode: code })))
+    Promise.all(codes.filter((code) => !active(code)).map((code) => {
+      // One fault of the pool at random, for as long as the robot allows: it lasts until Repair.
+      const fault = pick(pool)
+      return labApi.inject({ scenarioId: fault.id, robotCode: code, ttlSeconds: fault.maxTtlSeconds ?? fault.defaultTtlSeconds })
+    }))
   // Broken down on the robot but unknown to this backend (it was restarted: injections are kept in memory, the robot keeps
   // its fault up to an hour): a new breakdown replaces the robot's one and is stopped at once (2026-12-04).
   const orphaned = (code: string) => !active(code) && robots.find((r) => r.code === code)?.errorCode === 'ROBOT_DRIVE_FAULT'
@@ -107,7 +130,7 @@ function Breakdowns({ robots, injections, onChange }: {
         <h2 className="font-semibold">💥 {t('Robot breakdown')}</h2>
         <span className="text-xs text-muted">PR-01</span>
         <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="danger" disabled={run.isPending || all.every((c) => active(c))} onClick={() => run.mutate(breakDown(all))}>
+          <Button size="sm" variant="danger" disabled={run.isPending || pool.length === 0 || all.every((c) => active(c))} onClick={() => run.mutate(breakDown(all))}>
             {t('Break all robots')}
           </Button>
           <Button size="sm" variant="surface" disabled={run.isPending || !all.some((c) => active(c) || orphaned(c))} onClick={() => run.mutate(repair(all))}>
@@ -116,13 +139,17 @@ function Breakdowns({ robots, injections, onChange }: {
         </div>
       </div>
       <p className="mt-1 text-xs text-ink-2">
-        {t('The robot stops dead, reports ROBOT_DRIVE_FAULT and its running move fails; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair: it drives again. Real robots react too (their gateway runs with LAB_ENABLED=true): the motors are held, the robot can still be pushed by hand. It lasts an hour at most.')}
+        {t('Break down gives the robot one of these faults at random; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair undoes the fault and the robot works again. Real robots react too (their gateway runs with LAB_ENABLED=true).')}
       </p>
+      <ul className="mt-1 list-disc pl-5 text-xs text-ink-2">
+        {BREAKDOWN_POOL.map((id) => <li key={id}><b>{id}</b> · {t(BREAKDOWN_EFFECT[id])}</li>)}
+      </ul>
       <table className="mt-3 w-full text-sm">
         <thead className="text-left text-xs text-ink-2">
           <tr>
             <th className="py-1.5">{t('Robot')}</th>
             <th className="py-1.5">{t('State')}</th>
+            <th className="py-1.5">{t('Fault')}</th>
             <th className="py-1.5">{t('Broken since')}</th>
             <th />
           </tr>
@@ -139,6 +166,9 @@ function Breakdowns({ robots, injections, onChange }: {
                   </StatusBadge>
                   {r.errorCode ? <span className="ml-2 font-mono text-xs text-red-ink">{r.errorCode}</span> : null}
                 </td>
+                <td className="py-2 text-xs">
+                  {broken ? <><b className="font-mono">{broken.scenarioId}</b> · {t(broken.title)}</> : orphaned(r.code) ? <b className="font-mono">{BREAKDOWN_SCENARIO}</b> : '—'}
+                </td>
                 <td className="py-2 text-xs text-muted">{broken ? formatDateTimeFull(broken.injectedAt) : '—'}</td>
                 <td className="py-2 text-right">
                   {broken || orphaned(r.code) ? (
@@ -150,7 +180,7 @@ function Breakdowns({ robots, injections, onChange }: {
               </tr>
             )
           })}
-          {robots.length === 0 ? <tr><td colSpan={4} className="py-3 text-ink-2">{t('No robot yet.')}</td></tr> : null}
+          {robots.length === 0 ? <tr><td colSpan={5} className="py-3 text-ink-2">{t('No robot yet.')}</td></tr> : null}
         </tbody>
       </table>
       {error ? <p className="mt-2 text-xs text-red-ink">{error}</p> : null}
@@ -158,103 +188,72 @@ function Breakdowns({ robots, injections, onChange }: {
   )
 }
 
-/** Any fault of the catalogue, on one robot or on each of them. */
-function AnyFault({ scenarios, robots, onChange }: {
+/**
+ * Software-defect faults per robot (NAV-01, OPS-04): inject, run a trip, let the AI investigate; an incident it gives to a
+ * DEVELOPER can become a Jira ticket from its IssueReport (a person asks for it and approves it). Repair ends the fault.
+ */
+function DeveloperFaults({ scenarios, robots, injections, onChange }: {
   scenarios: LabScenario[]
   robots: Awaited<ReturnType<typeof labApi.robots>>
+  injections: LabInjection[]
   onChange: () => void
 }) {
-  const [scenarioId, setScenarioId] = useState('')
-  const [robotCode, setRobotCode] = useState('')
-  const [ttl, setTtl] = useState('')
-  const [params, setParams] = useState<Record<string, string>>({})
-  const scenario = useMemo(() => scenarios.find((s) => s.id === scenarioId), [scenarios, scenarioId])
-  const guide = scenario ? LAB_GUIDE[scenario.id] : undefined
-  const choose = (id: string) => {
-    const next = scenarios.find((s) => s.id === id)
-    setScenarioId(id)
-    setParams({ ...(next?.defaultParameters ?? {}) })
-    setTtl(next ? String(next.defaultTtlSeconds) : '')
-  }
-  const inject = useMutation({
-    mutationFn: () => {
-      const codes = robotCode === EVERY_ROBOT ? robots.map((r) => r.code) : [robotCode || null]
-      return Promise.all(codes.map((code) => labApi.inject({
-        scenarioId, robotCode: code, ttlSeconds: ttl ? Number(ttl) : null, parameters: params,
-      })))
-    },
+  const [error, setError] = useState<string | null>(null)
+  const active = (code: string, id: string) =>
+    injections.find((i) => i.scenarioId === id && i.status === 'ACTIVE' && i.robotCode === code)
+  const run = useMutation({
+    mutationFn: (work: () => Promise<unknown>) => work(),
+    onSuccess: () => setError(null),
+    onError: (e) => setError(message(e)),
     onSettled: onChange,
   })
+  const faults = DEVELOPER_FAULTS.map((id) => scenarios.find((s) => s.id === id)).filter((s): s is LabScenario => Boolean(s))
 
   return (
-    <section className="grid gap-3 rounded-md border border-outline bg-surface p-4 md:grid-cols-3">
-      <h2 className="font-semibold md:col-span-3">{t('Any fault')}</h2>
-      <label className="grid gap-1 text-sm">
-        {t('Fault')}
-        <select className={controlClass()} value={scenarioId} onChange={(e) => choose(e.target.value)}>
-          <option value="">{t('Choose a fault…')}</option>
-          {scenarios.map((s) => <option key={s.id} value={s.id}>{`${s.id} · ${s.title}`}</option>)}
-        </select>
-      </label>
-      <label className="grid gap-1 text-sm">
-        {t('Robot')}
-        <select className={controlClass()} value={robotCode} onChange={(e) => setRobotCode(e.target.value)}>
-          <option value="">{scenario?.executor === 'ROBOT' ? t('Choose a robot…') : t('No robot chosen')}</option>
-          {scenario?.executor === 'ROBOT' && robots.length > 1 ? <option value={EVERY_ROBOT}>{t('Every robot (one fault each)')}</option> : null}
-          {robots.map((r) => <option key={r.code} value={r.code}>{`${r.code} · ${r.name}`}</option>)}
-        </select>
-      </label>
-      <label className="grid gap-1 text-sm">
-        {t('Ends after (s)')}
-        <input className={controlClass()} inputMode="numeric" value={ttl} onChange={(e) => setTtl(e.target.value)} />
-      </label>
-      <p className="text-xs text-ink-2 md:col-span-3">
-        ⏱ {t(TTL_HINT)}
-        {scenario ? ` ${t('Default {default} s, from 1 to {max} s.', { default: scenario.defaultTtlSeconds, max: scenario.maxTtlSeconds ?? 900 })}` : ''}
-      </p>
-      {scenario ? (
-        <div className="grid gap-2 rounded-md bg-background p-3 text-sm md:col-span-3">
-          <p className="font-semibold">{`${scenario.id} · ${t(scenario.title)}`}</p>
-          {guide ? (
-            <dl className="grid gap-1.5 sm:grid-cols-[9rem_1fr]">
-              <dt className="text-ink-2">{t('What happens')}</dt>
-              <dd>{t(guide.what)}</dd>
-              <dt className="text-ink-2">{t('Who does it')}</dt>
-              <dd>{t(EXECUTOR_HINT[scenario.executor] ?? scenario.executor)}</dd>
-              <dt className="text-ink-2">{t('How to run it')}</dt>
-              <dd>{t(guide.how)}</dd>
-              <dt className="text-ink-2">{t('When the time is up')}</dt>
-              <dd>{t(guide.ends)}</dd>
-              {scenario.expected.length > 0 ? (
-                <>
-                  <dt className="text-ink-2">{t('The AI should find')}</dt>
-                  <dd className="font-mono text-xs">{scenario.expected.join(', ')}</dd>
-                </>
-              ) : null}
-            </dl>
-          ) : (
-            <>
-              <p>{scenario.description}</p>
-              <p className="text-xs text-ink-2">{t(EXECUTOR_HINT[scenario.executor] ?? scenario.executor)}</p>
-            </>
-          )}
-          {Object.keys(params).map((k) => (
-            <label key={k} className="grid gap-1">
-              <span>
-                <span className="font-mono">{k}</span>
-                {guide?.params?.[k] ? <span className="text-xs text-ink-2"> · {t(guide.params[k])}</span> : null}
-              </span>
-              <input className={controlClass()} value={params[k]} onChange={(e) => setParams({ ...params, [k]: e.target.value })} />
-            </label>
-          ))}
-        </div>
-      ) : null}
-      <div className="flex items-center justify-end gap-2 md:col-span-3">
-        {inject.error ? <span className="text-xs text-red-ink">{message(inject.error)}</span> : null}
-        <Button variant="primary" disabled={!scenarioId || inject.isPending} onClick={() => inject.mutate()}>
-          {inject.isPending ? t('Injecting…') : t('Inject')}
-        </Button>
+    <section className="rounded-md border border-outline bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-semibold">🐞 {t('Software faults (developer, Jira)')}</h2>
       </div>
+      <p className="mt-1 text-xs text-ink-2">
+        {t('Inject one, then run a trip on that robot. Open the incident in AI investigation: the AI should name a DEVELOPER owner; create the IssueReport, then send it to Jira. Repair ends the fault.')}
+      </p>
+      <ul className="mt-1 list-disc pl-5 text-xs text-ink-2">
+        {faults.map((f) => <li key={f.id}><b>{f.id}</b> · {t(DEVELOPER_EFFECT[f.id])}</li>)}
+      </ul>
+      <table className="mt-3 w-full text-sm">
+        <thead className="text-left text-xs text-ink-2">
+          <tr>
+            <th className="py-1.5">{t('Robot')}</th>
+            {faults.map((f) => <th key={f.id} className="py-1.5">{`${f.id} · ${t(f.title)}`}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {robots.map((r) => (
+            <tr key={r.code} className="border-t border-outline-soft">
+              <td className="py-2"><b>{r.code}</b> <span className="text-xs text-muted">{r.isOnline ? '' : t('Offline')}</span></td>
+              {faults.map((f) => {
+                const on = active(r.code, f.id)
+                return (
+                  <td key={f.id} className="py-2">
+                    {on ? (
+                      <Button size="sm" variant="primary" disabled={run.isPending} onClick={() => run.mutate(() => labApi.stop(on.id))}>
+                        🔧 {t('Repair')}
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" disabled={run.isPending || !r.isOnline}
+                        onClick={() => run.mutate(() => labApi.inject({ scenarioId: f.id, robotCode: r.code, ttlSeconds: f.maxTtlSeconds ?? f.defaultTtlSeconds }))}>
+                        🐞 {t('Inject')}
+                      </Button>
+                    )}
+                    {on ? <span className="ml-2 text-xs text-muted">{formatDateTimeFull(on.injectedAt)}</span> : null}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {error ? <p className="mt-2 text-xs text-red-ink">{error}</p> : null}
     </section>
   )
 }
@@ -278,7 +277,7 @@ function Injections({ injections, onChange }: { injections: LabInjection[]; onCh
             <th className="px-4 py-2">{t('Fault')}</th>
             <th className="px-4 py-2">{t('Robot')}</th>
             <th className="px-4 py-2">{t('Injected')}</th>
-            <th className="px-4 py-2">{t('Ends')}</th>
+            <th className="px-4 py-2">{t('Ended')}</th>
             <th className="px-4 py-2">{t('Status')}</th>
             <th className="px-4 py-2" />
           </tr>
@@ -289,7 +288,7 @@ function Injections({ injections, onChange }: { injections: LabInjection[]; onCh
               <td className="px-4 py-2">{`${i.scenarioId} · ${i.title}`}</td>
               <td className="px-4 py-2">{i.robotCode ?? '—'}</td>
               <td className="px-4 py-2">{formatDateTimeFull(i.injectedAt)}</td>
-              <td className="px-4 py-2">{formatDateTimeFull(i.clearedAt ?? i.expiresAt)}</td>
+              <td className="px-4 py-2">{i.clearedAt ? formatDateTimeFull(i.clearedAt) : '—'}</td>
               <td className="px-4 py-2">
                 <StatusBadge tone={i.status === 'ACTIVE' ? 'amber' : i.status === 'FAILED' ? 'red' : 'grey'}>{i.status}</StatusBadge>
                 {i.detail ? <span className="ml-2 text-xs text-red-ink">{i.detail}</span> : null}

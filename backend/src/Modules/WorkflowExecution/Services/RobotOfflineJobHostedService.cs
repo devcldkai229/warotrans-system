@@ -24,6 +24,8 @@ public sealed class RobotOfflineJobHostedService(
                     await engine.HandleOfflineRobotsAsync(stoppingToken).ConfigureAwait(false);
                     // A robot back after a short outage with its cargo: its trip goes on (no payload recovery).
                     await engine.ResumeJobsOfReconnectedRobotsAsync(stoppingToken).ConfigureAwait(false);
+                    // N1: a battery that runs low mid-trip (critical: trip stopped, cargo handed over by payload recovery).
+                    await engine.HandleLowBatteryRobotsAsync(stoppingToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

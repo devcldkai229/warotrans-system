@@ -6,6 +6,12 @@ public sealed class LabOptions
 
     /// <summary>Test benches only. Off: no /api/lab routes at all (404) and nothing can be injected.</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>
+    /// A Production Host refuses the Lab unless this is set as well (owner decision 2026-12-09: the defence demo injects
+    /// faults on the production fleet). Both robots must also run with LAB_ENABLED=true to obey robot-side faults.
+    /// </summary>
+    public bool AllowInProduction { get; set; }
 }
 
 public static class LabExecutors

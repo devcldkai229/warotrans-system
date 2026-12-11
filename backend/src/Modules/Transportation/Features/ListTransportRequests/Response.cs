@@ -13,7 +13,27 @@ public sealed record TransportRequestListItemResponse(
     int DetailCount,
     IReadOnlyList<TransportRequestListDetailSummary> Details,
     IReadOnlyList<WaroTrans.BuildingBlocks.Abstractions.ActionAvailability> AvailableActions,
-    string? RequestedByName = null);
+    string? RequestedByName = null,
+    PayloadRecoveryBadge? PayloadRecovery = null);
+
+/// <summary>
+/// The request has cargo stuck on a failed robot: its payload recovery goes before every queued Job, the case opened
+/// first first. <paramref name="QueuePosition"/> 1 is served first.
+/// </summary>
+public sealed record PayloadRecoveryBadge(
+    Guid JobId,
+    string JobNo,
+    int QueuePosition,
+    DateTimeOffset OpenedAt,
+    string? Phase,
+    bool RescueRobotAssigned);
+
+/// <summary>A request pinned at the top of the list because of an open payload recovery.</summary>
+public sealed record PinnedPayloadRecovery(
+    Guid TransportRequestId,
+    string RequestCode,
+    string Status,
+    PayloadRecoveryBadge Recovery);
 
 public sealed record TransportRequestListDetailSummary(
     Guid Id,
@@ -28,4 +48,5 @@ public sealed record TransportRequestListDetailSummary(
 
 public sealed record ListTransportRequestsResponse(
     IReadOnlyList<TransportRequestListItemResponse> Items,
-    int Total);
+    int Total,
+    IReadOnlyList<PinnedPayloadRecovery>? PayloadRecoveries = null);

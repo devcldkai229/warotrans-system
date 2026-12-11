@@ -71,6 +71,7 @@ public static class FleetModule
         services.AddScoped<ProcessRobotInteractionConfirmHandler>();
         services.AddScoped<IssueNavigateCommandHandler>();
         services.AddScoped<IFleetModule, WaroTrans.Fleet.Services.FleetModuleApi>();
+        services.AddScoped<IFleetDeploymentSummary, Features.Deployment.FleetDeploymentSummary>();
         services.AddScoped<WaroTrans.BuildingBlocks.Abstractions.IWarehouseRobotLookup, WarehouseRobotLookup>();
         services.AddScoped<IssueCancelCommandHandler>();
         services.AddScoped<TeleopRobotHandler>();
@@ -161,7 +162,7 @@ public static class FleetModule
         group.MapTrafficOperatorEndpoints();
         Features.TechnicalTickets.TechnicalTicketEndpoints.MapTechnicalTickets(group);
         var lab = endpoints.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Features.Lab.LabOptions>>();
-        Features.Lab.LabEndpoints.MapLab(endpoints, lab.Value.Enabled);
+        Features.Lab.LabEndpoints.MapLab(endpoints, lab.Value.Enabled, lab.Value.AllowInProduction);
         return endpoints;
     }
 }

@@ -164,6 +164,11 @@ public sealed class FleetModuleApi(
         .Select(ToSnapshot)
         .ToList();
 
+    public async Task<IReadOnlyList<RobotSnapshot>> GetEnabledRobotsAsync(CancellationToken cancellationToken = default) =>
+        (await db.Robots.AsNoTracking().Where(r => r.IsEnabled).ToListAsync(cancellationToken))
+        .Select(ToSnapshot)
+        .ToList();
+
     public async Task<IReadOnlyList<RobotSnapshot>> GetDispatchCandidatesAsync(
         Guid mapVersionId,
         CancellationToken cancellationToken = default)
@@ -461,5 +466,6 @@ public sealed class FleetModuleApi(
         r.BatteryMeasuredAt,
         r.MaxContainers,
         r.Capabilities?.Split(',', StringSplitOptions.RemoveEmptyEntries),
-        string.IsNullOrWhiteSpace(r.ErrorCode) ? null : r.ErrorCode);
+        string.IsNullOrWhiteSpace(r.ErrorCode) ? null : r.ErrorCode,
+        r.MinDispatchBatteryPercent);
 }

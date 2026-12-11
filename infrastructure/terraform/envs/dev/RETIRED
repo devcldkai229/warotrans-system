@@ -1,0 +1,2 @@
+Retired 20261208T102008Z: Terraform ownership moved to envs/prod by scripts/prod-migrate-state.sh (backup 20261208T102008Z).
+Any plan here fails (retired.tf). Do not delete this file.

@@ -40,6 +40,7 @@ internal static class RefreshSessionEndpoint
             })
             // The refresh token is the credential here; the access token has usually expired by the time this is called.
             .AllowAnonymous()
+            .RequireRateLimiting(IdentityRateLimits.Refresh)
             .WithName("RefreshSession")
             .Produces<SessionResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)

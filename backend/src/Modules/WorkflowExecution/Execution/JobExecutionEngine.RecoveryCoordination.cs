@@ -130,24 +130,7 @@ public sealed partial class JobExecutionEngine
         RecordRecovery(job, recovery, RecoveryEventKinds.RescueRequested, detail: why);
     }
 
-    // ------------------------------------------------------------------ administrator: people, priority, robot
-
-    public async Task<JobRecoveryCase> SetRecoveryPriorityAsync(
-        Guid jobId, RecoveryCaseAccess access, string priority, string? reason, CancellationToken cancellationToken = default)
-    {
-        var value = (priority ?? string.Empty).Trim().ToUpperInvariant();
-        if (!RecoveryPriorities.All.Contains(value))
-            throw new DomainValidationException("Choose NORMAL or HIGH.", "recovery_priority_invalid");
-        await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
-        var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
-        EnsureRecoveryVersion(recovery, access);
-        if (recovery.Priority == value) return recovery;
-        recovery.Priority = value;
-        recovery.Version++;
-        RecordRecovery(job, recovery, RecoveryEventKinds.PriorityChanged, access, $"{value}" + (string.IsNullOrWhiteSpace(reason) ? "" : $": {reason}"));
-        await SaveAndPublishAsync(cancellationToken, transaction);
-        return recovery;
-    }
+    // ------------------------------------------------------------------ administrator: people, robot
 
     /// <summary>The technician in charge of the failed robot: active, a Technician, and the robot assigned to them.</summary>
     public async Task<JobRecoveryCase> AssignRecoveryTechnicianAsync(
@@ -257,7 +240,7 @@ public sealed partial class JobExecutionEngine
 
     /// <summary>An Administrator raises the case by hand (it needs attention: a robot that keeps failing, people missing …).</summary>
     public async Task<JobRecoveryCase> EscalateRecoveryAsync(
-        Guid jobId, RecoveryCaseAccess access, string? reason, bool high, CancellationToken cancellationToken = default)
+        Guid jobId, RecoveryCaseAccess access, string? reason, CancellationToken cancellationToken = default)
     {
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
         var (job, recovery) = await LoadRecoveryAsync(jobId, cancellationToken);
@@ -266,7 +249,6 @@ public sealed partial class JobExecutionEngine
         recovery.EscalatedAt = DateTimeOffset.UtcNow;
         recovery.EscalationReason = text.Length > 500 ? text[..500] : text;
         recovery.ExceptionKind ??= RecoveryExceptions.Escalated;
-        if (high) recovery.Priority = RecoveryPriorities.High;
         recovery.Version++;
         RecordRecovery(job, recovery, RecoveryEventKinds.Escalated, access, recovery.EscalationReason);
         await SaveAndPublishAsync(cancellationToken, transaction);
@@ -970,7 +952,7 @@ public sealed partial class JobExecutionEngine
             SourceEndpointId = recovery.SourceEndpointId, SourceSecuredBy = recovery.SourceSecuredBy, SourceSecuredAt = recovery.SourceSecuredAt,
             LastPoseX = recovery.LastPoseX, LastPoseY = recovery.LastPoseY, LastPoseYaw = recovery.LastPoseYaw, LastPoseAt = recovery.LastPoseAt,
             FaultMapVersionId = recovery.FaultMapVersionId, FaultErrorCode = recovery.FaultErrorCode, FaultRobotOnline = recovery.FaultRobotOnline,
-            ClaimedBy = recovery.ClaimedBy, TechnicianId = recovery.TechnicianId, Priority = recovery.Priority,
+            ClaimedBy = recovery.ClaimedBy, TechnicianId = recovery.TechnicianId,
             ParentCaseId = recovery.Id, TripNo = recovery.TripNo + 1,
             RescueMode = RescueModes.System, RescueRequestedAt = now, WaitingSince = now
         };
@@ -1037,10 +1019,18 @@ public sealed partial class JobExecutionEngine
         // A pause the system resumes by itself (traffic, navigation retries, a robot back online) gets the case only once
         // those retries clearly gave up.
         var gaveUp = DateTimeOffset.UtcNow.AddSeconds(-Math.Max(seconds, SelfResolvingGiveUpSeconds));
+        bool? fleetDown = null;
         foreach (var candidate in paused.Where(p => p.FailureCode is not null))
         {
             try
             {
+                // N3: robots lost during a fleet-wide outage wait for the network, not for a rescue nobody could do.
+                if (RobotLostCodes.Contains(candidate.FailureCode!))
+                {
+                    fleetDown ??= await FleetOutageAsync(DateTimeOffset.UtcNow, cancellationToken) is not null;
+                    if (fleetDown == true) continue;
+                }
+
                 var job = await LoadJobAsync(candidate.Id, cancellationToken);
                 if (!JobActionPolicy.StoppedByRobotFault(job)) continue;
                 var since = OrderedSteps(job).Select(x => x.Step.CompletedAt ?? x.Step.StartedAt).Where(t => t is not null).Max() ?? job.StartedAt;
@@ -1073,7 +1063,7 @@ public sealed partial class JobExecutionEngine
     private static readonly HashSet<string> SelfResolvingPauseCodes = new(StringComparer.Ordinal)
     {
         TrafficRobotUnavailable, NavigationBlocked, "NAVIGATION_FAILED", "POSE_UNCERTAIN",
-        "ROBOT_OFFLINE", "robot_offline", "ROBOT_RESTARTED", "robot_lost"
+        "ROBOT_OFFLINE", "robot_offline", "ROBOT_RESTARTED", "robot_lost", ResultLostCode
     };
 
     // ------------------------------------------------------------------ helpers

@@ -392,3 +392,21 @@ export async function setLocationStatus(location: StorageLocationView, isActive:
   if (MOCK_MODE) return { ...location, isActive }
   return toLocationView(await setStorageLocationStatus(location.id, isActive))
 }
+
+/** What POST /api/admin/containers/reset removed (Admin). */
+export interface ContainerResetResult {
+  containers: number
+  transportRequests: number
+  jobs: number
+  stockVouchers: number
+  issues: number
+  notifications: number
+}
+
+/**
+ * Every container back to CREATED; the transport requests, jobs, stock vouchers (inbound included), movements, shelf stock,
+ * issues and notifications that concern them are deleted. Refused (409) while any of that work still runs.
+ */
+export async function resetAllContainers(): Promise<ContainerResetResult> {
+  return apiRequest<ContainerResetResult>('/api/admin/containers/reset', { method: 'POST' })
+}

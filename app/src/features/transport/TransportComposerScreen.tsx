@@ -151,7 +151,7 @@ async function loadComposer(repeatId: string, barcodes: string[], preferredWareh
 
 export function TransportComposerScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { replace, goBack, params } = useNavigation();
+  const { navigate, replace, goBack, params } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
   const queryClient = useQueryClient();
@@ -868,7 +868,10 @@ export function TransportComposerScreen() {
         <ReceiptView
           receipt={receipt}
           language={language}
-          onOpenJob={(jobId) => replace('job_detail', { jobId })}
+          onOpenJob={(jobId) => {
+            replace('transport_detail', { requestId: receipt.created.id });
+            navigate('job_detail', { jobId });
+          }}
           onOpenRequest={() => replace('transport_detail', { requestId: receipt.created.id })}
           onDone={goBack}
         />

@@ -906,6 +906,19 @@ export interface TransportRequestTripView {
  * A Request as the console lists it. TODO(backend): needs a read endpoint that joins the names, the Container
  * barcode and Endpoint labels, and the Jobs reached through JobContainer (Job itself has no TransportRequestId).
  */
+/**
+ * The request has cargo stuck on a failed robot: its payload recovery goes before every queued Job, the case opened
+ * first first (queuePosition 1 is served first). No priority to set.
+ */
+export interface PayloadRecoveryBadge {
+  jobId: string
+  jobNo: string
+  queuePosition: number
+  openedAt: string
+  phase: string | null
+  rescueRobotAssigned: boolean
+}
+
 export interface TransportRequestView extends TransportRequest {
   workflowName: string
   requestedByName: string
@@ -920,4 +933,6 @@ export interface TransportRequestView extends TransportRequest {
   availableActions: ActionAvailability<TransportRequestAction>[]
   cancelReason?: string | null
   rejectReason?: string | null
+  /** Set while a payload recovery of this request is open: pinned first in the list. */
+  payloadRecovery?: PayloadRecoveryBadge | null
 }

@@ -1,4 +1,4 @@
-import { apiFetch, getAccessToken, getApiUrl } from './client'
+import { apiFetch, apiResponse, getAccessToken, getApiUrl } from './client'
 import type { AccountRole, Robot, RobotStateEventSource, RobotStatus } from './contracts'
 
 export interface ListRobotsParams {
@@ -98,6 +98,36 @@ export function robotCameraStreamUrl(id: string, nonce?: number) {
   if (token) query.set('access_token', token)
   if (nonce !== undefined) query.set('n', String(nonce))
   return `${getApiUrl()}/api/fleet/robots/${id}/camera/stream?${query}`
+}
+
+/** Cloud Live Camera lease (production): the robot sends frames out only while a viewer holds a lease. */
+export interface LiveCameraLease {
+  robotCode: string
+  leaseUntilUtc: string
+  latestFrameAtUtc: string | null
+  pollMilliseconds: number
+}
+
+/** Takes or renews the viewer lease. 404 `live_relay_off`: the backend uses the LAN MJPEG stream instead. */
+export function leaseRobotLiveCamera(id: string) {
+  return apiFetch<LiveCameraLease>(`/api/fleet/robots/${id}/camera/live-lease`, { method: 'POST' })
+}
+
+export interface LiveCameraFrame {
+  blob: Blob
+  capturedAt: string | null
+  sequence: string | null
+}
+
+/** The latest fresh frame (Authorization header, never a token in the URL); null when there is none right now. */
+export async function fetchRobotLiveFrame(id: string): Promise<LiveCameraFrame | null> {
+  const response = await apiResponse(`/api/fleet/robots/${id}/camera/live-frame`, { cache: 'no-store' })
+  if (response.status === 204) return null
+  return {
+    blob: await response.blob(),
+    capturedAt: response.headers.get('X-Frame-Captured-At'),
+    sequence: response.headers.get('X-Frame-Sequence'),
+  }
 }
 
 /** Authoritative SegmentedTrafficCoordinator snapshot (Admin). */

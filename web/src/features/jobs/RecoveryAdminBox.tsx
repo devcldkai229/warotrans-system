@@ -10,10 +10,8 @@ import {
   listRecoveryRobotCandidates,
   overrideRecoveryRobot,
   recallRecoveryRobot,
-  setRecoveryPriority,
   type JobRecovery,
   type RecoveryDecision,
-  type RecoveryPriority,
 } from '@/shared/api/jobs'
 import { t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
@@ -21,12 +19,12 @@ import { formatRelativeTime } from '@/shared/lib/format'
 import { Button } from '@/shared/ui/Button'
 import { controlClass } from '@/shared/ui/controlClass'
 import { reasonText as dispatchReasonText } from './dispatchText'
-import { actionState, DECISION_LABEL, DECISIONS_FOR, EXCEPTION_LABEL, PRIORITY_LABEL, reasonText, waitingText } from './recoveryModel'
+import { actionState, DECISION_LABEL, DECISIONS_FOR, EXCEPTION_LABEL, reasonText, waitingText } from './recoveryModel'
 
 type Act = (run: () => Promise<unknown>) => void
 
 /**
- * 🧭 The Administrator's part of a recovery: never a step on the floor, only the people in charge, the priority, another
+ * 🧭 The Administrator's part of a recovery: never a step on the floor, only the people in charge, another
  * rescue robot (still checked like any choice) and the decisions on what the system cannot decide.
  */
 export function RecoveryAdminBox({ recovery, act, busy, robotCode, initialTab }: {
@@ -64,7 +62,7 @@ export function RecoveryAdminBox({ recovery, act, busy, robotCode, initialTab }:
     <div className="mt-4 rounded-md border border-blue/30 bg-blue-soft/20 p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">🧭 {t('Administrator')}</span>
-        <span className="text-muted">{t('People, priority, rescue robot and decisions. Floor steps stay with staff and technicians.')}</span>
+        <span className="text-muted">{t('People, rescue robot and decisions. Floor steps stay with staff and technicians.')}</span>
       </div>
 
       {recovery.exceptionKind ? (
@@ -116,13 +114,7 @@ export function RecoveryAdminBox({ recovery, act, busy, robotCode, initialTab }:
 
       {tab === 'robot' ? (
         <div className="mt-3 flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-muted">{t('Priority')}:</span>
-            {(['NORMAL', 'HIGH'] as RecoveryPriority[]).map((p) => (
-              <Button key={p} size="sm" variant={recovery.priority === p ? 'primary' : 'surface'} disabled={busy || recovery.priority === p}
-                onClick={() => act(() => setRecoveryPriority(jobId, ref, p))}>{t(PRIORITY_LABEL[p])}</Button>
-            ))}
-          </div>
+          <p className="text-muted">🛟 {t('A payload recovery always goes before every queued job; among recoveries, the one opened first goes first.')}</p>
           <div className="flex flex-wrap items-center gap-2">
             {recovery.toRobotId ? (
               <>
@@ -193,7 +185,7 @@ export function RecoveryAdminBox({ recovery, act, busy, robotCode, initialTab }:
             <span className="ml-4 text-muted">{t('or')}</span>
             <input className={controlClass('sm', 'w-56')} placeholder={t('Escalation note')} value={escalateNote} maxLength={500} onChange={(e) => setEscalateNote(e.target.value)} />
             <Button size="sm" variant="outline" disabled={busy}
-              onClick={() => act(() => escalateRecovery(jobId, ref, escalateNote || t('Escalated by an administrator'), true))}>{t('Escalate (HIGH)')}</Button>
+              onClick={() => act(() => escalateRecovery(jobId, ref, escalateNote || t('Escalated by an administrator')))}>{t('Escalate')}</Button>
           </div>
         </div>
       ) : null}

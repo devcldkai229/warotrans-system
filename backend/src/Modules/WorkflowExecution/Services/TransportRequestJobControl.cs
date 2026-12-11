@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using WaroTrans.WorkflowExecution.Contracts;
+using WaroTrans.WorkflowExecution.Entities;
 using WaroTrans.WorkflowExecution.Enums;
 using WaroTrans.WorkflowExecution.Execution;
 using WaroTrans.WorkflowExecution.Persistence;
@@ -35,6 +36,36 @@ public sealed class TransportRequestJobControl(
                     .Select(r => new RequestJobState(r.Id, r.JobNo, r.Status.ToString(), g.Key))
                     .OrderBy(j => j.JobNo)
                     .ToList());
+    }
+
+    public async Task<IReadOnlyList<RequestPayloadRecovery>> GetOpenPayloadRecoveriesAsync(CancellationToken cancellationToken = default)
+    {
+        var cases = await db.JobRecoveryCases.AsNoTracking()
+            .Where(c => c.ResolvedAt == null && c.Status == JobRecoveryStatuses.Open)
+            .Select(c => new
+            {
+                c.JobId, c.Job.JobNo, c.Phase, Assigned = c.ToRobotId != null || c.RescueRobotId != null,
+                // Same order as the dispatcher: when the cargo got stuck (a later trip of a split rescue keeps its first case's time).
+                OpenedAt = c.ParentCaseId == null
+                    ? c.CreatedAt
+                    : db.JobRecoveryCases.Where(p => p.Id == c.ParentCaseId).Select(p => p.CreatedAt).FirstOrDefault()
+            })
+            .ToListAsync(cancellationToken);
+        if (cases.Count == 0) return [];
+
+        var jobIds = cases.Select(c => c.JobId).ToList();
+        var requestsOf = (await db.JobContainers.AsNoTracking()
+                .Where(c => jobIds.Contains(c.JobId))
+                .Select(c => new { c.JobId, c.TransportRequestId })
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToLookup(c => c.JobId, c => c.TransportRequestId);
+
+        return cases
+            .OrderBy(c => c.OpenedAt).ThenBy(c => c.JobNo, StringComparer.Ordinal)
+            .SelectMany((c, index) => requestsOf[c.JobId].Select(request =>
+                new RequestPayloadRecovery(request, c.JobId, c.JobNo, index + 1, c.OpenedAt, c.Phase, c.Assigned)))
+            .ToList();
     }
 
     public async Task<IReadOnlyList<PendingStockHandover>> GetPendingStockHandoversAsync(

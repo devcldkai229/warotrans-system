@@ -98,6 +98,8 @@ export const vi_journals: Record<string, string> = {
   'The camera had not started recording yet.': 'Camera chưa bắt đầu ghi hình.',
   'No video was received for this part.': 'Không nhận được video cho đoạn này.',
   'This part of the video is still being processed.': 'Đoạn video này vẫn đang được xử lý.',
+  'The robot is still recording: video arrives in one-minute pieces and appears here by itself.': 'Robot vẫn đang ghi hình: video được gửi về từng đoạn khoảng 1 phút và tự hiện ở đây.',
+  'Video not here yet': 'Video chưa về tới',
   'The robot was too busy to keep recording, frames were skipped.': 'Robot quá tải nên không ghi kịp, một số khung hình bị bỏ.',
   'The camera stopped sending pictures.': 'Camera ngừng gửi hình.',
   'The robot restarted.': 'Robot đã khởi động lại.',

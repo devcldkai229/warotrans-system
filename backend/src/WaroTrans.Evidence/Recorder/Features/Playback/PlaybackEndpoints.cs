@@ -55,7 +55,7 @@ internal static class PlaybackEndpoints
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such recording.");
         }
 
-        if (!(await visibility.ForAsync(http, ct)).Allows([recording.Run.RobotSourceId]))
+        if (!await RobotVisibility.AllowsRunAsync(await visibility.ForAsync(http, ct), db, recording.Run, ct))
         {
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "This robot is not in your scope.");
         }
@@ -91,8 +91,12 @@ internal static class PlaybackEndpoints
         var end = recording.EndedAtUtc ?? recording.LastHeartbeatAtUtc ?? cursor;
         if (end - cursor > TimeSpan.FromSeconds(1))
         {
-            gaps.Add(new GapResponse(cursor, end, assets.Any(a => a.Status is MediaAssetStatus.QUEUED or MediaAssetStatus.PROCESSING or MediaAssetStatus.PENDING)
-                ? "PROCESSING" : "NO_VIDEO"));
+            // Still being transcoded, or still coming from a robot that has not finished recording (video is cut into
+            // ~1 min chunks and processed as it arrives): not a hole in the evidence.
+            var tail = assets.Any(a => a.Status is MediaAssetStatus.QUEUED or MediaAssetStatus.PROCESSING or MediaAssetStatus.PENDING) ? "PROCESSING"
+                : recording.FinalizedAtUtc is null ? "RECORDING"
+                : "NO_VIDEO";
+            gaps.Add(new GapResponse(cursor, end, tail));
         }
 
         return Results.Ok(new RecordingSpansResponse(
@@ -114,7 +118,7 @@ internal static class PlaybackEndpoints
         }
 
         var recording = await db.Recordings.AsNoTracking().Include(r => r.Run).FirstAsync(r => r.Id == asset.RecordingId, ct);
-        if (!(await visibility.ForAsync(http, ct)).Allows([recording.Run.RobotSourceId]))
+        if (!await RobotVisibility.AllowsRunAsync(await visibility.ForAsync(http, ct), db, recording.Run, ct))
         {
             audit.Add(AccessAction.PLAY, AccessResult.DENIED, recording.Run.JournalId, asset.Id, "robot_out_of_scope");
             await db.SaveChangesAsync(ct);

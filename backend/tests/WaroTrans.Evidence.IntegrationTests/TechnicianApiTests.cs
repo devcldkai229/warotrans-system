@@ -120,6 +120,43 @@ public sealed class TechnicianApiTests(RecorderFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_technician_of_one_robot_sees_every_robot_of_a_request_both_worked_on()
+    {
+        // Operator 2026-12-06: REQ-TECH-0001 gets a second robot (RBT-003); its Technician manages RBT-001 only.
+        var robot3 = Guid.NewGuid();
+        using (var service = factory.ServiceClient())
+        {
+            var second = new TransportEventEnvelope(Guid.NewGuid(), 1, TransportEventTypes.JobRobotAssignmentChanged, _t0.AddSeconds(5),
+                "warotrans-core", _request1, "REQ-TECH-0001", Guid.NewGuid(), "JOB-REQ-TECH-0001-2", null, robot3, "RBT-003", Guid.NewGuid(),
+                "OPENED", JsonSerializer.SerializeToElement(new { startedAt = _t0.AddSeconds(5), startReason = "START",
+                    containerIds = new[] { Guid.NewGuid() }, mapVersionId = Guid.NewGuid(), mapVersionCode = "MAP-ONE-V014" }, Json));
+            (await service.PostAsJsonAsync("/api/evidence/integrations/transport-events", new TransportEventBatch([second]), Json)).EnsureSuccessStatusCode();
+        }
+
+        using var admin = factory.UserClient("ADMIN");
+        var journalId = await JournalIdAsync(admin, _request1);
+        var cred = await (await admin.PostAsync("/api/evidence/admin/robots/RBT-003/credentials", null)).Content.ReadFromJsonAsync<RobotCredentialResponse>(Json);
+        using var robot = factory.CreateClient();
+        robot.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", cred!.AuthorizationHeader);
+        var run3 = (await robot.GetFromJsonAsync<ActiveRunResponse>("/api/evidence/edge/active-run", Json))!;
+        var points = Enumerable.Range(0, 20).Select(i => new TrajectorySample(i, _t0.AddSeconds(5 + i), i * 0.1, 0, 0, 0.3, 0,
+            "tf", "map", null, true, "MAP-ONE-V014")).ToList();
+        (await robot.PostAsJsonAsync($"/api/evidence/edge/runs/{run3.RunId}/trajectory", new TrajectoryBatchRequest(points), Json)).EnsureSuccessStatusCode();
+
+        TechnicianScope(_robot1);
+        using var technician = factory.UserClient("TECHNICIAN");
+        var replay = await technician.GetFromJsonAsync<ReplayManifest>($"/api/evidence/journals/{journalId}/replay", Json);
+        Assert.Equal(["RBT-001", "RBT-003"], replay!.Runs.Select(r => r.RobotCode).Order().ToArray());
+        var path = await technician.GetAsync($"/api/evidence/runs/{run3.RunId}/trajectory");
+        Assert.Equal(HttpStatusCode.OK, path.StatusCode);                       // the other robot's path, not 403
+
+        // A Technician with no robot in this request still sees nothing of it.
+        TechnicianScope(_robot2);
+        using var outsider = factory.UserClient("TECHNICIAN");
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync($"/api/evidence/runs/{run3.RunId}/trajectory")).StatusCode);
+    }
+
+    [Fact]
     public async Task Notes_belong_to_their_author_and_every_change_is_audited()
     {
         TechnicianScope(_robot1);

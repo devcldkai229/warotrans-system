@@ -30,6 +30,7 @@ import { RecoveryInboxPage } from '@/features/jobs/RecoveryInboxPage'
 import { RecoveryAdminPage } from '@/features/recovery-admin/RecoveryAdminPage'
 import { JournalListPage } from '@/features/journals/JournalListPage'
 import { IncidentCasePage } from '@/features/ai-investigation/pages/IncidentCasePage'
+import { IncidentFromJournalPage } from '@/features/ai-investigation/pages/IncidentFromJournalPage'
 import { IncidentInboxPage } from '@/features/ai-investigation/pages/IncidentInboxPage'
 import { LabPage } from '@/features/lab/LabPage'
 import { LAB_ENABLED } from '@/shared/api/lab'
@@ -54,10 +55,10 @@ function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/change-password" element={<ChangePasswordPage />} />
-        {/* Fault Injection Lab: its own page, no sign-in (the Host serves /api/lab only with Lab:Enabled). */}
-        {LAB_ENABLED && <Route path="/lab" element={<LabPage />} />}
-
         <Route element={<RequireAuth />}>
+          {/* Fault Injection Lab: its own full page; Admin or Technician only (the Host serves /api/lab only with
+              Lab:Enabled, never in Production, and requires the same roles). */}
+          {LAB_ENABLED && <Route path="/lab" element={<Guard roles={ROLES.adminOrTechnician}><LabPage /></Guard>} />}
           {/* Technician portal: robot screens only, same look as the admin console. TECHNICIAN only: one portal per role. */}
           <Route path="/tech" element={<RequirePortal portal="tech" />}>
             <Route element={<PortalScope portal="tech" />}>
@@ -78,6 +79,7 @@ function App() {
                 <Route path="journals/:journalId" element={<Guard roles={ROLES.adminOrTechnician}><JournalReplayPage /></Guard>} />
                 {AI_ENABLED && <Route path="incidents" element={<Guard roles={ROLES.adminOrTechnician}><IncidentInboxPage /></Guard>} />}
                 {LAB_ENABLED && <Route path="lab" element={<Navigate to="/lab" replace />} />}
+                {AI_ENABLED && <Route path="incidents/from-journal/:journalId" element={<Guard roles={ROLES.adminOrTechnician}><IncidentFromJournalPage /></Guard>} />}
                 {AI_ENABLED && <Route path="incidents/:caseId" element={<Guard roles={ROLES.adminOrTechnician}><IncidentCasePage /></Guard>} />}
                 <Route path="audit" element={<Guard roles={ROLES.adminOrTechnician}><AuditLogPage /></Guard>} />
                 <Route path="notifications" element={<Guard roles={ROLES.everyone}><NotificationsPage /></Guard>} />

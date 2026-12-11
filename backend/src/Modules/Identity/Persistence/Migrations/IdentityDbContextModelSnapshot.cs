@@ -109,6 +109,38 @@ namespace WaroTrans.Identity.Persistence.Migrations
                     b.ToTable("accounts", "identity");
                 });
 
+            modelBuilder.Entity("WaroTrans.Identity.Entities.LoginThrottle", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_count");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_until");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset>("WindowStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_started_at");
+
+                    b.HasKey("Key")
+                        .HasName("p_k_login_throttles");
+
+                    b.HasIndex("UpdatedAt")
+                        .HasDatabaseName("i_x_login_throttles_updated_at");
+
+                    b.ToTable("login_throttles", "identity");
+                });
+
             modelBuilder.Entity("WaroTrans.Identity.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")

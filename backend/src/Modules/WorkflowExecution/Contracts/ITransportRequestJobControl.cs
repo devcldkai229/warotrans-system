@@ -107,6 +107,19 @@ public sealed record ContainerCancelOutcome(Guid ContainerId, Guid JobId, string
     public const string AlreadyHandedOver = "ALREADY_HANDED_OVER";
 }
 
+/// <summary>
+/// An open payload recovery of a request: cargo stuck on a failed robot. It always goes before every queued Job; among
+/// recoveries the case opened first goes first. <paramref name="QueuePosition"/> is 1 for the first case to be served.
+/// </summary>
+public sealed record RequestPayloadRecovery(
+    Guid TransportRequestId,
+    Guid JobId,
+    string JobNo,
+    int QueuePosition,
+    DateTimeOffset OpenedAt,
+    string? Phase,
+    bool RescueRobotAssigned);
+
 public sealed record PendingStockHandover(
     Guid JobId, Guid ContainerId, bool IsPickup, DateTimeOffset ConfirmedAt, DateTimeOffset? NextAttemptAt);
 
@@ -120,6 +133,10 @@ public interface ITransportRequestJobControl
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequestJobState>>> GetJobsAsync(
         IReadOnlyCollection<Guid> transportRequestIds,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Every open payload recovery, in the order the dispatcher serves them (opened first, first).</summary>
+    Task<IReadOnlyList<RequestPayloadRecovery>> GetOpenPayloadRecoveriesAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<RequestPayloadRecovery>>([]);
 
     /// <summary>Confirmed handovers still awaiting Transportation's durable stock queue.</summary>
     Task<IReadOnlyList<PendingStockHandover>> GetPendingStockHandoversAsync(

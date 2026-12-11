@@ -8,15 +8,19 @@ ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 STATE_BUCKET="${STATE_BUCKET:-warotrans-tfstate-$ACCOUNT_ID}"
 PY="$(command -v python3 || command -v python)"
 # Git Bash rewrites arguments that look like POSIX paths for Windows programs: keep SSM names and container paths as they are.
-export MSYS2_ARG_CONV_EXCL="/warotrans-demo;/aws/;/tmp/"
+export MSYS2_ARG_CONV_EXCL="/warotrans-demo;/warotrans-prod;/warotrans/;/aws/;/tmp/"
+# The stacks the helpers read: envs/demo (legacy) unless prod-lib.sh set envs/prod. The bootstrap scripts
+# (db-bootstrap, mongo-bootstrap, iot-issue-cert, ai-secrets, upload-semantic-bundle) work on either: prod adopted the
+# demo's physical names (secrets warotrans-demo/*, IoT policies warotrans-demo-*).
+TF_ENV_DIR="${TF_ENV_DIR:-$TF_ROOT/envs/demo}"
 
 declare -A TF_INITIALISED=()
 tf_out() { # tf_out <stack> <output> -> raw value (strings) or JSON; the stack is initialised once per script run
   if [[ -z "${TF_INITIALISED[$1]:-}" ]]; then
-    terraform -chdir="$TF_ROOT/envs/demo/$1" init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null
+    terraform -chdir="$TF_ENV_DIR/$1" init -input=false -reconfigure -backend-config="bucket=$STATE_BUCKET" >/dev/null
     TF_INITIALISED[$1]=1
   fi
-  terraform -chdir="$TF_ROOT/envs/demo/$1" output -json "$2" \
+  terraform -chdir="$TF_ENV_DIR/$1" output -json "$2" \
     | "$PY" -c 'import json,sys;v=json.load(sys.stdin);print(v if isinstance(v,str) else json.dumps(v))'
 }
 

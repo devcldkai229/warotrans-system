@@ -9,6 +9,10 @@ internal static class IdentityErrors
     public static readonly Error InvalidCredentials =
         Error.Unauthorized("invalid_credentials", "Invalid username or password.");
 
+    // Unknown usernames lock exactly like real ones, so this says nothing about which accounts exist.
+    public static readonly Error SignInLocked =
+        Error.TooManyRequests("sign_in_locked", "Too many failed sign-ins. Try again in 15 minutes or ask an Admin to reset the password.");
+
     public static readonly Error InvalidRefreshToken =
         Error.Unauthorized("invalid_refresh_token", "The session has expired. Sign in again.");
 

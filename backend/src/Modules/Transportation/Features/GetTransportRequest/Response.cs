@@ -31,7 +31,8 @@ public sealed record GetTransportRequestResponse(
     // The Jobs carrying it and what the caller may do now (BOTH-04).
     IReadOnlyList<RequestJobState> Jobs,
     IReadOnlyList<ActionAvailability> AvailableActions,
-    string? RequestedByName = null);
+    string? RequestedByName = null,
+    WaroTrans.Transportation.Features.ListTransportRequests.PayloadRecoveryBadge? PayloadRecovery = null);
 
 public sealed record TransportRequestDetailItemResponse(
     Guid Id,

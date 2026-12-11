@@ -41,6 +41,26 @@ public class SegmentGroupingTests
     }
 
     [Fact]
+    public void After_a_sealed_chunk_the_next_segment_on_time_starts_a_new_group_with_no_hole()
+    {
+        var sealedChunk = new RecordingContinuityGroup { Status = ContinuityGroupStatus.SEALED };
+        Assert.Null(SegmentGrouping.NewGroupReason(sealedChunk, Seg(1, T0), Seg(2, T0.AddSeconds(30)), 2));
+        Assert.True(SegmentGrouping.StartsNewGroup(sealedChunk, null));
+        Assert.False(SegmentGrouping.StartsNewGroup(Open, null));
+        // A real hole after a sealed chunk is still a hole.
+        Assert.Equal(ContinuityGapReason.FRAME_GAP, SegmentGrouping.NewGroupReason(sealedChunk, Seg(1, T0), Seg(2, T0.AddSeconds(40)), 2));
+        Assert.Equal(ContinuityGapReason.REBOOT, SegmentGrouping.NewGroupReason(sealedChunk, Seg(1, T0), Seg(2, T0.AddSeconds(30), Guid.NewGuid()), 2));
+    }
+
+    [Fact]
+    public void A_group_of_about_a_minute_is_a_full_rolling_chunk()
+    {
+        Assert.False(SegmentGrouping.IsFullChunk(new RecordingContinuityGroup { CapturedFromUtc = T0, CapturedToUtc = T0.AddSeconds(30) }));
+        Assert.True(SegmentGrouping.IsFullChunk(new RecordingContinuityGroup { CapturedFromUtc = T0, CapturedToUtc = T0.AddSeconds(60) }));
+        Assert.False(SegmentGrouping.IsFullChunk(new RecordingContinuityGroup { CapturedFromUtc = T0 }));
+    }
+
+    [Fact]
     public void The_manifest_hash_depends_on_the_set_and_its_order_not_on_the_list_order()
     {
         var a = new VideoSegment { SequenceNumber = 0, Sha256 = new string('a', 64) };

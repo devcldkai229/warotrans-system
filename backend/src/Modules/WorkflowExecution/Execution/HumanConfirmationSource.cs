@@ -15,15 +15,19 @@ public sealed record HumanConfirmationSource(
     string? ScannedBarcode = null,
     string? InspectionResult = null,
     IReadOnlyList<string>? Defects = null,
-    bool RemovedFromRobot = false)
+    bool RemovedFromRobot = false,
+    // N7: a drop-off at a shelf: the label scanned there, its level, and why it is not the planned place (SHELF_FULL …).
+    string? LocationCode = null,
+    short? LevelNo = null,
+    string? PutawayReason = null)
 {
     /// <param name="defects">A FAILED inspection: every problem found (container problem codes).</param>
     /// <param name="removedFromRobot">A FAILED inspection: the person says they took that container off the robot (QI-9).</param>
     public static HumanConfirmationSource StaffApp(
         Guid userId, string? note = null, string? scannedBarcode = null, string? inspectionResult = null, IReadOnlyList<string>? defects = null,
-        bool removedFromRobot = false) =>
+        bool removedFromRobot = false, string? locationCode = null, short? levelNo = null, string? putawayReason = null) =>
         new(ConfirmationSource.STAFF_APP, UserId: userId, Note: note, ScannedBarcode: scannedBarcode, InspectionResult: inspectionResult,
-            Defects: defects, RemovedFromRobot: removedFromRobot);
+            Defects: defects, RemovedFromRobot: removedFromRobot, LocationCode: locationCode, LevelNo: levelNo, PutawayReason: putawayReason);
 
     public static HumanConfirmationSource RobotButton(Guid robotId, Guid messageId) =>
         new(ConfirmationSource.ROBOT_BUTTON, RobotId: robotId, MessageId: messageId);
