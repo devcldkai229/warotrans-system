@@ -116,6 +116,8 @@ interface Props {
   onPickEndpoint?: (endpoint: EndpointDto) => void;
   /** Given when the user may manually drive robots (robot.manual.drive). */
   onManualDrive?: (robotId: string) => void;
+  /** Opens the warehouse hazard report screen, optionally pre-selecting a tapped zone or lane. */
+  onReportHazard?: (preset?: { locationKind: 'edge' | 'zone' | 'endpoint'; locationId: string }) => void;
   /** Bottom offset for the non-modal floating endpoint inspection card. */
   floatingSheetBottom?: number;
   /** Notifies the host screen when the non-modal endpoint card opens/closes so bottom cards do not stack. */
@@ -299,6 +301,7 @@ function MapCanvas({
   onLocalizeRobot,
   onPickEndpoint,
   onManualDrive,
+  onReportHazard,
   floatingSheetBottom,
   onEndpointSheetOpenChange,
 }: Omit<Props, 'contentInsets' | 'title'> & {
@@ -1209,6 +1212,28 @@ function MapCanvas({
                 {inspected.edge.maxSpeed != null ? ` · Max ${inspected.edge.maxSpeed} m/s` : ''}
               </Text>
             )}
+            {onReportHazard && !onPickEndpoint ? (
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('tap');
+                  const preset =
+                    inspected.kind === 'zone'
+                      ? { locationKind: 'zone' as const, locationId: inspected.zone.id }
+                      : { locationKind: 'edge' as const, locationId: inspected.edge.id };
+                  setInspected(null);
+                  onReportHazard(preset);
+                }}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={t('Report Hazard')}
+                style={({ pressed }) => [styles.inspectHazardBtn, pressed && styles.btnPressed]}
+              >
+                <AlertTriangle size={13} color={colors.warningText} strokeWidth={2} />
+                <Text variant="caption" color="warningText" fontWeight="600">
+                  Report Hazard
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
           <Pressable
             onPress={() => setInspected(null)}
@@ -1888,6 +1913,19 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.06)',
+    },
+    inspectHazardBtn: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: colors.warningBg,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
     },
 
     footer: {

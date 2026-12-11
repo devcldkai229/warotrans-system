@@ -35,6 +35,9 @@ test('i18n translates exact strings, parameterized templates, and mixed JSX prim
   assert.equal(t('Sign In'), 'Đăng nhập');
   assert.equal(t('Appearance'), 'Giao diện');
   assert.equal(t('Language'), 'Ngôn ngữ');
+  assert.equal(t('Change Password'), 'Đổi mật khẩu');
+  assert.equal(t('Current Password'), 'Mật khẩu hiện tại');
+  assert.equal(t('The current password is incorrect.'), 'Mật khẩu hiện tại không đúng.');
   assert.equal(translateText('Autonomous Fleet Operator Console'), 'Bảng điều khiển vận hành đội robot tự hành');
 
   // Leading/trailing whitespace preserved

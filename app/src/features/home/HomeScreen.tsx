@@ -205,6 +205,11 @@ export function HomeScreen() {
         jobMapVersionId={activeJob.id ? activeJob.mapVersionId : undefined}
         onLocalizeRobot={onLocalizeRobot}
         onManualDrive={onManualDrive}
+        onReportHazard={
+          sessionIs(session, ROLES.everyone)
+            ? (preset) => navigate('block_path', preset ?? {})
+            : undefined
+        }
         floatingSheetBottom={dockHeight + 10}
         onEndpointSheetOpenChange={setEndpointSheetOpen}
         selectedRobotId={selectedRobotId}

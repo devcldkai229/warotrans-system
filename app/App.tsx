@@ -20,7 +20,6 @@ import { NavigationProvider } from './src/app/navigation/NavigationContext';
 import { QueryProvider } from './src/app/providers/QueryProvider';
 import { AuthProvider, useAuth } from './src/features/auth/authContext';
 import { AuthConnectionScreen } from './src/features/auth/AuthConnectionScreen';
-import { SafetyHoldProvider } from './src/shared/context/SafetyHoldContext';
 import { ToastProvider } from './src/shared/context/ToastContext';
 import { RealtimeProvider } from './src/shared/realtime';
 import { ThemeColors } from './src/shared/theme/colors';
@@ -40,7 +39,7 @@ function AuthenticatedShell() {
   </View>;
   return (
     <NavigationProvider key={session?.id || 'signed-out'}>
-      <ToastProvider><SafetyHoldProvider><RealtimeProvider><AppNavigator /></RealtimeProvider></SafetyHoldProvider></ToastProvider>
+      <ToastProvider><RealtimeProvider><AppNavigator /></RealtimeProvider></ToastProvider>
     </NavigationProvider>
   );
 }

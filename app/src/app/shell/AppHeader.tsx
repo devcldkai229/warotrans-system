@@ -134,6 +134,8 @@ export function AppHeader({
         initials={avatarInitials}
         onClose={() => setIsAccountOpen(false)}
         onLogout={onLogout}
+        onReportHazard={sessionIs(session, ROLES.everyone) ? () => navigate('block_path') : undefined}
+        onChangePassword={() => navigate('change_password')}
         onOpenManualDrive={
           sessionIs(session, ROLES.adminOrTechnician)
             ? () => navigate('manual_drive')

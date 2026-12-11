@@ -5,7 +5,8 @@ export type MainTab = 'home' | 'jobs' | 'transport';
 export type AppScreen = MainTab | 'job_detail' | 'job_monitoring' | 'transport_create' | 'create_container'
   | 'stock_vouchers' | 'stock_voucher_create' | 'stock_voucher_detail' | 'container_detail'
   | 'inventory_lookup' | 'live_map' | 'manual_drive' | 'payload_recovery' | 'fleet_recall' | 'replenishment'
-  | 'point_to_point' | 'block_path' | 'transport_history' | 'transport_detail' | 'offline_hud' | 'scanner_hud' | 'scanner';
+  | 'point_to_point' | 'block_path' | 'transport_history' | 'transport_detail' | 'offline_hud' | 'scanner_hud' | 'scanner'
+  | 'change_password';
 type Entry = { screen: AppScreen; params: Record<string, any> };
 export interface NavigationState { currentScreen: AppScreen; activeTab: MainTab; params: Record<string, any> }
 interface NavigationContextType extends NavigationState {
@@ -18,14 +19,13 @@ interface NavigationContextType extends NavigationState {
 const NavigationContext = createContext<NavigationContextType | undefined>(undefined);
 const screens = new Set<AppScreen>(['home','jobs','transport','job_detail','job_monitoring','transport_create',
   'create_container','stock_vouchers','stock_voucher_create','stock_voucher_detail','container_detail','inventory_lookup','live_map','manual_drive','payload_recovery','fleet_recall','replenishment','point_to_point',
-  'block_path','transport_history','transport_detail','offline_hud','scanner_hud','scanner']);
+  'block_path','transport_history','transport_detail','offline_hud','scanner_hud','scanner','change_password']);
 export function isMainTabScreen(screen: string): screen is MainTab { return ['home','jobs','transport'].includes(screen); }
 export function tabFor(screen: AppScreen): MainTab {
-  return isMainTabScreen(screen)
-    ? screen
-    : ['job_detail', 'job_monitoring', 'live_map', 'payload_recovery'].includes(screen)
-      ? 'jobs'
-      : 'transport';
+  if (isMainTabScreen(screen)) return screen;
+  if (['job_detail', 'job_monitoring', 'live_map', 'payload_recovery'].includes(screen)) return 'jobs';
+  if (screen === 'change_password' || screen === 'block_path') return 'home';
+  return 'transport';
 }
 function normalizeEntry(screen: AppScreen, params: Record<string, any> = {}): Entry {
   if (screen === 'replenishment') return { screen: 'transport_create', params: { ...params, workflow: 'REPLENISHMENT' } };
@@ -101,7 +101,7 @@ export function parseNavigationUrl(url: string): Entry {
     'create-container':'create_container','inventory-lookup':'inventory_lookup','live-map':'live_map','manual-drive':'manual_drive','rescue':'payload_recovery',
     'stock-vouchers':'stock_vouchers','stock-voucher-new':'stock_voucher_create','stock-voucher':'stock_voucher_detail','container-detail':'container_detail',
     'payload-recovery':'payload_recovery','maintenance':'fleet_recall','fleet-recall':'fleet_recall','point-to-point':'point_to_point',
-    'block-path':'block_path','transport-history':'transport_history','transport-detail':'transport_detail','offline-hud':'offline_hud','scanner-hud':'scanner_hud',
+    'block-path':'block_path','transport-history':'transport_history','transport-detail':'transport_detail','offline-hud':'offline_hud','scanner-hud':'scanner_hud','change-password':'change_password',
   };
   const screen = aliases[raw] || (screens.has(raw as AppScreen) ? raw as AppScreen : 'home');
   const params: Record<string, any> = {};

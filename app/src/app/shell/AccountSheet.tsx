@@ -1,4 +1,4 @@
-import { LogOut, Monitor, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
+import { AlertTriangle, KeyRound, LogOut, Monitor, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -31,6 +31,10 @@ export interface AccountSheetProps {
   initials: string;
   /** Omitted when the shell is embedded somewhere that owns sign-out itself. */
   onLogout?: () => void;
+  /** Opens the warehouse hazard report screen. */
+  onReportHazard?: () => void;
+  /** Opens the voluntary Change Password screen. */
+  onChangePassword?: () => void;
   /** Provided when the account holds `robot.manual.drive`. */
   onOpenManualDrive?: () => void;
 }
@@ -61,6 +65,8 @@ export function AccountSheet({
   operatorRole,
   initials,
   onLogout,
+  onReportHazard,
+  onChangePassword,
   onOpenManualDrive,
 }: AccountSheetProps) {
   const topInset = useTopInset();
@@ -274,7 +280,27 @@ export function AccountSheet({
           </View>
 
           {/* Action Menu Rows */}
-          {(onOpenManualDrive || onLogout) ? <View style={styles.hairline} /> : null}
+          {(onReportHazard || onOpenManualDrive || onChangePassword || onLogout) ? <View style={styles.hairline} /> : null}
+
+          {onReportHazard ? (
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                onClose();
+                onReportHazard();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('Report Hazard')}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+            >
+              <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
+                Report Hazard
+              </Text>
+              <AlertTriangle size={16} color={colors.warningText} strokeWidth={1.9} />
+            </Pressable>
+          ) : null}
+
+          {onReportHazard && (onOpenManualDrive || onChangePassword || onLogout) ? <View style={styles.hairline} /> : null}
 
           {onOpenManualDrive ? (
             <Pressable
@@ -294,7 +320,27 @@ export function AccountSheet({
             </Pressable>
           ) : null}
 
-          {onOpenManualDrive && onLogout ? <View style={styles.hairline} /> : null}
+          {onOpenManualDrive && (onChangePassword || onLogout) ? <View style={styles.hairline} /> : null}
+
+          {onChangePassword ? (
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                onClose();
+                onChangePassword();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('Change Password')}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+            >
+              <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
+                Change Password
+              </Text>
+              <KeyRound size={16} color={colors.textPrimary} strokeWidth={1.85} />
+            </Pressable>
+          ) : null}
+
+          {onChangePassword && onLogout ? <View style={styles.hairline} /> : null}
 
           {onLogout ? (
             <Pressable

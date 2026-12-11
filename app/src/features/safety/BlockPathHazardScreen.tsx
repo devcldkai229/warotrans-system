@@ -1,13 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertCircle,
   AlertTriangle,
   Check,
+  ChevronRight,
+  Droplets,
+  Info,
+  Layers,
   MapPin,
+  PackageX,
   RefreshCw,
+  Route,
+  Search,
   ShieldAlert,
+  Truck,
+  Wrench,
 } from 'lucide-react-native';
+import type { LucideIcon } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import {
@@ -25,6 +36,7 @@ import { t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
+import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import type {
@@ -35,32 +47,43 @@ import type {
 } from '../../shared/types/contracts';
 import {
   Button,
-  Card,
   EmptyState,
   SegmentedControl,
   StatusPill,
   Text,
   TextField,
 } from '../../shared/ui';
+import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   buildHazardRequestBody,
   collectMapHazardLocations,
   createHazardRequestId,
+  formatHazardLocationTitle,
+  formatHazardMeta,
   HAZARD_SEVERITY_OPTIONS,
   HAZARD_TYPE_OPTIONS,
   hazardPayloadFingerprint,
   hazardSeverityTone,
   hazardTypeLabel,
   type HazardLocationKind,
+  type HazardLocationOption,
 } from './hazardReportData';
 import { IssuePhotoSection } from './IssuePhotoSection';
 
 const LOCATION_KIND_OPTIONS: ReadonlyArray<{ label: string; value: HazardLocationKind }> = [
-  { label: 'Corridor / Aisle', value: 'edge' },
-  { label: 'Work Zone', value: 'zone' },
-  { label: 'Station / Endpoint', value: 'endpoint' },
+  { label: 'Corridor', value: 'edge' },
+  { label: 'Zone', value: 'zone' },
+  { label: 'Station', value: 'endpoint' },
 ];
+
+const HAZARD_ICONS: Record<HazardType, LucideIcon> = {
+  LIQUID_SPILL: Droplets,
+  FALLEN_CARGO: PackageX,
+  FACILITY_WORK: Wrench,
+  FORKLIFT_TRAFFIC: Truck,
+  OTHER: AlertCircle,
+};
 
 const TRANSITION_LABELS: Record<string, string> = {
   ACKNOWLEDGED: 'Acknowledge',
@@ -79,6 +102,23 @@ const formatDateTime = (value?: string | null) =>
     })
     : '—';
 
+function locationIconFor(kind: HazardLocationKind): LucideIcon {
+  if (kind === 'edge') return Route;
+  if (kind === 'zone') return Layers;
+  return MapPin;
+}
+
+function locationSubtitle(kind: HazardLocationKind, option: HazardLocationOption): string {
+  if (kind === 'edge') {
+    const dir = formatHazardMeta(option.subtitle);
+    return dir ? `${option.code} · ${t(dir)}` : option.code;
+  }
+  if (!option.subtitle) return option.code;
+  const [codePart, typePart] = option.subtitle.split(' · ');
+  if (typePart) return `${codePart} · ${t(formatHazardMeta(typePart))}`;
+  return option.subtitle;
+}
+
 export function BlockPathHazardScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
@@ -90,10 +130,17 @@ export function BlockPathHazardScreen() {
   const canManage = sessionIs(session, ROLES.adminOrTechnician);
 
   const initialIssueId = typeof params?.issueId === 'string' ? params.issueId : '';
-  const [inspectIssueId, setInspectIssueId] = useState(initialIssueId);
+  const initialKind: HazardLocationKind =
+    params?.locationKind === 'zone' || params?.locationKind === 'endpoint' || params?.locationKind === 'edge'
+      ? params.locationKind
+      : 'edge';
+  const initialLocationId = typeof params?.locationId === 'string' ? params.locationId : '';
 
-  const [locationKind, setLocationKind] = useState<HazardLocationKind>('edge');
-  const [selectedLocationId, setSelectedLocationId] = useState('');
+  const [inspectIssueId, setInspectIssueId] = useState(initialIssueId);
+  const [locationKind, setLocationKind] = useState<HazardLocationKind>(initialKind);
+  const [selectedLocationId, setSelectedLocationId] = useState(initialLocationId);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [locationSearch, setLocationSearch] = useState('');
   const [hazardType, setHazardType] = useState<HazardType>('LIQUID_SPILL');
   const [severity, setSeverity] = useState<IssueSeverity>('HIGH');
   const [description, setDescription] = useState('');
@@ -116,6 +163,15 @@ export function BlockPathHazardScreen() {
     setTransitionError(null);
     setResolutionNote('');
   }, [initialIssueId]);
+
+  useEffect(() => {
+    if (params?.locationKind === 'zone' || params?.locationKind === 'endpoint' || params?.locationKind === 'edge') {
+      setLocationKind(params.locationKind);
+    }
+    if (typeof params?.locationId === 'string' && params.locationId) {
+      setSelectedLocationId(params.locationId);
+    }
+  }, [params?.locationKind, params?.locationId]);
 
   const mapQuery = useQuery({
     queryKey: ['hazard-map-locations', session?.id],
@@ -145,14 +201,15 @@ export function BlockPathHazardScreen() {
     [mapQuery.data?.map],
   );
 
-  const activeLocationOptions = locations[locationKind === 'edge' ? 'edges' : locationKind === 'zone' ? 'zones' : 'endpoints'];
+  const activeLocationOptions =
+    locations[locationKind === 'edge' ? 'edges' : locationKind === 'zone' ? 'zones' : 'endpoints'];
 
   useEffect(() => {
     if (!activeLocationOptions.length) {
       if (selectedLocationId) setSelectedLocationId('');
       return;
     }
-    if (!activeLocationOptions.some(item => item.id === selectedLocationId)) {
+    if (!activeLocationOptions.some((item) => item.id === selectedLocationId)) {
       setSelectedLocationId(activeLocationOptions[0].id);
     }
   }, [activeLocationOptions, selectedLocationId]);
@@ -164,9 +221,27 @@ export function BlockPathHazardScreen() {
     }
   }, [locations.edges.length, locations.zones.length, locations.endpoints.length, locationKind]);
 
+  const selectedLocation = useMemo(
+    () => activeLocationOptions.find((item) => item.id === selectedLocationId) ?? null,
+    [activeLocationOptions, selectedLocationId],
+  );
+
+  const filteredLocations = useMemo(() => {
+    const q = locationSearch.trim().toLowerCase();
+    if (!q) return activeLocationOptions;
+    return activeLocationOptions.filter((loc) => {
+      const title = formatHazardLocationTitle(loc).toLowerCase();
+      return (
+        title.includes(q) ||
+        loc.code.toLowerCase().includes(q) ||
+        (loc.subtitle ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [activeLocationOptions, locationSearch]);
+
   const activeIssue = issueQuery.data ?? submittedTicket;
   const recentHazards = useMemo(
-    () => (recentHazardsQuery.data?.items ?? []).filter(item => Boolean(item.hazard)),
+    () => (recentHazardsQuery.data?.items ?? []).filter((item) => Boolean(item.hazard)),
     [recentHazardsQuery.data?.items],
   );
 
@@ -217,6 +292,7 @@ export function BlockPathHazardScreen() {
       void client.invalidateQueries({ queryKey: ['recent-warehouse-hazards'] });
       void client.invalidateQueries({ queryKey: ['notification-inbox'] });
     } catch (failure) {
+      triggerHaptic('error');
       setSubmitError(
         getUserErrorMessage(
           failure,
@@ -251,6 +327,7 @@ export function BlockPathHazardScreen() {
       setResolutionNote('');
       void client.invalidateQueries({ queryKey: ['recent-warehouse-hazards'] });
     } catch (failure) {
+      triggerHaptic('error');
       setTransitionError(getUserErrorMessage(failure, 'Issue could not be updated. Refresh and try again.'));
       void issueQuery.refetch();
     } finally {
@@ -267,11 +344,19 @@ export function BlockPathHazardScreen() {
     setResolutionNote('');
   };
 
+  const LocationKindIcon = locationIconFor(locationKind);
+  const pickerTitle =
+    locationKind === 'edge'
+      ? 'Select Corridor'
+      : locationKind === 'zone'
+      ? 'Select Zone'
+      : 'Select Station';
+
   return (
     <View style={styles.container}>
       <SubScreenHeader
-        label={mapQuery.data?.map ? `${mapQuery.data.map.code} · Safety` : 'Floor Safety & Hazards'}
-        title="Corridor Hazard"
+        label={mapQuery.data?.map ? `${mapQuery.data.map.code} · Safety` : 'Floor Safety'}
+        title={activeIssueId ? 'Hazard Ticket' : 'Report Hazard'}
         onBack={goBack}
         rightAction={
           <Pressable
@@ -281,11 +366,12 @@ export function BlockPathHazardScreen() {
               if (canCreate) void mapQuery.refetch();
               if (canRead && !activeIssueId) void recentHazardsQuery.refetch();
             }}
-            style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}
+            hitSlop={6}
+            style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressedScale]}
             accessibilityRole="button"
             accessibilityLabel={t('Refresh')}
           >
-            <RefreshCw size={18} color={colors.textPrimary} />
+            <RefreshCw size={17} color={colors.textPrimary} strokeWidth={2} />
           </Pressable>
         }
       />
@@ -299,9 +385,11 @@ export function BlockPathHazardScreen() {
       >
         {activeIssueId ? (
           issueQuery.isPending && !activeIssue ? (
-            <Card padding="md" gap={8}>
-              <Text variant="headline">Loading…</Text>
-            </Card>
+            <View style={styles.groupCard}>
+              <View style={styles.loadingRow}>
+                <Text variant="bodyMedium" color="textSecondary">Loading…</Text>
+              </View>
+            </View>
           ) : issueQuery.isError && !activeIssue ? (
             <EmptyState
               icon={AlertTriangle}
@@ -316,80 +404,90 @@ export function BlockPathHazardScreen() {
             />
           ) : activeIssue ? (
             <View style={styles.stack}>
-              <Card padding="md" gap={12}>
-                <View style={styles.rowBetween}>
-                  <View style={styles.iconRow}>
-                    <View style={styles.ticketBadge}>
-                      <ShieldAlert size={20} color={colors.dangerText} />
-                    </View>
-                    <View style={styles.flexText}>
-                      <Text variant="title">Hazard Ticket Logged</Text>
-                      <Text variant="caption" style={styles.monoText}>{activeIssue.code}</Text>
-                    </View>
+              {/* Ticket Summary Header Card */}
+              <View style={styles.groupCard}>
+                <View style={styles.ticketHeader}>
+                  <View style={styles.ticketBadge}>
+                    <ShieldAlert size={19} color={colors.dangerText} strokeWidth={2} />
+                  </View>
+                  <View style={styles.flexText}>
+                    <Text variant="headline" numberOfLines={1}>
+                      {t(hazardTypeLabel(activeIssue.hazard?.hazardType))}
+                    </Text>
+                    <Text variant="caption" color="textMuted" style={styles.monoCaption}>
+                      {activeIssue.code}
+                    </Text>
                   </View>
                   <StatusPill status={activeIssue.status} size="sm" dot />
                 </View>
 
-                <View style={styles.receiptBox}>
-                  <View style={styles.receiptRow}>
-                    <Text variant="caption" color="textSecondary">Location</Text>
-                    <Text variant="bodyMedium" style={styles.monoText}>
-                      {activeIssue.hazard?.locationCode || '—'}
-                    </Text>
-                  </View>
-                  <View style={styles.receiptRow}>
-                    <Text variant="caption" color="textSecondary">Hazard Type</Text>
-                    <Text variant="bodyMedium">
-                      {t(hazardTypeLabel(activeIssue.hazard?.hazardType))}
-                    </Text>
-                  </View>
-                  <View style={styles.receiptRow}>
-                    <Text variant="caption" color="textSecondary">Severity</Text>
-                    <StatusPill
-                      status={activeIssue.severity}
-                      tone={hazardSeverityTone(activeIssue.severity)}
-                      size="sm"
-                    />
-                  </View>
-                  <View style={styles.receiptRow}>
-                    <Text variant="caption" color="textSecondary">Reported</Text>
-                    <Text variant="caption" color="textPrimary">
-                      {formatDateTime(activeIssue.reportedAt)}
-                    </Text>
-                  </View>
+                <View style={styles.hairline} />
+
+                <View style={styles.metaRow}>
+                  <Text variant="caption" color="textMuted">Location</Text>
+                  <Text variant="caption" color="textPrimary" style={styles.monoValue} numberOfLines={1}>
+                    {activeIssue.hazard?.locationCode || '—'}
+                  </Text>
                 </View>
-
-                <Text variant="body" color="textPrimary">{activeIssue.description}</Text>
-
-                {activeIssue.resolution ? (
-                  <View style={styles.infoBanner}>
-                    <Text variant="caption" color="infoText">
-                      {t('Resolution: {text}', { text: activeIssue.resolution })}
-                    </Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.infoBanner}>
-                  <Text variant="caption" color="textSecondary">
-                    Reporting logs a safety ticket and notifies warehouse staff. Robot routes and traffic zones are only changed by authorized traffic control.
+                <View style={styles.hairlineInset} />
+                <View style={styles.metaRow}>
+                  <Text variant="caption" color="textMuted">Severity</Text>
+                  <StatusPill
+                    status={activeIssue.severity}
+                    tone={hazardSeverityTone(activeIssue.severity)}
+                    size="sm"
+                  />
+                </View>
+                <View style={styles.hairlineInset} />
+                <View style={styles.metaRow}>
+                  <Text variant="caption" color="textMuted">Reported</Text>
+                  <Text variant="caption" color="textPrimary" fontWeight="500">
+                    {formatDateTime(activeIssue.reportedAt)}
                   </Text>
                 </View>
 
-                <IssuePhotoSection
-                  issue={activeIssue}
-                  canUpload={canCreate}
-                  onUploaded={(updated) => {
-                    if (submittedTicket?.id === updated.id) {
-                      setSubmittedTicket(updated);
-                    }
-                    client.setQueryData(['hazard-issue-detail', session?.id, updated.id], updated);
-                  }}
-                  onRefreshIssue={canRead ? () => issueQuery.refetch() : undefined}
-                />
+                <View style={styles.hairline} />
 
-                {canManage && activeIssue.allowedTransitions.length > 0 ? (
-                  <View style={styles.transitionSection}>
-                    <Text variant="label" color="textSecondary">Transition Status</Text>
+                <View style={styles.descriptionBlock}>
+                  <Text variant="body" color="textPrimary">{activeIssue.description}</Text>
+                </View>
+
+                {activeIssue.resolution ? (
+                  <>
+                    <View style={styles.hairline} />
+                    <View style={styles.resolutionBlock}>
+                      <Text variant="caption" color="infoText" fontWeight="600">
+                        {t('Resolution: {text}', { text: activeIssue.resolution })}
+                      </Text>
+                    </View>
+                  </>
+                ) : null}
+              </View>
+
+              {/* Evidence Photos */}
+              <View style={styles.groupCard}>
+                <View style={styles.cardPad}>
+                  <IssuePhotoSection
+                    issue={activeIssue}
+                    canUpload={canCreate}
+                    onUploaded={(updated) => {
+                      if (submittedTicket?.id === updated.id) {
+                        setSubmittedTicket(updated);
+                      }
+                      client.setQueryData(['hazard-issue-detail', session?.id, updated.id], updated);
+                    }}
+                    onRefreshIssue={canRead ? () => issueQuery.refetch() : undefined}
+                  />
+                </View>
+              </View>
+
+              {/* Admin / Technician Transitions */}
+              {canManage && activeIssue.allowedTransitions.length > 0 ? (
+                <View style={styles.section}>
+                  <Text variant="caption" color="textMuted" style={styles.sectionCaption}>
+                    Transition Status
+                  </Text>
+                  <View style={[styles.groupCard, styles.cardPad, { gap: 12 }]}>
                     {activeIssue.allowedTransitions.includes('RESOLVED') ? (
                       <TextField
                         label="Resolution Note"
@@ -420,18 +518,18 @@ export function BlockPathHazardScreen() {
                       ))}
                     </View>
                   </View>
-                ) : null}
+                </View>
+              ) : null}
 
-                {canCreate ? (
-                  <Button
-                    title="Report New Hazard"
-                    variant="outline"
-                    size="md"
-                    fullWidth
-                    onPress={startNewReport}
-                  />
-                ) : null}
-              </Card>
+              {canCreate ? (
+                <Button
+                  title="Report New Hazard"
+                  variant="outline"
+                  size="md"
+                  fullWidth
+                  onPress={startNewReport}
+                />
+              ) : null}
             </View>
           ) : null
         ) : !canCreate ? (
@@ -445,93 +543,92 @@ export function BlockPathHazardScreen() {
           />
         ) : (
           <View style={styles.stack}>
-            <Card padding="md" gap={12}>
-              <Text variant="headline">Hazard Report</Text>
-              <Text variant="body" color="textSecondary">
-                Reporting logs a safety ticket and notifies warehouse staff. Robot routes and traffic zones are only changed by authorized traffic control.
+            {/* Section 1: Compact Location Selector */}
+            <View style={styles.section}>
+              <Text variant="caption" color="textMuted" style={styles.sectionCaption}>
+                Location
               </Text>
-            </Card>
+              <View style={styles.groupCard}>
+                <View style={styles.segmentWrap}>
+                  <SegmentedControl
+                    options={LOCATION_KIND_OPTIONS}
+                    value={locationKind}
+                    onChange={(next) => {
+                      triggerHaptic('tap');
+                      setLocationKind(next);
+                      setLocationSearch('');
+                    }}
+                    size="sm"
+                    accessibilityLabel="Location"
+                  />
+                </View>
 
-            {/* Location Picker */}
-            <Card padding="md" gap={12}>
-              <Text variant="headline">Location</Text>
-              <Text variant="caption" color="textSecondary">
-                Select a corridor edge, work zone, or station endpoint on the published map.
+                <View style={styles.hairline} />
+
+                {mapQuery.isPending ? (
+                  <View style={styles.loadingRow}>
+                    <Text variant="caption" color="textSecondary">Loading…</Text>
+                  </View>
+                ) : mapQuery.isError ? (
+                  <View style={styles.cardPad}>
+                    <EmptyState
+                      compact
+                      tone="warning"
+                      title="Hazard Report Unavailable"
+                      message={getUserErrorMessage(mapQuery.error, 'Could not load map locations.')}
+                      actionTitle="Retry"
+                      onAction={() => {
+                        void mapQuery.refetch();
+                      }}
+                    />
+                  </View>
+                ) : activeLocationOptions.length === 0 ? (
+                  <View style={styles.emptyInlineRow}>
+                    <AlertTriangle size={15} color={colors.warningText} />
+                    <Text variant="caption" color="warningText" style={styles.flexText}>
+                      No active locations found for this category on the published map.
+                    </Text>
+                  </View>
+                ) : selectedLocation ? (
+                  <Pressable
+                    disabled={submitBusy}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setLocationSearch('');
+                      setPickerOpen(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Change selected location')}
+                    style={({ pressed }) => [styles.locationTrigger, pressed && styles.rowPressed]}
+                  >
+                    <View style={styles.locationIconBox}>
+                      <LocationKindIcon size={17} color={colors.primaryText} strokeWidth={1.95} />
+                    </View>
+                    <View style={styles.flexText}>
+                      <Text variant="bodyMedium" fontWeight="600" numberOfLines={1}>
+                        {formatHazardLocationTitle(selectedLocation)}
+                      </Text>
+                      <Text variant="caption" color="textMuted" style={styles.monoCaption} numberOfLines={1}>
+                        {locationSubtitle(locationKind, selectedLocation)}
+                      </Text>
+                    </View>
+                    <View style={styles.triggerRight}>
+                      <ChevronRight size={17} color={colors.textMuted} strokeWidth={2} />
+                    </View>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            {/* Section 2: Hazard Type (Compact Tactile Icon Grid) */}
+            <View style={styles.section}>
+              <Text variant="caption" color="textMuted" style={styles.sectionCaption}>
+                Hazard Type
               </Text>
-
-              <SegmentedControl
-                options={LOCATION_KIND_OPTIONS}
-                value={locationKind}
-                onChange={(next) => {
-                  triggerHaptic('tap');
-                  setLocationKind(next);
-                }}
-                size="sm"
-                accessibilityLabel="Location"
-              />
-
-              {mapQuery.isPending ? (
-                <Text variant="caption" color="textSecondary">Loading…</Text>
-              ) : mapQuery.isError ? (
-                <EmptyState
-                  compact
-                  tone="warning"
-                  title="Hazard Report Unavailable"
-                  message={getUserErrorMessage(mapQuery.error, 'Could not load map locations.')}
-                  actionTitle="Retry"
-                  onAction={() => {
-                    void mapQuery.refetch();
-                  }}
-                />
-              ) : activeLocationOptions.length === 0 ? (
-                <View style={styles.warnBanner}>
-                  <Text variant="caption" color="warningText">
-                    No active locations found for this category on the published map.
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.optionList}>
-                  {activeLocationOptions.map((loc) => {
-                    const selected = loc.id === selectedLocationId;
-                    return (
-                      <Pressable
-                        key={loc.id}
-                        disabled={submitBusy}
-                        onPress={() => {
-                          triggerHaptic('tap');
-                          setSelectedLocationId(loc.id);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                        style={({ pressed }) => [
-                          styles.optionRow,
-                          selected && styles.optionRowSelected,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <MapPin size={16} color={selected ? colors.primaryText : colors.textSecondary} />
-                        <View style={styles.flexText}>
-                          <Text variant="bodyMedium" color={selected ? 'primaryText' : 'textPrimary'} style={styles.monoText}>
-                            {loc.label}
-                          </Text>
-                          {loc.subtitle ? (
-                            <Text variant="caption" color="textSecondary">{loc.subtitle}</Text>
-                          ) : null}
-                        </View>
-                        {selected ? <Check size={16} color={colors.primaryText} /> : null}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-            </Card>
-
-            {/* Hazard Type */}
-            <Card padding="md" gap={12}>
-              <Text variant="headline">Hazard Type</Text>
               <View style={styles.typeGrid}>
                 {HAZARD_TYPE_OPTIONS.map((item) => {
                   const selected = hazardType === item.value;
+                  const IconCmp = HAZARD_ICONS[item.value];
                   return (
                     <Pressable
                       key={item.value}
@@ -543,61 +640,96 @@ export function BlockPathHazardScreen() {
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
                       style={({ pressed }) => [
-                        styles.typeCard,
-                        selected && styles.typeCardSelected,
-                        pressed && styles.pressed,
+                        styles.typeChip,
+                        selected && styles.typeChipSelected,
+                        pressed && styles.pressedScale,
                       ]}
                     >
-                      <Text variant="bodyMedium" color={selected ? 'dangerText' : 'textPrimary'} fontWeight="700">
+                      <View style={[styles.typeIconSlot, selected && styles.typeIconSlotSelected]}>
+                        <IconCmp
+                          size={15}
+                          color={selected ? colors.dangerText : colors.textSecondary}
+                          strokeWidth={selected ? 2.15 : 1.9}
+                        />
+                      </View>
+                      <Text
+                        variant="caption"
+                        color={selected ? 'dangerText' : 'textPrimary'}
+                        fontWeight={selected ? '700' : '600'}
+                        numberOfLines={1}
+                        style={styles.typeLabel}
+                      >
                         {t(item.label)}
-                      </Text>
-                      <Text variant="caption" color="textSecondary">
-                        {t(item.desc)}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
-            </Card>
+            </View>
 
-            {/* Severity & Description */}
-            <Card padding="md" gap={12}>
-              <Text variant="headline">Severity</Text>
-              <SegmentedControl
-                options={HAZARD_SEVERITY_OPTIONS}
-                value={severity}
-                onChange={(next) => {
-                  triggerHaptic('tap');
-                  setSeverity(next);
-                }}
-                size="sm"
-                accessibilityLabel="Severity"
-              />
+            {/* Section 3: Severity & Description */}
+            <View style={styles.section}>
+              <Text variant="caption" color="textMuted" style={styles.sectionCaption}>
+                Severity & Details
+              </Text>
+              <View style={styles.groupCard}>
+                <View style={styles.severityWrap}>
+                  <SegmentedControl
+                    options={HAZARD_SEVERITY_OPTIONS}
+                    value={severity}
+                    onChange={(next) => {
+                      triggerHaptic('tap');
+                      setSeverity(next);
+                    }}
+                    size="sm"
+                    accessibilityLabel="Severity"
+                  />
+                </View>
 
-              <TextField
-                label="Description"
-                value={description}
-                onChangeText={setDescription}
-                placeholder={t('Describe physical location and hazard details...')}
-                multiline
-                numberOfLines={3}
-                maxLength={2000}
-                editable={!submitBusy}
-              />
+                <View style={styles.hairline} />
 
-              <View style={styles.infoBanner}>
-                <Text variant="label" color="textPrimary">Photo Attachment (Optional)</Text>
-                <Text variant="caption" color="textSecondary">
-                  Photo attachment is optional and not yet enabled on this server; submit the report now so warehouse staff are alerted immediately.
+                <View style={styles.noteFieldWrap}>
+                  <View style={styles.noteLabelRow}>
+                    <Text variant="caption" color="textSecondary" fontWeight="600">
+                      Description
+                    </Text>
+                    {description.length > 0 ? (
+                      <Text variant="caption" color="textMuted" style={styles.charCount}>
+                        {`${description.length}/2000`}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <TextInput
+                    value={description}
+                    onChangeText={(value) => {
+                      setDescription(value);
+                      if (submitError) setSubmitError(null);
+                    }}
+                    placeholder={t('Describe physical location and hazard details...')}
+                    placeholderTextColor={colors.textMuted}
+                    multiline
+                    numberOfLines={3}
+                    maxLength={2000}
+                    editable={!submitBusy}
+                    textAlignVertical="top"
+                    accessibilityLabel={t('Description')}
+                    style={styles.noteInput}
+                  />
+                </View>
+              </View>
+            </View>
+
+            {submitError ? (
+              <View style={styles.dangerBanner} accessibilityRole="alert">
+                <AlertCircle size={16} color={colors.dangerText} style={styles.bannerIcon} />
+                <Text variant="caption" color="dangerText" style={styles.flexText}>
+                  {submitError}
                 </Text>
               </View>
+            ) : null}
 
-              {submitError ? (
-                <View style={styles.dangerBanner}>
-                  <Text variant="caption" color="dangerText">{submitError}</Text>
-                </View>
-              ) : null}
-
+            {/* Primary Submit Action + Quiet Footnote */}
+            <View style={styles.ctaGroup}>
               <Button
                 title="Report Warehouse Hazard"
                 icon={AlertTriangle}
@@ -610,145 +742,421 @@ export function BlockPathHazardScreen() {
                   void handleSubmit();
                 }}
               />
-            </Card>
+              <View style={styles.footnoteRow}>
+                <Info size={13} color={colors.textMuted} strokeWidth={1.9} style={styles.footnoteIcon} />
+                <Text variant="caption" color="textMuted" style={styles.footnoteText}>
+                  Logs a safety ticket and notifies warehouse staff. Photos can be attached on the next screen.
+                </Text>
+              </View>
+            </View>
 
             {/* Recent Warehouse Hazards */}
             {canRead && recentHazards.length > 0 ? (
-              <Card padding="md" gap={10}>
-                <Text variant="headline">
+              <View style={styles.section}>
+                <Text variant="caption" color="textMuted" style={styles.sectionCaption}>
                   {t('Recent Warehouse Hazards ({count})', { count: recentHazards.length })}
                 </Text>
-                {recentHazards.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      setInspectIssueId(item.id);
-                    }}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [styles.recentRow, pressed && styles.pressed]}
-                  >
-                    <View style={styles.flexText}>
-                      <View style={styles.iconRow}>
-                        <Text variant="bodyMedium" style={styles.monoText}>
-                          {item.hazard?.locationCode || item.code}
-                        </Text>
-                        <Text variant="caption" color="textSecondary">
-                          · {t(hazardTypeLabel(item.hazard?.hazardType))}
-                        </Text>
-                      </View>
-                      <Text variant="caption" color="textSecondary" numberOfLines={2}>
-                        {item.description}
-                      </Text>
-                    </View>
-                    <StatusPill status={item.status} size="sm" dot />
-                  </Pressable>
-                ))}
-              </Card>
+                <View style={styles.groupCard}>
+                  {recentHazards.map((item, idx) => (
+                    <React.Fragment key={item.id}>
+                      {idx > 0 ? <View style={styles.hairlineInset} /> : null}
+                      <Pressable
+                        onPress={() => {
+                          triggerHaptic('tap');
+                          setInspectIssueId(item.id);
+                        }}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.recentRow, pressed && styles.rowPressed]}
+                      >
+                        <View style={styles.flexText}>
+                          <View style={styles.recentTopLine}>
+                            <Text variant="bodyMedium" fontWeight="600" numberOfLines={1} style={styles.recentCode}>
+                              {item.hazard?.locationCode || item.code}
+                            </Text>
+                            <Text variant="caption" color="textMuted" numberOfLines={1}>
+                              · {t(hazardTypeLabel(item.hazard?.hazardType))}
+                            </Text>
+                          </View>
+                          <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                            {item.description}
+                          </Text>
+                        </View>
+                        <View style={styles.triggerRight}>
+                          <StatusPill status={item.status} size="sm" dot />
+                          <ChevronRight size={15} color={colors.textMuted} />
+                        </View>
+                      </Pressable>
+                    </React.Fragment>
+                  ))}
+                </View>
+              </View>
             ) : null}
           </View>
         )}
       </ScrollView>
+
+      {/* Location Picker Sheet */}
+      {pickerOpen ? (
+        <BottomSheet
+          onClose={() => setPickerOpen(false)}
+          accessibilityLabel={t(pickerTitle)}
+          autoHeight
+        >
+          <View style={styles.sheetBody}>
+            <View style={styles.sheetHeader}>
+              <Text variant="headline">{pickerTitle}</Text>
+              <View style={styles.countChip}>
+                <Text variant="caption" color="textSecondary" style={styles.countChipText}>
+                  {`${activeLocationOptions.length}`}
+                </Text>
+              </View>
+            </View>
+
+            {activeLocationOptions.length > 5 ? (
+              <View style={styles.searchBox}>
+                <Search size={15} color={colors.textMuted} />
+                <TextInput
+                  value={locationSearch}
+                  onChangeText={setLocationSearch}
+                  placeholder={t('Filter by name or code…')}
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={styles.searchInput}
+                />
+              </View>
+            ) : null}
+
+            <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
+              {filteredLocations.length === 0 ? (
+                <View style={styles.loadingRow}>
+                  <Text variant="caption" color="textMuted">No matching locations.</Text>
+                </View>
+              ) : (
+                filteredLocations.map((loc, idx) => {
+                  const selected = loc.id === selectedLocationId;
+                  return (
+                    <React.Fragment key={loc.id}>
+                      {idx > 0 ? <View style={styles.hairline} /> : null}
+                      <Pressable
+                        onPress={() => {
+                          triggerHaptic('tap');
+                          setSelectedLocationId(loc.id);
+                          setPickerOpen(false);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        style={({ pressed }) => [
+                          styles.sheetRow,
+                          selected && styles.sheetRowSelected,
+                          pressed && styles.rowPressed,
+                        ]}
+                      >
+                        <View style={styles.flexText}>
+                          <Text
+                            variant="bodyMedium"
+                            color={selected ? 'primaryText' : 'textPrimary'}
+                            fontWeight={selected ? '700' : '600'}
+                            numberOfLines={1}
+                          >
+                            {formatHazardLocationTitle(loc)}
+                          </Text>
+                          <Text variant="caption" color="textMuted" style={styles.monoCaption} numberOfLines={1}>
+                            {locationSubtitle(locationKind, loc)}
+                          </Text>
+                        </View>
+                        {selected ? <Check size={17} color={colors.primaryText} strokeWidth={2.4} /> : null}
+                      </Pressable>
+                    </React.Fragment>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </BottomSheet>
+      ) : null}
     </View>
   );
 }
 
-const createStyles = (colors: ThemeColors) =>
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
   StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: colors.background,
     },
     refreshBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: radii.sm,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: colors.surfaceMuted,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    pressed: {
-      opacity: 0.72,
+    pressedScale: {
+      opacity: 0.78,
+      transform: [{ scale: 0.97 }],
+    },
+    rowPressed: {
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(18, 19, 23, 0.035)',
     },
     scrollContent: {
-      padding: 16,
-      gap: 14,
+      paddingHorizontal: 16,
+      paddingTop: 16,
+      gap: 18,
+      maxWidth: 520,
+      width: '100%',
+      alignSelf: 'center',
     },
     stack: {
-      gap: 14,
+      gap: 18,
     },
-    rowBetween: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
+    section: {
       gap: 8,
     },
-    iconRow: {
+    sectionCaption: {
+      paddingHorizontal: 4,
+      fontSize: 12,
+      fontWeight: '600',
+      letterSpacing: 0.15,
+    },
+    groupCard: {
+      backgroundColor: colors.surface,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...shadows.sm,
+    },
+    cardPad: {
+      padding: 14,
+    },
+    hairline: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+    },
+    hairlineInset: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.rowSeparator,
+      marginLeft: 14,
+    },
+    segmentWrap: {
+      padding: 10,
+    },
+    severityWrap: {
+      padding: 10,
+    },
+    loadingRow: {
+      paddingHorizontal: 14,
+      paddingVertical: 16,
+      alignItems: 'center',
+    },
+    emptyInlineRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      flexShrink: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+      backgroundColor: colors.warningBg,
     },
-    flexText: {
-      flex: 1,
-      minWidth: 0,
+    locationTrigger: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 58,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
     },
-    monoText: {
-      fontFamily: typography.fontMono,
-      fontWeight: '700',
-    },
-    ticketBadge: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: colors.dangerBg,
+    locationIconBox: {
+      width: 36,
+      height: 36,
+      borderRadius: 10,
+      borderCurve: 'continuous',
+      backgroundColor: colors.primaryLight,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
     },
-    receiptBox: {
-      padding: 12,
+    triggerRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    countChip: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: radii.full,
+      backgroundColor: colors.surfaceMuted,
+    },
+    countChipText: {
+      fontSize: 11,
+      fontWeight: '600',
+      fontFamily: typography.fontMono,
+    },
+    flexText: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    monoCaption: {
+      fontFamily: typography.fontMono,
+      fontSize: 11.5,
+      lineHeight: 15,
+    },
+    monoValue: {
+      fontFamily: typography.fontMono,
+      fontWeight: '600',
+      flexShrink: 1,
+    },
+    typeGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    typeChip: {
+      flexGrow: 1,
+      flexBasis: '47%',
+      minHeight: 48,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
       borderRadius: radii.md,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
-      gap: 8,
+      backgroundColor: colors.surface,
+      ...shadows.sm,
     },
-    receiptRow: {
+    typeChipSelected: {
+      borderColor: colors.dangerBorder,
+      backgroundColor: colors.dangerBg,
+    },
+    typeIconSlot: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      backgroundColor: colors.surfaceSubtle,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    typeIconSlotSelected: {
+      backgroundColor: isDark ? 'rgba(255, 69, 58, 0.18)' : 'rgba(220, 38, 38, 0.10)',
+    },
+    typeLabel: {
+      flex: 1,
+      fontSize: 13,
+      lineHeight: 17,
+    },
+    noteFieldWrap: {
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      paddingBottom: 12,
+      gap: 6,
+    },
+    noteLabelRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 8,
     },
-    infoBanner: {
-      padding: 12,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
-      gap: 4,
+    charCount: {
+      fontFamily: typography.fontMono,
+      fontSize: 11,
     },
-    warnBanner: {
-      padding: 12,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: colors.warningBorder,
-      backgroundColor: colors.warningBg,
+    noteInput: {
+      minHeight: 74,
+      fontSize: 14.5,
+      lineHeight: 20,
+      fontFamily: typography.fontSans,
+      color: colors.textPrimary,
+      padding: 0,
     },
     dangerBanner: {
-      padding: 12,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
       borderRadius: radii.md,
       borderWidth: 1,
       borderColor: colors.dangerBorder,
       backgroundColor: colors.dangerBg,
     },
-    transitionSection: {
+    bannerIcon: {
+      marginTop: 1,
+      flexShrink: 0,
+    },
+    ctaGroup: {
       gap: 10,
-      paddingTop: 8,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
+    },
+    footnoteRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      paddingHorizontal: 4,
+    },
+    footnoteIcon: {
+      marginTop: 2,
+      flexShrink: 0,
+    },
+    footnoteText: {
+      flex: 1,
+      fontSize: 12,
+      lineHeight: 16,
+    },
+    recentRow: {
+      minHeight: 54,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    recentTopLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    recentCode: {
+      fontFamily: typography.fontMono,
+      fontSize: 13,
+      flexShrink: 1,
+    },
+    ticketHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+    },
+    ticketBadge: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: colors.dangerBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+    },
+    descriptionBlock: {
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    resolutionBlock: {
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      backgroundColor: colors.infoBg,
     },
     actionRow: {
       flexDirection: 'row',
@@ -759,54 +1167,51 @@ const createStyles = (colors: ThemeColors) =>
       flexGrow: 1,
       minWidth: 120,
     },
-    optionList: {
-      gap: 8,
+    sheetBody: {
+      paddingHorizontal: 16,
+      paddingTop: 4,
+      paddingBottom: 16,
     },
-    optionRow: {
-      minHeight: 48,
+    sheetHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
+      justifyContent: 'space-between',
+      marginBottom: 12,
     },
-    optionRowSelected: {
-      borderColor: colors.primary,
-      backgroundColor: colors.primaryLight,
-    },
-    typeGrid: {
+    searchBox: {
       flexDirection: 'row',
-      flexWrap: 'wrap',
+      alignItems: 'center',
       gap: 8,
-    },
-    typeCard: {
-      flexGrow: 1,
-      flexBasis: '47%',
-      minHeight: 68,
-      padding: 12,
+      height: 40,
+      paddingHorizontal: 12,
+      marginBottom: 10,
       borderRadius: radii.md,
+      backgroundColor: colors.surfaceSubtle,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.surfaceSubtle,
-      gap: 4,
-      justifyContent: 'center',
     },
-    typeCardSelected: {
-      borderColor: colors.dangerBorder,
-      backgroundColor: colors.dangerBg,
+    searchInput: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 14,
+      fontFamily: typography.fontSans,
+      color: colors.textPrimary,
+      padding: 0,
     },
-    recentRow: {
-      minHeight: 48,
+    sheetList: {
+      maxHeight: 340,
+    },
+    sheetRow: {
+      minHeight: 54,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 10,
+      paddingHorizontal: 10,
       paddingVertical: 10,
-      borderTopWidth: 1,
-      borderTopColor: colors.rowSeparator,
+      borderRadius: radii.sm,
+    },
+    sheetRowSelected: {
+      backgroundColor: colors.primaryLight,
     },
   });

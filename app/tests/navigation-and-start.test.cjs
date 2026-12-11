@@ -18,6 +18,7 @@ test('deep links open the requested Jobs scope, preserving Job/request identity'
   }
   assert.deepEqual(plain(parseNavigationUrl('https://app.test/?screen=job-detail&job=job-1')), { screen: 'job_detail', params: { jobId: 'job-1' } });
   assert.deepEqual(plain(parseNavigationUrl('https://app.test/?screen=transport-detail&requestId=request-1')), { screen: 'transport_detail', params: { requestId: 'request-1' } });
+  assert.deepEqual(plain(parseNavigationUrl('https://app.test/?screen=change-password')), { screen: 'change_password', params: {} });
   assert.equal(parseNavigationUrl('https://app.test/?screen=unknown').screen, 'home');
 });
 test('workflow aliases preserve the intended workflow instead of substituting Inbound', () => {
@@ -164,5 +165,13 @@ test('navigation stack unwinds completed flows and resets cleanly to main tabs',
   assert.deepEqual(
     plain(popNavigationEntry([{ screen: 'payload_recovery', params: { jobId: 'j1' } }])),
     [{ screen: 'jobs', params: {} }],
+  );
+  assert.deepEqual(
+    plain(popNavigationEntry([{ screen: 'change_password', params: {} }])),
+    [{ screen: 'home', params: {} }],
+  );
+  assert.deepEqual(
+    plain(popNavigationEntry([{ screen: 'block_path', params: {} }])),
+    [{ screen: 'home', params: {} }],
   );
 });

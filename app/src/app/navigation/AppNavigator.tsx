@@ -105,6 +105,8 @@ function AuthenticatedShell({
       case 'scanner':
       case 'scanner_hud':
         return <ScanScreen />;
+      case 'change_password':
+        return <ChangePasswordScreen />;
       default:
         return null;
     }
@@ -174,7 +176,7 @@ export function AppNavigator() {
 
   // A temporary password opens nothing else (the API answers password_change_required everywhere).
   if (session.mustChangePassword) {
-    return <ChangePasswordScreen />;
+    return <ChangePasswordScreen forced />;
   }
 
   return <AuthenticatedShell key={session.id} session={session} onLogout={logout} />;

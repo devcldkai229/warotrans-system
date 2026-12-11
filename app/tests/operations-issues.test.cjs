@@ -202,8 +202,21 @@ test('hazardReportData filters active map locations, builds payloads and keeps s
     buildHazardRequestBody,
     collectMapHazardLocations,
     createHazardRequestId,
+    formatHazardLocationTitle,
+    formatHazardMeta,
     hazardPayloadFingerprint,
   } = createLoader()('src/features/safety/hazardReportData.ts');
+
+  assert.equal(
+    formatHazardLocationTitle({ id: '1', code: 'EDGE-LANE-INOUT-1---5', label: 'EDGE-LANE-INOUT-1---5' }),
+    'In/Out Lane 1–5',
+  );
+  assert.equal(
+    formatHazardLocationTitle({ id: '2', code: 'EDGE-LANE-SHELF-A-1---7', label: 'EDGE-LANE-SHELF-A-1---7' }),
+    'Shelf A · 1–7',
+  );
+  assert.equal(formatHazardMeta('ONE_WAY'), 'One-way');
+  assert.equal(formatHazardMeta('BIDIRECTIONAL'), 'Two-way');
 
   const id = createHazardRequestId();
   assert.match(id, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
