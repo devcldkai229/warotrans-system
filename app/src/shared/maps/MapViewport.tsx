@@ -99,6 +99,7 @@ import {
 } from './mapTransform';
 
 interface Props {
+  active?: boolean;
   map: MapVersionDetailDto;
   robots: RobotResponse[];
   selectedRobot: string;
@@ -285,6 +286,7 @@ export function MapViewport({
 }
 
 function MapCanvas({
+  active: isActiveProp = true,
   map,
   robots,
   selectedRobot,
@@ -315,7 +317,7 @@ function MapCanvas({
   const styles = useThemedStyles(createStyles);
   const { session } = useAuth();
   const canReadTraffic = !onPickEndpoint && sessionIs(session, ROLES.everyone);
-  const { now, active, reducedMotion } = useMapEnvironment();
+  const { now, active, reducedMotion } = useMapEnvironment(isActiveProp);
   const [following, setFollowing] = useState(false);
   const stopFollowing = useCallback(() => setFollowing(false), []);
   const identity = [

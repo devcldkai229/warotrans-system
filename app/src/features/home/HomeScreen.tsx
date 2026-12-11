@@ -32,7 +32,7 @@ import {
 } from '../../shared/ui';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import { getOperatingContext } from '../../shared/api/operatingContextApi';
 import { homeFleetOnMap } from './homeFleet';
 import { listJobs, localizeRobot } from '../../shared/api';
@@ -62,12 +62,12 @@ const WEB_SHEET_GLASS_STYLE: ViewStyle | null =
  *   - Foreground Float: Next Handover Task card (peek sheet), with smooth
  *     expand/collapse to inspect the full fleet status.
  */
-export function HomeScreen() {
+export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { session } = useAuth();
   const { navigate, dockHeight } = useNavigation();
   const { styles, colors, isDark } = useThemedStyles(createStyles);
   const [peekSheetHeight, setPeekSheetHeight] = useState(86);
-  const fleetQuery = useMapFleet(session?.id || '');
+  const fleetQuery = useMapFleet(session?.id || '', isFocused);
   // robot.localize: tell a robot where it stands after power-on; the snapshot refresh shows LOCALIZED when it converged.
   const onLocalizeRobot = sessionIs(session, ROLES.everyone)
     ? async (robotId: string, endpointId: string) => { await localizeRobot(robotId, endpointId); toast.success('Localize command accepted.'); void fleetQuery.refetch(); }
@@ -81,14 +81,24 @@ export function HomeScreen() {
   const [isFleetExpanded, setIsFleetExpanded] = useState<boolean>(false);
   const [isSheetExpanded, setIsSheetExpanded] = useState<boolean>(false);
   const [endpointSheetOpen, setEndpointSheetOpen] = useState<boolean>(false);
-  const { lastJobUpdate } = useRealtime();
-  const operating = useQuery({ queryKey: ['operating-context'], queryFn: () => getOperatingContext(), staleTime: 0, refetchInterval: 30_000 });
-  const jobsQuery = useQuery({ queryKey: ['home-jobs', session?.id], queryFn: () => listJobs(), refetchInterval: 5_000 });
+  const { lastJobUpdate } = useRealtimeEvents();
+  const operating = useQuery({
+    queryKey: ['operating-context'],
+    queryFn: () => getOperatingContext(),
+    staleTime: 15_000,
+    refetchInterval: isFocused ? 30_000 : false,
+  });
+  const jobsQuery = useQuery({
+    queryKey: ['jobs', session?.id],
+    queryFn: () => listJobs(),
+    enabled: Boolean(session?.id),
+    refetchInterval: isFocused ? 5_000 : false,
+  });
   const { refetch: refetchJobs } = jobsQuery;
 
   useEffect(() => {
-    if (lastJobUpdate) void refetchJobs();
-  }, [lastJobUpdate, refetchJobs]);
+    if (lastJobUpdate && isFocused) void refetchJobs();
+  }, [lastJobUpdate, isFocused, refetchJobs]);
 
   const activeJob = useMemo(() => {
     const mapped = (jobsQuery.data || []).filter(job => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(job.status))
@@ -181,27 +191,47 @@ export function HomeScreen() {
     navigate('job_detail', { jobId: activeJob.id });
   };
 
+  const activeJobRobotId = useMemo(
+    () =>
+      activeJob.id
+        ? onlineFleet.find((r) => r.code === activeJob.robot || r.id === activeJob.robot)?.id ?? null
+        : null,
+    [activeJob.id, activeJob.robot, onlineFleet],
+  );
+  const mapJobContext = useMemo(
+    () =>
+      activeJob.id
+        ? {
+            jobId: activeJob.id,
+            status: activeJob.status,
+            robotId: activeJobRobotId,
+            pickupCode: activeJob.sourceEndpointCode,
+            dropoffCode: activeJob.destinationEndpointCode,
+            robotCode: activeJob.robot,
+          }
+        : undefined,
+    [
+      activeJob.id,
+      activeJob.status,
+      activeJobRobotId,
+      activeJob.sourceEndpointCode,
+      activeJob.destinationEndpointCode,
+      activeJob.robot,
+    ],
+  );
+
   const destructiveColor = isDark ? '#FF453A' : '#DC2626';
 
   return (
     <View style={styles.root}>
       {/* 1. Full-screen Interactive 2D Facility Map */}
       <HomeMapPanel
+        active={isFocused}
         bottomInset={dockReservedSpace(dockHeight) + peekSheetHeight + 10}
         onOpenJobs={() => navigate('jobs')}
         fleet={onlineFleet}
         updateMode={fleetQuery.updateMode}
-        jobContext={activeJob.id ? {
-          jobId: activeJob.id,
-          status: activeJob.status,
-          robotId:
-            onlineFleet.find(
-              r => r.code === activeJob.robot || r.id === activeJob.robot,
-            )?.id ?? null,
-          pickupCode: activeJob.sourceEndpointCode,
-          dropoffCode: activeJob.destinationEndpointCode,
-          robotCode: activeJob.robot,
-        } : undefined}
+        jobContext={mapJobContext}
         jobMapVersionId={activeJob.id ? activeJob.mapVersionId : undefined}
         onLocalizeRobot={onLocalizeRobot}
         onManualDrive={onManualDrive}

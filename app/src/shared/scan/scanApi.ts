@@ -65,8 +65,14 @@ export function createScanApi(): ScanApi {
       return found?.exactMatch ? { sku: found.exactMatch.sku } : null;
     },
     async runningJobs() {
-      const page = await listJobSummaries({ status: 'RUNNING', take: 50 });
-      return Promise.all(page.items.map(item => getJobDetail(item.id)));
+      const page = await listJobSummaries({ status: 'RUNNING', take: 25 });
+      const details: Awaited<ReturnType<typeof getJobDetail>>[] = [];
+      // Batch in groups of 5 to prevent HTTP connection bursts on mobile when scanning containers.
+      for (let i = 0; i < page.items.length; i += 5) {
+        const batch = await Promise.all(page.items.slice(i, i + 5).map(item => getJobDetail(item.id)));
+        details.push(...batch);
+      }
+      return details;
     },
   };
 }

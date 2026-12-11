@@ -4,6 +4,7 @@ import {
   Animated,
   BackHandler,
   Easing,
+  FlatList,
   Keyboard,
   Platform,
   Pressable,
@@ -147,7 +148,8 @@ export function StockVouchersScreen() {
     getNextPageParam: nextVoucherPage,
     enabled: allowed && !!warehouse && !warehouseQuery.isError,
     staleTime: 0,
-    refetchInterval: 15_000,
+    // Pause background auto-polling once the user loads additional pages so scrolling deep never multiplies network traffic.
+    refetchInterval: (q) => (q.state.data && q.state.data.pages.length > 1 ? false : 15_000),
     retry: false,
   });
 
@@ -314,12 +316,24 @@ export function StockVouchersScreen() {
             </View>
           ) : null}
 
-          <ScrollView
+          <FlatList
             style={styles.listScroll}
+            data={warehouse ? rows : []}
+            keyExtractor={(item) => item.id}
             scrollEnabled={!dropdownOpen}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={7}
+            removeClippedSubviews={Platform.OS === 'android'}
+            onEndReachedThreshold={0.4}
+            onEndReached={() => {
+              if (vouchers.hasNextPage && !vouchers.isFetchingNextPage && !vouchers.isFetchNextPageError) {
+                void vouchers.fetchNextPage();
+              }
+            }}
             contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 20 }]}
             refreshControl={
               <RefreshControl
@@ -328,36 +342,19 @@ export function StockVouchersScreen() {
                 tintColor={colors.textPrimary}
               />
             }
-          >
-            {warehouseError ? (
-              <View style={styles.errorCard}>
-                <Text variant="body" color="dangerText">
-                  {warehouseError}
-                </Text>
-                <Button title="Retry" variant="outline" size="sm" onPress={() => { void warehouseQuery.refetch(); }} />
-              </View>
-            ) : null}
-
-            {!warehouse && !warehouseError ? (
-              warehouseQuery.isPending ? (
-                <View style={styles.state}>
-                  <ActivityIndicator color={colors.textPrimary} />
-                </View>
-              ) : (
-                <EmptyState
-                  compact
-                  icon={Warehouse}
-                  title="No Published Warehouse"
-                  actionTitle="Retry"
-                  onAction={() => { void warehouseQuery.refetch(); }}
-                />
-              )
-            ) : null}
-
-            {warehouse ? (
+            ListHeaderComponent={
               <>
-                {vouchers.error && rows.length > 0 ? (
-                  <View style={styles.errorCard}>
+                {warehouseError ? (
+                  <View style={[styles.errorCard, styles.listHeaderGap]}>
+                    <Text variant="body" color="dangerText">
+                      {warehouseError}
+                    </Text>
+                    <Button title="Retry" variant="outline" size="sm" onPress={() => { void warehouseQuery.refetch(); }} />
+                  </View>
+                ) : null}
+
+                {warehouse && vouchers.error && rows.length > 0 ? (
+                  <View style={[styles.errorCard, styles.listHeaderGap]}>
                     <Text variant="caption" color="dangerText">
                       {vouchers.isFetchNextPageError
                         ? 'Could not load more vouchers.'
@@ -374,76 +371,25 @@ export function StockVouchersScreen() {
                     />
                   </View>
                 ) : null}
-
-                {rows.length ? (
-                  <View style={styles.ledgerCard}>
-                    {rows.map((item, index) => {
-                      const isInbound = item.type === 'INBOUND';
-                      return (
-                        <React.Fragment key={item.id}>
-                          {index > 0 ? <View style={styles.rowDivider} /> : null}
-                          <Pressable
-                            onPress={() => {
-                              triggerHaptic('tap');
-                              navigate('stock_voucher_detail', { voucherId: item.id, warehouseId: warehouse.id });
-                            }}
-                            disabled={search.trim() !== serverSearch}
-                            accessibilityRole="button"
-                            accessibilityLabel={t('{code}, {type}, {status}, {count} containers', {
-                              code: item.code,
-                              type: item.type,
-                              status: item.status,
-                              count: item.containerCount,
-                            })}
-                            style={({ pressed }) => [styles.ledgerRow, pressed && styles.rowPressed]}
-                          >
-                            <View style={[styles.directionBadge, !isInbound && styles.directionBadgeOutbound]}>
-                              {isInbound ? (
-                                <ArrowDownLeft size={18} color={colors.primaryText} strokeWidth={2.1} />
-                              ) : (
-                                <ArrowUpRight size={18} color={colors.warningText} strokeWidth={2.1} />
-                              )}
-                            </View>
-
-                            <View style={styles.rowBody}>
-                              <View style={styles.rowTop}>
-                                <Text
-                                  variant="code"
-                                  fontWeight="700"
-                                  numberOfLines={1}
-                                  style={styles.voucherCode}
-                                >
-                                  {item.code}
-                                </Text>
-                                <StatusPill status={item.status} size="sm" />
-                              </View>
-
-                              <View style={styles.rowBottom}>
-                                <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabular}>
-                                  {isInbound ? t('Inbound') : t('Outbound')}
-                                  {` · ${item.containerCount} ${
-                                    item.containerCount === 1 ? t('container') : t('containers')
-                                  }`}
-                                </Text>
-                                <Text variant="caption" color="textMuted" style={styles.dateText}>
-                                  {voucherDate(item.createdAt)}
-                                </Text>
-                              </View>
-
-                              {item.referenceNo ? (
-                                <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.refLine}>
-                                  {item.referenceNo}
-                                </Text>
-                              ) : null}
-                            </View>
-
-                            <CurvedChevronRight size={15} color={colors.textPrimary} />
-                          </Pressable>
-                        </React.Fragment>
-                      );
-                    })}
+              </>
+            }
+            ListEmptyComponent={
+              !warehouse && !warehouseError ? (
+                warehouseQuery.isPending ? (
+                  <View style={styles.state}>
+                    <ActivityIndicator color={colors.textPrimary} />
                   </View>
-                ) : vouchers.isPending && !warehouseQuery.isError ? (
+                ) : (
+                  <EmptyState
+                    compact
+                    icon={Warehouse}
+                    title="No Published Warehouse"
+                    actionTitle="Retry"
+                    onAction={() => { void warehouseQuery.refetch(); }}
+                  />
+                )
+              ) : warehouse ? (
+                vouchers.isPending && !warehouseQuery.isError ? (
                   <View style={styles.state}>
                     <ActivityIndicator color={colors.textPrimary} />
                     <Text variant="caption" color="textSecondary">
@@ -476,29 +422,107 @@ export function StockVouchersScreen() {
                     actionTitle={filtered ? 'Clear Filters' : canCreate ? 'New Voucher' : undefined}
                     onAction={filtered ? clearFilters : newVoucher}
                   />
-                ) : null}
+                ) : undefined
+              ) : undefined
+            }
+            ListFooterComponent={
+              warehouse ? (
+                <View style={styles.listFooter}>
+                  {vouchers.hasNextPage ? (
+                    <Button
+                      title={vouchers.isFetchingNextPage ? 'Loading…' : 'Load More'}
+                      variant="outline"
+                      loading={vouchers.isFetchingNextPage}
+                      disabled={vouchers.isFetchingNextPage}
+                      onPress={() => { void vouchers.fetchNextPage(); }}
+                    />
+                  ) : null}
 
-                {vouchers.hasNextPage ? (
-                  <Button
-                    title={vouchers.isFetchingNextPage ? 'Loading…' : 'Load More'}
-                    variant="outline"
-                    loading={vouchers.isFetchingNextPage}
-                    disabled={vouchers.isFetchingNextPage}
-                    onPress={() => { void vouchers.fetchNextPage(); }}
-                  />
-                ) : null}
+                  {rows.length > 0 && incompleteVoucherPages(pages) ? (
+                    <View style={styles.errorCard}>
+                      <Text variant="caption" color="textSecondary">
+                        Some vouchers could not be loaded.
+                      </Text>
+                      <Button title="Refresh" variant="outline" size="sm" onPress={() => { void vouchers.refetch(); }} />
+                    </View>
+                  ) : null}
+                </View>
+              ) : undefined
+            }
+            renderItem={({ item, index }) => {
+              const isInbound = item.type === 'INBOUND';
+              const isFirst = index === 0;
+              const isLast = index === rows.length - 1;
+              return (
+                <View
+                  style={[
+                    styles.virtualCardRow,
+                    isFirst && styles.virtualCardFirst,
+                    isLast && styles.virtualCardLast,
+                  ]}
+                >
+                  {!isFirst ? <View style={styles.rowDivider} /> : null}
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      navigate('stock_voucher_detail', { voucherId: item.id, warehouseId: warehouse!.id });
+                    }}
+                    disabled={search.trim() !== serverSearch}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('{code}, {type}, {status}, {count} containers', {
+                      code: item.code,
+                      type: item.type,
+                      status: item.status,
+                      count: item.containerCount,
+                    })}
+                    style={({ pressed }) => [styles.ledgerRow, pressed && styles.rowPressed]}
+                  >
+                    <View style={[styles.directionBadge, !isInbound && styles.directionBadgeOutbound]}>
+                      {isInbound ? (
+                        <ArrowDownLeft size={18} color={colors.primaryText} strokeWidth={2.1} />
+                      ) : (
+                        <ArrowUpRight size={18} color={colors.warningText} strokeWidth={2.1} />
+                      )}
+                    </View>
 
-                {rows.length > 0 && incompleteVoucherPages(pages) ? (
-                  <View style={styles.errorCard}>
-                    <Text variant="caption" color="textSecondary">
-                      Some vouchers could not be loaded.
-                    </Text>
-                    <Button title="Refresh" variant="outline" size="sm" onPress={() => { void vouchers.refetch(); }} />
-                  </View>
-                ) : null}
-              </>
-            ) : null}
-          </ScrollView>
+                    <View style={styles.rowBody}>
+                      <View style={styles.rowTop}>
+                        <Text
+                          variant="code"
+                          fontWeight="700"
+                          numberOfLines={1}
+                          style={styles.voucherCode}
+                        >
+                          {item.code}
+                        </Text>
+                        <StatusPill status={item.status} size="sm" />
+                      </View>
+
+                      <View style={styles.rowBottom}>
+                        <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabular}>
+                          {isInbound ? t('Inbound') : t('Outbound')}
+                          {` · ${item.containerCount} ${
+                            item.containerCount === 1 ? t('container') : t('containers')
+                          }`}
+                        </Text>
+                        <Text variant="caption" color="textMuted" style={styles.dateText}>
+                          {voucherDate(item.createdAt)}
+                        </Text>
+                      </View>
+
+                      {item.referenceNo ? (
+                        <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.refLine}>
+                          {item.referenceNo}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <CurvedChevronRight size={15} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
+              );
+            }}
+          />
         </>
       )}
 
@@ -655,6 +679,32 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderColor: colors.border,
       overflow: 'hidden',
       ...shadows.sm,
+    },
+    virtualCardRow: {
+      backgroundColor: colors.surface,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    virtualCardFirst: {
+      borderTopWidth: 1,
+      borderTopLeftRadius: radii.lg,
+      borderTopRightRadius: radii.lg,
+      borderCurve: 'continuous',
+    },
+    virtualCardLast: {
+      borderBottomWidth: 1,
+      borderBottomLeftRadius: radii.lg,
+      borderBottomRightRadius: radii.lg,
+      borderCurve: 'continuous',
+    },
+    listHeaderGap: {
+      marginBottom: 12,
+    },
+    listFooter: {
+      gap: 12,
+      marginTop: 12,
     },
     rowDivider: {
       height: StyleSheet.hairlineWidth,

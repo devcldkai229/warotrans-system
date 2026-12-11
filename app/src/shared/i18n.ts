@@ -125,12 +125,15 @@ interface TemplateRule {
   literalLength: number;
 }
 const templateRules: TemplateRule[] = [];
+let indexesBuilt = false;
 
 function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-(function buildTranslationIndexes() {
+function ensureTranslationIndexes() {
+  if (indexesBuilt) return;
+  indexesBuilt = true;
   for (const [enKey, viVal] of Object.entries(vi)) {
     const lower = enKey.toLowerCase();
     if (!(lower in viLower)) {
@@ -172,14 +175,23 @@ function escapeRegex(str: string): string {
 
   // Sort more specific templates (longer literal text) first
   templateRules.sort((a, b) => b.literalLength - a.literalLength);
-})();
+}
 
 const TRANSLATE_CACHE_LIMIT = 4000;
+const TRANSLATE_CACHE_EVICT_BATCH = 500;
 const translateCache = new Map<string, string>();
+// Pure codes, IDs, coordinates, and numeric badges never match English sentence templates.
+const NON_TEMPLATE_PATTERN = /^[A-Z0-9_\-:/.#%+,@—–\s]+$/;
 
 function cacheTranslation(key: string, value: string): string {
-  if (translateCache.size >= TRANSLATE_CACHE_LIMIT) {
-    translateCache.clear();
+  if (translateCache.has(key)) {
+    translateCache.delete(key);
+  } else if (translateCache.size >= TRANSLATE_CACHE_LIMIT) {
+    let removed = 0;
+    for (const oldKey of translateCache.keys()) {
+      translateCache.delete(oldKey);
+      if (++removed >= TRANSLATE_CACHE_EVICT_BATCH) break;
+    }
   }
   translateCache.set(key, value);
   return value;
@@ -204,6 +216,8 @@ export function translateText(text: string): string {
     return cacheTranslation(text, `${leading}${vi[core]}${trailing}`);
   }
 
+  ensureTranslationIndexes();
+
   const normalizedCore = core.replace(/\s+/g, ' ');
   if (vi[normalizedCore] !== undefined) {
     return cacheTranslation(text, `${leading}${vi[normalizedCore]}${trailing}`);
@@ -212,6 +226,11 @@ export function translateText(text: string): string {
   const lowerCore = core.toLowerCase();
   if (viLower[lowerCore] !== undefined) {
     return cacheTranslation(text, `${leading}${viLower[lowerCore]}${trailing}`);
+  }
+
+  // Skip linear scan over ~500 regex templates for pure codes / numbers / timestamps.
+  if (NON_TEMPLATE_PATTERN.test(core)) {
+    return cacheTranslation(text, text);
   }
 
   // Match against parameterized templates

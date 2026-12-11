@@ -34,7 +34,7 @@ import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import type { HandoverStopResponse } from '../../shared/types/contracts';
-import { useRealtime } from '../../shared/realtime/RealtimeContext';
+import { useRealtimeEvents } from '../../shared/realtime/RealtimeContext';
 import { HandoverStopCard } from './HandoverStopCard';
 import { handoverStopOwnerState, mergeMyJobIdsWithStops } from './handoverData';
 import { JobCard } from './JobCard';
@@ -160,12 +160,12 @@ function inScope(job: AppJobItem, scope: JobScope, myStopJobIds: Set<string>): b
  * One screen, three scopes: what is assigned to me, what the fleet is working,
  * and what has already been done.
  */
-export function JobsScreen() {
+export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { styles, colors } = useThemedStyles(createStyles);
   const { currentScreen, navigate, params, dockHeight, setActiveJobCount } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
-  const { isConnected, lastJobUpdate, lastHandoverStopsChange } = useRealtime();
+  const { isConnected, lastJobUpdate, lastHandoverStopsChange } = useRealtimeEvents();
   const deepLinkedScope = currentScreen === 'jobs' ? scopeFromParams(params?.view) : null;
   const [scope, setScope] = useState<JobScope>(deepLinkedScope ?? 'fleet');
   const [query, setQuery] = useState('');
@@ -176,16 +176,16 @@ export function JobsScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const canOperate = sessionIs(session, ROLES.adminOrStaff);
   const jobsQuery = useQuery({
-    queryKey: ['jobs-list', session?.id],
+    queryKey: ['jobs', session?.id],
     queryFn: () => listJobs(),
     enabled: !!session?.id,
-    refetchInterval: 5_000,
+    refetchInterval: isFocused ? 5_000 : false,
   });
   const stopsQuery = useQuery({
     queryKey: ['handover-stops', session?.id],
     queryFn: ({ signal }) => listHandoverStops({ signal }),
     enabled: !!session?.id && canOperate,
-    refetchInterval: 5_000,
+    refetchInterval: isFocused ? 5_000 : false,
   });
   const jobsList = useMemo(() => (jobsQuery.data ?? []).map(detail => {
     const job = mapJobDetailToAppJobItem(detail, session?.id);
@@ -204,17 +204,17 @@ export function JobsScreen() {
   const { refetch } = jobsQuery;
   const { refetch: refetchStops } = stopsQuery;
   useEffect(() => {
-    if (lastJobUpdate) {
+    if (lastJobUpdate && isFocused) {
       void refetch();
       if (canOperate) void refetchStops();
     }
-  }, [lastJobUpdate, canOperate, refetch, refetchStops]);
+  }, [lastJobUpdate, isFocused, canOperate, refetch, refetchStops]);
 
   useEffect(() => {
-    if (lastHandoverStopsChange && canOperate) {
+    if (lastHandoverStopsChange && isFocused && canOperate) {
       void refetchStops();
     }
-  }, [lastHandoverStopsChange, canOperate, refetchStops]);
+  }, [lastHandoverStopsChange, isFocused, canOperate, refetchStops]);
 
   const onRefresh = async () => {
     triggerHaptic('tap');

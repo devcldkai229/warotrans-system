@@ -789,10 +789,23 @@ export function InventoryLookupScreen() {
       ) : null}
 
       {inventoryTab === 'skus' && Boolean(activeWarehouseId) ? (
-        <ScrollView
+        <FlatList
           style={styles.listArea}
+          data={catalogProducts}
+          keyExtractor={(prod) => prod.id}
           contentContainerStyle={[styles.skuListContent, { paddingBottom: Math.max(insets.bottom, 28) }]}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+          onEndReachedThreshold={0.4}
+          onEndReached={() => {
+            if (inventoryQuery.hasNextPage && !inventoryQuery.isFetchingNextPage) {
+              void inventoryQuery.fetchNextPage();
+            }
+          }}
           refreshControl={
             <RefreshControl
               refreshing={inventoryQuery.isRefetching && !inventoryQuery.isFetchingNextPage}
@@ -803,40 +816,40 @@ export function InventoryLookupScreen() {
               tintColor={colors.textPrimary}
             />
           }
-        >
-          {stockSummary ? (
-            <View style={styles.stockSummaryCard}>
-              <View style={styles.stockMetric}>
-                <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
-                  {stockSummary.totalContainers}
-                </Text>
-                <Text variant="caption" color="textSecondary">
-                  Total Stock
-                </Text>
+          ListHeaderComponent={
+            stockSummary ? (
+              <View style={styles.stockSummaryCard}>
+                <View style={styles.stockMetric}>
+                  <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
+                    {stockSummary.totalContainers}
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    Total Stock
+                  </Text>
+                </View>
+                <View style={styles.stockMetricDivider} />
+                <View style={styles.stockMetric}>
+                  <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
+                    {stockSummary.allocatedContainers}
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    Allocated
+                  </Text>
+                </View>
+                <View style={styles.stockMetricDivider} />
+                <View style={styles.stockMetric}>
+                  <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
+                    {stockSummary.unallocatedContainers}
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    Unallocated
+                  </Text>
+                </View>
               </View>
-              <View style={styles.stockMetricDivider} />
-              <View style={styles.stockMetric}>
-                <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
-                  {stockSummary.allocatedContainers}
-                </Text>
-                <Text variant="caption" color="textSecondary">
-                  Allocated
-                </Text>
-              </View>
-              <View style={styles.stockMetricDivider} />
-              <View style={styles.stockMetric}>
-                <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
-                  {stockSummary.unallocatedContainers}
-                </Text>
-                <Text variant="caption" color="textSecondary">
-                  Unallocated
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          {catalogProducts.map((prod) => (
-            <View key={prod.id} style={styles.productCard}>
+            ) : undefined
+          }
+          renderItem={({ item: prod }) => (
+            <View style={styles.productCard}>
               <View style={styles.productCardHeader}>
                 <View style={styles.productHeaderText}>
                   <Text variant="bodyMedium" fontWeight="700" numberOfLines={1}>
@@ -870,46 +883,48 @@ export function InventoryLookupScreen() {
                 </React.Fragment>
               ))}
             </View>
-          ))}
-
-          {catalogProducts.length === 0 && !loading && !loadError ? (
-            <View style={styles.emptyState}>
-              <Package size={36} color={colors.textMuted} />
-              {!serverSearch && stockSummary && stockSummary.unallocatedContainers > 0 ? (
-                <>
-                  <Text variant="headline" style={styles.emptyTitle}>
-                    {t('All Confirmed Stock Awaits Putaway')}
-                  </Text>
-                  <Text variant="caption" color="textSecondary" textAlign="center">
-                    {t('{count} containers are in warehouse stock and waiting to be put away onto shelves.', {
-                      count: stockSummary.unallocatedContainers,
-                    })}
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Text variant="headline" style={styles.emptyTitle}>
-                    No matching products found
-                  </Text>
-                  <Text variant="caption" color="textSecondary" textAlign="center">
-                    Try searching with a different product name, SKU, or storage location.
-                  </Text>
-                </>
-              )}
-            </View>
-          ) : null}
-
-          {inventoryQuery.hasNextPage ? (
-            <Button
-              title={inventoryQuery.isFetchingNextPage ? 'Loading…' : 'Load More Stock'}
-              variant="outline"
-              disabled={inventoryQuery.isFetchingNextPage}
-              onPress={() => {
-                void inventoryQuery.fetchNextPage();
-              }}
-            />
-          ) : null}
-        </ScrollView>
+          )}
+          ListEmptyComponent={
+            !loading && !loadError ? (
+              <View style={styles.emptyState}>
+                <Package size={36} color={colors.textMuted} />
+                {!serverSearch && stockSummary && stockSummary.unallocatedContainers > 0 ? (
+                  <>
+                    <Text variant="headline" style={styles.emptyTitle}>
+                      {t('All Confirmed Stock Awaits Putaway')}
+                    </Text>
+                    <Text variant="caption" color="textSecondary" textAlign="center">
+                      {t('{count} containers are in warehouse stock and waiting to be put away onto shelves.', {
+                        count: stockSummary.unallocatedContainers,
+                      })}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text variant="headline" style={styles.emptyTitle}>
+                      No matching products found
+                    </Text>
+                    <Text variant="caption" color="textSecondary" textAlign="center">
+                      Try searching with a different product name, SKU, or storage location.
+                    </Text>
+                  </>
+                )}
+              </View>
+            ) : undefined
+          }
+          ListFooterComponent={
+            inventoryQuery.hasNextPage ? (
+              <Button
+                title={inventoryQuery.isFetchingNextPage ? 'Loading…' : 'Load More Stock'}
+                variant="outline"
+                disabled={inventoryQuery.isFetchingNextPage}
+                onPress={() => {
+                  void inventoryQuery.fetchNextPage();
+                }}
+              />
+            ) : undefined
+          }
+        />
       ) : null}
 
       {filterSheet ? (

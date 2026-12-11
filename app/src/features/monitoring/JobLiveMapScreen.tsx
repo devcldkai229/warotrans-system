@@ -24,7 +24,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
 
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import { getJobDetail, localizeRobot } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { mapJobDetailToAppJobItem } from '../jobs/jobData';
@@ -41,7 +41,7 @@ export function JobLiveMapScreen() {
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const { params, dockHeight, goBack, navigate } = useNavigation();
-  const { lastJobUpdate } = useRealtime();
+  const { lastJobUpdate } = useRealtimeEvents();
   const dockInset = dockReservedSpace(dockHeight);
   const [sheetHeight, setSheetHeight] = useState(0);
   const sheetBottom = Math.max(insets.bottom, SHEET_GAP);

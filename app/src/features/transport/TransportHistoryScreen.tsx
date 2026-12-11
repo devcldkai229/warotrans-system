@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   BackHandler,
+  FlatList,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
@@ -337,11 +337,17 @@ export function TransportHistoryScreen() {
         </Pressable>
       </View>
 
-      <ScrollView
+      <FlatList
         style={styles.scroll}
+        data={initialLoaded ? filteredOrders : []}
+        keyExtractor={(order) => order.rawId || order.id}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -353,168 +359,174 @@ export function TransportHistoryScreen() {
             colors={[colors.textPrimary]}
           />
         }
-      >
-        {!initialLoaded ? (
-          <View style={styles.ledgerSurface}>
-            {[0, 1, 2, 3].map((slot) => (
-              <React.Fragment key={slot}>
-                {slot > 0 ? <View style={styles.rowDivider} /> : null}
-                <View style={styles.skeletonRow}>
-                  <View style={styles.skeletonTop}>
-                    <View style={[styles.skeletonBar, styles.skeletonCode]} />
-                    <View style={[styles.skeletonBar, styles.skeletonPill]} />
+        ListEmptyComponent={
+          !initialLoaded ? (
+            <View style={styles.ledgerSurface}>
+              {[0, 1, 2, 3].map((slot) => (
+                <React.Fragment key={slot}>
+                  {slot > 0 ? <View style={styles.rowDivider} /> : null}
+                  <View style={styles.skeletonRow}>
+                    <View style={styles.skeletonTop}>
+                      <View style={[styles.skeletonBar, styles.skeletonCode]} />
+                      <View style={[styles.skeletonBar, styles.skeletonPill]} />
+                    </View>
+                    <View style={[styles.skeletonBar, styles.skeletonRoute]} />
+                    <View style={[styles.skeletonBar, styles.skeletonMeta]} />
                   </View>
-                  <View style={[styles.skeletonBar, styles.skeletonRoute]} />
-                  <View style={[styles.skeletonBar, styles.skeletonMeta]} />
-                </View>
-              </React.Fragment>
-            ))}
-          </View>
-        ) : filteredOrders.length === 0 ? (
-          <View style={styles.emptyWrap}>
-            <EmptyState
-              compact
-              title="No matching requests"
-              message={hasFilters ? 'Try adjusting your search or filters.' : 'Create a transport request to get started.'}
-              actionTitle={hasFilters ? 'Reset filters' : undefined}
-              actionVariant="secondary"
-              onAction={
-                hasFilters
-                  ? () => {
-                      triggerHaptic('tap');
-                      setSearchQuery('');
-                      setFilter('TOTAL');
-                      setCategoryFilter('ALL');
-                    }
-                  : undefined
-              }
-            />
-          </View>
-        ) : (
-          <View style={styles.ledgerSurface}>
-            {filteredOrders.map((order, index) => {
-              const cargoSummary = order.showProgress
-                ? t('{completed}/{total} done', {
-                    completed: order.completedDetailCount,
-                    total: order.containerCount,
-                  })
-                : order.containerCount === 1
-                  ? t('1 Container')
-                  : t('{count} Containers', { count: order.containerCount });
-              const isSubmitted = order.rawStatus === 'SUBMITTED';
-
-              return (
-                <React.Fragment key={order.rawId || order.id}>
-                  {index > 0 ? <View style={styles.rowDivider} /> : null}
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      navigate('transport_detail', { requestId: order.rawId });
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${order.requestCode}, ${order.workflowName}`}
-                    style={({ pressed }) => [styles.ledgerRow, pressed && styles.rowPressed]}
-                  >
-                    {/* Tier 1: Code + Status + Chevron */}
-                    <View style={styles.rowTop}>
-                      <Text
-                        variant="code"
-                        fontWeight="700"
-                        color="textPrimary"
-                        numberOfLines={1}
-                        style={[styles.codeText, styles.tabularNums]}
-                      >
-                        {order.requestCode}
-                      </Text>
-                      <View style={styles.badgeRow}>
-                        {order.rawStatus === 'IN_PROGRESS' && order.failedLineCount > 0 ? (
-                          <StatusPill
-                            status="FAILED"
-                            label={t('Failed Line')}
-                            tone="danger"
-                            size="sm"
-                          />
-                        ) : null}
-                        <StatusPill
-                          status={order.rawStatus}
-                          label={order.statusText}
-                          size="sm"
-                        />
-                      </View>
-                      <CurvedChevronRight size={15} color={colors.textSecondary} />
-                    </View>
-
-                    {/* Tier 2: Humanized Route */}
-                    <View style={styles.routeRow}>
-                      <Text
-                        variant="bodyMedium"
-                        fontWeight="600"
-                        color="textPrimary"
-                        numberOfLines={1}
-                        style={styles.routeStop}
-                      >
-                        {order.source}
-                      </Text>
-                      <ArrowRight size={13} color={colors.textMuted} style={styles.routeArrow} />
-                      <Text
-                        variant="bodyMedium"
-                        fontWeight="600"
-                        color="textPrimary"
-                        numberOfLines={1}
-                        style={styles.routeStop}
-                      >
-                        {order.destination}
-                      </Text>
-                    </View>
-
-                    {/* Tier 3: Workflow · Cargo + Timestamp (or inline Queue chip if Submitted) */}
-                    <View style={styles.metaRow}>
-                      <Text
-                        variant="caption"
-                        color="textSecondary"
-                        numberOfLines={1}
-                        style={[styles.metaLeft, styles.tabularNums]}
-                      >
-                        {t(order.workflowName)} · {cargoSummary}
-                      </Text>
-                      {isSubmitted && canQueue ? (
-                        <Pressable
-                          disabled={queueingId === order.rawId}
-                          onPress={(event) => {
-                            event.stopPropagation();
-                            void handleQueueNow(order);
-                          }}
-                          hitSlop={6}
-                          accessibilityRole="button"
-                          accessibilityLabel={t('Queue Request')}
-                          style={({ pressed }) => [
-                            styles.queueChip,
-                            queueingId === order.rawId && styles.disabled,
-                            pressed && styles.pressed,
-                          ]}
-                        >
-                          <Text variant="caption" fontWeight="600" color={colors.darkActionText}>
-                            {queueingId === order.rawId ? t('Queueing…') : t('Queue')}
-                          </Text>
-                        </Pressable>
-                      ) : order.timeLabel ? (
-                        <Text
-                          variant="caption"
-                          color="textMuted"
-                          numberOfLines={1}
-                          style={styles.tabularNums}
-                        >
-                          {order.timeLabel}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </Pressable>
                 </React.Fragment>
-              );
-            })}
-          </View>
-        )}
-      </ScrollView>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.emptyWrap}>
+              <EmptyState
+                compact
+                title="No matching requests"
+                message={hasFilters ? 'Try adjusting your search or filters.' : 'Create a transport request to get started.'}
+                actionTitle={hasFilters ? 'Reset filters' : undefined}
+                actionVariant="secondary"
+                onAction={
+                  hasFilters
+                    ? () => {
+                        triggerHaptic('tap');
+                        setSearchQuery('');
+                        setFilter('TOTAL');
+                        setCategoryFilter('ALL');
+                      }
+                    : undefined
+                }
+              />
+            </View>
+          )
+        }
+        renderItem={({ item: order, index }) => {
+          const isFirst = index === 0;
+          const isLast = index === filteredOrders.length - 1;
+          const cargoSummary = order.showProgress
+            ? t('{completed}/{total} done', {
+                completed: order.completedDetailCount,
+                total: order.containerCount,
+              })
+            : order.containerCount === 1
+              ? t('1 Container')
+              : t('{count} Containers', { count: order.containerCount });
+          const isSubmitted = order.rawStatus === 'SUBMITTED';
+
+          return (
+            <View
+              style={[
+                styles.virtualCardRow,
+                isFirst && styles.virtualCardFirst,
+                isLast && styles.virtualCardLast,
+              ]}
+            >
+              {!isFirst ? <View style={styles.rowDivider} /> : null}
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('tap');
+                  navigate('transport_detail', { requestId: order.rawId });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${order.requestCode}, ${order.workflowName}`}
+                style={({ pressed }) => [styles.ledgerRow, pressed && styles.rowPressed]}
+              >
+                {/* Tier 1: Code + Status + Chevron */}
+                <View style={styles.rowTop}>
+                  <Text
+                    variant="code"
+                    fontWeight="700"
+                    color="textPrimary"
+                    numberOfLines={1}
+                    style={[styles.codeText, styles.tabularNums]}
+                  >
+                    {order.requestCode}
+                  </Text>
+                  <View style={styles.badgeRow}>
+                    {order.rawStatus === 'IN_PROGRESS' && order.failedLineCount > 0 ? (
+                      <StatusPill
+                        status="FAILED"
+                        label={t('Failed Line')}
+                        tone="danger"
+                        size="sm"
+                      />
+                    ) : null}
+                    <StatusPill
+                      status={order.rawStatus}
+                      label={order.statusText}
+                      size="sm"
+                    />
+                  </View>
+                  <CurvedChevronRight size={15} color={colors.textSecondary} />
+                </View>
+
+                {/* Tier 2: Humanized Route */}
+                <View style={styles.routeRow}>
+                  <Text
+                    variant="bodyMedium"
+                    fontWeight="600"
+                    color="textPrimary"
+                    numberOfLines={1}
+                    style={styles.routeStop}
+                  >
+                    {order.source}
+                  </Text>
+                  <ArrowRight size={13} color={colors.textMuted} style={styles.routeArrow} />
+                  <Text
+                    variant="bodyMedium"
+                    fontWeight="600"
+                    color="textPrimary"
+                    numberOfLines={1}
+                    style={styles.routeStop}
+                  >
+                    {order.destination}
+                  </Text>
+                </View>
+
+                {/* Tier 3: Workflow · Cargo + Timestamp (or inline Queue chip if Submitted) */}
+                <View style={styles.metaRow}>
+                  <Text
+                    variant="caption"
+                    color="textSecondary"
+                    numberOfLines={1}
+                    style={[styles.metaLeft, styles.tabularNums]}
+                  >
+                    {t(order.workflowName)} · {cargoSummary}
+                  </Text>
+                  {isSubmitted && canQueue ? (
+                    <Pressable
+                      disabled={queueingId === order.rawId}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        void handleQueueNow(order);
+                      }}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('Queue Request')}
+                      style={({ pressed }) => [
+                        styles.queueChip,
+                        queueingId === order.rawId && styles.disabled,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text variant="caption" fontWeight="600" color={colors.darkActionText}>
+                        {queueingId === order.rawId ? t('Queueing…') : t('Queue')}
+                      </Text>
+                    </Pressable>
+                  ) : order.timeLabel ? (
+                    <Text
+                      variant="caption"
+                      color="textMuted"
+                      numberOfLines={1}
+                      style={styles.tabularNums}
+                    >
+                      {order.timeLabel}
+                    </Text>
+                  ) : null}
+                </View>
+              </Pressable>
+            </View>
+          );
+        }}
+      />
 
       {/* Anchored iOS-style Type Filter Dropdown */}
       {typeMenuOpen ? (
@@ -641,6 +653,25 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       borderColor: colors.border,
       overflow: 'hidden',
       ...shadows.sm,
+    },
+    virtualCardRow: {
+      backgroundColor: colors.surface,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+    },
+    virtualCardFirst: {
+      borderTopWidth: 1,
+      borderTopLeftRadius: radii.lg,
+      borderTopRightRadius: radii.lg,
+      borderCurve: 'continuous',
+    },
+    virtualCardLast: {
+      borderBottomWidth: 1,
+      borderBottomLeftRadius: radii.lg,
+      borderBottomRightRadius: radii.lg,
+      borderCurve: 'continuous',
     },
     ledgerRow: {
       paddingHorizontal: 16,

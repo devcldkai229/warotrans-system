@@ -34,7 +34,11 @@ interface InboxUpdateSource {
 }
 
 /** Events are invalidations, not inbox records. Keep one trailing refresh during a slow GET. */
-export function subscribeInboxUpdates(source: InboxUpdateSource, refresh: () => Promise<unknown>) {
+export function subscribeInboxUpdates(
+  source: InboxUpdateSource,
+  refresh: () => Promise<unknown>,
+  options: { initialRefresh?: boolean } = {},
+) {
   let disposed = false;
   let running = false;
   let pending = false;
@@ -51,7 +55,9 @@ export function subscribeInboxUpdates(source: InboxUpdateSource, refresh: () => 
   }
   const notification = source.onNotificationReceived(request);
   const connection = source.onConnectionStateChange(connected => { if (connected) request(); });
-  request();
+  if (options.initialRefresh !== false) {
+    request();
+  }
   return () => { disposed = true; notification(); connection(); };
 }
 

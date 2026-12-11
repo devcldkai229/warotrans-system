@@ -50,7 +50,7 @@ import {
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { t } from '../../shared/i18n';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import { Scanner, type ScanFeedback } from '../../shared/scan/Scanner';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { dockReservedSpace } from '../../shared/theme/layout';
@@ -118,7 +118,7 @@ export function PayloadRecoveryScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
   const { goBack, replace, switchTab, params, dockHeight } = useNavigation();
-  const { lastJobUpdate } = useRealtime();
+  const { lastJobUpdate } = useRealtimeEvents();
 
   // The cargo steps are the floor's (staff); the robot steps (1 and 4) the technician's; the rescue robot the system's.
   const canOperate = sessionIs(session, ROLES.staff);

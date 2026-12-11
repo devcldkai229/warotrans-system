@@ -114,7 +114,10 @@ export function useMapCamera(
     moveTo(clampCamera(zoomAtPoint({zoom:zoom.get(),x:x.get(),y:y.get()},zoom.get()*factor,{x:frame.width/2,y:frame.height/2}),frame));
   }, [frame,zoom,x,y,moveTo,onManualChange]);
   const center = useCallback((point: MapPoint) => moveTo(cameraForPoint(point,{zoom:zoom.get(),x:x.get(),y:y.get()},frame),false), [frame,moveTo,zoom,x,y]);
-  return { zoom,x,y,gesture,sceneStyle,sceneCamera,fit,zoomBy,center,settledZoom,lastGestureAt };
+  return useMemo(
+    () => ({ zoom, x, y, gesture, sceneStyle, sceneCamera, fit, zoomBy, center, settledZoom, lastGestureAt }),
+    [zoom, x, y, gesture, sceneStyle, sceneCamera, fit, zoomBy, center, settledZoom, lastGestureAt],
+  );
 }
 
 export type MapCameraController = ReturnType<typeof useMapCamera>;

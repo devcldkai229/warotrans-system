@@ -40,6 +40,10 @@ interface RealtimeEventsValue {
 
 const RealtimeContext = createContext<RealtimeContextValue | undefined>(undefined);
 const RealtimeEventsContext = createContext<RealtimeEventsValue | undefined>(undefined);
+const NotificationInboxContext = createContext<NotificationInboxState | undefined>(undefined);
+
+const TELEMETRY_FLUSH_MS = 200;
+const BACKGROUND_STOP_GRACE_MS = 8_000;
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const client = useQueryClient();
@@ -53,11 +57,16 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const [lastTransportStatus, setLastTransportStatus] = useState<TransportStatusEvent | null>(null);
   const [lastJobUpdate, setLastJobUpdate] = useState<JobUpdatedRealtimeEvent | null>(null);
   const [lastHandoverStopsChange, setLastHandoverStopsChange] = useState<HandoverStopsChangedEvent | null>(null);
+  const [heartbeatTrigger, setHeartbeatTrigger] = useState(0);
   const [accessToken, setAuthToken] = useState(getAccessToken);
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
+  const appActiveRef = useRef(appActive);
+  appActiveRef.current = appActive;
   const telemetryVersions = useRef<Record<string, number>>({});
+  const pendingTelemetryRef = useRef<Record<string, RobotTelemetryEvent>>({});
+  const telemetryFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useHandoverStopHeartbeat(appActive, accessToken, lastHandoverStopsChange || lastJobUpdate);
+  useHandoverStopHeartbeat(appActive, accessToken, heartbeatTrigger);
 
   useEffect(() => {
     const lifecycle = AppState.addEventListener('change', state => setAppActive(state === 'active'));
@@ -104,12 +113,21 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       setIsConnected(connected);
     });
 
+    const flushPendingTelemetry = () => {
+      telemetryFlushTimerRef.current = null;
+      const batch = pendingTelemetryRef.current;
+      const codes = Object.keys(batch);
+      if (!codes.length) return;
+      pendingTelemetryRef.current = {};
+      setRobotTelemetry((prev) => ({ ...prev, ...batch }));
+    };
+
     const unsubTelemetry = realtimeClient.onTelemetryUpdated((event) => {
       telemetryVersions.current[event.robotCode] = (telemetryVersions.current[event.robotCode] || 0) + 1;
-      setRobotTelemetry((prev) => ({
-        ...prev,
-        [event.robotCode]: event,
-      }));
+      pendingTelemetryRef.current[event.robotCode] = event;
+      if (!telemetryFlushTimerRef.current) {
+        telemetryFlushTimerRef.current = setTimeout(flushPendingTelemetry, TELEMETRY_FLUSH_MS);
+      }
     });
 
     const unsubConnectivity = realtimeClient.onConnectivityChanged((event) => {
@@ -120,7 +138,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
 
     const unsubNotification = realtimeClient.onNotificationReceived((event) => {
-      triggerHaptic(event.category === 'HAZARD' ? 'warning' : 'tap');
+      if (appActiveRef.current) {
+        triggerHaptic(event.category === 'HAZARD' ? 'warning' : 'tap');
+      }
     });
 
     const unsubTransport = realtimeClient.onTransportStatusChanged((event) => {
@@ -129,10 +149,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     const unsubJobUpdate = realtimeClient.onJobUpdated((event) => {
       setLastJobUpdate(event);
+      setHeartbeatTrigger((value) => value + 1);
     });
 
     const unsubHandoverStops = realtimeClient.onHandoverStopsChanged((event) => {
       setLastHandoverStopsChange(event);
+      setHeartbeatTrigger((value) => value + 1);
       void client.invalidateQueries({ queryKey: ['handover-stops'] });
       void client.invalidateQueries({ queryKey: ['handover-stops-mine'] });
     });
@@ -148,6 +170,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     const unsubToken = onSessionChange((token) => {
       setAuthToken(token);
       telemetryVersions.current = {};
+      pendingTelemetryRef.current = {};
+      if (telemetryFlushTimerRef.current) {
+        clearTimeout(telemetryFlushTimerRef.current);
+        telemetryFlushTimerRef.current = null;
+      }
       setRobotTelemetry({});
       setRobotConnectivity({});
       setRobotHealth({});
@@ -157,7 +184,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       setLastTrafficUpdate(null);
       // Only reset live state and reconnect on an actual sign-in / sign-out / account switch,
       // not on silent in-session JWT rotation.
-      if (token) {
+      if (token && appActiveRef.current) {
         realtimeClient.restart().catch(() => {});
       } else {
         realtimeClient.stop().catch(() => {});
@@ -165,6 +192,11 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
+      if (telemetryFlushTimerRef.current) {
+        clearTimeout(telemetryFlushTimerRef.current);
+        telemetryFlushTimerRef.current = null;
+      }
+      pendingTelemetryRef.current = {};
       unsubConnState();
       unsubTelemetry();
       unsubConnectivity();
@@ -180,7 +212,14 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, [client]);
 
   useEffect(() => {
-    if (!accessToken || !appActive) return;
+    if (!accessToken) return;
+    if (!appActive) {
+      // Grace period before closing SignalR in background (avoids rapid reconnect churn on quick app switchers).
+      const graceTimer = setTimeout(() => {
+        void realtimeClient.stop();
+      }, BACKGROUND_STOP_GRACE_MS);
+      return () => clearTimeout(graceTimer);
+    }
     if (!realtimeClient.isConnected) void realtimeClient.start();
     const retry = setInterval(() => { if (!realtimeClient.isConnected) void realtimeClient.start(); }, 10000);
     return () => clearInterval(retry);
@@ -222,17 +261,28 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <RealtimeEventsContext.Provider value={eventsValue}>
-      <RealtimeContext.Provider value={fullValue}>
-        {children}
-      </RealtimeContext.Provider>
-    </RealtimeEventsContext.Provider>
+    <NotificationInboxContext.Provider value={inbox}>
+      <RealtimeEventsContext.Provider value={eventsValue}>
+        <RealtimeContext.Provider value={fullValue}>
+          {children}
+        </RealtimeContext.Provider>
+      </RealtimeEventsContext.Provider>
+    </NotificationInboxContext.Provider>
   );
 }
 
 export function useRealtime() {
   const context = useContext(RealtimeContext);
   if (!context) throw new Error('useRealtime must be used within a RealtimeProvider');
+  return context;
+}
+
+/**
+ * Subscribe only to the notification inbox without re-rendering on robot telemetry or job ticks.
+ */
+export function useRealtimeNotifications(): NotificationInboxState {
+  const context = useContext(NotificationInboxContext);
+  if (!context) throw new Error('useRealtimeNotifications must be used within a RealtimeProvider');
   return context;
 }
 

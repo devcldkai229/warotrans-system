@@ -1,7 +1,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getCurrentAccount } from '../../shared/api/identityApi';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import {
   ScrollView,
   StyleSheet,
@@ -24,7 +24,7 @@ import { typography } from '../../shared/theme/typography';
 export function OfflineBannerHUD() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { goBack } = useNavigation();
-  const { isConnected } = useRealtime();
+  const { isConnected } = useRealtimeEvents();
   const connection = useQuery({ queryKey: ['connection-check'], queryFn: getCurrentAccount, retry: false });
 
   return <View style={styles.container}>

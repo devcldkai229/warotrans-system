@@ -34,12 +34,12 @@ import { isMainTabScreen, MainTab, useNavigation } from './NavigationContext';
 const WEB_HIDDEN_STYLE: ViewStyle | null =
   Platform.OS === 'web' ? ({ visibility: 'hidden' } as unknown as ViewStyle) : null;
 
-function renderMainTab(tab: MainTab) {
+function renderMainTab(tab: MainTab, isFocused: boolean) {
   switch (tab) {
     case 'home':
-      return <HomeScreen />;
+      return <HomeScreen isFocused={isFocused} />;
     case 'jobs':
-      return <JobsScreen />;
+      return <JobsScreen isFocused={isFocused} />;
     case 'transport':
       return <TransportScreen />;
   }
@@ -148,7 +148,7 @@ function AuthenticatedShell({
                 !isVisible && WEB_HIDDEN_STYLE,
               ]}
             >
-              {renderMainTab(tab)}
+              {renderMainTab(tab, isVisible)}
             </View>
           );
         })}

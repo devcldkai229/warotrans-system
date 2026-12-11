@@ -1,20 +1,61 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Platform, StyleSheet, View } from 'react-native';
 import { readAuthorizedIssuePhotoDataUrl } from '../../shared/api';
+import { getAccessToken, getApiBaseUrl, getFreshAccessToken } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { Button, Text } from '../../shared/ui';
 
+function resolveIssuePhotoUrl(uri: string): string {
+  const trimmed = uri.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${getApiBaseUrl().replace(/\/+$/, '')}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+}
+
 export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const isNative = Platform.OS !== 'web';
   const [attempt, setAttempt] = useState(0);
+  const [nativeToken, setNativeToken] = useState<string | null>(() => (isNative ? getAccessToken() : null));
   const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const retriedAuthRef = useRef(false);
 
+  // Native iOS/Android: stream directly into native <Image> with Bearer header (OS disk/RAM cache, zero JS base64 churn).
   useEffect(() => {
+    if (!isNative) return;
+    let cancelled = false;
+    retriedAuthRef.current = false;
+    setFailed(false);
+    setLoading(true);
+    void getFreshAccessToken(30)
+      .then((fresh) => {
+        if (cancelled) return;
+        const token = fresh ?? getAccessToken();
+        if (!token) {
+          setFailed(true);
+          setLoading(false);
+          return;
+        }
+        setNativeToken(token);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNative, uri, attempt]);
+
+  // Web: fetch with Authorization header and decode into data URL.
+  useEffect(() => {
+    if (isNative) return;
     const controller = new AbortController();
     setLoading(true);
     setFailed(false);
@@ -32,15 +73,41 @@ export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
         }
       });
     return () => controller.abort();
-  }, [uri, attempt]);
+  }, [isNative, uri, attempt]);
+
+  const handleNativeError = useCallback(() => {
+    if (!retriedAuthRef.current) {
+      retriedAuthRef.current = true;
+      void getFreshAccessToken(Number.MAX_SAFE_INTEGER)
+        .then((fresh) => {
+          if (fresh && fresh !== nativeToken) {
+            setNativeToken(fresh);
+            return;
+          }
+          setFailed(true);
+          setLoading(false);
+        })
+        .catch(() => {
+          setFailed(true);
+          setLoading(false);
+        });
+      return;
+    }
+    setFailed(true);
+    setLoading(false);
+  }, [nativeToken]);
+
+  const nativeSource =
+    isNative && nativeToken
+      ? {
+          uri: resolveIssuePhotoUrl(uri),
+          headers: { Authorization: `Bearer ${nativeToken}` },
+        }
+      : null;
 
   return (
     <View style={styles.card}>
-      {loading ? (
-        <View style={styles.placeholder}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
-      ) : failed || !dataUrl ? (
+      {failed ? (
         <View style={styles.placeholder}>
           <Text variant="caption" color="warningText">{t('Could not load photo')}</Text>
           <Button
@@ -49,6 +116,29 @@ export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
             size="sm"
             onPress={() => setAttempt(v => v + 1)}
           />
+        </View>
+      ) : isNative ? (
+        <>
+          {nativeSource ? (
+            <Image
+              key={`${uri}:${attempt}:${nativeToken}`}
+              source={nativeSource}
+              resizeMode="cover"
+              accessibilityLabel={t('Photo Evidence ({count}/{max})', { count: 1, max: 4 })}
+              onLoadEnd={() => setLoading(false)}
+              onError={handleNativeError}
+              style={styles.image}
+            />
+          ) : null}
+          {loading ? (
+            <View style={[StyleSheet.absoluteFill, styles.placeholder]}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : null}
+        </>
+      ) : loading || !dataUrl ? (
+        <View style={styles.placeholder}>
+          <ActivityIndicator color={colors.primary} />
         </View>
       ) : (
         <Image

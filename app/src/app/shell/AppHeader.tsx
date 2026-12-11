@@ -12,7 +12,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { AccountSheet } from './AccountSheet';
 import { NotificationSheet } from './NotificationSheet';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeNotifications } from '../../shared/realtime';
 import { useAuth } from '../../features/auth/authContext';
 import { useNavigation } from '../navigation/NavigationContext';
 
@@ -54,7 +54,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   const topInset = useTopInset();
   const { styles, colors } = useThemedStyles(createStyles);
-  const { unreadCount } = useRealtime();
+  const { unreadCount } = useRealtimeNotifications();
   const { session } = useAuth();
   const { navigate } = useNavigation();
   const [isAccountOpen, setIsAccountOpen] = useState(initialOpen === 'account');

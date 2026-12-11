@@ -51,7 +51,11 @@ export function useNotificationInbox() {
 
   useEffect(() => {
     if (!available || !active) return;
-    return subscribeInboxUpdates(realtimeClient, () => refetch({ cancelRefetch: false }));
+    return subscribeInboxUpdates(
+      realtimeClient,
+      () => refetch({ cancelRefetch: false }),
+      { initialRefresh: false },
+    );
   }, [accountId, role, available, active, refetch]);
 
   const refreshNotifications = useCallback(async () => {

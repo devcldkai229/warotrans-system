@@ -28,7 +28,7 @@ import { useTheme, useThemedStyles } from '../../shared/theme/ThemeContext';
 import { Text } from '../../shared/ui';
 import { localizedNotificationText, translateText } from '../../shared/i18n';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { useRealtime, LiveNotificationEvent } from '../../shared/realtime';
+import { useRealtimeNotifications, LiveNotificationEvent } from '../../shared/realtime';
 import { notificationDestination } from '../../shared/realtime/notificationInbox';
 import { useAuth } from '../../features/auth/authContext';
 import { useNavigation } from '../navigation/NavigationContext';
@@ -205,7 +205,7 @@ export function NotificationSheet({
     notificationReadError,
     isSavingNotification,
     refreshNotifications,
-  } = useRealtime();
+  } = useRealtimeNotifications();
   const compact = notifications.length === 0 && !notificationsError && !notificationReadError;
 
   useEffect(() => {
@@ -268,6 +268,8 @@ export function NotificationSheet({
           },
         ],
       };
+
+  if (!visible) return null;
 
   return (
     <Modal

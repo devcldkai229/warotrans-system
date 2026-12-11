@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -30,18 +33,33 @@ export function HoldToConfirmButton({
   style,
 }: HoldToConfirmButtonProps) {
   const styles = useThemedStyles(createStyles);
-  const [holding, setHolding] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [isHalfway, setIsHalfway] = useState(false);
+  const [btnWidth, setBtnWidth] = useState(0);
+  const fillAnim = useRef(new Animated.Value(0)).current;
+  const halfwayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdingRef = useRef(false);
+  const onConfirmRef = useRef(onConfirm);
+  onConfirmRef.current = onConfirm;
+  const useNativeDriver = Platform.OS !== 'web';
+
+  const clearTimers = () => {
+    if (halfwayTimerRef.current) {
+      clearTimeout(halfwayTimerRef.current);
+      halfwayTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      holdingRef.current = false;
+      clearTimers();
+      fillAnim.stopAnimation();
     };
-  }, []);
+  }, [fillAnim]);
 
   const startHold = () => {
-    if (disabled) return;
+    if (disabled || holdingRef.current) return;
+    holdingRef.current = true;
 
     try {
       Vibration.vibrate(30);
@@ -49,51 +67,64 @@ export function HoldToConfirmButton({
       // Haptics fallback
     }
 
-    setHolding(true);
-    let current = 0;
-    const intervalMs = 10;
+    setIsHalfway(false);
+    fillAnim.setValue(0);
+    clearTimers();
+    halfwayTimerRef.current = setTimeout(() => {
+      if (!holdingRef.current) return;
+      setIsHalfway(true);
+      try {
+        Vibration.vibrate(20);
+      } catch {}
+    }, Math.round(holdDurationMs * 0.5));
 
-    timerRef.current = setInterval(() => {
-      current += intervalMs;
-      const p = Math.min((current / holdDurationMs) * 100, 100);
-      setProgress(p);
-
-      if (current === 750) {
-        try {
-          Vibration.vibrate(20);
-        } catch {}
-      }
-
-      if (current >= holdDurationMs) {
-        if (timerRef.current) clearInterval(timerRef.current);
-        setHolding(false);
-        setProgress(0);
-        try {
-          Vibration.vibrate([0, 60, 40, 80]);
-        } catch {}
-        onConfirm();
-      }
-    }, intervalMs);
+    Animated.timing(fillAnim, {
+      toValue: 1,
+      duration: holdDurationMs,
+      easing: Easing.linear,
+      useNativeDriver,
+    }).start(({ finished }) => {
+      if (!finished || !holdingRef.current) return;
+      holdingRef.current = false;
+      clearTimers();
+      setIsHalfway(false);
+      fillAnim.setValue(0);
+      try {
+        Vibration.vibrate([0, 60, 40, 80]);
+      } catch {}
+      onConfirmRef.current();
+    });
   };
 
   const endHold = () => {
-    setHolding(false);
-    setProgress(0);
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
+    if (!holdingRef.current) return;
+    holdingRef.current = false;
+    clearTimers();
+    setIsHalfway(false);
+    fillAnim.stopAnimation();
+    fillAnim.setValue(0);
   };
 
-  const isHalfway = progress > 50;
   const resolvedLabel = translateText(label);
+  // Translate from left edge while scaling on the UI thread (zero layout passes per frame).
+  const fillTransform = btnWidth > 0
+    ? [
+        { translateX: -btnWidth / 2 },
+        { scaleX: fillAnim },
+        { translateX: btnWidth / 2 },
+      ]
+    : [{ scaleX: fillAnim }];
 
   return (
     <Pressable
       onPressIn={startHold}
       onPressOut={endHold}
       disabled={disabled}
-      style={({ pressed }) => [
+      onLayout={(e) => {
+        const width = e.nativeEvent.layout.width;
+        if (width > 0 && width !== btnWidth) setBtnWidth(width);
+      }}
+      style={[
         styles.buttonContainer,
         disabled && styles.buttonDisabled,
         style,
@@ -101,11 +132,12 @@ export function HoldToConfirmButton({
       accessibilityRole="button"
       accessibilityLabel={resolvedLabel}
     >
-      {/* Background fill progress */}
-      <View
+      {/* Background fill progress driven on native UI thread */}
+      <Animated.View
+        pointerEvents="none"
         style={[
           styles.progressFill,
-          { width: `${progress}%` },
+          { width: '100%', transform: fillTransform },
         ]}
       />
 

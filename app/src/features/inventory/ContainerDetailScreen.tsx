@@ -123,9 +123,24 @@ export function ContainerDetailScreen() {
           })
           .catch(() => null),
         canHaveRunningTasks
-          ? listJobSummaries({ status: 'RUNNING', take: 20 })
-              .then((page) => Promise.all(page.items.map((item) => getJobDetail(item.id))))
-              .catch(() => [])
+          ? (() => {
+              const cachedJobs = client.getQueryData<Awaited<ReturnType<typeof getJobDetail>>[]>(['jobs', session?.id]);
+              if (Array.isArray(cachedJobs)) {
+                return Promise.resolve(cachedJobs.filter((j) => j.status === 'RUNNING'));
+              }
+              return listJobSummaries({ status: 'RUNNING', take: 20 })
+                .then(async (page) => {
+                  const details: Awaited<ReturnType<typeof getJobDetail>>[] = [];
+                  for (let i = 0; i < page.items.length; i += 5) {
+                    const batch = await Promise.all(
+                      page.items.slice(i, i + 5).map((item) => getJobDetail(item.id)),
+                    );
+                    details.push(...batch);
+                  }
+                  return details;
+                })
+                .catch(() => []);
+            })()
           : Promise.resolve([]),
       ]);
       const warehouseId = operating?.warehouse.id || '';
