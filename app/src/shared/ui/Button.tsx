@@ -80,6 +80,9 @@ export function Button({
     <IconCmp size={iconSize} color={tone.text} strokeWidth={2.2} />
   ) : null;
 
+  const isFilledVariant = variant === 'primary' || variant === 'danger';
+  const labelColor = disabled && !isFilledVariant ? colors.textMuted : tone.text;
+
   return (
     <Pressable
       onPress={isInteractive ? onPress : undefined}
@@ -101,7 +104,7 @@ export function Button({
         {iconNode && iconPosition === 'left' ? <View style={styles.slot}>{iconNode}</View> : null}
         <Text
           variant={metrics.variant}
-          color={disabled ? colors.textMuted : tone.text}
+          color={labelColor}
           textAlign="center"
           style={[styles.label, textStyle]}
         >

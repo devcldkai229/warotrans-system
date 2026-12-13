@@ -3050,4 +3050,10 @@ export const vi: Record<string, string> = {
   'Emergency Stop Log': 'Nhật ký dừng khẩn cấp',
   'Start Deferred': 'Chờ chạy',
   'View details to inspect this container.': 'Mở chi tiết để xem thông tin container này.',
+  'Reason Details': 'Chi tiết lý do',
+  'Describe the reason for cancellation…': 'Mô tả lý do hủy yêu cầu…',
+  'Not picked up ({total})': 'Chưa lấy hàng ({total})',
+  'Delivered containers are unaffected.': 'Các container đã giao sẽ không bị ảnh hưởng.',
+  'Not an E-stop — use the physical E-stop for safety stops.': 'Không thay thế nút dừng khẩn cấp vật lý (E-stop).',
+  'Select Containers to Cancel': 'Chọn container cần hủy',
 };

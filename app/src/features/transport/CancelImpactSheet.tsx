@@ -19,15 +19,25 @@ interface CancelImpactSheetProps {
   onCancelled: () => void;
 }
 
-function formatReasonCode(code: string): string {
-  const translated = t(code);
-  if (translated !== code) return translated;
+function englishReasonLabel(code: string): string {
   return code
     .toLowerCase()
     .split('_')
     .filter(Boolean)
     .map((part, idx) => (idx === 0 ? part[0].toUpperCase() + part.slice(1) : part))
     .join(' ');
+}
+
+function formatReasonCode(code: string): string {
+  const translated = t(code);
+  if (translated !== code) return translated;
+  return englishReasonLabel(code);
+}
+
+function orderReasonCodes(codes: string[]): string[] {
+  const primary = codes.filter(code => code !== 'OTHER');
+  const other = codes.filter(code => code === 'OTHER');
+  return [...primary, ...other];
 }
 
 /**
@@ -46,7 +56,21 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
   const preview = useQuery({ queryKey: ['cancel-preview', requestId], queryFn: () => getCancelPreview(requestId) });
   const data = preview.data;
   const cancellable = data?.details.filter(detail => detail.canCancelAlone) ?? [];
-  const canSubmit = !!data?.canCancel && reason.trim().length > 0 && (!onlySome || chosen.length > 0) && !busy;
+  const orderedReasonCodes = data ? orderReasonCodes(data.reasonCodes) : [];
+  const needsCustomNote = reasonCode === 'OTHER';
+  const effectiveReason = needsCustomNote ? reason.trim() : englishReasonLabel(reasonCode);
+  const canSubmit = !!data?.canCancel && effectiveReason.length > 0 && (!onlySome || chosen.length > 0) && !busy;
+
+  const safetyParts: string[] = [];
+  if (data) {
+    if (data.delivered > 0) {
+      safetyParts.push(t('Delivered containers are unaffected.'));
+    }
+    if (data.onRobot > 0 || data.jobs.some(job => Boolean(job.robotCode))) {
+      safetyParts.push(t('Not an E-stop — use the physical E-stop for safety stops.'));
+    }
+  }
+  const safetyNoteText = safetyParts.join(' ');
 
   const rotateKey = () => setIdempotencyKey(newIdempotencyKey());
 
@@ -55,7 +79,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
     setBusy(true);
     setError(null);
     try {
-      await cancelTransportRequest(requestId, reason.trim(), { reasonCode, idempotencyKey, detailIds: onlySome ? chosen : undefined });
+      await cancelTransportRequest(requestId, effectiveReason, { reasonCode, idempotencyKey, detailIds: onlySome ? chosen : undefined });
       onCancelled();
     } catch (failure) {
       if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
@@ -140,7 +164,9 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                         <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
                           {job.onRobot > 0
                             ? t('Carrying {onRobot} of {total}', { onRobot: job.onRobot, total: job.total })
-                            : t('Delivered {delivered} of {total}', { delivered: job.delivered, total: job.total })}
+                            : job.delivered > 0
+                              ? t('Delivered {delivered} of {total}', { delivered: job.delivered, total: job.total })
+                              : t('Not picked up ({total})', { total: job.total })}
                           {job.robotCode && !job.robotOnline ? ` · ${t('Offline')}` : ''}
                         </Text>
                       </View>
@@ -229,7 +255,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                   {t('Reason')}
                 </Text>
                 <View style={styles.chips}>
-                  {data.reasonCodes.map((code) => {
+                  {orderedReasonCodes.map((code) => {
                     const selected = code === reasonCode;
                     return (
                       <Pressable
@@ -238,6 +264,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                         onPress={() => {
                           triggerHaptic('tap');
                           setReasonCode(code);
+                          if (error) setError(null);
                         }}
                         style={({ pressed }) => [
                           styles.chip,
@@ -260,22 +287,26 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                 </View>
               </View>
 
-              <TextField
-                label="Note"
-                value={reason}
-                onChangeText={(next) => {
-                  setReason(next);
-                  if (error) setError(null);
-                }}
-                placeholder="Add cancellation note…"
-                multiline
-                maxLength={500}
-                editable={!busy}
-              />
+              {needsCustomNote ? (
+                <TextField
+                  label="Reason Details"
+                  value={reason}
+                  onChangeText={(next) => {
+                    setReason(next);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Describe the reason for cancellation…"
+                  multiline
+                  maxLength={500}
+                  editable={!busy}
+                />
+              ) : null}
 
-              <Text variant="caption" color="textMuted" style={styles.safetyNote}>
-                {t('Delivered containers are unaffected. Not an E-stop — use the physical E-stop for safety stops.')}
-              </Text>
+              {safetyNoteText ? (
+                <Text variant="caption" color="textMuted" style={styles.safetyNote}>
+                  {safetyNoteText}
+                </Text>
+              ) : null}
             </>
           ) : null}
 
@@ -292,9 +323,11 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
           <Button
             title={
               onlySome
-                ? chosen.length === 1
-                  ? t('Cancel 1 Container')
-                  : t('Cancel {count} Containers', { count: chosen.length })
+                ? chosen.length === 0
+                  ? 'Select Containers to Cancel'
+                  : chosen.length === 1
+                    ? t('Cancel 1 Container')
+                    : t('Cancel {count} Containers', { count: chosen.length })
                 : 'Cancel Request'
             }
             variant="danger"
