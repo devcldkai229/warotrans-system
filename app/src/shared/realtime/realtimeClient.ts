@@ -6,6 +6,7 @@ import {
   HttpTransportType,
 } from '@microsoft/signalr';
 import { getApiBaseUrl, getAccessToken, getBearerToken, getFreshAccessToken } from '../api/client';
+import { getLanguage } from '../i18n';
 
 export interface JobUpdatedRealtimeEvent {
   jobId: string;
@@ -85,7 +86,9 @@ export function toLiveNotification(data: ServerNotificationEvent): LiveNotificat
     title: data.title,
     message: data.content,
     timeLabel: Number.isFinite(Date.parse(data.createdAt))
-      ? new Date(data.createdAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      ? new Date(data.createdAt).toLocaleString(getLanguage() === 'vi' ? 'vi-VN' : 'en-GB', {
+          day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+        })
       : 'Time Unavailable',
     robotId: data.entityType === 'ROBOT' ? data.entityId ?? undefined : undefined,
     jobId: data.entityType === 'JOB' ? data.entityId ?? undefined : undefined,

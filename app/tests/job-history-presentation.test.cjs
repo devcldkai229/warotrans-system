@@ -8,6 +8,7 @@ const {
   extractJobCancelReason,
   formatDeadlineCountdown,
   formatHistoryDateHeader,
+  formatJobBlockingReason,
   formatJobClockTime,
   formatJobDuration,
   formatJobFailureReason,
@@ -118,7 +119,13 @@ test('humanizeEndpointCode and formatPlaceDisplayName avoid leaking raw EP-* cod
 
 test('formatJobDuration, extractJobCancelReason, formatDeadlineCountdown, and humanizeProblemCode', () => {
   assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:03:12Z', 'en'), '3m 12s');
-  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:03:12Z', 'vi'), '3p 12g');
+  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:03:12Z', 'vi'), '3p 12s');
+  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:00:35Z', 'vi'), '35s');
+  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T12:05:00Z', 'vi'), '2g 5p');
+  assert.equal(
+    formatJobBlockingReason('waits_for_robot: RBT-001 (robot_busy)'),
+    'Waiting for RBT-001 (Robot Busy)',
+  );
   assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:00:42Z', 'en'), '42s');
   assert.equal(formatJobDuration('2026-11-27T10:05:00Z', '2026-11-27T10:00:00Z', 'en'), null);
 

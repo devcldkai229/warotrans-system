@@ -44,7 +44,7 @@ const POPOVER_EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const ALERT_TITLE_PATTERN =
   /\b(cancel|cancelled|cargo|block|blocked|fail|failed|error|hazard|fault)\b/i;
 const JOB_READY_PATTERN = /\b(ready|handover|assigned)\b/i;
-const ENTITY_CODE_RE = /\b((?:REQ|JOB|RBT|ISS|ISSUE|AMR)-[A-Z0-9-]+)\b/i;
+const ENTITY_CODE_RE = /\b((?:REQ|JOB|RBT|ISS|ISSUE|AMR)-[A-Z0-9-]+|[RJ]\d{9,})\b/i;
 
 function capitalizeFirst(value: string): string {
   if (!value) return value;
@@ -87,11 +87,14 @@ function summarizeNotification(
     remainder = `Đã hủy · ${capitalizeFirst(remainder.replace(/^Yêu cầu đã hủy\s+/i, ''))}`;
   } else {
     remainder = remainder
+      .replace(/^(?:Job|Công việc)\s*[:·-]?\s*/i, '')
       .replace(/^Transport request\s+/i, 'Request ')
       .replace(/^Yêu cầu vận chuyển\s+/i, 'Yêu cầu ')
       .replace(/\b(?:was|is)\s+(paused|cancelled|rejected|waiting|assigned)\b/gi, '$1')
       .replace(/^Issue you reported(?:\s+was)?\s+resolved$/i, 'Issue resolved')
-      .replace(/^Sự cố do bạn báo cáo đã được xử lý$/i, 'Sự cố đã được xử lý');
+      .replace(/^Sự cố do bạn báo cáo đã được xử lý$/i, 'Sự cố đã được xử lý')
+      .replace(/^[:·-]\s*/, '')
+      .trim();
     remainder = capitalizeFirst(remainder);
   }
 
@@ -377,7 +380,7 @@ export function NotificationSheet({
                   }}
                   style={({ pressed }) => [styles.retry, pressed && styles.btnPressed]}
                 >
-                  <Text variant="caption" color="primary" fontWeight="600">Try Again</Text>
+                  <Text variant="caption" color="dangerText" fontWeight="600">Try Again</Text>
                 </Pressable>
               )}
             </View>
@@ -421,18 +424,18 @@ export function NotificationSheet({
               showsVerticalScrollIndicator={false}
             >
               {notifications.map((item, idx) => {
-                const rawDisplayTitle = item.title.startsWith('Job JOB-')
-                  ? item.title.slice(4)
-                  : item.title;
                 const localized = localizedNotificationText({
-                  title: rawDisplayTitle,
+                  title: item.title,
                   content: item.message,
                 });
+                const cleanedTitle = localized.title.startsWith('Job JOB-')
+                  ? localized.title.slice(4)
+                  : localized.title;
                 const localizedTime = translateText(item.timeLabel);
                 const compactTime = formatCompactTime(item.createdAt, item.timeLabel);
                 const destination = notificationDestination(item, session);
                 const { headline, summary } = summarizeNotification(
-                  localized.title,
+                  cleanedTitle,
                   localized.content,
                   Boolean(destination),
                 );
@@ -454,7 +457,7 @@ export function NotificationSheet({
                         <View style={styles.itemTopRow}>
                           <Text
                             variant="label"
-                            numberOfLines={1}
+                            numberOfLines={2}
                             ellipsizeMode="tail"
                             color={item.isRead ? colors.textSecondary : colors.textPrimary}
                             style={[styles.itemTitle, !item.isRead && styles.itemTitleUnread]}
@@ -473,7 +476,7 @@ export function NotificationSheet({
                         {Boolean(summary) && (
                           <Text
                             variant="caption"
-                            numberOfLines={1}
+                            numberOfLines={2}
                             ellipsizeMode="tail"
                             color={colors.textSecondary}
                             style={styles.itemSummary}

@@ -11,9 +11,10 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Check } from 'lucide-react-native';
-import { colors, ThemeColors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { useThemedStyles } from '../theme/ThemeContext';
+import { radii } from '../theme/radii';
 import { typography } from '../theme/typography';
 
 interface HoldToConfirmButtonProps {
@@ -28,11 +29,13 @@ interface HoldToConfirmButtonProps {
 export function HoldToConfirmButton({
   onConfirm,
   label = 'Hold to Confirm',
+  confirmingLabel,
   holdDurationMs = 1500,
   disabled = false,
   style,
 }: HoldToConfirmButtonProps) {
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
+  const [isHolding, setIsHolding] = useState(false);
   const [isHalfway, setIsHalfway] = useState(false);
   const [btnWidth, setBtnWidth] = useState(0);
   const fillAnim = useRef(new Animated.Value(0)).current;
@@ -67,6 +70,7 @@ export function HoldToConfirmButton({
       // Haptics fallback
     }
 
+    setIsHolding(true);
     setIsHalfway(false);
     fillAnim.setValue(0);
     clearTimers();
@@ -87,6 +91,7 @@ export function HoldToConfirmButton({
       if (!finished || !holdingRef.current) return;
       holdingRef.current = false;
       clearTimers();
+      setIsHolding(false);
       setIsHalfway(false);
       fillAnim.setValue(0);
       try {
@@ -100,12 +105,13 @@ export function HoldToConfirmButton({
     if (!holdingRef.current) return;
     holdingRef.current = false;
     clearTimers();
+    setIsHolding(false);
     setIsHalfway(false);
     fillAnim.stopAnimation();
     fillAnim.setValue(0);
   };
 
-  const resolvedLabel = translateText(label);
+  const resolvedLabel = translateText(isHolding && confirmingLabel ? confirmingLabel : label);
   // Translate from left edge while scaling on the UI thread (zero layout passes per frame).
   const fillTransform = btnWidth > 0
     ? [
@@ -145,13 +151,13 @@ export function HoldToConfirmButton({
       <View style={styles.contentRow} pointerEvents="none">
         <Check
           size={19}
-          color={isHalfway ? '#ffffff' : colors.success}
+          color={isHalfway ? colors.textInverse : colors.successText}
           strokeWidth={2.5}
         />
         <Text
           style={[
             styles.label,
-            isHalfway && styles.labelWhite,
+            isHalfway && styles.labelInverse,
           ]}
         >
           {resolvedLabel}
@@ -168,7 +174,7 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.successBg,
       borderWidth: 1,
       borderColor: colors.successBorder,
-      borderRadius: 6,
+      borderRadius: radii.control,
       position: 'relative',
       overflow: 'hidden',
       justifyContent: 'center',
@@ -198,7 +204,7 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.textPrimary,
       fontFamily: typography.fontSans,
     },
-    labelWhite: {
-      color: '#ffffff',
+    labelInverse: {
+      color: colors.textInverse,
     },
   });

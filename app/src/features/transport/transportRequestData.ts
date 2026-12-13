@@ -3,10 +3,15 @@ import type {
   TransportRequestListDetail,
   WarehouseStockPostingResponse,
 } from '../../shared/api/transportApi';
+import { getLanguage, t } from '../../shared/i18n';
 
 export function transportRequestProgress(details: ReadonlyArray<{ status: string }>) {
   const completed = details.filter(detail => detail.status === 'COMPLETED').length;
-  return { completed, total: details.length, percent: details.length ? completed / details.length * 100 : 0 };
+  return {
+    completed,
+    total: details.length,
+    percent: details.length ? Math.round((completed / details.length) * 100) : 0,
+  };
 }
 
 export function transportRouteSummary(details: TransportRequestListDetail[], side: 'source' | 'destination'): string {
@@ -18,11 +23,12 @@ export function transportRouteSummary(details: TransportRequestListDetail[], sid
 }
 
 export function transportDate(value?: string | null): string {
-  if (!value) return 'Unavailable';
+  if (!value) return t('Unavailable');
   const date = new Date(value);
+  const locale = getLanguage() === 'vi' ? 'vi-VN' : 'en-GB';
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleString('en-GB', {
+    : date.toLocaleString(locale, {
         day: '2-digit',
         month: 'short',
         year: 'numeric',

@@ -74,13 +74,14 @@ import {
   TextField,
 } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { humanizeEndpointCode, JOB_STATUS_PRESENTATION } from '../jobs/jobData';
+import { humanizeEndpointCode, formatJobFailureReason, JOB_STATUS_PRESENTATION } from '../jobs/jobData';
 import {
   allowedManualDisposition,
   recoveryDecisionLabel,
   recoveryExceptionLabel,
   recoveryWaitingLabel,
   recoveryPhaseLabel,
+  recoveryReasonLabel,
   waitsForTechnician,
   recoveryActionReasonLabel,
   recoveryPhaseFromCase,
@@ -352,7 +353,11 @@ export function PayloadRecoveryScreen() {
     (id: string | null | undefined, fallback = '—') => {
       if (!id) return fallback;
       const ep = map?.endpoints.find(item => item.id === id);
-      return ep ? `${ep.code} · ${ep.name}` : fallback;
+      if (!ep) return fallback;
+      const cleanCode = humanizeEndpointCode(ep.code, ep.code);
+      return ep.name && ep.name !== ep.code && ep.name !== cleanCode
+        ? ep.name
+        : cleanCode;
     },
     [map],
   );
@@ -911,24 +916,34 @@ export function PayloadRecoveryScreen() {
             <Card padding="md" gap={10}>
               <View style={styles.rowBetween}>
                 <View style={styles.iconRow}>
-                  <LifeBuoy size={20} color={colors.dangerText} />
-                  <Text variant="headline">{t('{robot} · Needs Recovery', { robot: faultedRobotCode })}</Text>
+                  <LifeBuoy size={20} color={phase === 'resolved' ? colors.textSecondary : colors.dangerText} />
+                  <Text variant="headline" style={styles.flexText} numberOfLines={2}>
+                    {phase === 'resolved'
+                      ? t('{robot} · Recovery Closed', { robot: faultedRobotCode })
+                      : t('{robot} · Needs Recovery', { robot: faultedRobotCode })}
+                  </Text>
                 </View>
                 <StatusPill
                   status={recovery.status}
                   tone={
-                    recovery.status === 'TRANSFERRED' || recovery.status === 'RESUMED_SAME_ROBOT'
+                    recovery.status === 'TRANSFERRED' || recovery.status === 'RESUMED_SAME_ROBOT' || recovery.status === 'DELIVERED_BY_HAND'
                       ? 'success'
                       : recovery.status === 'TARGET_ASSIGNED'
                         ? 'info'
-                        : 'warning'
+                        : recovery.resolvedAt || recovery.status === 'RESOLVED_MANUALLY' || recovery.status === 'RETURNED_TO_STORAGE' || recovery.status === 'QUARANTINED' || recovery.status === 'CANCELLED'
+                          ? 'neutral'
+                          : 'warning'
                   }
                   size="sm"
                 />
               </View>
 
               <Text variant="body" color="textSecondary">
-                {job.jobNo} · {recovery.reason || job.failureMessage || job.failureCode || 'Recovery requested'}
+                {job.jobNo} · {t(
+                  recoveryReasonLabel(recovery.reason)
+                  || formatJobFailureReason(job.failureCode, job.failureMessage)
+                  || 'Recovery requested',
+                )}
               </Text>
 
               <View style={styles.diagRow}>

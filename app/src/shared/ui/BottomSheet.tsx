@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   DimensionValue,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -34,6 +35,28 @@ const WEB_FLOATING_GLASS_STYLE: ViewStyle | null =
       } as unknown as ViewStyle)
     : null;
 
+/** Tracks Android soft keyboard height inside translucent `<Modal>` windows where `adjustResize` does not apply. */
+export function useAndroidKeyboardInset(active = true): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !active) {
+      setHeight(0);
+      return;
+    }
+    const show = Keyboard.addListener('keyboardDidShow', (event) => {
+      setHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => {
+      setHeight(0);
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [active]);
+  return height;
+}
+
 export function BottomSheet({
   visible = true,
   onClose,
@@ -55,6 +78,7 @@ export function BottomSheet({
   onCloseRef.current = onClose;
   const dismissibleRef = useRef(dismissible);
   dismissibleRef.current = dismissible;
+  const androidKeyboardInset = useAndroidKeyboardInset(visible);
   const useNativeDriver = Platform.OS !== 'web';
 
   useEffect(() => {
@@ -177,7 +201,12 @@ export function BottomSheet({
       }}
     >
       <KeyboardAvoidingView
-        style={styles.keyboard}
+        style={[
+          styles.keyboard,
+          Platform.OS === 'android' && androidKeyboardInset > 0
+            ? { paddingBottom: androidKeyboardInset }
+            : undefined,
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View

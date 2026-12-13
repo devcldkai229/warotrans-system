@@ -19,6 +19,7 @@ import { radii } from '../../shared/theme/radii';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
+import { humanizeEndpointCode } from '../jobs/jobData';
 import {
   BLOCKED_ACTION_TEXT, CANCELLATION_STAGE_TEXT, CANCELLATION_STATUS_TEXT, cancellationTone, cargoStillOnRobot, isCancellationActive,
   matchScannedContainer, openActions, robotNextStep,
@@ -130,8 +131,8 @@ export function CancellationCard({
         </Text>
         <StatusPill
           status={cancellation.status}
-          label={t(CANCELLATION_STATUS_TEXT[cancellation.status])}
-          tone={cancellationTone(cancellation.status)}
+          label={cancellation.status === 'FINALIZED' ? t('Finished') : t(CANCELLATION_STATUS_TEXT[cancellation.status])}
+          tone={cancellation.status === 'FINALIZED' ? 'neutral' : cancellationTone(cancellation.status)}
           size="sm"
         />
       </View>
@@ -148,7 +149,7 @@ export function CancellationCard({
         </View>
         {cancellation.reason ? (
           <Text variant="caption" color="textSecondary">
-            {cancellation.reason}
+            {t(cancellation.reason)}
           </Text>
         ) : null}
         {cancellation.lastError ? (
@@ -162,6 +163,14 @@ export function CancellationCard({
 
       {cancellation.items.map(item => {
         const step = robotNextStep(item);
+        const stepParams = step.params
+          ? {
+              ...step.params,
+              ...(step.params.code ? { code: humanizeEndpointCode(step.params.code, step.params.code) } : {}),
+              ...(step.params.why ? { why: t(step.params.why) } : {}),
+            }
+          : undefined;
+        const hideFinalizedIdleNext = !active && item.stage === 'DONE' && item.destinationStatus === 'NOT_NEEDED' && !item.destinationEndpointCode;
         const actions = openActions(item);
         const blocked = item.blockedActions ?? {};
         const onboard = cargoStillOnRobot(item).length;
@@ -187,10 +196,10 @@ export function CancellationCard({
               <View style={styles.where}>
                 <MapPin size={14} color={step.warn ? colors.dangerText : colors.textSecondary} style={{ marginTop: 2 }} />
                 <View style={styles.flex}>
-                  <Text variant="bodyMedium">{t(step.where, step.params)}</Text>
-                  {step.next ? (
+                  <Text variant="bodyMedium">{t(step.where, stepParams)}</Text>
+                  {step.next && !hideFinalizedIdleNext ? (
                     <Text variant="caption" color={step.warn ? 'dangerText' : 'textSecondary'}>
-                      {t('Next: {step}', { step: t(step.next, step.params) })}
+                      {t('Next: {step}', { step: t(step.next, stepParams) })}
                     </Text>
                   ) : null}
                 </View>
@@ -403,11 +412,11 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
                       />
                       <View style={styles.flex}>
                         <Text variant="bodyMedium" fontWeight="600" numberOfLines={1}>
-                          {point.code}
+                          {point.name || humanizeEndpointCode(point.code, point.code)}
                         </Text>
                         {point.name && point.name !== point.code ? (
                           <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                            {point.name}
+                            {humanizeEndpointCode(point.code, point.code)}
                           </Text>
                         ) : null}
                       </View>

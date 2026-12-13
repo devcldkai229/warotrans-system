@@ -22,6 +22,7 @@ import { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { Button, Card, StatusPill, Text, TextField } from '../../shared/ui';
+import { useAndroidKeyboardInset } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import type { IssueStatus } from '../../shared/types/contracts';
 import type { IssueAndPauseOutcome, IssueReceipt } from '../jobs/jobData';
@@ -99,6 +100,7 @@ export function IssueReportingModal({
 }: IssueReportingModalProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const androidKeyboardInset = useAndroidKeyboardInset(visible);
   const [selectedCat, setSelectedCat] = useState<IncidentCategory>(initialCategory ?? 'CONTAINER_DAMAGED');
   const [selectedContainerId, setSelectedContainerId] = useState<string | undefined>(
     initialContainerId ?? containers[0]?.containerId,
@@ -205,7 +207,12 @@ export function IssueReportingModal({
         />
 
         <KeyboardAvoidingView
-          style={styles.keyboardBody}
+          style={[
+            styles.keyboardBody,
+            Platform.OS === 'android' && androidKeyboardInset > 0
+              ? { paddingBottom: androidKeyboardInset }
+              : undefined,
+          ]}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
         <ScrollView style={styles.scrollArea} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">

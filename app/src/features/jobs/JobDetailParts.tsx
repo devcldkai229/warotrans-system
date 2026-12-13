@@ -30,11 +30,11 @@ import { t } from '../../shared/i18n';
 import type { AppJobItem, AppJobTaskItem, JobContainerItem } from './jobData';
 import {
   formatHistoryDateHeader,
+  formatJobBlockingReason,
   formatJobClockTime,
   formatJobDuration,
   formatJobFailureReason,
   formatPlaceDisplayName,
-  humanizeProblemCode,
   isTerminalJobStatus,
   JOB_STATUS_PRESENTATION,
   jobStepTitle,
@@ -116,15 +116,18 @@ export function JobOverviewCard({
 }: OverviewProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const presentation = JOB_STATUS_PRESENTATION[job.status];
-  const from = formatPlaceDisplayName(places, job.sourceEndpointCode, t('Pick-up'));
   const drops = [...new Set(job.tasks.filter(task => task.contextValues?.stopAction === 'DROPOFF' && task.endpointCode).map(task => task.endpointCode as string))];
+  const hasRoute = Boolean(job.sourceEndpointCode || job.destinationEndpointCode || drops.length > 0);
+  const from = formatPlaceDisplayName(places, job.sourceEndpointCode, t('Pick-up'));
   const to = drops.length > 1
     ? drops.map(code => formatPlaceDisplayName(places, code)).join(', ')
     : formatPlaceDisplayName(places, drops[0] ?? job.destinationEndpointCode, t('Drop-off'));
   const assigned = !!job.assignedRobotId || (!!job.robot && job.robot !== 'Unassigned');
+  const robotLabel = job.robot && job.robot !== 'Unassigned' ? job.robot : t('Assigned Robot');
   const progress = job.progressPercent ?? 0;
   const terminal = isTerminalJobStatus(job.status);
   const showMapLink = Boolean(onOpenMap) && (!terminal || (job.status === 'COMPLETED' && assigned));
+  const blockingText = job.status === 'QUEUED' ? formatJobBlockingReason(job.blockingReason) : null;
 
   const endIso = job.completedAt ?? job.createdAtUtc;
   const endDateLabel = endIso ? formatHistoryDateHeader(endIso, new Date(), language) : null;
@@ -139,19 +142,29 @@ export function JobOverviewCard({
   return (
     <View style={styles.card}>
       <View style={styles.rowBetween}>
-        <StatusPill
-          status={job.status}
-          label={presentation.label}
-          tone={presentation.tone}
-          size="sm"
-        />
+        <View style={styles.pillRow}>
+          <StatusPill
+            status={job.status}
+            label={presentation.label}
+            tone={presentation.tone}
+            size="sm"
+          />
+          {job.tripNo && job.tripNo > 1 ? (
+            <StatusPill
+              status="TRIP"
+              label={t('Trip {no}', { no: job.tripNo })}
+              tone="neutral"
+              size="sm"
+            />
+          ) : null}
+        </View>
         {showMapLink ? (
           <Pressable
             onPress={onOpenMap}
             hitSlop={6}
             style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}
             accessibilityRole="button"
-            accessibilityLabel="View on map"
+            accessibilityLabel={t('View on map')}
           >
             <MapIcon size={15} color={colors.primaryText} />
             <Text variant="caption" fontWeight="700" color={colors.primaryText}>View map</Text>
@@ -159,25 +172,27 @@ export function JobOverviewCard({
         ) : null}
       </View>
 
-      <View style={styles.route}>
-        <View style={styles.routeEnd}>
-          <Text variant="caption" color="textSecondary">From</Text>
-          <Text variant="headline" numberOfLines={2}>{from}</Text>
+      {hasRoute ? (
+        <View style={styles.route}>
+          <View style={styles.routeEnd}>
+            <Text variant="caption" color="textSecondary">From</Text>
+            <Text variant="headline" numberOfLines={2}>{from}</Text>
+          </View>
+          <ArrowRight size={16} color={colors.textMuted} />
+          <View style={styles.routeEnd}>
+            <Text variant="caption" color="textSecondary">To</Text>
+            <Text variant="headline" numberOfLines={2}>{to}</Text>
+          </View>
         </View>
-        <ArrowRight size={16} color={colors.textMuted} />
-        <View style={styles.routeEnd}>
-          <Text variant="caption" color="textSecondary">To</Text>
-          <Text variant="headline" numberOfLines={2}>{to}</Text>
-        </View>
-      </View>
+      ) : null}
 
       {terminal ? (
         <View style={styles.terminalSummary}>
-          <View style={styles.rowBetween}>
+          <View style={styles.rowBetweenWrap}>
             {assigned ? (
               <View style={styles.terminalRobot}>
                 <Bot size={16} color={colors.textSecondary} />
-                <Text variant="code" fontWeight="700" color="textPrimary">{job.robot}</Text>
+                <Text variant="code" fontWeight="700" color="textPrimary">{robotLabel}</Text>
               </View>
             ) : (
               <Text variant="caption" color="textSecondary">
@@ -222,9 +237,18 @@ export function JobOverviewCard({
             <ProgressMeter
               value={progress}
               tone={presentation.tone as MeterTone}
-              accessibilityLabel={`${job.id} progress ${progress} percent`}
+              accessibilityLabel={`${job.jobNo || job.id} progress ${progress} percent`}
             />
           </View>
+
+          {blockingText ? (
+            <View style={styles.blockingNotice}>
+              <Clock size={14} color={colors.warningText} style={{ marginTop: 1, flexShrink: 0 }} />
+              <Text variant="caption" color="warningText" style={{ flex: 1 }}>
+                {t(blockingText)}
+              </Text>
+            </View>
+          ) : null}
 
           <View style={styles.robotBox}>
             <Bot size={20} color={assigned ? colors.textPrimary : colors.textMuted} />
@@ -232,7 +256,7 @@ export function JobOverviewCard({
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <View style={styles.rowBetween}>
                   <Text variant="code" fontWeight="700" color="textPrimary" numberOfLines={1} style={styles.robotCodeTitle}>
-                    {job.robot}
+                    {robotLabel}
                   </Text>
                   {online !== null ? <OnlineBadge online={online} /> : null}
                 </View>
@@ -352,14 +376,14 @@ export function JobContainersCard({
   );
 }
 
-function StepIcon({ status, type, color, mutedColor }: { status: string; type: string; color: string; mutedColor: string }) {
-  if (status === 'COMPLETED') return <Check size={14} color="#fff" strokeWidth={3} />;
-  if (status === 'FAILED') return <X size={14} color="#fff" strokeWidth={3} />;
+function StepIcon({ status, type, color, mutedColor, inverseColor }: { status: string; type: string; color: string; mutedColor: string; inverseColor: string }) {
+  if (status === 'COMPLETED') return <Check size={14} color={inverseColor} strokeWidth={3} />;
+  if (status === 'FAILED') return <X size={14} color={inverseColor} strokeWidth={3} />;
   if (status === 'CANCELLED' || status === 'SKIPPED') return <SharpMinus size={13} color={mutedColor} strokeWidth={2.5} />;
-  if (status === 'PAUSED') return <PauseCircle size={14} color="#fff" />;
-  if (status === 'WAITING') return <Hand size={14} color="#fff" />;
-  if (type === 'MOVE') return <Route size={13} color={status === 'EXECUTING' ? '#fff' : color} />;
-  if (status === 'EXECUTING') return <Clock size={13} color="#fff" />;
+  if (status === 'PAUSED') return <PauseCircle size={14} color={inverseColor} />;
+  if (status === 'WAITING') return <Hand size={14} color={inverseColor} />;
+  if (type === 'MOVE') return <Route size={13} color={status === 'EXECUTING' ? inverseColor : color} />;
+  if (status === 'EXECUTING') return <Clock size={13} color={inverseColor} />;
   return <Circle size={10} color={color} />;
 }
 
@@ -381,6 +405,10 @@ export function JobStepsAccordion({
     ?? stops.find(stop => stopStatus(stop) !== 'COMPLETED');
   const [open, setOpen] = useState<Record<string, boolean>>(() => (current ? { [current.key]: true } : {}));
   const done = stops.filter(stop => stopStatus(stop) === 'COMPLETED').length;
+  const cancelledStops = stops.filter(stop => stopStatus(stop) === 'CANCELLED').length;
+  const subtitleText = cancelledStops > 0
+    ? `${t('{done} of {total} tasks done', { done, total: stops.length })} · ${t('{count} cancelled', { count: cancelledStops })}`
+    : t('{done} of {total} tasks done', { done, total: stops.length });
 
   return (
     <View style={styles.card}>
@@ -388,7 +416,7 @@ export function JobStepsAccordion({
         <Route size={18} color={colors.textSecondary} />
         <View style={{ flex: 1 }}>
           <Text variant="headline">Workflow Tasks</Text>
-          <Text variant="caption" color="textSecondary">{t('{done} of {total} tasks done', { done, total: stops.length })}</Text>
+          <Text variant="caption" color="textSecondary">{subtitleText}</Text>
         </View>
       </View>
       {stops.map((stop, index) => {
@@ -426,10 +454,10 @@ export function JobStepsAccordion({
             >
               <View style={[styles.taskNumber, { backgroundColor: tone.solid }]}>
                 {status === 'COMPLETED'
-                  ? <Check size={14} color="#fff" strokeWidth={3} />
-                  : status === 'CANCELLED'
-                    ? <SharpMinus size={14} color="#fff" strokeWidth={2.5} />
-                    : <Text variant="caption" fontWeight="800" color="#fff">{index + 1}</Text>}
+                  ? <Check size={14} color={colors.textInverse} strokeWidth={3} />
+                  : status === 'CANCELLED' || status === 'SKIPPED'
+                    ? <SharpMinus size={14} color={colors.textInverse} strokeWidth={2.5} />
+                    : <Text variant="caption" fontWeight="800" color={colors.textInverse}>{index + 1}</Text>}
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text variant="bodyMedium" fontWeight="700">{title}</Text>
@@ -473,6 +501,7 @@ export function JobStepsAccordion({
                             type={step.stepType}
                             color={stepColors.solid}
                             mutedColor={colors.textMuted}
+                            inverseColor={colors.textInverse}
                           />
                         </View>
                         {!last ? (
@@ -533,6 +562,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   pressed: { opacity: 0.85 },
   card: { gap: 14, padding: 16, borderRadius: radii.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  rowBetweenWrap: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  pillRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, flexShrink: 1 },
+  blockingNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 10,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningBg,
+  },
   linkButton: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primaryLight },
   route: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   routeEnd: { flex: 1, minWidth: 0, gap: 2, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },

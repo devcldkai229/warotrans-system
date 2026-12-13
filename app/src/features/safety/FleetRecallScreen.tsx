@@ -5,6 +5,7 @@ import {
   AppState,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
@@ -28,7 +29,6 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { canAccessRobot } from '../../shared/auth/roles';
 import { useToast } from '../../shared/context/ToastContext';
-import { Button } from '../../shared/components/Button';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
@@ -36,13 +36,12 @@ import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { Text } from '../../shared/ui/Text';
-import { EmptyState } from '../../shared/ui';
-import { StatusPill } from '../../shared/ui/StatusPill';
+import { Button, EmptyState, StatusPill, Text } from '../../shared/ui';
 import { useRealtime } from '../../shared/realtime';
 import { emergencyStopRobot, getUserErrorMessage, listRobots, RobotDto } from '../../shared/api';
 import { formatBattery } from '../../shared/formatBattery';
 import { t } from '../../shared/i18n';
+import { humanizeProblemCode } from '../jobs/jobData';
 
 interface RobotUiItem extends Omit<RobotDto, 'status'> {
   status: string;
@@ -74,12 +73,14 @@ export function FleetRecallScreen() {
   );
   const [robots, setRobots] = useState<RobotUiItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [recallingMap, setRecallingMap] = useState<Record<string, boolean>>({});
   const [isRecallingAll, setIsRecallingAll] = useState(false);
   const [auditLog, setAuditLog] = useState<RecallAuditEntry[]>([]);
 
   const mountedRef = useRef(true);
+  const auditSeqRef = useRef(1);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const anyRobotStopping = Object.values(recallingMap).some(Boolean);
@@ -115,10 +116,11 @@ export function FleetRecallScreen() {
             .filter(robot => canAccessRobot(activeSession, robot.id))
             .map(robot => {
               const prev = previous.find(item => item.id === robot.id);
+              const resumedRunning = robot.status === 'EXECUTING' || robot.status === 'CHARGING';
               return {
                 ...robot,
                 currentCommandId: robot.currentCommandId ?? null,
-                stoppedAt: prev?.stoppedAt,
+                stoppedAt: resumedRunning ? undefined : prev?.stoppedAt,
               };
             }),
         );
@@ -197,7 +199,7 @@ export function FleetRecallScreen() {
 
       setAuditLog((prev) => [
         {
-          id: `STOP-${Math.floor(1000 + Math.random() * 9000)}`,
+          id: `STOP-${String(auditSeqRef.current++).padStart(4, '0')}`,
           robotCode: robot.code,
           reason,
           summary: result.message,
@@ -292,7 +294,7 @@ export function FleetRecallScreen() {
 
       setAuditLog((prev) => [
         ...accepted.map((entry): RecallAuditEntry => ({
-          id: `ALL-${Math.floor(1000 + Math.random() * 9000)}`,
+          id: `ALL-${String(auditSeqRef.current++).padStart(4, '0')}`,
           robotCode: entry.robot.code,
           reason: 'Fleet-wide software emergency stop',
           summary: entry.summary,
@@ -345,11 +347,25 @@ export function FleetRecallScreen() {
           { paddingBottom: Math.max(insets.bottom, 20) + 28 },
         ]}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={() => {
+              triggerHaptic('tap');
+              setIsPullRefreshing(true);
+              void fetchFleet(false).finally(() => {
+                if (mountedRef.current) setIsPullRefreshing(false);
+              });
+            }}
+            tintColor={colors.textPrimary}
+            colors={[colors.textPrimary]}
+          />
+        }
       >
         {/* Global Software Emergency Stop Banner */}
         <View style={styles.emergencyCard}>
           <View style={styles.emergencyTopRow}>
-            <AlertOctagon size={20} color={colors.danger} strokeWidth={2.2} style={{ marginTop: 2 }} />
+            <AlertOctagon size={20} color={colors.dangerText} strokeWidth={2.2} style={{ marginTop: 2 }} />
             <View style={styles.emergencyTextWrap}>
               <Text variant="headline" style={styles.emergencyTitle}>
                 Software Emergency Stop
@@ -361,37 +377,38 @@ export function FleetRecallScreen() {
           </View>
 
           <Button
-            label={isRecallingAll ? 'Stopping All Robots...' : 'Emergency Stop All Robots'}
+            title={isRecallingAll ? 'Stopping All Robots...' : 'Emergency Stop All Robots'}
             variant="danger"
             size="lg"
+            fullWidth
             loading={isRecallingAll}
             disabled={isRecallingAll || anyRobotStopping || mergedRobots.length === 0}
+            icon={ShieldAlert}
             onPress={() => {
               if (Platform.OS === 'web') {
-                if (window.confirm('Trigger software emergency stop for ALL robots in scope? Running jobs will be paused.')) {
+                if (window.confirm(t('Trigger software emergency stop for ALL robots in scope? Running jobs will be paused.'))) {
                   void handleStopAllRobots();
                 }
               } else {
                 Alert.alert(
-                  'Emergency Stop All Robots',
-                  'This pauses running jobs, stops online robots, and clears open commands. Does not replace a physical E-stop. Continue?',
+                  t('Emergency Stop All Robots'),
+                  t('This pauses running jobs, stops online robots, and clears open commands. Does not replace a physical E-stop. Continue?'),
                   [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Stop All Robots', style: 'destructive', onPress: () => { void handleStopAllRobots(); } },
+                    { text: t('Cancel'), style: 'cancel' },
+                    { text: t('Stop All Robots'), style: 'destructive', onPress: () => { void handleStopAllRobots(); } },
                   ],
                 );
               }
             }}
-            icon={<ShieldAlert size={20} color="#ffffff" strokeWidth={2.4} />}
           />
         </View>
 
         {/* Live Fleet Section */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionTitleGroup}>
-            <Radio size={16} color={colors.primary} />
+            <Radio size={16} color={colors.primaryText} />
             <Text variant="title" color={colors.textPrimary} style={styles.sectionTitle}>
-              Monitored AMR Fleet ({mergedRobots.length})
+              {t('Monitored AMR Fleet ({count})', { count: mergedRobots.length })}
             </Text>
           </View>
 
@@ -444,6 +461,10 @@ export function FleetRecallScreen() {
             {mergedRobots.map((robot) => {
               const isStoppingThis = recallingMap[robot.id] || false;
               const isOnline = robot.isOnline;
+              const showSubtitle = Boolean(robot.name && robot.name.trim() && robot.name.trim() !== robot.code);
+              const navLabel = robot.navigationStatus
+                ? t(humanizeProblemCode(robot.navigationStatus))
+                : t('Standby');
 
               return (
                 <View key={robot.id} style={styles.robotCard}>
@@ -451,9 +472,11 @@ export function FleetRecallScreen() {
                   <View style={styles.robotHeader}>
                     <View style={styles.robotNameGroup}>
                       <Text style={styles.robotCode}>{robot.code}</Text>
-                      <Text variant="caption" color={colors.textSecondary} style={styles.robotName}>
-                        {robot.name || 'WaroTrans Carrier Unit'}
-                      </Text>
+                      {showSubtitle ? (
+                        <Text variant="caption" color={colors.textSecondary} style={styles.robotName} numberOfLines={1}>
+                          {robot.name}
+                        </Text>
+                      ) : null}
                     </View>
 
                     <View style={styles.statusGroup}>
@@ -506,8 +529,8 @@ export function FleetRecallScreen() {
                         <Radio size={13} color={colors.textSecondary} />
                         <Text variant="caption" color={colors.textSecondary}>Navigation</Text>
                       </View>
-                      <Text style={styles.metricValue}>
-                        {robot.navigationStatus || 'STANDBY'}
+                      <Text style={styles.metricValue} numberOfLines={1}>
+                        {navLabel}
                       </Text>
                     </View>
                   </View>
@@ -516,7 +539,7 @@ export function FleetRecallScreen() {
                   {robot.currentCommandId ? (
                     <View style={styles.commandBanner}>
                       <Text variant="caption" color={colors.textSecondary}>
-                        Active Command: <Text style={styles.commandIdText}>{robot.currentCommandId.slice(0, 16)}...</Text>
+                        {t('Active command in flight')}
                       </Text>
                     </View>
                   ) : null}
@@ -524,20 +547,22 @@ export function FleetRecallScreen() {
                   {/* Individual Emergency Action */}
                   <View style={styles.robotActionRow}>
                     <Button
-                      label={
+                      title={
                         isStoppingThis
                           ? 'Stopping...'
                           : isOnline
-                            ? `Emergency Stop · ${robot.code}`
-                            : `Pause & Clear Commands · ${robot.code}`
+                            ? t('Emergency Stop · {code}', { code: robot.code })
+                            : t('Pause & Clear Commands · {code}', { code: robot.code })
                       }
-                      variant="danger"
+                      variant="outline"
                       size="md"
+                      fullWidth
                       loading={isStoppingThis}
                       disabled={isStoppingThis || isRecallingAll}
-                      icon={<AlertTriangle size={16} color="#ffffff" />}
+                      icon={AlertTriangle}
                       onPress={() => confirmStopSingle(robot)}
                       style={styles.singleRecallBtn}
+                      textStyle={styles.singleRecallBtnText}
                     />
                   </View>
                 </View>
@@ -570,7 +595,7 @@ export function FleetRecallScreen() {
                     <View style={styles.auditStatusBadge}>
                       <CheckCircle2 size={12} color={log.online ? colors.success : colors.warning} />
                       <Text style={[styles.auditStatusText, !log.online && { color: colors.warningText }]}>
-                        {log.online ? 'STOP SENT' : 'OFFLINE · JOBS PAUSED'}
+                        {log.online ? t('Stop Sent') : t('Offline · Jobs Paused')}
                       </Text>
                     </View>
                   </View>
@@ -590,7 +615,7 @@ export function FleetRecallScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -598,11 +623,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   scrollContent: {
     padding: 16,
     paddingBottom: 40,
-    gap: 20,
+    gap: 16,
   },
   refreshBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     borderRadius: radii.sm,
     backgroundColor: colors.surfaceSubtle,
     borderWidth: 1,
@@ -690,43 +715,47 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   robotCard: {
     backgroundColor: colors.surface,
-    borderRadius: 14,
+    borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 16,
-    ...shadows.sm,
+    ...(isDark ? {} : shadows.sm),
   },
   robotHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
   },
   robotNameGroup: {
     gap: 2,
+    flexShrink: 1,
+    minWidth: 0,
   },
   robotCode: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     color: colors.textPrimary,
-    fontFamily: typography.fontSans,
-    letterSpacing: 0,
+    fontFamily: typography.fontMono,
   },
   robotName: {
-    fontSize: 11,
+    fontSize: 12,
   },
   statusGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   onlineTag: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
   },
   onlineTagActive: {
@@ -738,8 +767,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     borderColor: colors.dangerBorder,
   },
   onlineTagText: {
-    fontSize: 9,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: '600',
   },
   onlineTextActive: {
     color: colors.successText,
@@ -796,6 +825,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   singleRecallBtn: {
     flex: 1,
+    borderColor: colors.dangerBorder,
+    backgroundColor: colors.dangerBg,
+  },
+  singleRecallBtnText: {
+    color: colors.dangerText,
   },
   /* Audit Log */
   auditSection: {
@@ -809,16 +843,16 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   auditTitle: {
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   auditCard: {
     backgroundColor: colors.surface,
-    borderRadius: 12,
+    borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 14,
     paddingVertical: 4,
-    ...shadows.sm,
+    ...(isDark ? {} : shadows.sm),
   },
   auditRow: {
     paddingVertical: 10,
@@ -832,10 +866,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   auditRobotCode: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
     fontFamily: typography.fontMono,
     color: colors.textPrimary,
   },
@@ -845,15 +880,15 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     gap: 4,
   },
   auditStatusText: {
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '600',
     color: colors.successText,
   },
   auditReason: {
-    fontSize: 11,
+    fontSize: 12,
   },
   auditTime: {
-    fontSize: 10,
+    fontSize: 12,
     marginTop: 2,
   },
 });

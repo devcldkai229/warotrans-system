@@ -43,7 +43,8 @@ import {
 } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
-import { formatPlaceDisplayName } from '../jobs/jobData';
+import { formatJobFailureReason, formatPlaceDisplayName, humanizeProblemCode } from '../jobs/jobData';
+import { recoveryPhaseLabel } from '../safety/payloadRecoveryData';
 import { CancelImpactSheet } from './CancelImpactSheet';
 import { CancellationCard } from './CancellationCard';
 import { formatWorkflowDisplayName, requestStatusLabel } from './dispatchData';
@@ -264,6 +265,9 @@ export function TransportRequestDetailScreen() {
   const metaRows = useMemo(() => {
     if (!data) return [];
     const rows: { key: string; label: string; value: string; tone?: 'success' | 'default'; tabular?: boolean }[] = [];
+    if (data.requestedByName) {
+      rows.push({ key: 'requester', label: 'Requested by', value: data.requestedByName });
+    }
     const submittedText = transportDate(data.submittedAt);
     rows.push({ key: 'submitted', label: 'Submitted', value: submittedText, tabular: true });
     if (data.queuedAt) {
@@ -272,14 +276,44 @@ export function TransportRequestDetailScreen() {
         rows.push({ key: 'queued', label: 'Queued', value: queuedText, tabular: true });
       }
     }
-    if (data.completedAt) {
-      rows.push({ key: 'completed', label: 'Completed', value: transportDate(data.completedAt), tabular: true });
+    if (data.rejectedAt) {
+      rows.push({ key: 'rejected', label: 'Rejected', value: transportDate(data.rejectedAt), tabular: true });
+    }
+    if (data.completedAt && (!data.rejectedAt || data.completedAt !== data.rejectedAt)) {
+      const closedLabel =
+        data.status === 'CANCELLED'
+          ? 'Cancelled'
+          : data.status === 'FAILED'
+            ? 'Failed'
+            : data.status === 'REJECTED'
+              ? 'Rejected'
+              : 'Completed';
+      rows.push({ key: 'completed', label: closedLabel, value: transportDate(data.completedAt), tabular: true });
     }
     if (hasAnySyncEntries && syncSummary.retrying === 0 && syncSummary.pending === 0) {
       rows.push({ key: 'sync', label: 'Stock sync', value: t('Synced'), tone: 'success' });
     }
+    if (data.cancelReason && !['CANCELLING', 'CANCELLED', 'PARTIALLY_COMPLETED'].includes(data.status)) {
+      rows.push({ key: 'cancelReason', label: 'Cancel reason', value: t(data.cancelReason) });
+    }
     if (data.note) {
       rows.push({ key: 'note', label: 'Note', value: data.note });
+    }
+    if (data.workflowInputs && typeof data.workflowInputs === 'object') {
+      Object.entries(data.workflowInputs).forEach(([key, rawValue]) => {
+        if (rawValue === null || rawValue === undefined || rawValue === '') return;
+        const formattedValue =
+          typeof rawValue === 'boolean'
+            ? t(rawValue ? 'Yes' : 'No')
+            : typeof rawValue === 'object'
+              ? JSON.stringify(rawValue)
+              : String(rawValue);
+        rows.push({
+          key: `input:${key}`,
+          label: humanizeProblemCode(key),
+          value: formattedValue,
+        });
+      });
     }
     return rows;
   }, [data, hasAnySyncEntries, syncSummary.retrying, syncSummary.pending]);
@@ -373,6 +407,35 @@ export function TransportRequestDetailScreen() {
             </View>
           ) : null}
 
+          {data.payloadRecovery ? (
+            <View style={styles.dangerCallout}>
+              <AlertTriangle size={16} color={colors.dangerText} strokeWidth={2} style={styles.calloutIcon} />
+              <View style={styles.flexOne}>
+                <Text variant="caption" fontWeight="700" color="dangerText">
+                  {t('Payload Recovery Required · {job}', { job: data.payloadRecovery.jobNo })}
+                </Text>
+                {data.payloadRecovery.phase ? (
+                  <Text variant="caption" color="dangerText">
+                    {t(recoveryPhaseLabel(data.payloadRecovery.phase) ?? data.payloadRecovery.phase)}
+                  </Text>
+                ) : null}
+              </View>
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('tap');
+                  navigate('payload_recovery', { jobId: data.payloadRecovery!.jobId });
+                }}
+                style={({ pressed }) => [styles.inlineChipBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel={t('Open Recovery')}
+              >
+                <Text variant="caption" fontWeight="600" color="textPrimary">
+                  Open Recovery
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           <CancellationCard
             requestId={data.id}
             requestStatus={data.status}
@@ -438,14 +501,31 @@ export function TransportRequestDetailScreen() {
                 </View>
               ) : null}
 
-              {data.failureCode || data.failureMessage ? (
+              {data.rejectReason ? (
                 <View style={styles.dangerCallout}>
                   <AlertTriangle size={15} color={colors.dangerText} strokeWidth={2} style={styles.calloutIcon} />
-                  <Text variant="caption" color="dangerText" style={styles.flexOne}>
-                    {[data.failureCode, data.failureMessage].filter(Boolean).join(' · ')}
-                  </Text>
+                  <View style={styles.flexOne}>
+                    <Text variant="caption" fontWeight="700" color="dangerText">
+                      Rejected
+                    </Text>
+                    <Text variant="caption" color="dangerText">
+                      {data.rejectReason}
+                    </Text>
+                  </View>
                 </View>
               ) : null}
+
+              {data.failureCode || data.failureMessage ? (() => {
+                const failureText = formatJobFailureReason(data.failureCode, data.failureMessage);
+                return failureText ? (
+                  <View style={styles.dangerCallout}>
+                    <AlertTriangle size={15} color={colors.dangerText} strokeWidth={2} style={styles.calloutIcon} />
+                    <Text variant="caption" color="dangerText" style={styles.flexOne}>
+                      {t(failureText)}
+                    </Text>
+                  </View>
+                ) : null;
+              })() : null}
 
               {syncSummary.retrying > 0 ? (
                 <View style={styles.dangerCallout}>
@@ -546,11 +626,11 @@ export function TransportRequestDetailScreen() {
                   );
                   const sourceFull =
                     detail.sourceLevelNo != null
-                      ? `${sourceName} · L${detail.sourceLevelNo}`
+                      ? `${sourceName} · ${t('Level {level}', { level: detail.sourceLevelNo })}`
                       : sourceName;
                   const destFull =
                     detail.destinationLevelNo != null
-                      ? `${destName} · L${detail.destinationLevelNo}`
+                      ? `${destName} · ${t('Level {level}', { level: detail.destinationLevelNo })}`
                       : destName;
                   const pendingSyncEntries = detailWarehouseSyncEntries(detail).filter(
                     ({ posting }) => posting.status !== 'POSTED',
@@ -569,7 +649,7 @@ export function TransportRequestDetailScreen() {
                             numberOfLines={1}
                             style={[styles.codeText, styles.tabularNums]}
                           >
-                            {detail.containerBarcode || detail.containerId}
+                            {detail.containerBarcode || detail.containerId.slice(0, 8)}
                           </Text>
                           <StatusPill status={detail.status} size="sm" />
                         </View>
@@ -677,7 +757,8 @@ export function TransportRequestDetailScreen() {
                   <View style={styles.groupedSurface}>
                     {jobs.data.items.map((job, index) => {
                       const robot = job.assignedRobotId ? robotById.get(job.assignedRobotId) : undefined;
-                      const robotLabel = robot?.code || job.assignedRobotId || t('Unassigned');
+                      const robotLabel = job.robotCode || robot?.code || (job.assignedRobotId ? t('Assigned Robot') : t('Unassigned'));
+                      const jobFailureText = job.failureCode ? formatJobFailureReason(job.failureCode, null) : null;
                       const containerText =
                         job.containerCount === 1
                           ? t('1 Container')
@@ -720,9 +801,9 @@ export function TransportRequestDetailScreen() {
                             >
                               {`${robotLabel} · ${containerText} · ${stepsText}`}
                             </Text>
-                            {job.failureCode ? (
+                            {jobFailureText ? (
                               <Text variant="caption" color="dangerText" numberOfLines={1}>
-                                {job.failureCode}
+                                {t(jobFailureText)}
                               </Text>
                             ) : null}
                           </Pressable>

@@ -546,6 +546,7 @@ export interface JobTaskContextValues {
 
 export interface JobTaskResponse {
   taskKey?: string;
+  taskName?: string | null;
   id: string;
   jobId: string;
   workflowTaskId: string;
@@ -578,6 +579,8 @@ export interface JobDetailResponse {
   completedAt?: UtcDateTime | null;
   failureCode?: string | null;
   failureMessage?: string | null;
+  blockingReason?: string | null;
+  tripNo?: number | null;
   containers: JobContainerResponse[];
   tasks: JobTaskResponse[];
   availableActions?: ActionAvailability[];

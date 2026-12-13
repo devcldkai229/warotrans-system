@@ -119,8 +119,8 @@ async function hydrateJobs(rawJobs: RuntimeJob[]): Promise<JobDetailResponse[]> 
     const waitingContainerId = text(waitingStep?.resolvedInputs?.containerId || waitingTask?.contextValues?.containerId);
     const pickup = tasks.find(task => task.contextValues?.stopAction === 'PICKUP');
     const dropoff = tasks.find(task => task.contextValues?.stopAction === 'DROPOFF');
-    const source = endpointCode(pickup?.contextValues?.stopEndpointId);
-    const destination = endpointCode(dropoff?.contextValues?.stopEndpointId);
+    const source = pickup?.contextValues?.stopEndpointId ? endpointCode(pickup.contextValues.stopEndpointId) : '';
+    const destination = dropoff?.contextValues?.stopEndpointId ? endpointCode(dropoff.contextValues.stopEndpointId) : '';
     const containerMeta = raw.containers.map((allocation, index) => {
       const container = containers.find(item => item?.id === allocation.containerId);
       const isTarget = Boolean(waitingContainerId && waitingContainerId === allocation.containerId);
@@ -144,7 +144,8 @@ async function hydrateJobs(rawJobs: RuntimeJob[]): Promise<JobDetailResponse[]> 
         ...raw.contextValues, warehouseId: map?.warehouseId, workflowCode: workflow?.code || '', workflowName: workflow?.name || 'Workflow',
         assignedRobotId: raw.assignedRobotId, assignedRobotCode: robot?.code || 'Unassigned',
         batteryPercent: robot?.batteryPercent, linearVelocity: robot?.linearVelocity,
-        sourceEndpointCode: source, destinationEndpointCode: destination, routeText: `${source} ➔ ${destination}`,
+        sourceEndpointCode: source, destinationEndpointCode: destination,
+        routeText: source && destination ? `${source} ➔ ${destination}` : '',
         currentStop: waitingTask ? endpointCode(waitingTask.contextValues?.stopEndpointId)
           : currentEndpointId ? endpointCode(currentEndpointId) : '',
         transportRequestId: raw.transportRequestIds?.[0], containerMeta,
@@ -164,6 +165,8 @@ export interface JobListItem {
   mapVersionId: string;
   assignedRobotId: string | null;
   robotCode?: string | null;
+  blockingReason?: string | null;
+  tripNo?: number | null;
   transportRequestIds: string[];
   containerCount: number;
   completedSteps: number;

@@ -55,6 +55,7 @@ import { HandoverActionsCard } from './HandoverActionsCard';
 import { HandoverStopCard } from './HandoverStopCard';
 import { isWaitingForHandoverOffer, shouldUseLegacyStepHandover } from './handoverData';
 import { JobIssuesCard } from './JobIssuesCard';
+import { formatWorkflowDisplayName } from '../transport/dispatchData';
 import { canAccessRobot, ROLES, sessionIs } from '../../shared/auth/roles';
 import { IncidentCategory, IssueReportingModal, type IssueSubmitInput } from '../monitoring/IssueReportingModal';
 import {
@@ -369,7 +370,22 @@ export function JobDetailScreen() {
     setIssueModalCategory('ROBOT_FAULT');
     setIsIssueOpen(true);
   };
-  const actionReasonText = (code?: string | null) => code ? localizeServerMessage(code, code.replace(/_/g, ' ')) : null;
+  const ACTION_REASON_FALLBACK: Record<string, string> = {
+    forbidden: 'You do not have permission for this action.',
+    job_pause_owner_required: 'Only the person who paused this job or an Administrator can resume it.',
+    payload_recovery_required: 'Payload recovery is required before this job can continue.',
+    job_not_startable: 'This job cannot be started in its current state.',
+    job_not_resumable: 'This job cannot be resumed in its current state.',
+    job_outside_staff_warehouse: 'This job belongs to another warehouse.',
+    staff_warehouse_unavailable: 'No published map is active for your warehouse.',
+    robot_offline: 'The assigned robot is offline.',
+    robot_motion_held: 'Robot motion is held. Resume robot motion first.',
+  };
+  const actionReasonText = (code?: string | null) => {
+    if (!code) return null;
+    const fallback = ACTION_REASON_FALLBACK[code] ?? humanizeProblemCode(code);
+    return localizeServerMessage(code, fallback);
+  };
   const robotCode = robotQuery.data?.code ?? (job.robot !== 'Unassigned' ? job.robot : undefined);
   const live = robotCode ? robotTelemetry[robotCode] : undefined;
   const connectivity = robotCode ? robotConnectivity[robotCode] : undefined;
@@ -571,7 +587,7 @@ export function JobDetailScreen() {
               {job.jobNo || job.id}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
-              {job.workflowName}
+              {t(formatWorkflowDisplayName(job.workflowName, job.workflowCode))}
             </Text>
           </Pressable>
         </View>
@@ -1029,7 +1045,9 @@ export function JobDetailScreen() {
           {(job.status === 'PAUSED' || job.status === 'REASSIGNING') && !canResume && resumeAction?.reason ? (
             <Text variant="caption" color={colors.warningText}>
               {robotFault
-                ? t('The robot stopped with an error ({code}). Only an Administrator can let this Job go on: report it.', { code: job.failureCode ?? job.status })
+                ? t('The robot stopped with an error ({code}). Only an Administrator can let this Job go on: report it.', {
+                    code: t(formatJobFailureReason(job.failureCode, null) ?? humanizeProblemCode(job.failureCode ?? job.status)),
+                  })
                 : actionReasonText(resumeAction.reason)}
             </Text>
           ) : null}

@@ -2,6 +2,7 @@ import { ApiError } from '../../shared/api/client';
 import { type StockVoucherLine, type StockVoucherPage } from '../../shared/api/warehouseApi';
 import type { OperatingContext } from '../../shared/api/operatingContextApi';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
+import { getLanguage, t } from '../../shared/i18n';
 import type { StockVoucherType, UserSession } from '../../shared/types/contracts';
 
 export function voucherLineLocation(
@@ -33,7 +34,10 @@ export function voucherType(value: unknown): StockVoucherType {
 }
 export function voucherDate(value: string) {
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Time unavailable';
+  const locale = getLanguage() === 'vi' ? 'vi-VN' : 'en-GB';
+  return Number.isFinite(date.getTime())
+    ? date.toLocaleString(locale, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : t('Time unavailable');
 }
 export function voucherRows(pages: StockVoucherPage[]) {
   const seen = new Set<string>();

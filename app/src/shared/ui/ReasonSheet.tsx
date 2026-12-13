@@ -137,7 +137,9 @@ export function ReasonSheet({
           />
 
           {error ? <Text variant="body" color={colors.dangerText}>{error}</Text> : null}
+        </ScrollView>
 
+        <View style={styles.stickyFooter}>
           <Button
             title={confirmTitle}
             variant={danger ? 'danger' : 'primary'}
@@ -147,7 +149,7 @@ export function ReasonSheet({
             disabled={required && !reason.trim()}
             fullWidth
           />
-        </ScrollView>
+        </View>
       </View>
     </BottomSheet>
   );
@@ -193,8 +195,16 @@ const createStyles = (colors: ThemeColors) =>
     body: {
       paddingHorizontal: 20,
       paddingTop: 14,
-      paddingBottom: 4,
+      paddingBottom: 14,
       gap: 14,
+    },
+    stickyFooter: {
+      paddingHorizontal: 20,
+      paddingTop: 12,
+      paddingBottom: 4,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      backgroundColor: colors.surface,
     },
     chipsRow: {
       flexDirection: 'row',

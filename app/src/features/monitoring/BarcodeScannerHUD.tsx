@@ -20,6 +20,7 @@ import { Camera, CameraOff, ImageIcon, Keyboard, X, Zap } from 'lucide-react-nat
 import { t, translateText } from '../../shared/i18n';
 import { classifyCode, createScanGuard, SCAN_KIND_LABEL, type ScanKind, type ScannedCode } from '../../shared/scan/scanCodes';
 import { CurvedArrowRight } from '../../shared/ui';
+import { useAndroidKeyboardInset } from '../../shared/ui/BottomSheet';
 import { RawText as Text } from '../../shared/ui/Text';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -84,6 +85,7 @@ export function BarcodeScannerHUD({
   const { styles } = useThemedStyles(createStyles);
   const topInset = useTopInset();
   const insets = useSafeAreaInsets();
+  const androidKeyboardInset = useAndroidKeyboardInset(visible);
   const [bounds, setBounds] = useState({ width: 390, height: 800 });
   const [torchOn, setTorchOn] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -460,7 +462,12 @@ export function BarcodeScannerHUD({
         {/* 6. PA 1 Bottom Thumb Dock */}
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.dockWrapper}
+          style={[
+            styles.dockWrapper,
+            Platform.OS === 'android' && androidKeyboardInset > 0
+              ? { paddingBottom: androidKeyboardInset }
+              : undefined,
+          ]}
           pointerEvents="box-none"
         >
           <View style={[styles.dockInner, { paddingBottom: bottomPad }]} pointerEvents="box-none">

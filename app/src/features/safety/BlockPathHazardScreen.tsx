@@ -32,7 +32,7 @@ import {
 import { getOperatingContext } from '../../shared/api/operatingContextApi';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
-import { t } from '../../shared/i18n';
+import { getLanguage, t } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
@@ -94,7 +94,7 @@ const TRANSITION_LABELS: Record<string, string> = {
 
 const formatDateTime = (value?: string | null) =>
   value
-    ? new Date(value).toLocaleString('en-GB', {
+    ? new Date(value).toLocaleString(getLanguage() === 'vi' ? 'vi-VN' : 'en-GB', {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',

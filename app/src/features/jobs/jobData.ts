@@ -19,6 +19,8 @@ export interface AppJobItem extends JobSummary {
   activeHandoverStopId?: string | null;
   failureCode?: string | null;
   failureMessage?: string | null;
+  blockingReason?: string | null;
+  tripNo?: number | null;
   activeTaskId?: string; assignedStaffId?: string; activeStepId?: string; activeStepOperation?: string;
   hasWaitingHandover?: boolean; assignedRobotId?: string; target: string; route: string; robot: string; isMine: boolean;
   sourceName?: string; destinationName?: string; startedAt?: string;
@@ -89,12 +91,12 @@ export function formatJobDuration(
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
   const totalSec = Math.round((end - start) / 1000);
   if (totalSec < 60) {
-    return language === 'vi' ? `${totalSec}g` : `${totalSec}s`;
+    return `${totalSec}s`;
   }
   if (totalSec < 3600) {
     const m = Math.floor(totalSec / 60);
     const s = totalSec % 60;
-    return language === 'vi' ? (s ? `${m}p ${s}g` : `${m}p`) : (s ? `${m}m ${s}s` : `${m}m`);
+    return language === 'vi' ? (s ? `${m}p ${s}s` : `${m}p`) : (s ? `${m}m ${s}s` : `${m}m`);
   }
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
@@ -187,8 +189,35 @@ export function formatJobFailureReason(
   if (code === 'operator_paused' && !msg) {
     return 'Paused by operator.';
   }
+  if (code === 'job_cancelled' && !msg) {
+    return 'Cancelled.';
+  }
 
   return msg || (rawCode ? humanizeProblemCode(rawCode) : null);
+}
+
+/** Humanizes backend Job `blockingReason` strings (e.g., `waits_for_robot: RBT-001 (robot_busy)`). */
+export function formatJobBlockingReason(reason: string | null | undefined): string | null {
+  const raw = reason?.trim() ?? '';
+  if (!raw) return null;
+  const waitsMatch = /^waits_for_robot:\s*(\S+)(?:\s*\((.+)\))?$/i.exec(raw);
+  if (waitsMatch) {
+    const robot = waitsMatch[1];
+    const details = waitsMatch[2]
+      ? waitsMatch[2].split(',').map((s) => humanizeProblemCode(s.trim())).filter(Boolean).join(', ')
+      : '';
+    return details ? `Waiting for ${robot} (${details})` : `Waiting for ${robot}`;
+  }
+  const dropMatch = /^reservation_dropped:\s*(\S+)(?:\s*\((.+)\))?$/i.exec(raw);
+  if (dropMatch) {
+    const robot = dropMatch[1];
+    const why = dropMatch[2] ? humanizeProblemCode(dropMatch[2].trim()) : '';
+    return why ? `Reservation for ${robot} released (${why})` : `Reservation for ${robot} released`;
+  }
+  if (/^[a-z0-9_]+$/i.test(raw)) {
+    return humanizeProblemCode(raw);
+  }
+  return raw;
 }
 
 export function formatIssueDescription(
@@ -362,8 +391,12 @@ export const EMPTY_JOB: AppJobItem = {
 };
 export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaffId?: string): AppJobItem {
   const context = detail.contextValues || {};
-  const source = String(context.sourceEndpointCode || 'Unknown Pickup');
-  const destination = String(context.destinationEndpointCode || 'Unknown Dropoff');
+  const rawSource = typeof context.sourceEndpointCode === 'string' && context.sourceEndpointCode !== 'Unknown Endpoint'
+    ? context.sourceEndpointCode : '';
+  const rawDest = typeof context.destinationEndpointCode === 'string' && context.destinationEndpointCode !== 'Unknown Endpoint'
+    ? context.destinationEndpointCode : '';
+  const source = rawSource;
+  const destination = rawDest;
   const robot = String(context.assignedRobotCode || 'Unassigned');
   const containers = Array.isArray(context.containerMeta) ? context.containerMeta as JobContainerItem[]
     : detail.containers.map((allocation, index): JobContainerItem => ({
@@ -386,7 +419,8 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     const action = context?.stopAction === 'PICKUP' ? 'Pickup' : context?.stopAction === 'DROPOFF' ? 'Dropoff' : undefined;
     return {
       ...task,
-      title: task.taskKey ? readableKey(task.taskKey) : action ? `${action}${endpointCode ? ` At ${endpointCode}` : ''}` : `Task ${task.sequenceNo}`,
+      title: task.taskName?.trim()
+        || (task.taskKey ? readableKey(task.taskKey) : action ? `${action}${endpointCode ? ` At ${endpointCode}` : ''}` : `Task ${task.sequenceNo}`),
       endpointCode,
       containerCodes: containerIds.map(id => containers.find(container => container.containerId === id)?.code || id),
       steps: [...task.steps].sort((a, b) => a.sequenceNo - b.sequenceNo),
@@ -424,12 +458,18 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
         : container.action === 'KEEP ONBOARD' ? 'KEEP_ONBOARD' : container.action,
     };
   });
-  const completed = allSteps.filter(({ step }) => step.status === 'COMPLETED').length;
+  const completed = allSteps.filter(({ step }) => step.status === 'COMPLETED' || step.status === 'SKIPPED').length;
   const assignedStaffId = typeof context.assignedStaffId === 'string' ? context.assignedStaffId : undefined;
   const claimedByMe = Boolean(
     currentStaffId
     && allSteps.some(({ step }) => step.status === 'WAITING' && step.stepType === 'HUMAN_INTERACTION' && step.claimedBy === currentStaffId),
   );
+  const tripNo = typeof detail.tripNo === 'number'
+    ? detail.tripNo
+    : typeof context.batchSequenceNo === 'number'
+      ? context.batchSequenceNo
+      : null;
+  const routeDisplay = source && destination ? `${source} ➔ ${destination}` : '';
   return {
     ...EMPTY_JOB, id: detail.id, mapVersionId: detail.mapVersionId, jobNo: detail.jobNo, workflowCode: String(context.workflowCode || '') as WorkflowCode,
     workflowName: String(context.workflowName || 'Workflow'), status: detail.status,
@@ -438,6 +478,8 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     activeHandoverStopId: detail.activeHandoverStopId ?? null,
     failureCode: detail.failureCode ?? null,
     failureMessage: detail.failureMessage ?? null,
+    blockingReason: detail.blockingReason ?? null,
+    tripNo,
     activeTaskId: typeof context.activeTaskId === 'string' ? context.activeTaskId : undefined, assignedStaffId,
     activeStepId: typeof context.activeStepId === 'string' ? context.activeStepId : undefined,
     activeStepOperation: typeof context.activeStepOperation === 'string' ? context.activeStepOperation : undefined,
@@ -447,14 +489,14 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     activeStepTitle: detail.failureMessage || allSteps.find(({ step }) => step.id === context.activeStepId)?.step.operationCode || 'Job Progress',
     containerCount: detail.containers.length, slots, steps, tasks, createdAtUtc: detail.createdAt,
     startedAt: detail.startedAt || undefined,
-    target: destination, route: `${source} ➔ ${destination}`, robot,
+    target: destination, route: routeDisplay, robot,
     isMine: Boolean(!isTerminalJobStatus(detail.status) && (claimedByMe || (currentStaffId && assignedStaffId === currentStaffId))),
     battery: typeof context.batteryPercent === 'number' ? `${Math.round(context.batteryPercent)}%` : '—',
     speed: typeof context.linearVelocity === 'number' ? `${context.linearVelocity.toFixed(2)} m/s` : '—',
     progressPercent: allSteps.length ? Math.round(completed / allSteps.length * 100) : 0,
     completedAt: detail.completedAt || undefined, currentStop: String(context.currentStop || ''),
-    stopsCount: stopsList.length, routeText: `${source} ➔ ${destination}`,
-    payloadSummary: `${detail.containers.length} Container(s)`, containers, stopsList,
+    stopsCount: stopsList.length, routeText: routeDisplay,
+    payloadSummary: detail.containers.length > 0 ? `${detail.containers.length} Container(s)` : '', containers, stopsList,
   };
 }
 

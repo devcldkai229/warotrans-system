@@ -34,6 +34,8 @@ test('i18n translates exact strings, parameterized templates, and mixed JSX prim
   // Exact lookup
   assert.equal(t('Sign In'), 'Đăng nhập');
   assert.equal(t('Appearance'), 'Giao diện');
+  assert.equal(t('Assigned'), 'Đã gán');
+  assert.equal(t('Delivered'), 'Đã giao');
   assert.equal(t('Language'), 'Ngôn ngữ');
   assert.equal(t('Change Password'), 'Đổi mật khẩu');
   assert.equal(t('Current Password'), 'Mật khẩu hiện tại');

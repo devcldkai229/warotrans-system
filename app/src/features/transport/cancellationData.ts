@@ -62,6 +62,28 @@ export interface RobotNextStep {
  * carrying cargo → a recovery point; at its drop-off → reconcile first; cannot drive safely → safe stop and a
  * technician; nothing left on the robot → parking.
  */
+export const DESTINATION_NOTE_TEXT: Record<string, string> = {
+  no_robot: 'No robot assigned',
+  robot_motion_held: 'Robot motion is held after STOP',
+  no_free_parking: 'No free parking place available',
+  robot_already_positioning: 'Robot is already moving to a parking place',
+  robot_offline: 'Robot is offline',
+  robot_not_localized: 'Robot is not localized',
+  robot_telemetry_stale: 'Robot position telemetry is stale',
+  robot_in_maintenance: 'Robot is in maintenance',
+  robot_in_manual_mode: 'Robot is in manual drive mode',
+};
+
+export function formatDestinationNote(note: string | null | undefined): string {
+  if (!note || !note.trim()) return '';
+  const trimmed = note.trim();
+  const mapped = DESTINATION_NOTE_TEXT[trimmed.toLowerCase()];
+  if (mapped) return mapped;
+  return /^[a-z0-9_]+$/i.test(trimmed)
+    ? trimmed.replace(/_/g, ' ').replace(/^\w/, (ch) => ch.toUpperCase())
+    : trimmed;
+}
+
 export function robotNextStep(item: CancellationItem): RobotNextStep {
   const code = item.recoveryPointCode ?? '';
   if (item.stage === 'SAFE_STOP') return { where: 'Safe stop active', next: 'Technician inspection required', warn: true };
@@ -72,8 +94,12 @@ export function robotNextStep(item: CancellationItem): RobotNextStep {
     switch (item.destinationStatus) {
       case 'SENT': return { where: 'Robot empty', next: 'Sent to {code}', params: { code: to } };
       case 'PENDING': return { where: 'Robot empty', next: 'Returning to parking' };
-      case 'NOT_NEEDED': return { where: 'Robot empty', next: to ? 'Already at {code}' : 'Holding position', params: { code: to } };
-      case 'SKIPPED': return { where: 'Robot empty', next: 'Not moved: {why}', params: { why: item.destinationNote ?? '' } };
+      case 'NOT_NEEDED':
+        if (!to && item.destinationNote?.toLowerCase() === 'no_robot') {
+          return { where: 'No robot assigned', next: null };
+        }
+        return { where: 'Robot empty', next: to ? 'Already at {code}' : 'Holding position', params: { code: to } };
+      case 'SKIPPED': return { where: 'Robot empty', next: 'Not moved: {why}', params: { why: formatDestinationNote(item.destinationNote) } };
       default: return { where: 'Robot empty', next: null };
     }
   }
