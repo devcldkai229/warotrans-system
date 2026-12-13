@@ -289,46 +289,8 @@ function MiniLaneSwatch({
   );
 }
 
-function MiniArchitectureSwatch({
-  kind,
-  isDark,
-}: {
-  kind: 'recessed-shelf' | 'dock-bay';
-  isDark: boolean;
-}) {
-  const rackStroke = isDark ? '#8894a6' : '#475569';
-  const rackOpening = isDark ? '#cbd5e1' : '#1e293b';
+function MiniDockBaySwatch({ isDark }: { isDark: boolean }) {
   const slate = visualKindColor('PARK', 'WAYPOINT', isDark);
-
-  if (kind === 'recessed-shelf') {
-    return (
-      <Svg width={26} height={26} viewBox="0 0 26 26">
-        <Rect
-          x={4}
-          y={4}
-          width={18}
-          height={9}
-          rx={1.5}
-          fill={isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(30, 41, 59, 0.06)'}
-          stroke={rackStroke}
-          strokeWidth={1.15}
-        />
-        <Line x1={10} y1={5} x2={10} y2={12} stroke={rackStroke} strokeOpacity={0.55} strokeWidth={0.85} />
-        <Line x1={16} y1={5} x2={16} y2={12} stroke={rackStroke} strokeOpacity={0.55} strokeWidth={0.85} />
-        <Line x1={3} y1={13} x2={23} y2={13} stroke={rackOpening} strokeWidth={1.4} strokeLinecap="round" />
-        <Line
-          x1={13}
-          y1={13}
-          x2={13}
-          y2={21}
-          stroke={rackStroke}
-          strokeOpacity={0.5}
-          strokeWidth={1}
-          strokeDasharray="2 2"
-        />
-      </Svg>
-    );
-  }
 
   return (
     <Svg width={26} height={26} viewBox="0 0 26 26">
@@ -341,7 +303,6 @@ function MiniArchitectureSwatch({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <Line x1={9} y1={5} x2={17} y2={5} stroke={rackOpening} strokeOpacity={0.78} strokeWidth={1.5} strokeLinecap="round" />
     </Svg>
   );
 }
@@ -377,7 +338,6 @@ export function MapLegendContent({
         <EndpointTile
           type={item.type}
           code={item.code}
-          headingDeg={0}
           selected={false}
           isDark={isDark}
           surface={colors.surfaceSubtle}
@@ -415,14 +375,9 @@ export function MapLegendContent({
       ),
     },
     {
-      key: 'RECESSED_SHELF',
-      label: 'Recessed Shelf',
-      glyph: <MiniArchitectureSwatch kind="recessed-shelf" isDark={isDark} />,
-    },
-    {
       key: 'DOCK_BAY',
       label: 'Docking Bay',
-      glyph: <MiniArchitectureSwatch kind="dock-bay" isDark={isDark} />,
+      glyph: <MiniDockBaySwatch isDark={isDark} />,
     },
   ];
 

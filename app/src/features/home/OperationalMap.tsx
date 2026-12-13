@@ -145,7 +145,7 @@ function LegacyOperationalMap({ map, fleet, selectedRobotId, onSelectRobot, bott
       {detailsVisible && visibleLocations.map(({endpoint:e,...p}) => {
         if (!p) return null;
         return <Pressable key={e.id} style={[styles.endpoint,{left:p.x-22,top:p.y-22}]} accessibilityRole="button" accessibilityLabel={`Location ${e.name}`} onPress={() => setEndpointId(e.id)}>
-          <EndpointTile type={e.endpointType} headingDeg={mapHeading(e.yaw, map.originYaw, viewport.rotated) - 90} selected={endpointId === e.id} isDark={isDark} surface={colors.surface} />
+          <EndpointTile type={e.endpointType} selected={endpointId === e.id} isDark={isDark} surface={colors.surface} />
         </Pressable>;
       })}
       {detailsVisible && poseRobots.map(robot => {

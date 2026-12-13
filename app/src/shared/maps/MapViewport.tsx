@@ -64,7 +64,7 @@ import {
   MapTopStatusPill,
 } from './MapHud';
 import { MapLegendContent } from './MapLegendSheet';
-import { detectPerimeterShelfWalls, robotFootprintPx } from './mapArchitecture';
+import { robotFootprintPx } from './mapArchitecture';
 import { hitTestInfrastructure, polygonCentroid, type MapInspectTarget } from './mapHitTest';
 import {
   endpointJobRole,
@@ -74,7 +74,7 @@ import {
   zoneShortBadge,
   type MapJobContext,
 } from './mapLabels';
-import { findMapModel, mapHeading, spacedLocations } from './mapModel';
+import { findMapModel, spacedLocations } from './mapModel';
 import { zoneColor, zoneLabel } from './mapPresentation';
 import {
   JOB_HIGHLIGHT_COLOR,
@@ -92,7 +92,6 @@ import {
   baseToWorld,
   createMapFrame,
   screenToWorld,
-  shouldRotateMap,
   worldToBase,
   type MapFrame,
   type MapPoint,
@@ -214,28 +213,16 @@ export function MapViewport({
   const horizontal = !fullBleed && available < 270;
   const stageHeight = fullBleed ? (bounds.height || 680) : Math.max(0, available - (horizontal ? 56 : 0));
   const stageWidth = fullBleed ? (bounds.width || 390) : Math.max(0, bounds.width - (horizontal ? 24 : 80));
-  const shelfWalls = useMemo(
-    () =>
-      detectPerimeterShelfWalls(
-        map,
-        shouldRotateMap(map.imageWidthPixels, map.imageHeightPixels, stageWidth, stageHeight),
-      ),
-    [map, stageWidth, stageHeight],
-  );
   const frameInsets = useMemo(() => {
     if (!fullBleed) return undefined;
-    // Reserve recessed 0.35 m shelf clearance only along perimeter walls that actually host wall shelves.
-    const sideShelfPad = compact
-      ? Math.max(32, Math.ceil(stageWidth * 0.084))
-      : Math.max(35, Math.ceil(stageWidth * 0.088));
     const sideEdgePad = 8;
     return {
       top: contentInsets.top + (compact ? 54 : 56),
-      right: shelfWalls.right ? sideShelfPad : sideEdgePad,
+      right: sideEdgePad,
       bottom: contentInsets.bottom + 56,
-      left: shelfWalls.left ? sideShelfPad : sideEdgePad,
+      left: sideEdgePad,
     };
-  }, [fullBleed, compact, contentInsets.top, contentInsets.bottom, stageWidth, shelfWalls]);
+  }, [fullBleed, compact, contentInsets.top, contentInsets.bottom]);
   const frame = useMemo(
     () => createMapFrame(map, stageWidth, stageHeight, frameInsets),
     [map, stageWidth, stageHeight, frameInsets],
@@ -907,7 +894,6 @@ function MapCanvas({
                   zoom={camera.settledZoom}
                   sceneCamera={camera.sceneCamera}
                   isDark={isDark}
-                  showWallShelves={!model || layers.scan}
                 />
               ) : null}
             </Animated.View>
@@ -970,7 +956,6 @@ function MapCanvas({
                           type={item.endpointType}
                           code={item.code}
                           name={item.name}
-                          headingDeg={mapHeading(item.yaw, map.originYaw, frame.rotated) - 90}
                           selected={endpointId === item.id}
                           isDark={isDark}
                           surface={colors.surface}
