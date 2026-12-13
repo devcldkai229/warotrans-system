@@ -29,6 +29,8 @@ interface CancellationCardProps {
   requestStatus: string;
   warehouseId: string;
   hasCancelledDetails?: boolean;
+  /** Pause GET /cancellation while a cancel POST is in flight so it does not race the server's refresh write. */
+  paused?: boolean;
   onChanged: () => void;
 }
 
@@ -36,7 +38,14 @@ interface CancellationCardProps {
  * TRN-03 Cancellation Progress, one block per robot: where it is, where the destination policy sends it, and the next
  * steps the server leaves open (continue delivery, send to a recovery point, ask for a manual handover, unload by scan).
  */
-export function CancellationCard({ requestId, requestStatus, warehouseId, hasCancelledDetails = false, onChanged }: CancellationCardProps) {
+export function CancellationCard({
+  requestId,
+  requestStatus,
+  warehouseId,
+  hasCancelledDetails = false,
+  paused = false,
+  onChanged,
+}: CancellationCardProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
   const canRecover = sessionIs(session, ROLES.adminOrStaff);
@@ -47,8 +56,9 @@ export function CancellationCard({ requestId, requestStatus, warehouseId, hasCan
     queryKey: key,
     queryFn: () => getCancellation(requestId),
     enabled:
-      ['CANCELLING', 'CANCELLED', 'PARTIALLY_COMPLETED'].includes(requestStatus) || hasCancelledDetails,
-    refetchInterval: q => isCancellationActive(q.state.data) ? 3_000 : false,
+      !paused &&
+      (['CANCELLING', 'CANCELLED', 'PARTIALLY_COMPLETED'].includes(requestStatus) || hasCancelledDetails),
+    refetchInterval: q => (!paused && isCancellationActive(q.state.data) ? 3_000 : false),
   });
   const [unloading, setUnloading] = useState<CancellationItem | null>(null);
   const [choosingPoint, setChoosingPoint] = useState<CancellationItem | null>(null);

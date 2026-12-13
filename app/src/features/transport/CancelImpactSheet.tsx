@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, X } from 'lucide-react-native';
-import { ApiError, cancelTransportRequest, getCancelPreview, getUserErrorMessage } from '../../shared/api';
+import { ApiError, cancelTransportRequest, getCancelPreview, getTransportRequest, getUserErrorMessage } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { Button, StatusPill, Text, TextField } from '../../shared/ui';
@@ -10,7 +10,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { newIdempotencyKey } from './cancellationData';
+import { didCancelTakeEffect, isUncertainCancelFailure, newIdempotencyKey } from './cancellationData';
 
 interface CancelImpactSheetProps {
   requestId: string;
@@ -72,22 +72,44 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
   }
   const safetyNoteText = safetyParts.join(' ');
 
+  const mountedRef = useRef(true);
+  useEffect(() => () => {
+    mountedRef.current = false;
+  }, []);
+
   const rotateKey = () => setIdempotencyKey(newIdempotencyKey());
 
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true);
     setError(null);
+    const selectedDetailIds = onlySome ? chosen : undefined;
     try {
-      await cancelTransportRequest(requestId, effectiveReason, { reasonCode, idempotencyKey, detailIds: onlySome ? chosen : undefined });
-      onCancelled();
+      await cancelTransportRequest(requestId, effectiveReason, {
+        reasonCode,
+        idempotencyKey,
+        detailIds: selectedDetailIds,
+      });
+      if (mountedRef.current) onCancelled();
     } catch (failure) {
       if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
-        rotateKey();
+        if (mountedRef.current) rotateKey();
+      } else if (isUncertainCancelFailure(failure)) {
+        try {
+          const latest = await getTransportRequest(requestId);
+          if (didCancelTakeEffect(latest, selectedDetailIds)) {
+            if (mountedRef.current) onCancelled();
+            return;
+          }
+        } catch {
+          // Fall through and surface the original failure if status reconciliation fails.
+        }
       }
-      setError(getUserErrorMessage(failure, 'The request could not be cancelled.'));
+      if (mountedRef.current) {
+        setError(getUserErrorMessage(failure, 'The request could not be cancelled.'));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 

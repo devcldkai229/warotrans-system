@@ -1,5 +1,10 @@
 import type {
-  Cancellation, CancellationAction, CancellationItem, CancellationStage, CancellationStatus,
+  Cancellation,
+  CancellationAction,
+  CancellationItem,
+  CancellationStage,
+  CancellationStatus,
+  TransportRequestResponse,
 } from '../../shared/api/transportApi';
 
 /** What each stage of a cancelled Job means for the person looking at it (TRN-03). */
@@ -136,4 +141,25 @@ export function matchScannedContainer(item: CancellationItem, scanned: string): 
 /** A key per confirmation: a double tap or a retried request never starts two cancellations. */
 export function newIdempotencyKey(random: () => number = Math.random, now: () => number = Date.now): string {
   return `m-${now().toString(36)}-${Math.floor(random() * 1e12).toString(36)}`;
+}
+
+/** Network drops, timeouts, or 5xx responses may happen after the server already persisted the cancel. */
+export function isUncertainCancelFailure(failure: unknown): boolean {
+  if (failure && typeof failure === 'object' && 'status' in failure && typeof failure.status === 'number') {
+    return failure.status === 0 || failure.status >= 500;
+  }
+  return true;
+}
+
+/** Confirms from a read-only GET /transport-requests/{id} whether the cancel already took effect on the server. */
+export function didCancelTakeEffect(
+  request: Pick<TransportRequestResponse, 'status' | 'cancelRequestedAt' | 'details'>,
+  selectedDetailIds?: string[],
+): boolean {
+  if (selectedDetailIds && selectedDetailIds.length > 0) {
+    const statusById = new Map(request.details.map(detail => [detail.id, detail.status]));
+    return selectedDetailIds.every(id => statusById.get(id) === 'CANCELLED');
+  }
+  if (request.status === 'CANCELLING' || request.status === 'CANCELLED') return true;
+  return Boolean(request.cancelRequestedAt) && ['PARTIALLY_COMPLETED', 'COMPLETED'].includes(request.status);
 }

@@ -120,6 +120,7 @@ export interface TransportRequestResponse extends CreateTransportRequestResponse
   availableActions?: ActionAvailability<TransportRequestAction>[];
   queuedAt: string | null;
   completedAt: string | null;
+  cancelRequestedAt?: string | null;
   failureCode: string | null;
   failureMessage: string | null;
   details: TransportRequestDetailItem[];

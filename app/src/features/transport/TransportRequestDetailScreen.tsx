@@ -357,6 +357,7 @@ export function TransportRequestDetailScreen() {
             hasCancelledDetails={data.details.some(
               (detail) => detail.status === 'CANCELLED' || detail.status === 'CANCEL_PENDING_RECOVERY',
             )}
+            paused={sheet === 'cancel'}
             onChanged={afterAction}
           />
 

@@ -5,7 +5,9 @@ const createLoader = require('./load-module.cjs');
 const {
   cancellationTone,
   cargoStillOnRobot,
+  didCancelTakeEffect,
   isCancellationActive,
+  isUncertainCancelFailure,
   matchScannedContainer,
   newIdempotencyKey,
   openActions,
@@ -104,4 +106,33 @@ test('next steps come from the server, with the old flags only for an older serv
   assert.deepEqual([...openActions({ ...item, actions: ['SEND_TO_RECOVERY'] })], ['SEND_TO_RECOVERY']);
   assert.deepEqual([...openActions({ ...item, actions: undefined })].sort(), ['CONTINUE_DELIVERY', 'UNLOAD_BY_SCAN']);
   assert.equal(CANCELLATION_STAGE_TEXT.AT_RECOVERY, 'At Recovery');
+});
+
+test('uncertain cancel failures only include network errors and 5xx, never 4xx rejections', () => {
+  assert.equal(isUncertainCancelFailure({ status: 500 }), true);
+  assert.equal(isUncertainCancelFailure({ status: 503 }), true);
+  assert.equal(isUncertainCancelFailure({ status: 0 }), true);
+  assert.equal(isUncertainCancelFailure(new Error('timeout')), true);
+  assert.equal(isUncertainCancelFailure({ status: 400 }), false);
+  assert.equal(isUncertainCancelFailure({ status: 409 }), false);
+});
+
+test('reconciliation confirms whole-request and partial cancellations without false positives', () => {
+  assert.equal(didCancelTakeEffect({ status: 'CANCELLED', cancelRequestedAt: null, details: [] }), true);
+  assert.equal(didCancelTakeEffect({ status: 'CANCELLING', cancelRequestedAt: '2026-12-13T10:08:26Z', details: [] }), true);
+  assert.equal(didCancelTakeEffect({ status: 'PARTIALLY_COMPLETED', cancelRequestedAt: '2026-12-13T10:08:26Z', details: [] }), true);
+  assert.equal(didCancelTakeEffect({ status: 'PARTIALLY_COMPLETED', cancelRequestedAt: null, details: [] }), false);
+  assert.equal(didCancelTakeEffect({ status: 'COMPLETED', cancelRequestedAt: null, details: [] }), false);
+  assert.equal(didCancelTakeEffect({ status: 'IN_PROGRESS', cancelRequestedAt: null, details: [] }), false);
+
+  const partial = {
+    status: 'IN_PROGRESS',
+    cancelRequestedAt: null,
+    details: [
+      { id: 'd-1', status: 'CANCELLED' },
+      { id: 'd-2', status: 'PENDING' },
+    ],
+  };
+  assert.equal(didCancelTakeEffect(partial, ['d-1']), true);
+  assert.equal(didCancelTakeEffect(partial, ['d-1', 'd-2']), false);
 });
