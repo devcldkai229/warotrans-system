@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AlertTriangle, ArrowRight, RefreshCw } from 'lucide-react-native';
+import { AlertTriangle, ArrowRight } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import {
   getTransportRequest,
@@ -175,7 +175,6 @@ export function TransportRequestDetailScreen() {
   const [busy, setBusy] = useState<'queue' | 'start' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
-  const canCreateTransport = sessionIs(session, ROLES.adminOrStaff);
 
   // Start puts the first planned trip in the robot queue; QUEUED trips already wait for a robot.
   const unstarted = (jobs.data?.items || []).filter((job) => job.status === 'CREATED');
@@ -262,11 +261,6 @@ export function TransportRequestDetailScreen() {
   const canDispatch = Boolean(data && canStartJobs && unstarted.length > 0);
   const canCancel = Boolean(data && isActionAllowed(data, 'CANCEL'));
   const canReject = Boolean(data && isActionAllowed(data, 'REJECT'));
-  const canRepeat = Boolean(
-    data &&
-      canCreateTransport &&
-      ['COMPLETED', 'PARTIALLY_COMPLETED', 'CANCELLED', 'REJECTED', 'FAILED'].includes(data.status),
-  );
 
   const meterTone =
     progress.total > 0 && progress.completed === progress.total
@@ -712,29 +706,9 @@ export function TransportRequestDetailScreen() {
             ) : null}
           </View>
 
-          {/* Block 4: Secondary & Destructive Exception Actions at Bottom */}
-          {canRepeat || canCancel || canReject ? (
+          {/* Block 4: Destructive Exception Actions at Bottom */}
+          {canCancel || canReject ? (
             <View style={styles.bottomActions}>
-              {canRepeat ? (
-                <Pressable
-                  onPress={() => {
-                    triggerHaptic('tap');
-                    navigate('transport_create', {
-                      workflow: data.workflowId,
-                      repeatRequestId: data.id,
-                    });
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('Repeat Request')}
-                  style={({ pressed }) => [styles.secondaryActionBtn, pressed && styles.rowPressed]}
-                >
-                  <RefreshCw size={16} color={colors.textPrimary} strokeWidth={2} />
-                  <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
-                    Repeat Request
-                  </Text>
-                </Pressable>
-              ) : null}
-
               {canCancel ? (
                 <Pressable
                   disabled={!!busy}
@@ -988,19 +962,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     bottomActions: {
       gap: 10,
       paddingTop: 4,
-    },
-    secondaryActionBtn: {
-      minHeight: 48,
-      borderRadius: radii.md,
-      borderCurve: 'continuous',
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      ...shadows.sm,
     },
     dangerOutlineBtn: {
       minHeight: 48,
