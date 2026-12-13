@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   KeyboardAvoidingView,
   LayoutAnimation,
   Platform,
@@ -34,8 +35,11 @@ import {
   confirmStockVoucher,
   createContainerBatch,
   getStockVoucher,
+  setContainerContents,
 } from '../../shared/api/warehouseApi';
+import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
+import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { Code128View, QrCodeView } from '../../shared/scan/CodeViews';
 import { printLabels } from '../../shared/scan/printLabels';
 import { qrPayload } from '../../shared/scan/scanCodes';
@@ -100,9 +104,17 @@ export function StockVoucherDetailScreen() {
   const denied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const data = allowed && !denied && query.data?.id === voucherId ? query.data : undefined;
   const inbound = data?.type === 'INBOUND';
-  const prep = useVoucherPreparation(session?.id || '', data?.warehouseId || '', voucherId, data?.type || 'INBOUND');
+  const places = usePlaceDirectory();
+  const isDraft = data?.status === 'DRAFT';
+  const prep = useVoucherPreparation(
+    session?.id || '',
+    isDraft ? data?.warehouseId || '' : '',
+    voucherId,
+    data?.type || 'INBOUND',
+  );
 
   const [acting, setActing] = useState(false);
+  const [outboundReady, setOutboundReady] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
   const [scanning, setScanning] = useState(false);
   const [showCode, setShowCode] = useState(false);
@@ -128,7 +140,32 @@ export function StockVoucherDetailScreen() {
   useEffect(() => {
     setActionError(typeof params?.batchError === 'string' ? params.batchError : null);
     setConfirmingCancel(false);
+    setClosingShort(false);
+    setCloseReason('');
+    setChecked([]);
+    setShowCode(false);
+    setScanning(false);
+    setOutboundReady(false);
   }, [voucherId, params?.batchError]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (!acting && !closingShort && !confirmingCancel) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (acting) return true;
+      if (closingShort) {
+        setClosingShort(false);
+        setCloseReason('');
+        return true;
+      }
+      if (confirmingCancel) {
+        setConfirmingCancel(false);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [acting, closingShort, confirmingCancel]);
 
   useEffect(() => {
     if (data && data.status !== 'DRAFT') setConfirmingCancel(false);
@@ -186,6 +223,10 @@ export function StockVoucherDetailScreen() {
   const endpointLabelById = useMemo(
     () => new Map((mapEndpointsQuery.data ?? []).map(ep => [ep.id, ep.name || ep.code])),
     [mapEndpointsQuery.data],
+  );
+  const locationLabelByCode = useMemo(
+    () => new Map(places.locations.map(loc => [loc.code, loc.name || loc.code])),
+    [places.locations],
   );
 
   const allocateBatch = async () => {
@@ -284,12 +325,16 @@ export function StockVoucherDetailScreen() {
     try {
       const updated = await addStockVoucherLines(data.id, selectedIds, controller.signal);
       if (!alive.current || controller.signal.aborted) return;
+      prep.reset(emptyPreparation(data.type));
+      void preparationDeviceStore.write(prep.scope, emptyPreparation(data.type)).catch(() => {});
       client.setQueryData(['stock-voucher', session?.id, data.id], updated);
       void client.invalidateQueries({ queryKey: ['stock-vouchers', session?.id] });
       void client.invalidateQueries({ queryKey: ['outbound-voucher-preview'] });
+      void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['container-detail-context'] });
     } catch (failure) {
       if (!alive.current || controller.signal.aborted) return;
-      if (uncertainDraftWrite(failure)) void query.refetch();
+      void query.refetch();
       setActionError(getUserErrorMessage(failure, 'Could not save selected containers to this draft. Try again.'));
     } finally {
       pending.current = false;
@@ -309,19 +354,38 @@ export function StockVoucherDetailScreen() {
     ) {
       return;
     }
+    const missingContentLines = inbound && !hasServerBatchLines
+      ? data.lines.filter((line) => line.contentsQuantity == null)
+      : [];
+    const contentUpdates: { containerId: string; quantity: number }[] = [];
+    for (const line of missingContentLines) {
+      const rawQty = prep.value.contents[line.containerId]?.quantity ?? '';
+      const parsedQty = Number(rawQty.trim().replace(',', '.'));
+      if (!/^\d+(?:[.,]\d{1,3})?$/.test(rawQty.trim()) || !Number.isFinite(parsedQty) || parsedQty <= 0) {
+        setActionError(t('{code}: enter how many goods it holds.', { code: line.containerBarcode }));
+        return;
+      }
+      contentUpdates.push({ containerId: line.containerId, quantity: parsedQty });
+    }
     pending.current = true;
     setActing(true);
     setActionError(null);
     const controller = new AbortController();
     request.current = controller;
     try {
+      for (let i = 0; i < contentUpdates.length; i += 200) {
+        await setContainerContents(contentUpdates.slice(i, i + 200), controller.signal);
+        if (!alive.current || controller.signal.aborted) return;
+      }
       const confirmed = await confirmStockVoucher(data.id, data.type, controller.signal);
       if (!alive.current || controller.signal.aborted) return;
       client.setQueryData(['stock-voucher', session?.id, data.id], confirmed);
       void client.invalidateQueries({ queryKey: ['stock-vouchers', session?.id] });
       void client.invalidateQueries({ queryKey: ['inventory-stock'] });
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
       void client.invalidateQueries({ queryKey: ['outbound-voucher-preview'] });
+      void client.invalidateQueries({ queryKey: ['container-detail-context'] });
     } catch (failure) {
       if (!alive.current || controller.signal.aborted) return;
       if (uncertainDraftWrite(failure)) void query.refetch();
@@ -356,8 +420,11 @@ export function StockVoucherDetailScreen() {
       setCloseReason('');
       client.setQueryData(['stock-voucher', session?.id, data.id], closed);
       void client.invalidateQueries({ queryKey: ['stock-vouchers', session?.id] });
+      void client.invalidateQueries({ queryKey: ['inventory-stock'] });
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
       void client.invalidateQueries({ queryKey: ['outbound-voucher-preview'] });
+      void client.invalidateQueries({ queryKey: ['container-detail-context'] });
     } catch (failure) {
       if (!alive.current || controller.signal.aborted) return;
       if (uncertainDraftWrite(failure)) void query.refetch();
@@ -388,7 +455,9 @@ export function StockVoucherDetailScreen() {
       client.setQueryData(['stock-voucher', session?.id, data.id], cancelled);
       void client.invalidateQueries({ queryKey: ['stock-vouchers', session?.id] });
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
       void client.invalidateQueries({ queryKey: ['outbound-voucher-preview'] });
+      void client.invalidateQueries({ queryKey: ['container-detail-context'] });
     } catch (failure) {
       if (!alive.current || controller.signal.aborted) return;
       if (uncertainDraftWrite(failure)) void query.refetch();
@@ -607,13 +676,15 @@ export function StockVoucherDetailScreen() {
               <Pressable
                 onPress={() => {
                   triggerHaptic('tap');
-                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  if (Platform.OS !== 'web') {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  }
                   setShowCode(value => !value);
                 }}
                 style={({ pressed }) => [styles.accordionRow, pressed && styles.rowPressed]}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: showCode }}
-                accessibilityLabel={showCode ? 'Hide Voucher Code' : 'Show Voucher Code'}
+                accessibilityLabel={t(showCode ? 'Hide Voucher Code' : 'Show Voucher Code')}
               >
                 <QrCode size={18} color={colors.textSecondary} strokeWidth={1.9} />
                 <View style={styles.flexCol}>
@@ -636,7 +707,7 @@ export function StockVoucherDetailScreen() {
                   <View style={styles.codeTicket}>
                     <QrCodeView value={qrPayload('VOUCHER', data.code)} size={160} />
                     <Code128View value={data.code} width={232} height={46} />
-                    <Text variant="code" color="#121317" selectable style={styles.ticketCode}>
+                    <Text variant="code" selectable style={styles.ticketCode}>
                       {data.code}
                     </Text>
                   </View>
@@ -653,11 +724,13 @@ export function StockVoucherDetailScreen() {
                           },
                         ],
                         data.code,
-                      ).catch(() => {});
+                      ).catch(() => {
+                        toast.error(t('Could not open the print dialog.'));
+                      });
                     }}
                     style={({ pressed }) => [styles.printBtn, pressed && styles.rowPressed]}
                     accessibilityRole="button"
-                    accessibilityLabel="Print Voucher Code"
+                    accessibilityLabel={t('Print Voucher Code')}
                   >
                     <Printer size={16} color={colors.textPrimary} strokeWidth={2} />
                     <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
@@ -684,6 +757,7 @@ export function StockVoucherDetailScreen() {
                 accountId={session?.id || ''}
                 writable={canCreateVoucher(session) && !query.isError && !acting}
                 preparation={prep}
+                onOutboundReadinessChange={setOutboundReady}
               />
             ) : null}
 
@@ -700,13 +774,14 @@ export function StockVoucherDetailScreen() {
                         triggerHaptic('tap');
                         setScanning(true);
                       }}
+                      hitSlop={7}
                       style={({ pressed }) => [
                         styles.scanCheckChip,
                         checked.length > 0 && styles.scanCheckChipDone,
                         pressed && styles.pressed,
                       ]}
                       accessibilityRole="button"
-                      accessibilityLabel="Scan Containers To Check"
+                      accessibilityLabel={t('Scan Containers To Check')}
                     >
                       <ScanLine
                         size={13}
@@ -730,9 +805,10 @@ export function StockVoucherDetailScreen() {
                 <View style={styles.groupedCard}>
                   {data.lines.map((line, index) => {
                     const isChecked = checked.includes(line.containerBarcode);
-                    const locationText = voucherLineLocation(line, endpointLabelById);
-                    const fullLocation = locationText
-                      ? `${t(locationText)}${
+                    const locationText = voucherLineLocation(line, endpointLabelById, locationLabelByCode);
+                    const displayLocation = locationText === 'None' ? 'Not on a shelf' : locationText;
+                    const fullLocation = displayLocation
+                      ? `${t(displayLocation)}${
                           line.currentLevelNo != null ? ` · ${t('Level {level}', { level: line.currentLevelNo })}` : ''
                         }`
                       : null;
@@ -830,7 +906,9 @@ export function StockVoucherDetailScreen() {
                       style={styles.flexOne}
                       disabled={acting}
                       onPress={() => {
-                        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        if (Platform.OS !== 'web') {
+                          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        }
                         setClosingShort(false);
                         setCloseReason('');
                       }}
@@ -851,7 +929,9 @@ export function StockVoucherDetailScreen() {
                   disabled={acting || query.isError}
                   onPress={() => {
                     triggerHaptic('tap');
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    if (Platform.OS !== 'web') {
+                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    }
                     setActionError(null);
                     setClosingShort(true);
                   }}
@@ -861,7 +941,7 @@ export function StockVoucherDetailScreen() {
                     pressed && styles.rowPressed,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="Close Voucher Short"
+                  accessibilityLabel={t('Close Voucher Short')}
                 >
                   <Text variant="bodyMedium" fontWeight="600" color="warningText">
                     Close Voucher Short
@@ -884,7 +964,9 @@ export function StockVoucherDetailScreen() {
                       style={styles.flexOne}
                       disabled={acting}
                       onPress={() => {
-                        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        if (Platform.OS !== 'web') {
+                          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                        }
                         setConfirmingCancel(false);
                       }}
                     />
@@ -904,7 +986,9 @@ export function StockVoucherDetailScreen() {
                   disabled={acting || query.isError}
                   onPress={() => {
                     triggerHaptic('tap');
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    if (Platform.OS !== 'web') {
+                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    }
                     setActionError(null);
                     setConfirmingCancel(true);
                   }}
@@ -914,7 +998,7 @@ export function StockVoucherDetailScreen() {
                     pressed && styles.rowPressed,
                   ]}
                   accessibilityRole="button"
-                  accessibilityLabel="Cancel Draft Voucher"
+                  accessibilityLabel={t('Cancel Draft Voucher')}
                 >
                   <Text variant="bodyMedium" fontWeight="600" color="dangerText">
                     Cancel Draft Voucher
@@ -1026,7 +1110,7 @@ export function StockVoucherDetailScreen() {
                           title="Save Selected Containers"
                           fullWidth
                           loading={acting}
-                          disabled={!canCreateVoucher(session) || acting || query.isError}
+                          disabled={!canCreateVoucher(session) || !outboundReady || acting || query.isError}
                           onPress={() => { void attachOutboundLines(); }}
                         />
                       </>
@@ -1261,12 +1345,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.border,
     },
     ticketCode: {
+      color: '#111827',
       fontWeight: '700',
       letterSpacing: 0.4,
     },
     printBtn: {
       width: '100%',
-      minHeight: 42,
+      minHeight: 44,
       borderRadius: radii.md,
       borderCurve: 'continuous',
       backgroundColor: colors.surface,

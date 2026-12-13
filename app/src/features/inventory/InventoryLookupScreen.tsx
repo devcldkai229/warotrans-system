@@ -5,6 +5,7 @@ import {
   BackHandler,
   Easing,
   FlatList,
+  Keyboard,
   Platform,
   Pressable,
   RefreshControl,
@@ -12,7 +13,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   Check,
@@ -33,6 +34,7 @@ import {
   type ContainerListItem,
   getContainerWithListContext,
   getOperatingContext,
+  getUserErrorMessage,
   listContainers,
   listInventory,
   listStorageLocations,
@@ -47,11 +49,12 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, ScreenHeader, SegmentedControl, StatusPill, Text, TextField, statusLabel } from '../../shared/ui';
+import { Button, EmptyState, ScreenHeader, SegmentedControl, StatusPill, Text, TextField, statusLabel } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { formatPlaceLabel } from '../transport/dispatchData';
+import { canRecoverContainer } from './containerDetailData';
 import {
   containerLocationFilters,
   containerStatusFilters,
@@ -76,8 +79,19 @@ export function InventoryLookupScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { goBack, navigate, params } = useNavigation();
   const { session } = useAuth();
+  const client = useQueryClient();
   const canMove = sessionIs(session, ROLES.adminOrStaff);
   const insets = useSafeAreaInsets();
+  const mountedRef = useRef(true);
+  const [recoveringLocationId, setRecoveringLocationId] = useState<string | null>(null);
+  const recovering = recoveringLocationId !== null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const screenLayoutRef = useRef({ width: 390, height: 844 });
   const filterBarLayoutRef = useRef({ y: 216, height: 52 });
   const filterScrollXRef = useRef(0);
@@ -135,6 +149,7 @@ export function InventoryLookupScreen() {
 
   const openFilterMenu = useCallback(
     (kind: FilterMenuKey) => {
+      Keyboard.dismiss();
       triggerHaptic('tap');
       if (filterSheet === kind) {
         setFilterSheet(null);
@@ -174,12 +189,12 @@ export function InventoryLookupScreen() {
 
   const containersQuery = useQuery({
     queryKey: ['inventory-containers', activeWarehouseId, serverSearch],
-    queryFn: () => listContainers({ warehouseId: activeWarehouseId, search: serverSearch || undefined, eligibleOnly: false, take: 500 }),
+    queryFn: ({ signal }) => listContainers({ warehouseId: activeWarehouseId, search: serverSearch || undefined, eligibleOnly: false, take: 500 }, signal),
     enabled: Boolean(activeWarehouseId) && inventoryTab === 'containers',
   });
   const inventoryQuery = useInfiniteQuery({
     queryKey: ['inventory-stock', activeWarehouseId, serverSearch],
-    queryFn: ({ pageParam }) => listInventory({ warehouseId: activeWarehouseId, search: serverSearch || undefined, skip: pageParam, take: 200 }),
+    queryFn: ({ pageParam, signal }) => listInventory({ warehouseId: activeWarehouseId, search: serverSearch || undefined, skip: pageParam, take: 200 }, signal),
     initialPageParam: 0,
     getNextPageParam: (page, pages) => {
       const loaded = pages.reduce((count, item) => count + item.items.length, 0);
@@ -187,10 +202,11 @@ export function InventoryLookupScreen() {
     },
     enabled: Boolean(activeWarehouseId) && inventoryTab === 'skus',
   });
+  const canRecoverVerified = Boolean(verifiedContainer && canRecoverContainer(verifiedContainer, canMove));
   const recoverLocations = useQuery({
     queryKey: ['recover-locations', activeWarehouseId],
-    queryFn: () => listStorageLocations({ warehouseId: activeWarehouseId, activeOnly: true }),
-    enabled: Boolean(activeWarehouseId) && (verifiedContainer?.status === 'IN_TRANSIT' || verifiedContainer?.status === 'HOLD'),
+    queryFn: ({ signal }) => listStorageLocations({ warehouseId: activeWarehouseId, activeOnly: true }, signal),
+    enabled: Boolean(activeWarehouseId) && canRecoverVerified,
   });
 
   const containers = containersQuery.data?.items || [];
@@ -216,17 +232,49 @@ export function InventoryLookupScreen() {
   }, [searchTerm]);
 
   useEffect(() => {
+    if (typeof params?.search === 'string') {
+      setSearchTerm(params.search);
+    }
+  }, [params?.search]);
+
+  useEffect(() => {
     verificationRequest.current++;
     setVerifiedContainer(null);
     setVerificationError(null);
-    setSelectedLocation(typeof params?.locationId === 'string' ? `storage:${params.locationId}` : 'ALL');
+    setSelectedLocation(typeof params?.locationId === 'string' && params.locationId ? `storage:${params.locationId}` : 'ALL');
     setSelectedStatus('ALL');
     setSelectedLevel('ALL');
     setIsVerifyingBarcode(false);
     return () => {
       verificationRequest.current++;
     };
-  }, [activeWarehouseId]);
+  }, [activeWarehouseId, params?.locationId]);
+
+  const handleRecoverVerified = async (storageLocationId: string) => {
+    if (!verifiedContainer || recovering) return;
+    triggerHaptic('tap');
+    setRecoveringLocationId(storageLocationId);
+    setVerificationError(null);
+    try {
+      await recoverContainer(verifiedContainer.id, { storageLocationId, levelNo: 1 });
+      if (!mountedRef.current) return;
+      triggerHaptic('success');
+      toast.success(t('Container location updated.'));
+      setVerifiedContainer(null);
+      void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['inventory-stock'] });
+      void client.invalidateQueries({ queryKey: ['container-detail'] });
+      void client.invalidateQueries({ queryKey: ['stock-vouchers'] });
+      void client.invalidateQueries({ queryKey: ['stock-voucher'] });
+      void client.invalidateQueries({ queryKey: ['outbound-voucher-preview'] });
+    } catch (failure) {
+      if (!mountedRef.current) return;
+      triggerHaptic('error');
+      setVerificationError(getUserErrorMessage(failure, 'The container could not be recovered.'));
+    } finally {
+      if (mountedRef.current) setRecoveringLocationId(null);
+    }
+  };
 
   const handleVerifyBarcode = async (codeToVerify?: string) => {
     const raw = (codeToVerify ?? searchTerm).trim();
@@ -250,15 +298,13 @@ export function InventoryLookupScreen() {
         toast.success(`Container ${res.barcode} verified with backend!`);
         return;
       }
-      throw new Error('Not found in by-barcode');
+      throw new ApiError(404, 'container_not_found', t('Container "{code}" was not found in the registry.', { code: raw }));
     } catch (error) {
       if (request !== verificationRequest.current) return;
       setVerificationError(
         error instanceof ApiError && error.status === 404
-          ? `Container "${raw}" was not found in the registry.`
-          : error instanceof Error
-            ? error.message
-            : 'Container could not be verified. Try again.',
+          ? t('Container "{code}" was not found in the registry.', { code: raw })
+          : getUserErrorMessage(error, 'Container could not be verified. Try again.'),
       );
     } finally {
       if (request === verificationRequest.current) setIsVerifyingBarcode(false);
@@ -283,7 +329,12 @@ export function InventoryLookupScreen() {
   };
   const statusFilterLabel = (key: string) => (key === 'ALL' ? t('All statuses') : statusLabel(key));
 
-  const activeLocationFilter = locationOptions.some(location => location.key === selectedLocation) ? selectedLocation : 'ALL';
+  const activeLocationFilter =
+    selectedLocation === 'ALL'
+    || locationOptions.some(location => location.key === selectedLocation)
+    || selectedLocation.startsWith('storage:')
+      ? selectedLocation
+      : 'ALL';
   const activeStatusFilter = statusOptions.some(status => status.key === selectedStatus) ? selectedStatus : 'ALL';
 
   const filteredContainers = useMemo(() => {
@@ -364,7 +415,12 @@ export function InventoryLookupScreen() {
         <SegmentedControl
           options={[
             { label: t('Containers ({count})', { count: filteredContainers.length }), value: 'containers' },
-            { label: t('By SKU ({count})', { count: catalogProducts.length }), value: 'skus' },
+            {
+              label: inventoryQuery.data
+                ? t('By SKU ({count})', { count: catalogProducts.length })
+                : t('By SKU'),
+              value: 'skus',
+            },
           ]}
           value={inventoryTab}
           onChange={(val) => {
@@ -389,7 +445,7 @@ export function InventoryLookupScreen() {
       {loadError ? (
         <View style={styles.errorBox}>
           <Text variant="body" color="dangerText" accessibilityRole="alert">
-            {loadError.message}
+            {getUserErrorMessage(loadError, 'Could not load inventory. Try again.')}
           </Text>
           <Button
             title="Retry"
@@ -407,7 +463,7 @@ export function InventoryLookupScreen() {
           <View style={styles.verifiedCardHeader}>
             <View style={styles.verifiedBadgeRow}>
               <CheckCircle2 size={17} color={colors.success} />
-              <Text variant="bodyMedium" fontWeight="700" color="successText">
+              <Text variant="bodyMedium" fontWeight="700" color="successText" numberOfLines={1} style={{ flexShrink: 1 }}>
                 {verifiedContainer.barcode}
               </Text>
             </View>
@@ -417,10 +473,10 @@ export function InventoryLookupScreen() {
                 triggerHaptic('tap');
                 setVerifiedContainer(null);
               }}
-              hitSlop={8}
+              hitSlop={10}
               style={styles.verifiedCloseBtn}
               accessibilityRole="button"
-              accessibilityLabel="Dismiss verified card"
+              accessibilityLabel={t('Dismiss verified card')}
             >
               <X size={16} color={colors.foregroundStrong} />
             </Pressable>
@@ -450,7 +506,7 @@ export function InventoryLookupScreen() {
               }}
               style={({ pressed }) => [styles.verifiedSecondaryBtn, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel="Scan the shelf to compare"
+              accessibilityLabel={t('Scan the shelf to compare')}
             >
               <ScanLine size={14} color={colors.textPrimary} />
               <Text variant="caption" fontWeight="600" color="textPrimary">
@@ -484,32 +540,43 @@ export function InventoryLookupScreen() {
             </Text>
           ) : null}
 
-          {(verifiedContainer.status === 'IN_TRANSIT' || verifiedContainer.status === 'HOLD') &&
-          sessionIs(session, ROLES.adminOrStaff) ? (
+          {canRecoverVerified ? (
             <View style={styles.recoverBlock}>
               <Text variant="caption" color="textSecondary">
                 This container lost its place. Which shelf is it on now? (level 1)
               </Text>
-              {(recoverLocations.data?.items ?? [])
-                .filter(location => location.isActive)
-                .map(location => (
-                  <Button
-                    key={location.id}
-                    title={`${location.code} · ${location.name}`}
-                    variant="outline"
-                    size="sm"
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      recoverContainer(verifiedContainer.id, { storageLocationId: location.id, levelNo: 1 })
-                        .then(() => {
-                          setVerifiedContainer(null);
-                          void containersQuery.refetch();
-                          void inventoryQuery.refetch();
-                        })
-                        .catch((error: Error) => setVerificationError(error.message));
-                    }}
-                  />
-                ))}
+              {recoverLocations.isPending ? (
+                <ActivityIndicator color={colors.textPrimary} />
+              ) : recoverLocations.isError ? (
+                <EmptyState
+                  compact
+                  tone="danger"
+                  title="Shelves Unavailable"
+                  message={getUserErrorMessage(recoverLocations.error, 'Could not load active shelves.')}
+                  actionTitle="Retry"
+                  onAction={() => { void recoverLocations.refetch(); }}
+                />
+              ) : (recoverLocations.data?.items ?? []).filter(location => location.isActive).length === 0 ? (
+                <Text variant="caption" color="textSecondary">
+                  No active shelves are configured in this warehouse.
+                </Text>
+              ) : (
+                (recoverLocations.data?.items ?? [])
+                  .filter(location => location.isActive)
+                  .map(location => (
+                    <Button
+                      key={location.id}
+                      title={`${location.code} · ${location.name}`}
+                      variant="outline"
+                      size="sm"
+                      disabled={recovering}
+                      loading={recoveringLocationId === location.id}
+                      onPress={() => {
+                        void handleRecoverVerified(location.id);
+                      }}
+                    />
+                  ))
+              )}
             </View>
           ) : null}
         </View>
@@ -670,7 +737,6 @@ export function InventoryLookupScreen() {
                 refreshing={containersQuery.isRefetching}
                 onRefresh={() => {
                   void containersQuery.refetch();
-                  void inventoryQuery.refetch();
                 }}
                 tintColor={colors.textPrimary}
               />
@@ -802,7 +868,7 @@ export function InventoryLookupScreen() {
           removeClippedSubviews={Platform.OS === 'android'}
           onEndReachedThreshold={0.4}
           onEndReached={() => {
-            if (inventoryQuery.hasNextPage && !inventoryQuery.isFetchingNextPage) {
+            if (inventoryQuery.hasNextPage && !inventoryQuery.isFetchingNextPage && !inventoryQuery.isFetchNextPageError) {
               void inventoryQuery.fetchNextPage();
             }
           }}
@@ -811,7 +877,6 @@ export function InventoryLookupScreen() {
               refreshing={inventoryQuery.isRefetching && !inventoryQuery.isFetchingNextPage}
               onRefresh={() => {
                 void inventoryQuery.refetch();
-                void containersQuery.refetch();
               }}
               tintColor={colors.textPrimary}
             />
@@ -933,7 +998,7 @@ export function InventoryLookupScreen() {
             style={styles.filterBackdrop}
             onPress={() => setFilterSheet(null)}
             accessibilityRole="button"
-            accessibilityLabel={t('Close filter menu')}
+            accessibilityLabel={t('Close filters')}
           />
           <Animated.View
             accessibilityLabel={
@@ -1309,9 +1374,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 13,
-    paddingVertical: 9,
+    paddingVertical: 10,
   },
   filterMenuRowActive: {
     backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(18, 19, 23, 0.04)',
@@ -1369,6 +1434,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
   verifiedBody: { gap: 2 },
   verifiedActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
@@ -1378,7 +1444,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: 12,
     borderRadius: radii.pill,
     backgroundColor: colors.surfaceSubtle,

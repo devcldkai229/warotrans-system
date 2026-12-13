@@ -31,9 +31,16 @@ interface Props {
   accountId: string;
   writable: boolean;
   preparation?: ReturnType<typeof useVoucherPreparation>;
+  onOutboundReadinessChange?: (ready: boolean) => void;
 }
 
-export function VoucherDraftWorkspace({ data, accountId, writable, preparation }: Props) {
+export function VoucherDraftWorkspace({
+  data,
+  accountId,
+  writable,
+  preparation,
+  onOutboundReadinessChange,
+}: Props) {
   const { styles, colors } = useThemedStyles(createVoucherStyles);
   const fallbackPrep = useVoucherPreparation(
     preparation ? '' : accountId,
@@ -247,28 +254,9 @@ export function VoucherDraftWorkspace({ data, accountId, writable, preparation }
                     </Pressable>
                     {expanded === line.containerId ? (
                       <View style={styles.formSection}>
-                        <View style={styles.row}>
-                          <Button
-                            title={value?.product ? `${value.product.sku} · Change Product` : 'Select Product'}
-                            variant="secondary"
-                            style={{ flex: 1 }}
-                            disabled={!writable}
-                            onPress={() => {
-                              setLookup(null);
-                              setProductFor(line.containerId);
-                            }}
-                          />
-                          <Pressable
-                            style={styles.iconButton}
-                            disabled={!writable}
-                            accessibilityRole="button"
-                            accessibilityLabel="Scan product or supplier barcode"
-                            accessibilityState={{ disabled: !writable }}
-                            onPress={() => setScanFor(line.containerId)}
-                          >
-                            <ScanLine size={20} color={colors.textPrimary} />
-                          </Pressable>
-                        </View>
+                        <Text variant="caption" color="textSecondary">
+                          {line.productName} · {line.productSku}
+                        </Text>
                         <TextField
                           label="Units / container"
                           value={value?.quantity || ''}
@@ -331,6 +319,7 @@ export function VoucherDraftWorkspace({ data, accountId, writable, preparation }
           value={prep.value}
           update={prep.update}
           onReview={() => {}}
+          onReadinessChange={onOutboundReadinessChange}
           showReviewAction={false}
         />
       ) : null}

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutAnimation,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -89,9 +90,18 @@ export function ContainerDetailScreen() {
   const [shelfScan, setShelfScan] = useState(false);
   const [shelfCheck, setShelfCheck] = useState<{ scanned: string; ok: boolean } | null>(null);
   const [showRecoverPicker, setShowRecoverPicker] = useState(false);
-  const [recovering, setRecovering] = useState(false);
+  const [recoveringLocationId, setRecoveringLocationId] = useState<string | null>(null);
   const [recoverError, setRecoverError] = useState<string | null>(null);
   const [inspect, setInspect] = useState<ContainerTask | null>(null);
+  const mountedRef = useRef(true);
+  const recovering = recoveringLocationId !== null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const query = useQuery({
     queryKey: ['container-detail', session?.id, containerId, paramBarcode],
@@ -107,7 +117,14 @@ export function ContainerDetailScreen() {
   const rawContainer = allowed && !denied ? query.data : undefined;
 
   const contextQuery = useQuery({
-    queryKey: ['container-detail-context', session?.id, rawContainer?.id, rawContainer?.barcode],
+    queryKey: [
+      'container-detail-context',
+      session?.id,
+      rawContainer?.id,
+      rawContainer?.barcode,
+      rawContainer?.status,
+      rawContainer?.updatedAt,
+    ],
     enabled: allowed && !!rawContainer,
     staleTime: 10_000,
     retry: false,
@@ -124,9 +141,13 @@ export function ContainerDetailScreen() {
           .catch(() => null),
         canHaveRunningTasks
           ? (() => {
-              const cachedJobs = client.getQueryData<Awaited<ReturnType<typeof getJobDetail>>[]>(['jobs', session?.id]);
-              if (Array.isArray(cachedJobs)) {
-                return Promise.resolve(cachedJobs.filter((j) => j.status === 'RUNNING'));
+              const jobsState = client.getQueryState<Awaited<ReturnType<typeof getJobDetail>>[]>(['jobs', session?.id]);
+              const freshCache =
+                Array.isArray(jobsState?.data)
+                && !jobsState.isInvalidated
+                && Date.now() - jobsState.dataUpdatedAt < 10_000;
+              if (freshCache) {
+                return Promise.resolve(jobsState.data!.filter((j) => j.status === 'RUNNING'));
               }
               return listJobSummaries({ status: 'RUNNING', take: 20 })
                 .then(async (page) => {
@@ -176,9 +197,10 @@ export function ContainerDetailScreen() {
 
   const warehouseId = contextQuery.data?.warehouseId ?? '';
   const tasks = contextQuery.data?.tasks ?? [];
+  const contextReady = contextQuery.isFetched || !contextQuery.isPending;
   const canOperate = sessionIs(session, ROLES.adminOrStaff);
-  const canRecover = !!container && canRecoverContainer(container, canOperate);
-  const canMove = !!container && canMoveContainer(container, canOperate);
+  const canRecover = !!container && contextReady && canRecoverContainer(container, canOperate);
+  const canMove = !!container && contextReady && canMoveContainer(container, canOperate);
 
   const recoverLocationsQuery = useQuery({
     queryKey: ['recover-locations', warehouseId],
@@ -206,21 +228,26 @@ export function ContainerDetailScreen() {
 
   const handleRecover = async (storageLocationId: string) => {
     if (!container || recovering) return;
-    setRecovering(true);
+    setRecoveringLocationId(storageLocationId);
     setRecoverError(null);
     try {
       await recoverContainer(container.id, { storageLocationId, levelNo: 1 });
+      if (!mountedRef.current) return;
       triggerHaptic('success');
       toast.success(t('Container location updated.'));
       setShowRecoverPicker(false);
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
       void client.invalidateQueries({ queryKey: ['inventory-stock'] });
+      void client.invalidateQueries({ queryKey: ['stock-vouchers'] });
+      void client.invalidateQueries({ queryKey: ['stock-voucher'] });
+      void client.invalidateQueries({ queryKey: ['outbound-voucher-preview'] });
       await Promise.all([query.refetch(), contextQuery.refetch()]);
     } catch (failure) {
+      if (!mountedRef.current) return;
       triggerHaptic('error');
       setRecoverError(getUserErrorMessage(failure, 'The container could not be recovered.'));
     } finally {
-      setRecovering(false);
+      if (mountedRef.current) setRecoveringLocationId(null);
     }
   };
 
@@ -336,7 +363,9 @@ export function ContainerDetailScreen() {
                 <Pressable
                   onPress={() => {
                     triggerHaptic('tap');
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    if (Platform.OS !== 'web') {
+                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    }
                     setRecoverError(null);
                     setShowRecoverPicker(true);
                   }}
@@ -350,20 +379,36 @@ export function ContainerDetailScreen() {
                 </Pressable>
               ) : (
                 <View style={styles.recoverList}>
-                  {recoverLocationsQuery.isPending ? <ActivityIndicator color={colors.textPrimary} /> : null}
-                  {(recoverLocationsQuery.data?.items ?? [])
-                    .filter(location => location.isActive)
-                    .map(location => (
-                      <Button
-                        key={location.id}
-                        title={`${location.code} · ${location.name}`}
-                        variant="secondary"
-                        size="sm"
-                        disabled={recovering}
-                        loading={recovering}
-                        onPress={() => { void handleRecover(location.id); }}
-                      />
-                    ))}
+                  {recoverLocationsQuery.isPending ? (
+                    <ActivityIndicator color={colors.textPrimary} />
+                  ) : recoverLocationsQuery.isError ? (
+                    <EmptyState
+                      compact
+                      tone="danger"
+                      title="Shelves Unavailable"
+                      message={getUserErrorMessage(recoverLocationsQuery.error, 'Could not load active shelves.')}
+                      actionTitle="Retry"
+                      onAction={() => { void recoverLocationsQuery.refetch(); }}
+                    />
+                  ) : (recoverLocationsQuery.data?.items ?? []).filter(location => location.isActive).length === 0 ? (
+                    <Text variant="caption" color="textSecondary">
+                      No active shelves are configured in this warehouse.
+                    </Text>
+                  ) : (
+                    (recoverLocationsQuery.data?.items ?? [])
+                      .filter(location => location.isActive)
+                      .map(location => (
+                        <Button
+                          key={location.id}
+                          title={`${location.code} · ${location.name}`}
+                          variant="secondary"
+                          size="sm"
+                          disabled={recovering}
+                          loading={recoveringLocationId === location.id}
+                          onPress={() => { void handleRecover(location.id); }}
+                        />
+                      ))
+                  )}
                 </View>
               )}
             </View>
@@ -547,13 +592,15 @@ export function ContainerDetailScreen() {
               <Pressable
                 onPress={() => {
                   triggerHaptic('tap');
-                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  if (Platform.OS !== 'web') {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  }
                   setShowCode(value => !value);
                 }}
                 style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: showCode }}
-                accessibilityLabel={showCode ? 'Hide label code' : 'Show label code'}
+                accessibilityLabel={t(showCode ? 'Hide label code' : 'Show label code')}
               >
                 <QrCode size={18} color={colors.textSecondary} strokeWidth={1.9} />
                 <View style={styles.flexCol}>
@@ -576,7 +623,7 @@ export function ContainerDetailScreen() {
                   <View style={styles.codeTicket}>
                     <QrCodeView value={qrPayload('CONTAINER', container.barcode)} size={160} />
                     <Code128View value={container.barcode} width={232} height={46} />
-                    <Text variant="code" color="#121317" selectable style={styles.ticketCode}>
+                    <Text variant="code" selectable style={styles.ticketCode}>
                       {container.barcode}
                     </Text>
                   </View>
@@ -587,7 +634,7 @@ export function ContainerDetailScreen() {
                     }}
                     style={({ pressed }) => [styles.printBtn, pressed && styles.rowPressed]}
                     accessibilityRole="button"
-                    accessibilityLabel="Print Label"
+                    accessibilityLabel={t('Print Label')}
                   >
                     <Printer size={16} color={colors.textPrimary} strokeWidth={2} />
                     <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
@@ -627,7 +674,7 @@ export function ContainerDetailScreen() {
                 pressed && (isDark ? styles.rowPressedDark : styles.rowPressed),
               ]}
               accessibilityRole="button"
-              accessibilityLabel="Scan Another Code"
+              accessibilityLabel={t('Scan Another Code')}
             >
               <ScanLine size={17} color={colors.textPrimary} strokeWidth={2} />
               <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
@@ -666,6 +713,10 @@ export function ContainerDetailScreen() {
           onClose={() => setInspect(null)}
           onDone={() => {
             setInspect(null);
+            void client.invalidateQueries({ queryKey: ['jobs'] });
+            void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+            void client.invalidateQueries({ queryKey: ['inventory-stock'] });
+            void client.invalidateQueries({ queryKey: ['stock-vouchers'] });
             void query.refetch();
             void contextQuery.refetch();
           }}
@@ -768,7 +819,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: 12,
       borderRadius: radii.md,
       borderCurve: 'continuous',
@@ -967,12 +1018,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.border,
     },
     ticketCode: {
+      color: '#111827',
       fontWeight: '700',
       letterSpacing: 0.4,
     },
     printBtn: {
       width: '100%',
-      minHeight: 42,
+      minHeight: 44,
       borderRadius: radii.md,
       borderCurve: 'continuous',
       backgroundColor: colors.surface,

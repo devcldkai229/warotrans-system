@@ -59,12 +59,23 @@ export function InboundContainerSelection({
   });
   const usable = !query.isError && !!query.data;
   const candidates = useMemo(() => (usable ? query.data!.items : []), [usable, query.data]);
+  const truncated = usable && query.data!.total > candidates.length;
   const byId = useMemo(() => new Map(candidates.map(item => [item.id, item])), [candidates]);
   const selected = Object.values(value.selected);
-  const missing = usable ? selected.filter(item => !byId.has(item.id)) : [];
+  const missing = usable && !query.isFetching ? selected.filter(item => !byId.has(item.id)) : [];
+  const overLimit = selected.length > 200;
   const badQuantity = selected.filter(item => contentsQuantity(inboundQuantityOf(value, byId.get(item.id) ?? item)) === null);
-  const ready = usable && !query.isFetching && selected.length > 0 && !missing.length && !badQuantity.length;
+  const ready = usable && !query.isFetching && selected.length > 0 && !overLimit && !missing.length && !badQuantity.length;
   useEffect(() => { onReadinessChange?.(ready); }, [ready, onReadinessChange]);
+
+  const toPrepared = (item: ContainerListItem) => ({
+    id: item.id,
+    barcode: item.barcode,
+    productName: item.productName,
+    productSku: item.productSku,
+    endpointId: item.currentEndpointId ?? '',
+    contentsQuantity: item.contentsQuantity ?? null,
+  });
 
   const toggle = (item: ContainerListItem, on?: boolean) => {
     triggerHaptic('tap');
@@ -72,7 +83,7 @@ export function InboundContainerSelection({
       const next = { ...previous.selected };
       const isOn = on ?? !next[item.id];
       if (!isOn) delete next[item.id];
-      else next[item.id] = { id: item.id, barcode: item.barcode, productName: item.productName, productSku: item.productSku, endpointId: item.currentEndpointId ?? '' };
+      else next[item.id] = toPrepared(item);
       return { ...previous, selected: next };
     });
   };
@@ -81,10 +92,24 @@ export function InboundContainerSelection({
     update(previous => {
       const next = { ...previous.selected };
       for (const item of items) {
-        if (selectAll) next[item.id] = { id: item.id, barcode: item.barcode, productName: item.productName, productSku: item.productSku, endpointId: item.currentEndpointId ?? '' };
+        if (selectAll) next[item.id] = toPrepared(item);
         else delete next[item.id];
       }
       return { ...previous, selected: next };
+    });
+  };
+  const removeMissing = () => {
+    if (!missing.length) return;
+    triggerHaptic('tap');
+    const missingIds = new Set(missing.map(item => item.id));
+    update(previous => {
+      const nextSelected = { ...previous.selected };
+      const nextContents = { ...previous.contents };
+      for (const id of missingIds) {
+        delete nextSelected[id];
+        delete nextContents[id];
+      }
+      return { ...previous, selected: nextSelected, contents: nextContents };
     });
   };
   const setQuantity = (ids: string[], quantity: string) => update(previous => {
@@ -95,15 +120,15 @@ export function InboundContainerSelection({
 
   // Boxes made on the Create Containers screen come ticked.
   useEffect(() => {
-    if (preselected.current || !usable || !preselectIds?.length) return;
+    if (preselected.current || !usable || query.isFetching || !preselectIds?.length) return;
     preselected.current = true;
     const found = preselectIds.map(id => byId.get(id)).filter((item): item is ContainerListItem => !!item);
     if (found.length) update(previous => {
       const next = { ...previous.selected };
-      for (const item of found) next[item.id] = { id: item.id, barcode: item.barcode, productName: item.productName, productSku: item.productSku, endpointId: item.currentEndpointId ?? '' };
+      for (const item of found) next[item.id] = toPrepared(item);
       return { ...previous, selected: next };
     });
-  }, [usable, preselectIds, byId, update]);
+  }, [usable, query.isFetching, preselectIds, byId, update]);
 
   const term = search.trim().toLocaleLowerCase();
   const visible = candidates.filter(item => !term || [item.barcode, item.productSku, item.productName].some(field => field.toLocaleLowerCase().includes(term)));
@@ -178,7 +203,13 @@ export function InboundContainerSelection({
           ))}
         </View>
       ) : query.isError ? (
-        <EmptyState compact title="Containers Unavailable" message={getUserErrorMessage(query.error, 'Refresh to try again.')} />
+        <EmptyState
+          compact
+          title="Containers Unavailable"
+          message={getUserErrorMessage(query.error, 'Refresh to try again.')}
+          actionTitle="Retry"
+          onAction={() => { void query.refetch(); }}
+        />
       ) : !groups.length ? (
         <View style={styles.emptyCanvas}>
           <Package size={36} color={colors.textMuted} />
@@ -335,10 +366,35 @@ export function InboundContainerSelection({
         </View>
       )}
 
-      {usable && !!missing.length ? (
-        <Text variant="caption" color="dangerText" accessibilityRole="alert">
-          {t('{count} selected container(s) are no longer waiting for a voucher. Remove them or refresh.', { count: missing.length })}
+      {truncated ? (
+        <Text variant="caption" color="warningText">
+          {t('Showing first {shown} of {total} waiting containers. Search or scan a barcode to find others.', {
+            shown: candidates.length,
+            total: query.data!.total,
+          })}
         </Text>
+      ) : null}
+
+      {overLimit ? (
+        <Text variant="caption" color="dangerText" accessibilityRole="alert">
+          {t('Select between 1 and 200 unique containers for this voucher.')}
+        </Text>
+      ) : null}
+
+      {usable && !!missing.length ? (
+        <View style={styles.missingBanner}>
+          <Text variant="caption" color="dangerText" accessibilityRole="alert">
+            {t('{count} selected container(s) are no longer waiting for a voucher. Remove them or refresh.', { count: missing.length })}
+          </Text>
+          <Button
+            title="Remove Unavailable"
+            variant="outline"
+            size="sm"
+            disabled={!editable}
+            onPress={removeMissing}
+            style={{ alignSelf: 'flex-start' }}
+          />
+        </View>
       ) : null}
 
       {scanner ? <BarcodeScannerHUD visible onClose={() => setScanner(false)} onScanResult={onScanned} /> : null}
@@ -366,6 +422,14 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     ...shadows.sm,
   },
   groupsStack: { gap: 12 },
+  missingBanner: {
+    gap: 8,
+    padding: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+  },
   groupedSurface: {
     borderRadius: radii.lg,
     backgroundColor: colors.surface,

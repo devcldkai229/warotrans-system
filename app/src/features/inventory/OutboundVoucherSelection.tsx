@@ -78,9 +78,21 @@ export function OutboundVoucherSelection({
   );
 
   const selected = Object.values(value.selected);
-  const missing = staleOutboundSelections(selected, candidates);
-  const ready = usable && selected.length > 0 && missing.length === 0;
+  const missing = usable ? staleOutboundSelections(selected, candidates) : [];
+  const overLimit = selected.length > 200;
+  const ready = usable && selected.length > 0 && !overLimit && missing.length === 0;
   useEffect(() => { onReadinessChange?.(ready); }, [ready, onReadinessChange]);
+
+  const removeMissing = () => {
+    if (!missing.length) return;
+    triggerHaptic('tap');
+    const missingIds = new Set(missing.map(item => item.id));
+    update(previous => {
+      const next = { ...previous.selected };
+      for (const id of missingIds) delete next[id];
+      return { ...previous, selected: next };
+    });
+  };
 
   const toggleItem = (item: ContainerListItem) => {
     triggerHaptic('tap');
@@ -143,7 +155,7 @@ export function OutboundVoucherSelection({
             triggerHaptic('tap');
             setGroupMode(mode);
           }}
-          accessibilityLabel="Group containers by"
+          accessibilityLabel={t('Group containers by')}
           options={[
             { label: t('By Shelf'), value: 'shelf' },
             { label: t('By Product'), value: 'product' },
@@ -167,7 +179,13 @@ export function OutboundVoucherSelection({
           ))}
         </View>
       ) : query.isError ? (
-        <EmptyState compact title="Containers Unavailable" message={getUserErrorMessage(query.error, 'Refresh to try again.')} />
+        <EmptyState
+          compact
+          title="Containers Unavailable"
+          message={getUserErrorMessage(query.error, 'Refresh to try again.')}
+          actionTitle="Retry"
+          onAction={() => { void query.refetch(); }}
+        />
       ) : !groups.length ? (
         <View style={styles.emptyCanvas}>
           <Package size={36} color={colors.textMuted} />
@@ -238,7 +256,7 @@ export function OutboundVoucherSelection({
                       const checked = !!value.selected[item.id];
                       const place = shelfLabel(item.currentStorageLocationCode, item.currentEndpointCode);
                       const rightMeta = item.currentLevelNo != null
-                        ? `${place} · L${item.currentLevelNo}`
+                        ? `${place} · ${t('Level {level}', { level: item.currentLevelNo })}`
                         : place;
                       const detailLine = item.contentsQuantity != null
                         ? `${item.productName} · ${t('Qty {quantity}', { quantity: item.contentsQuantity })}`
@@ -283,10 +301,26 @@ export function OutboundVoucherSelection({
         </View>
       )}
 
-      {usable && !!missing.length ? (
+      {overLimit ? (
         <Text variant="caption" color="dangerText" accessibilityRole="alert">
-          {missing.length} selected container(s) no longer match this location preview. Remove or refresh before review.
+          {t('Select between 1 and 200 unique containers for this voucher.')}
         </Text>
+      ) : null}
+
+      {usable && !!missing.length ? (
+        <View style={styles.missingBanner}>
+          <Text variant="caption" color="dangerText" accessibilityRole="alert">
+            {t('{count} selected container(s) no longer match this location preview. Remove or refresh before review.', { count: missing.length })}
+          </Text>
+          <Button
+            title="Remove Unavailable"
+            variant="outline"
+            size="sm"
+            disabled={!editable}
+            onPress={removeMissing}
+            style={{ alignSelf: 'flex-start' }}
+          />
+        </View>
       ) : null}
       {showReviewAction ? (
         <Button title="Review Selection" variant="outline" disabled={!editable || !ready} onPress={onReview} />
@@ -395,7 +429,15 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     borderColor: colors.darkAction,
   },
   containerInfo: { flex: 1, minWidth: 0, gap: 2 },
-  placeRight: { flexShrink: 0 },
+  placeRight: { flexShrink: 1, maxWidth: '42%', textAlign: 'right' },
+  missingBanner: {
+    gap: 8,
+    padding: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
+  },
   emptyCanvas: {
     alignItems: 'center',
     justifyContent: 'center',

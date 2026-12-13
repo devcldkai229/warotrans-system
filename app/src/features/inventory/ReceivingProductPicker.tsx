@@ -172,8 +172,23 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
     [styles.rowDivider],
   );
 
+  const handleSheetClose = () => {
+    if (creating) return;
+    if (mode === 'create') {
+      createController.current?.abort();
+      setMode('browse');
+      return;
+    }
+    onClose();
+  };
+
   return (
-    <BottomSheet autoHeight onClose={onClose} accessibilityLabel="product catalog">
+    <BottomSheet
+      autoHeight
+      dismissible={!creating}
+      onClose={handleSheetClose}
+      accessibilityLabel="product catalog"
+    >
       {mode === 'create' ? (
         <View style={styles.sheetWrap}>
           <View style={styles.sheetHeader}>
@@ -199,12 +214,14 @@ export function ReceivingProductPicker({ selectedProduct, initialBarcode, onSele
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('Close product catalog')}
+              disabled={creating}
               hitSlop={6}
               onPress={() => {
+                if (creating) return;
                 triggerHaptic('tap');
                 onClose();
               }}
-              style={({ pressed }) => [styles.circleBtn, pressed && styles.circleBtnPressed]}
+              style={({ pressed }) => [styles.circleBtn, pressed && !creating && styles.circleBtnPressed]}
             >
               <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
             </Pressable>
@@ -666,9 +683,9 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       backgroundColor: colors.surfaceSubtle,
     },
     createCategoryChip: {
-      minHeight: 36,
+      minHeight: 44,
       paddingHorizontal: 14,
-      paddingVertical: 7,
+      paddingVertical: 9,
       justifyContent: 'center',
       borderRadius: radii.pill,
       borderWidth: StyleSheet.hairlineWidth,

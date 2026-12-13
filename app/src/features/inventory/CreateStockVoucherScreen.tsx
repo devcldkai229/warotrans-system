@@ -78,10 +78,14 @@ export function CreateStockVoucherScreen() {
     client.getQueryData<ListContainersResponse>(['inbound-awaiting-containers', session?.id || '', warehouse?.id || ''])?.items ?? [];
 
   useEffect(() => {
-    if (!review || saving || uncertain) return;
+    if (!review && !saving) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      setReview(false);
-      return true;
+      if (saving) return true;
+      if (review && !uncertain) {
+        setReview(false);
+        return true;
+      }
+      return false;
     });
     return () => listener.remove();
   }, [review, saving, uncertain]);
@@ -109,6 +113,7 @@ export function CreateStockVoucherScreen() {
     if (metadata) return t(metadata);
     const chosen = Object.values(preparation.value.selected);
     if (!chosen.length) return t('Select at least one container.');
+    if (chosen.length > 200) return t('Select between 1 and 200 unique containers for this voucher.');
     if (!inbound) return null;
     const known = new Map(awaiting().map(item => [item.id, item]));
     const bad = chosen.find(item => contentsQuantity(inboundQuantityOf(preparation.value, known.get(item.id) ?? item)) === null);
@@ -137,7 +142,8 @@ export function CreateStockVoucherScreen() {
   };
 
   const back = () => {
-    if (review && !saving && !uncertain) {
+    if (saving) return;
+    if (review && !uncertain) {
       animateLayout();
       setReview(false);
       setError(null);
@@ -160,15 +166,22 @@ export function CreateStockVoucherScreen() {
     const snapshot = preparation.value;
     const controller = new AbortController();
     request.current = controller;
+    let contentsUpdated = false;
     try {
       const containerIds = Object.keys(snapshot.selected);
       if (inbound) {
         // The quantities corrected here go on the boxes first: a confirmed voucher locks them.
         const known = new Map(awaiting().map(item => [item.id, item]));
         const changed = containerIds
-          .map(id => ({ containerId: id, quantity: contentsQuantity(inboundQuantityOf(snapshot, known.get(id) ?? { id }))! }))
-          .filter(item => known.get(item.containerId)?.contentsQuantity !== item.quantity);
-        if (changed.length) await setContainerContents(changed, controller.signal);
+          .map(id => {
+            const target = known.get(id) ?? snapshot.selected[id] ?? { id };
+            return { containerId: id, quantity: contentsQuantity(inboundQuantityOf(snapshot, target))! };
+          })
+          .filter(item => (known.get(item.containerId)?.contentsQuantity ?? snapshot.selected[item.containerId]?.contentsQuantity) !== item.quantity);
+        if (changed.length) {
+          await setContainerContents(changed, controller.signal);
+          contentsUpdated = true;
+        }
         if (!alive.current || controller.signal.aborted) return;
       }
       // The voucher, its Containers and (if asked) the confirmation commit together.
@@ -180,8 +193,13 @@ export function CreateStockVoucherScreen() {
       void client.invalidateQueries({ queryKey: ['stock-vouchers', session?.id] });
       void client.invalidateQueries({ queryKey: inbound ? ['inbound-awaiting-containers'] : ['outbound-voucher-preview'] });
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['inventory-stock'] });
       replace('stock_voucher_detail', { voucherId: created.id, warehouseId: warehouse.id });
     } catch (failure) {
+      if (contentsUpdated) {
+        void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
+        void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      }
       if (!alive.current || controller.signal.aborted) return;
       const unknown = uncertainDraftWrite(failure);
       setUncertain(unknown);
@@ -297,7 +315,7 @@ export function CreateStockVoucherScreen() {
                             }}
                             hitSlop={8}
                             accessibilityRole="button"
-                            accessibilityLabel="Edit selection"
+                            accessibilityLabel={t('Edit selection')}
                             style={({ pressed }) => [styles.editLink, !editable && styles.disabled, pressed && { opacity: 0.65 }]}
                           >
                             <Text variant="caption" color="textPrimary" fontWeight="600">

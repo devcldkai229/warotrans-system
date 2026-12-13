@@ -345,4 +345,17 @@ export const viServerErrors: Record<string, string> = {
   robot_fault: 'Robot gặp sự cố kỹ thuật.',
   product_mismatch: 'Sản phẩm bên trong không khớp.',
   packaging_defect: 'Bao bì sản phẩm bị lỗi.',
+  // Wave 1B: Warehouse & Inventory BE error codes
+  container_in_active_transport: 'Container đang nằm trong một lệnh vận chuyển hoạt động; không thể khôi phục vị trí lúc này.',
+  container_not_recoverable: 'Container ở trạng thái hiện tại không thể khôi phục vị trí.',
+  container_conflict: 'Trạng thái container vừa thay đổi. Hãy tải lại và thử lại.',
+  container_contents_locked: 'Số lượng hàng trong container đã bị khóa sau khi xác nhận phiếu.',
+  container_contents_invalid: 'Số lượng hàng trong container không hợp lệ.',
+  container_contents_duplicate: 'Danh sách cập nhật chứa container bị trùng lặp.',
+  container_contents_items_required: 'Cần ít nhất một container để cập nhật số lượng hàng.',
+  label_count_invalid: 'Số lượng nhãn cần in phải nằm trong khoảng 1 đến 200.',
+  label_already_used: 'Nhãn mã vạch này đã được gắn cho một container khác.',
+  label_not_issued: 'Mã vạch này không thuộc bộ nhãn WaroTrans đã phát hành.',
+  inventory_balance_insufficient: 'Tồn kho khả dụng không đủ cho thao tác này.',
+  unauthenticated: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
 };

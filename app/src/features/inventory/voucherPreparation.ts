@@ -3,7 +3,7 @@ import type { CreateContainerBatchBody, ProductItem } from '../../shared/api/war
 import type { StockVoucherType } from '../../shared/types/contracts';
 
 export interface PreparedContent { product: ProductItem | null; quantity: string; unit?: string }
-export interface PreparedContainer { id: string; barcode: string; productName: string; productSku: string; endpointId: string }
+export interface PreparedContainer { id: string; barcode: string; productName: string; productSku: string; endpointId: string; contentsQuantity?: number | null }
 export interface PendingBatchSubmission { requestId: string; body: CreateContainerBatchBody }
 /** Device preparation only. None of these fields asserts server allocation, stock posting or synchronization. */
 export interface VoucherPreparation {

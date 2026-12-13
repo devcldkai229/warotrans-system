@@ -8,8 +8,11 @@ import type { StockVoucherType, UserSession } from '../../shared/types/contracts
 export function voucherLineLocation(
   line: Pick<StockVoucherLine, 'currentStorageLocationCode' | 'currentEndpointId' | 'containerStatus'>,
   endpointLabelById?: ReadonlyMap<string, string>,
+  locationLabelByCode?: ReadonlyMap<string, string>,
 ): string | null {
-  if (line.currentStorageLocationCode) return line.currentStorageLocationCode;
+  if (line.currentStorageLocationCode) {
+    return locationLabelByCode?.get(line.currentStorageLocationCode) ?? line.currentStorageLocationCode;
+  }
   if (line.currentEndpointId) {
     const resolved = endpointLabelById?.get(line.currentEndpointId);
     if (resolved) return resolved;

@@ -1,9 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
   KeyboardAvoidingView,
   LayoutAnimation,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -42,8 +44,9 @@ import {
 import { Scanner } from '../../shared/scan/Scanner';
 import { containerLabels, printLabels } from '../../shared/scan/printLabels';
 import { getUserErrorMessage } from '../../shared/api/client';
+import { toast } from '../../shared/context/ToastContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
-import { t } from '../../shared/i18n';
+import { getLocale, t } from '../../shared/i18n';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { ReceivingProductPicker } from './ReceivingProductPicker';
 import { batchTotal, buildContainerBatchBody, createBatchRequestId, newBatchGroup } from './inboundBatch';
@@ -86,16 +89,38 @@ export function CreateContainerScreen() {
   const unitsInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const lock = useRef(false);
   const printLock = useRef(false);
+  const aliveRef = useRef(true);
+  const pendingPickerBarcodeRef = useRef<string | null>(null);
   const batchRequestRef = useRef<{ fingerprint: string; requestId: string }>({
     fingerprint: '',
     requestId: '',
   });
   const allowed = sessionIs(session, ROLES.adminOrStaff);
-  const number = Number.parseInt(count, 10) || 0;
+  const number = Math.min(200, Number.parseInt(count, 10) || 0);
   const setNumber = (next: number) => setCount(String(Math.max(1, Math.min(200, next))));
   const blankNumber = Math.max(1, Math.min(200, Number.parseInt(blankCount, 10) || 0));
   const quantity = contentsQuantity(perBox);
   const onAccentInk = colors.darkActionText;
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || (!pending && !printing)) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [pending, printing]);
+
+  const flushPendingPicker = () => {
+    const code = pendingPickerBarcodeRef.current;
+    if (code === null) return;
+    pendingPickerBarcodeRef.current = null;
+    if (aliveRef.current) setPicker({ barcode: code });
+  };
 
   const onScanned = (code: string) => {
     const value = code.trim();
@@ -104,10 +129,14 @@ export function CreateContainerScreen() {
     if (!value) return;
     triggerHaptic('success');
     if (target === 'product') {
-      setPicker({ barcode: value });
+      if (Platform.OS === 'ios') {
+        pendingPickerBarcodeRef.current = value;
+      } else {
+        setPicker({ barcode: value });
+      }
     } else {
       setShowSupplierField(true);
-      setPackageBarcode(value);
+      setPackageBarcode(value.slice(0, 128));
     }
   };
 
@@ -142,15 +171,18 @@ export function CreateContainerScreen() {
         [group],
       );
       const result = await createContainerBatch(body);
+      if (!aliveRef.current) return;
       batchRequestRef.current = { fingerprint: '', requestId: '' };
       triggerHaptic('success');
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
       setCreated({ codes: result.items.map(item => item.barcode), ids: result.items.map(item => item.id), product });
     } catch (failure) {
+      if (!aliveRef.current) return;
       setError(getUserErrorMessage(failure, 'The containers could not be created.'));
     } finally {
       lock.current = false;
-      setPending(false);
+      if (aliveRef.current) setPending(false);
     }
   };
 
@@ -180,8 +212,11 @@ export function CreateContainerScreen() {
         labelBarcode: label,
       };
       const result = await createContainerBatch(body);
-      setClaimed(previous => [{ code: label, id: result.items[0]?.id ?? '' }, ...previous]);
+      if (aliveRef.current) {
+        setClaimed(previous => [{ code: label, id: result.items[0]?.id ?? '' }, ...previous]);
+      }
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
+      void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
       return { ok: true, message: t('Now holds {product}', { product: product.name }) };
     } catch (failure) {
       const code = failure instanceof ApiError ? failure.code : null;
@@ -205,15 +240,17 @@ export function CreateContainerScreen() {
     setError(null);
     try {
       const { codes } = await issueContainerLabels(amount);
+      if (!aliveRef.current) return;
       await printLabels(
-        containerLabels(codes, 'WaroTrans', new Date().toLocaleDateString()),
+        containerLabels(codes, 'WaroTrans', new Date().toLocaleDateString(getLocale())),
         t('{count} container labels', { count: codes.length }),
       );
     } catch (failure) {
+      if (!aliveRef.current) return;
       setError(getUserErrorMessage(failure, 'The labels could not be printed.'));
     } finally {
       printLock.current = false;
-      setPrinting(false);
+      if (aliveRef.current) setPrinting(false);
     }
   };
 
@@ -267,7 +304,9 @@ export function CreateContainerScreen() {
                     onPress={() => {
                       triggerHaptic('tap');
                       void printLabels(containerLabels([code], created.product.name, created.product.sku), code).catch(
-                        () => {},
+                        () => {
+                          toast.error(t('Could not open the print dialog.'));
+                        },
                       );
                     }}
                   >
@@ -293,7 +332,9 @@ export function CreateContainerScreen() {
                 void printLabels(
                   containerLabels(created.codes, created.product.name, created.product.sku),
                   created.product.name,
-                ).catch(() => {});
+                ).catch(() => {
+                  toast.error(t('Could not open the print dialog.'));
+                });
               }}
             >
               <Printer size={17} color={colors.textPrimary} strokeWidth={2} />
@@ -330,9 +371,32 @@ export function CreateContainerScreen() {
       >
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: 108 + insets.bottom }]}
+          contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={operating.isRefetching}
+              onRefresh={() => {
+                triggerHaptic('tap');
+                void operating.refetch();
+              }}
+              tintColor={colors.textPrimary}
+            />
+          }
         >
+          {operating.isError ? (
+            <EmptyState
+              compact
+              tone="danger"
+              title="Warehouse Unavailable"
+              message={getUserErrorMessage(operating.error, 'The warehouse could not be loaded.')}
+              actionTitle="Retry"
+              onAction={() => {
+                void operating.refetch();
+              }}
+            />
+          ) : null}
+
           <SegmentedControl
             value={mode}
             onChange={(value) => {
@@ -475,10 +539,18 @@ export function CreateContainerScreen() {
                       <TextInput
                         style={[styles.stepperValue, styles.tabularNums]}
                         value={count}
-                        onChangeText={(text) => setCount(text.replace(/[^0-9]/g, '').slice(0, 3))}
+                        onChangeText={(text) => {
+                          const digits = text.replace(/[^0-9]/g, '').slice(0, 3);
+                          if (!digits) {
+                            setCount('');
+                            return;
+                          }
+                          const parsed = Number.parseInt(digits, 10);
+                          setCount(String(Math.min(200, parsed)));
+                        }}
                         keyboardType="number-pad"
                         selectTextOnFocus
-                        accessibilityLabel="Number of containers"
+                        accessibilityLabel={t('Number of containers')}
                       />
                       <Pressable
                         style={({ pressed }) => [
@@ -508,7 +580,9 @@ export function CreateContainerScreen() {
                 style={({ pressed }) => [styles.optionalHeader, pressed && styles.rowPressed]}
                 onPress={() => {
                   triggerHaptic('tap');
-                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  if (Platform.OS !== 'web') {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  }
                   setShowSupplierField(value => !value);
                 }}
                 accessibilityRole="button"
@@ -546,7 +620,8 @@ export function CreateContainerScreen() {
                       placeholderTextColor={colors.textMuted}
                       autoCapitalize="characters"
                       autoCorrect={false}
-                      accessibilityLabel="Supplier package barcode"
+                      maxLength={128}
+                      accessibilityLabel={t('Supplier package barcode')}
                     />
                     <Pressable
                       style={({ pressed }) => [styles.scanSmall, pressed && styles.pressed]}
@@ -611,7 +686,9 @@ export function CreateContainerScreen() {
                 style={({ pressed }) => [styles.utilityRow, pressed && styles.rowPressed]}
                 onPress={() => {
                   triggerHaptic('tap');
-                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  if (Platform.OS !== 'web') {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  }
                   setShowBlankPrint(value => !value);
                 }}
                 accessibilityRole="button"
@@ -640,10 +717,17 @@ export function CreateContainerScreen() {
                     <TextInput
                       style={[styles.blankCountInput, styles.tabularNums]}
                       value={blankCount}
-                      onChangeText={(text) => setBlankCount(text.replace(/[^0-9]/g, '').slice(0, 3))}
+                      onChangeText={(text) => {
+                        const digits = text.replace(/[^0-9]/g, '').slice(0, 3);
+                        if (!digits) {
+                          setBlankCount('');
+                          return;
+                        }
+                        setBlankCount(String(Math.min(200, Number.parseInt(digits, 10))));
+                      }}
                       keyboardType="number-pad"
                       selectTextOnFocus
-                      accessibilityLabel="Number of labels"
+                      accessibilityLabel={t('Number of labels')}
                     />
                     <Pressable
                       disabled={printing}
@@ -732,6 +816,7 @@ export function CreateContainerScreen() {
       <BarcodeScannerHUD
         visible={scan !== null}
         onClose={() => setScan(null)}
+        onDismiss={flushPendingPicker}
         onScanResult={onScanned}
         title={scan === 'product' ? 'Scan product barcode' : 'Scan package barcode'}
         manualLabel={scan === 'product' ? 'Product barcode' : 'Package barcode'}
@@ -883,8 +968,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       borderColor: colors.border,
     },
     stepperBtn: {
-      width: 30,
-      height: 30,
+      width: 34,
+      height: 34,
       borderRadius: 7,
       alignItems: 'center',
       justifyContent: 'center',
@@ -965,7 +1050,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     blankCountInput: {
       width: 72,
-      height: 42,
+      height: 44,
       paddingHorizontal: 10,
       borderRadius: radii.control,
       borderCurve: 'continuous',
@@ -979,7 +1064,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     printBlankBtn: {
       flex: 1,
-      height: 42,
+      height: 44,
       borderRadius: radii.control,
       borderCurve: 'continuous',
       backgroundColor: colors.surfaceSubtle,
@@ -999,10 +1084,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       borderColor: colors.dangerBorder,
     },
     footer: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      bottom: 0,
       paddingHorizontal: 16,
       paddingTop: 12,
       backgroundColor: colors.surface,
@@ -1068,8 +1149,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       fontSize: 15,
     },
     printIconBtn: {
-      width: 38,
-      height: 38,
+      width: 44,
+      height: 44,
       borderRadius: radii.control,
       borderCurve: 'continuous',
       alignItems: 'center',

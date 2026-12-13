@@ -308,8 +308,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       borderColor: colors.border,
     },
     stepperBtn: {
-      width: 30,
-      height: 30,
+      width: 34,
+      height: 34,
       borderRadius: 7,
       alignItems: 'center',
       justifyContent: 'center',

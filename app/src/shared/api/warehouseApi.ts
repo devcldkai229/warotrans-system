@@ -63,8 +63,8 @@ export interface ContainerDetailResponse extends Omit<ContainerListItem, 'curren
   currentStorageLocationName: string | null; createdBy: string; createdAt: string; updatedAt: string;
   currentEndpointId?: string | null;
 }
-async function getContainerDetails(path: string): Promise<ContainerListItem> {
-  const response = await apiFetch<ContainerDetailResponse>(path);
+async function getContainerDetails(path: string, signal?: AbortSignal): Promise<ContainerListItem> {
+  const response = await apiFetch<ContainerDetailResponse>(path, signal ? { signal } : undefined);
   // The detail route may omit a Navigation endpoint. Preserve it when present; never reuse an endpoint from another snapshot.
   return { ...response, currentEndpointId: response.currentEndpointId ?? null };
 }
@@ -74,9 +74,11 @@ export function setContainerContents(items: { containerId: string; quantity: num
     method: 'PUT', body: JSON.stringify({ items }), signal,
   });
 }
-export function getContainer(id: string) { return getContainerDetails(`/api/warehouse/containers/${id}`); }
-export function getContainerByBarcode(barcode: string) {
-  return getContainerDetails(`/api/warehouse/containers/by-barcode/${encodeURIComponent(barcode.trim())}`);
+export function getContainer(id: string, signal?: AbortSignal) {
+  return getContainerDetails(`/api/warehouse/containers/${encodeURIComponent(id)}`, signal);
+}
+export function getContainerByBarcode(barcode: string, signal?: AbortSignal) {
+  return getContainerDetails(`/api/warehouse/containers/by-barcode/${encodeURIComponent(barcode.trim())}`, signal);
 }
 /**
  * Looks up a container by barcode and hydrates list-only context (`voucher`, `inActiveTransport`, `currentEndpointCode`)
@@ -85,9 +87,10 @@ export function getContainerByBarcode(barcode: string) {
 export async function getContainerWithListContext(
   barcode: string,
   warehouseId?: string | null,
+  signal?: AbortSignal,
 ): Promise<ContainerListItem> {
   const clean = barcode.trim();
-  const detail = await getContainerByBarcode(clean);
+  const detail = await getContainerByBarcode(clean, signal);
   const targetWarehouseId = warehouseId?.trim();
   if (!targetWarehouseId) return detail;
   try {
@@ -98,6 +101,7 @@ export async function getContainerWithListContext(
         eligibleOnly: false,
         take: 10,
       })}`,
+      signal ? { signal } : undefined,
     );
     const exact = page.items.find(
       (item) =>
@@ -115,8 +119,14 @@ export async function getContainerWithListContext(
     return detail;
   }
 }
-export function listInventory(params: { warehouseId: string; search?: string; skip?: number; take?: number }) {
-  return apiFetch<{ items: InventoryStockItem[]; total: number; warehouseContainerCount?: number; unallocatedContainerCount?: number }>(`/api/warehouse/inventory${queryString(params)}`);
+export function listInventory(
+  params: { warehouseId: string; search?: string; skip?: number; take?: number },
+  signal?: AbortSignal,
+) {
+  return apiFetch<{ items: InventoryStockItem[]; total: number; warehouseContainerCount?: number; unallocatedContainerCount?: number }>(
+    `/api/warehouse/inventory${queryString(params)}`,
+    signal ? { signal } : undefined,
+  );
 }
 export function listProducts(params: { search?: string; categoryId?: string; isActive?: boolean; skip?: number; take?: number } = {}, signal?: AbortSignal) {
   return apiFetch<{ items: ProductItem[]; total: number }>(`/api/warehouse/products${queryString(params)}`, { signal });
@@ -158,9 +168,14 @@ export function resolveProduct(params: { barcode?: string; search?: string }, si
   // The API names the keyword `query`.
   return apiFetch<ResolveProductResponse>(`/api/warehouse/products/resolve${queryString({ barcode: params.barcode?.trim(), query: params.search?.trim() })}`, { signal });
 }
-export async function listStorageLocations(params: { warehouseId: string; activeOnly?: boolean }): Promise<ListStorageLocationsResponse> {
+export async function listStorageLocations(
+  params: { warehouseId: string; activeOnly?: boolean },
+  signal?: AbortSignal,
+): Promise<ListStorageLocationsResponse> {
   const response = await apiFetch<{ items: Omit<StorageLocationListItem, 'shelfSlots' | 'zone' | 'zoneLabel'>[]; total: number }>(
-    `/api/warehouse/storage-locations${queryString(params)}`);
+    `/api/warehouse/storage-locations${queryString(params)}`,
+    signal ? { signal } : undefined,
+  );
   locationsSnapshot = response.items.map(location => ({
     ...location, endpointCode: location.endpointCode || location.code,
     // No capacity is exposed by this API. Never invent three empty levels.
@@ -360,7 +375,7 @@ export async function createStockVoucherDraft(body: CreateStockVoucherDraftBody,
 }
 /** WH-01: names the shelf of an IN_TRANSIT or HOLD Container. 409 `container_in_active_transport` while a request moves it. */
 export function recoverContainer(id: string, body: { storageLocationId: string; levelNo: number; note?: string }) {
-  return apiFetch<unknown>(`/api/warehouse/containers/${id}/recover`, { method: 'POST', body: JSON.stringify(body) });
+  return apiFetch<unknown>(`/api/warehouse/containers/${encodeURIComponent(id)}/recover`, { method: 'POST', body: JSON.stringify(body) });
 }
 /** Atomically confirms INBOUND and OUTBOUND vouchers and posts stock once with stockPostedAt. */
 export async function confirmStockVoucher(id: string, type?: StockVoucherType, signal?: AbortSignal): Promise<StockVoucherDetail> {

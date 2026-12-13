@@ -42,6 +42,7 @@ import {
   SegmentedControl,
   SharpPlus,
   StatusPill,
+  statusLabel,
   Text,
   TextField,
 } from '../../shared/ui';
@@ -281,9 +282,14 @@ export function StockVouchersScreen() {
               }}
             >
               <Text variant="caption" color="textSecondary" style={styles.tabular}>
-                {pages.length ? `${pages[0].total} vouchers` : 'Vouchers'}
+                {pages.length
+                  ? pages[0].total === 1
+                    ? t('1 voucher')
+                    : t('{count} vouchers', { count: pages[0].total })
+                  : t('Vouchers')}
               </Text>
               <Pressable
+                hitSlop={5}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: dropdownOpen }}
                 accessibilityLabel={t('Filter voucher status')}
@@ -471,8 +477,8 @@ export function StockVouchersScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={t('{code}, {type}, {status}, {count} containers', {
                       code: item.code,
-                      type: item.type,
-                      status: item.status,
+                      type: isInbound ? t('Inbound') : t('Outbound'),
+                      status: statusLabel(item.status),
                       count: item.containerCount,
                     })}
                     style={({ pressed }) => [styles.ledgerRow, pressed && styles.rowPressed]}
@@ -499,7 +505,7 @@ export function StockVouchersScreen() {
                       </View>
 
                       <View style={styles.rowBottom}>
-                        <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabular}>
+                        <Text variant="caption" color="textSecondary" numberOfLines={1} style={[styles.rowMeta, styles.tabular]}>
                           {isInbound ? t('Inbound') : t('Outbound')}
                           {` · ${item.containerCount} ${
                             item.containerCount === 1 ? t('container') : t('containers')
@@ -671,15 +677,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     chevronOpen: {
       transform: [{ rotate: '180deg' }],
     },
-    ledgerCard: {
-      backgroundColor: colors.surface,
-      borderRadius: radii.lg,
-      borderCurve: 'continuous',
-      borderWidth: 1,
-      borderColor: colors.border,
-      overflow: 'hidden',
-      ...shadows.sm,
-    },
     virtualCardRow: {
       backgroundColor: colors.surface,
       borderLeftWidth: 1,
@@ -759,6 +756,10 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       justifyContent: 'space-between',
       gap: 6,
     },
+    rowMeta: {
+      flex: 1,
+      minWidth: 0,
+    },
     dateText: {
       fontSize: 11.5,
       lineHeight: 15,
@@ -822,9 +823,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: 13,
-      paddingVertical: 9,
+      paddingVertical: 10,
     },
     menuRowActive: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(18, 19, 23, 0.04)',
