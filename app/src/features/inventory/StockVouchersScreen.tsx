@@ -1,9 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Animated,
   BackHandler,
-  Easing,
   FlatList,
   Keyboard,
   Platform,
@@ -13,6 +10,14 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -29,6 +34,11 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { listStockVouchers } from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
+import {
+  EASE_OUT,
+  SkeletonCardList,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
@@ -66,10 +76,10 @@ const STATUSES = [
 
 const STATUS_MENU_WIDTH = 188;
 const SCREEN_MARGIN = 16;
-const POPOVER_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 export function StockVouchersScreen() {
   const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const { navigate, goBack, params } = useNavigation();
   const insets = useSafeAreaInsets();
   const { session, allowed, query: warehouseQuery, warehouse, selectionError } = useVoucherWarehouse();
@@ -83,24 +93,64 @@ export function StockVouchersScreen() {
 
   const screenLayoutRef = useRef({ width: 390, height: 844 });
   const statusBarLayoutRef = useRef({ y: 224, height: 38 });
-  const menuAnim = useRef(new Animated.Value(0)).current;
+  const [renderedDropdown, setRenderedDropdown] = useState(false);
+  const dropdownOpenRef = useRef(dropdownOpen);
+  dropdownOpenRef.current = dropdownOpen;
+  const menuProgress = useSharedValue(0);
   const [menuAnchor, setMenuAnchor] = useState({ top: 266, right: SCREEN_MARGIN, maxHeight: 260 });
 
-  useEffect(() => {
-    if (!dropdownOpen) {
-      menuAnim.setValue(0);
-      return;
+  const finishDropdownClose = useCallback(() => {
+    if (!dropdownOpenRef.current) {
+      setRenderedDropdown(false);
     }
-    menuAnim.setValue(0);
-    const anim = Animated.timing(menuAnim, {
-      toValue: 1,
-      duration: 145,
-      easing: POPOVER_EASE_OUT,
-      useNativeDriver: Platform.OS !== 'web',
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [dropdownOpen, menuAnim]);
+  }, []);
+
+  useEffect(() => {
+    cancelAnimation(menuProgress);
+    if (dropdownOpen) {
+      setRenderedDropdown(true);
+      menuProgress.value = withTiming(1, {
+        duration: reducedMotion ? 100 : 160,
+        easing: EASE_OUT,
+      });
+    } else if (renderedDropdown) {
+      menuProgress.value = withTiming(
+        0,
+        {
+          duration: reducedMotion ? 85 : 120,
+          easing: EASE_OUT,
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(finishDropdownClose);
+          }
+        },
+      );
+    }
+  }, [dropdownOpen, renderedDropdown, reducedMotion, menuProgress, finishDropdownClose]);
+
+  const menuCardAnimStyle = useAnimatedStyle(
+    () => {
+      if (reducedMotion) {
+        return { opacity: menuProgress.value };
+      }
+      return {
+        opacity: menuProgress.value,
+        transform: [
+          { scale: interpolate(menuProgress.value, [0, 1], [0.95, 1]) },
+          { translateY: interpolate(menuProgress.value, [0, 1], [-4, 0]) },
+        ],
+      };
+    },
+    Platform.OS === 'web' ? [menuProgress, reducedMotion] : undefined,
+  );
+
+  const chevronAnimStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ rotate: `${interpolate(menuProgress.value, [0, 1], [0, 180])}deg` }],
+    }),
+    Platform.OS === 'web' ? [menuProgress] : undefined,
+  );
 
   const toggleStatusMenu = useCallback(() => {
     triggerHaptic('tap');
@@ -312,12 +362,12 @@ export function StockVouchersScreen() {
                 >
                   {activeStatusLabel}
                 </Text>
-                <View style={dropdownOpen ? styles.chevronOpen : undefined}>
+                <Animated.View style={chevronAnimStyle}>
                   <ChevronDown
                     size={14}
                     color={status ? onAccentInk : colors.textSecondary}
                   />
-                </View>
+                </Animated.View>
               </Pressable>
             </View>
           ) : null}
@@ -382,9 +432,7 @@ export function StockVouchersScreen() {
             ListEmptyComponent={
               !warehouse && !warehouseError ? (
                 warehouseQuery.isPending ? (
-                  <View style={styles.state}>
-                    <ActivityIndicator color={colors.textPrimary} />
-                  </View>
+                  <SkeletonCardList count={4} />
                 ) : (
                   <EmptyState
                     compact
@@ -396,12 +444,7 @@ export function StockVouchersScreen() {
                 )
               ) : warehouse ? (
                 vouchers.isPending && !warehouseQuery.isError ? (
-                  <View style={styles.state}>
-                    <ActivityIndicator color={colors.textPrimary} />
-                    <Text variant="caption" color="textSecondary">
-                      Loading Vouchers…
-                    </Text>
-                  </View>
+                  <SkeletonCardList count={4} />
                 ) : vouchers.error ? (
                   <EmptyState
                     compact
@@ -532,7 +575,7 @@ export function StockVouchersScreen() {
         </>
       )}
 
-      {dropdownOpen ? (
+      {renderedDropdown ? (
         <View style={styles.menuOverlay} pointerEvents="box-none">
           <Pressable
             style={styles.menuBackdrop}
@@ -547,22 +590,9 @@ export function StockVouchersScreen() {
               {
                 top: menuAnchor.top,
                 right: menuAnchor.right,
-                opacity: menuAnim,
-                transform: [
-                  {
-                    scale: menuAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.96, 1],
-                    }),
-                  },
-                  {
-                    translateY: menuAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [-4, 0],
-                    }),
-                  },
-                ],
+                transformOrigin: '100% 0%',
               },
+              menuCardAnimStyle,
             ]}
           >
             <View style={[styles.menuInner, { maxHeight: menuAnchor.maxHeight }]}>

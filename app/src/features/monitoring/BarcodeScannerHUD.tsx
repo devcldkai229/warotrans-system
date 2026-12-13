@@ -4,7 +4,6 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   AppState,
   KeyboardAvoidingView,
   Linking,
@@ -17,10 +16,25 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Mask, Rect, Stop } from 'react-native-svg';
 import { Camera, CameraOff, ImageIcon, Keyboard, X, Zap } from 'lucide-react-native';
 import { t, translateText } from '../../shared/i18n';
+import {
+  EASE_OUT,
+  SPRING_POP,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import { classifyCode, createScanGuard, SCAN_KIND_LABEL, type ScanKind, type ScannedCode } from '../../shared/scan/scanCodes';
 import { CurvedArrowRight } from '../../shared/ui';
 import { useAndroidKeyboardInset } from '../../shared/ui/BottomSheet';
@@ -72,6 +86,39 @@ const WEB_INPUT_NO_OUTLINE: TextStyle | null =
     ? ({ outlineStyle: 'none', outlineWidth: 0 } as unknown as TextStyle)
     : null;
 
+function AnimatedDockReveal({
+  offsetY = 10,
+  reducedMotion,
+  children,
+}: {
+  offsetY?: number;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(reducedMotion ? 0 : offsetY);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, {
+      duration: reducedMotion ? 100 : 165,
+      easing: EASE_OUT,
+    });
+    if (!reducedMotion && offsetY !== 0) {
+      translateY.value = withTiming(0, { duration: 165, easing: EASE_OUT });
+    }
+  }, [offsetY, reducedMotion, opacity, translateY]);
+
+  const animatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateY: translateY.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateY] : undefined,
+  );
+
+  return <Animated.View style={animatedStyle}>{children}</Animated.View>;
+}
+
 export function BarcodeScannerHUD({
   visible,
   onClose,
@@ -86,6 +133,7 @@ export function BarcodeScannerHUD({
   continuous = false,
 }: BarcodeScannerHUDProps) {
   const { styles } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const topInset = useTopInset();
   const insets = useSafeAreaInsets();
   const androidKeyboardInset = useAndroidKeyboardInset(visible);
@@ -145,24 +193,84 @@ export function BarcodeScannerHUD({
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const [readingImage, setReadingImage] = useState(false);
   const [cornerFlash, setCornerFlash] = useState<'idle' | 'ok' | 'bad'>('idle');
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const frameScale = useSharedValue(1);
+  const frameShakeX = useSharedValue(0);
+  const cornerBreath = useSharedValue(1);
+  const washOpacity = useSharedValue(0);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasCameraForMotion = Boolean(visible && cameraActive && appActive && permission?.granted);
+
+  useEffect(() => {
+    cancelAnimation(cornerBreath);
+    if (!hasCameraForMotion || reducedMotion || cornerFlash !== 'idle') {
+      cornerBreath.value = 1;
+      return;
+    }
+    cornerBreath.value = withRepeat(
+      withSequence(
+        withTiming(0.76, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 1200, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(cornerBreath);
+  }, [hasCameraForMotion, reducedMotion, cornerFlash, cornerBreath]);
 
   const triggerCornerFeedback = (kind: 'ok' | 'bad') => {
     if (!mountedRef.current || !visibleRef.current) return;
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     setCornerFlash(kind);
-    pulseAnim.setValue(0.95);
-    Animated.spring(pulseAnim, {
-      toValue: 1,
-      friction: 6,
-      tension: 180,
-      useNativeDriver: true,
-    }).start();
+
+    cancelAnimation(frameScale);
+    cancelAnimation(frameShakeX);
+    cancelAnimation(washOpacity);
+
+    washOpacity.value = 1;
+    washOpacity.value = withTiming(0, { duration: 480, easing: EASE_OUT });
+
+    if (!reducedMotion) {
+      if (kind === 'ok') {
+        frameShakeX.value = 0;
+        frameScale.value = withSequence(
+          withTiming(0.94, { duration: 85, easing: EASE_OUT }),
+          withSpring(1.02, SPRING_POP),
+          withSpring(1, SPRING_POP),
+        );
+      } else {
+        frameScale.value = 1;
+        frameShakeX.value = withSequence(
+          withTiming(-8, { duration: 45 }),
+          withTiming(8, { duration: 55 }),
+          withTiming(-5, { duration: 50 }),
+          withTiming(5, { duration: 50 }),
+          withTiming(0, { duration: 55, easing: EASE_OUT }),
+        );
+      }
+    }
+
     flashTimerRef.current = setTimeout(() => {
       if (mountedRef.current) setCornerFlash('idle');
     }, 550);
   };
+
+  const viewfinderAnimStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateX: frameShakeX.value }, { scale: frameScale.value }],
+    }),
+    Platform.OS === 'web' ? [frameShakeX, frameScale] : undefined,
+  );
+
+  const cornerOpacityStyle = useAnimatedStyle(
+    () => ({ opacity: cornerBreath.value }),
+    Platform.OS === 'web' ? [cornerBreath] : undefined,
+  );
+
+  const washAnimStyle = useAnimatedStyle(
+    () => ({ opacity: washOpacity.value }),
+    Platform.OS === 'web' ? [washOpacity] : undefined,
+  );
 
   useEffect(() => {
     if (!visible) return;
@@ -460,10 +568,20 @@ export function BarcodeScannerHUD({
               top: cutY,
               width: cutSize,
               height: cutSize,
-              transform: [{ scale: pulseAnim }],
             },
+            viewfinderAnimStyle,
           ]}
         >
+          {cornerFlash !== 'idle' ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.viewfinderWash,
+                cornerFlash === 'ok' ? styles.viewfinderWashOk : styles.viewfinderWashBad,
+                washAnimStyle,
+              ]}
+            />
+          ) : null}
           {!hasCamera ? (
             <View style={styles.cameraFallback}>
               <CameraOff size={26} color="rgba(255,255,255,0.65)" strokeWidth={1.75} />
@@ -485,10 +603,10 @@ export function BarcodeScannerHUD({
             </View>
           ) : null}
 
-          <View style={[styles.corner, styles.cornerTL, { borderColor: cornerColor }]} />
-          <View style={[styles.corner, styles.cornerTR, { borderColor: cornerColor }]} />
-          <View style={[styles.corner, styles.cornerBL, { borderColor: cornerColor }]} />
-          <View style={[styles.corner, styles.cornerBR, { borderColor: cornerColor }]} />
+          <Animated.View style={[styles.corner, styles.cornerTL, { borderColor: cornerColor }, cornerOpacityStyle]} />
+          <Animated.View style={[styles.corner, styles.cornerTR, { borderColor: cornerColor }, cornerOpacityStyle]} />
+          <Animated.View style={[styles.corner, styles.cornerBL, { borderColor: cornerColor }, cornerOpacityStyle]} />
+          <Animated.View style={[styles.corner, styles.cornerBR, { borderColor: cornerColor }, cornerOpacityStyle]} />
         </Animated.View>
 
         {/* 4. Floating Status / Hint Text Below Viewfinder */}
@@ -497,12 +615,18 @@ export function BarcodeScannerHUD({
           style={[styles.statusSlot, { top: cutY + cutSize + 18 }]}
         >
           {notice ? (
-            <View
-              style={[styles.statusPill, WEB_GLASS_STYLE, notice.ok ? styles.noticeOk : styles.noticeBad]}
-              accessibilityLiveRegion="polite"
+            <AnimatedDockReveal
+              key={`${notice.ok ? 'ok' : 'bad'}:${notice.message}`}
+              offsetY={6}
+              reducedMotion={reducedMotion}
             >
-              <Text style={styles.noticeText} numberOfLines={2}>{notice.message}</Text>
-            </View>
+              <View
+                style={[styles.statusPill, WEB_GLASS_STYLE, notice.ok ? styles.noticeOk : styles.noticeBad]}
+                accessibilityLiveRegion="polite"
+              >
+                <Text style={styles.noticeText} numberOfLines={2}>{notice.message}</Text>
+              </View>
+            </AnimatedDockReveal>
           ) : externalBusy || readingImage ? (
             <View style={[styles.statusPill, styles.busyPill, WEB_GLASS_STYLE]}>
               <ActivityIndicator size="small" color="#ffffff" />
@@ -586,6 +710,7 @@ export function BarcodeScannerHUD({
             ) : null}
 
             {!manualOpen ? (
+              <AnimatedDockReveal key="dock-actions" offsetY={8} reducedMotion={reducedMotion}>
               <View style={styles.thumbDock}>
                 <View style={styles.dockItem}>
                   <Pressable
@@ -657,7 +782,9 @@ export function BarcodeScannerHUD({
                   <Text style={styles.dockLabel}>{translateText('Enter code')}</Text>
                 </View>
               </View>
+              </AnimatedDockReveal>
             ) : (
+              <AnimatedDockReveal key="dock-manual" offsetY={12} reducedMotion={reducedMotion}>
               <View style={styles.manualContainer}>
                 {!hasCamera ? (
                   <Pressable
@@ -742,6 +869,7 @@ export function BarcodeScannerHUD({
                   </Pressable>
                 </View>
               </View>
+              </AnimatedDockReveal>
             )}
           </View>
         </KeyboardAvoidingView>
@@ -766,6 +894,21 @@ const createStyles = (_colors: ThemeColors) =>
       borderRadius: 28,
       justifyContent: 'center',
       alignItems: 'center',
+      overflow: 'hidden',
+    },
+    viewfinderWash: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: 28,
+    },
+    viewfinderWashOk: {
+      backgroundColor: 'rgba(52, 211, 153, 0.22)',
+    },
+    viewfinderWashBad: {
+      backgroundColor: 'rgba(248, 113, 113, 0.22)',
     },
     cameraFallback: {
       paddingHorizontal: 22,

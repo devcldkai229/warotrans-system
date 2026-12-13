@@ -200,6 +200,8 @@ export function JobLiveMapScreen() {
                 status={telemetry?.status ?? 'UNKNOWN'}
                 label={t(robotStatusLabel(telemetry?.status))}
                 size="sm"
+                dot
+                pulse={telemetry?.status === 'EXECUTING' || telemetry?.status === 'ERROR'}
                 style={styles.statusPillCentered}
               />
               <Text variant="caption" color="textMuted" style={styles.metricLabel}>Status</Text>

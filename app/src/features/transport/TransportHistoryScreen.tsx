@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
   BackHandler,
   FlatList,
   Platform,
@@ -9,6 +8,14 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertTriangle, ArrowRight, Check, Search } from 'lucide-react-native';
@@ -25,6 +32,11 @@ import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
+import {
+  EASE_OUT,
+  SkeletonPulse,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useRealtimeEvents } from '../../shared/realtime';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -99,6 +111,7 @@ const CATEGORY_OPTIONS: ReadonlyArray<{ key: CategoryFilter; label: string }> = 
 
 export function TransportHistoryScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const { navigate, goBack } = useNavigation();
   const { lastTransportStatus } = useRealtimeEvents();
   const queryClient = useQueryClient();
@@ -137,22 +150,63 @@ export function TransportHistoryScreen() {
   const [menuAnchorTop, setMenuAnchorTop] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [queueingId, setQueueingId] = useState<string | null>(null);
-  const menuAnim = useRef(new Animated.Value(0)).current;
+  const [renderedMenu, setRenderedMenu] = useState(false);
+  const menuOpenRef = useRef(typeMenuOpen);
+  menuOpenRef.current = typeMenuOpen;
+  const menuProgress = useSharedValue(0);
+
+  const finishMenuClose = useCallback(() => {
+    if (!menuOpenRef.current) {
+      setRenderedMenu(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!typeMenuOpen) {
-      menuAnim.setValue(0);
-      return;
+    cancelAnimation(menuProgress);
+    if (typeMenuOpen) {
+      setRenderedMenu(true);
+      menuProgress.value = withTiming(1, {
+        duration: reducedMotion ? 100 : 160,
+        easing: EASE_OUT,
+      });
+    } else if (renderedMenu) {
+      menuProgress.value = withTiming(
+        0,
+        {
+          duration: reducedMotion ? 85 : 120,
+          easing: EASE_OUT,
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(finishMenuClose);
+          }
+        },
+      );
     }
-    menuAnim.setValue(0);
-    const anim = Animated.timing(menuAnim, {
-      toValue: 1,
-      duration: 150,
-      useNativeDriver: Platform.OS !== 'web',
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [typeMenuOpen, menuAnim]);
+  }, [typeMenuOpen, renderedMenu, reducedMotion, menuProgress, finishMenuClose]);
+
+  const menuAnimStyle = useAnimatedStyle(
+    () => {
+      if (reducedMotion) {
+        return { opacity: menuProgress.value };
+      }
+      return {
+        opacity: menuProgress.value,
+        transform: [
+          { scale: interpolate(menuProgress.value, [0, 1], [0.95, 1]) },
+          { translateY: interpolate(menuProgress.value, [0, 1], [-4, 0]) },
+        ],
+      };
+    },
+    Platform.OS === 'web' ? [menuProgress, reducedMotion] : undefined,
+  );
+
+  const chevronAnimStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ rotate: `${interpolate(menuProgress.value, [0, 1], [0, 180])}deg` }],
+    }),
+    Platform.OS === 'web' ? [menuProgress] : undefined,
+  );
 
   useEffect(() => {
     if (lastTransportStatus) {
@@ -332,10 +386,12 @@ export function TransportHistoryScreen() {
           >
             {activeCategoryLabel}
           </Text>
-          <CurvedChevronDown
-            size={13}
-            color={categoryFilter !== 'ALL' ? colors.darkActionText : colors.textSecondary}
-          />
+          <Animated.View style={chevronAnimStyle}>
+            <CurvedChevronDown
+              size={13}
+              color={categoryFilter !== 'ALL' ? colors.darkActionText : colors.textSecondary}
+            />
+          </Animated.View>
         </Pressable>
       </View>
 
@@ -386,7 +442,7 @@ export function TransportHistoryScreen() {
         }
         ListEmptyComponent={
           !initialLoaded ? (
-            <View style={styles.ledgerSurface}>
+            <SkeletonPulse style={styles.ledgerSurface}>
               {[0, 1, 2, 3].map((slot) => (
                 <React.Fragment key={slot}>
                   {slot > 0 ? <View style={styles.rowDivider} /> : null}
@@ -400,7 +456,7 @@ export function TransportHistoryScreen() {
                   </View>
                 </React.Fragment>
               ))}
-            </View>
+            </SkeletonPulse>
           ) : historyQuery.isError && !historyQuery.data ? (
             <View style={styles.emptyWrap}>
               <EmptyState
@@ -570,7 +626,7 @@ export function TransportHistoryScreen() {
       />
 
       {/* Anchored iOS-style Type Filter Dropdown */}
-      {typeMenuOpen ? (
+      {renderedMenu ? (
         <View style={styles.menuBackdropWrap} pointerEvents="box-none">
           <Pressable
             style={styles.menuBackdrop}
@@ -583,16 +639,9 @@ export function TransportHistoryScreen() {
               styles.typeMenu,
               {
                 top: menuAnchorTop,
-                opacity: menuAnim,
-                transform: [
-                  {
-                    scale: menuAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.96, 1],
-                    }),
-                  },
-                ],
+                transformOrigin: '100% 0%',
               },
+              menuAnimStyle,
             ]}
           >
             {CATEGORY_OPTIONS.map((option, index) => {

@@ -12,7 +12,13 @@ import {
 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { ThemeColors } from '../../shared/theme/colors';
@@ -34,6 +40,11 @@ import {
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
+import {
+  EASE_OUT,
+  SkeletonCardList,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import type { HandoverStopResponse } from '../../shared/types/contracts';
 import { useRealtimeEvents } from '../../shared/realtime/RealtimeContext';
 import { HandoverStopCard } from './HandoverStopCard';
@@ -163,6 +174,7 @@ function inScope(job: AppJobItem, scope: JobScope, myStopJobIds: Set<string>): b
  */
 export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const { currentScreen, navigate, params, dockHeight, setActiveJobCount } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
@@ -370,6 +382,24 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const showHistoryFilters = scope === 'history' && unfilteredCounts.history > 0;
   const isEmptyList = jobsQuery.data === undefined || (listRows.length === 0 && visibleStops.length === 0);
 
+  const listFade = useSharedValue(1);
+  const prevScopeRef = useRef<JobScope>(scope);
+  useEffect(() => {
+    if (prevScopeRef.current === scope) return;
+    prevScopeRef.current = scope;
+    cancelAnimation(listFade);
+    listFade.value = 0.65;
+    listFade.value = withTiming(1, {
+      duration: reducedMotion ? 90 : 140,
+      easing: EASE_OUT,
+    });
+  }, [scope, reducedMotion, listFade]);
+
+  const listFadeStyle = useAnimatedStyle(
+    () => ({ opacity: listFade.value }),
+    Platform.OS === 'web' ? [listFade] : undefined,
+  );
+
   const handleScopeChange = (next: JobScope) => {
     triggerHaptic('tap');
     setScope(next);
@@ -469,6 +499,7 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
         ) : null}
       </View>
 
+      <Animated.View style={[{ flex: 1 }, listFadeStyle]}>
       <FlatList
         data={listRows}
         keyExtractor={(item) => item.key}
@@ -586,14 +617,18 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           ) : undefined
         }
         ListEmptyComponent={jobsQuery.data === undefined ? (
-          <View style={styles.emptyWrap}>
-            <EmptyState
-              title={jobsQuery.error ? 'Jobs Unavailable' : jobsQuery.fetchStatus === 'paused' ? 'Waiting For Connection' : 'Loading Jobs…'}
-              message={jobsQuery.error ? jobsQuery.error.message : 'The queue has not loaded yet.'}
-              actionTitle={jobsQuery.error ? 'Retry' : undefined}
-              onAction={() => { void refetch(); }}
-            />
-          </View>
+          jobsQuery.error || jobsQuery.fetchStatus === 'paused' ? (
+            <View style={styles.emptyWrap}>
+              <EmptyState
+                title={jobsQuery.error ? 'Jobs Unavailable' : 'Waiting For Connection'}
+                message={jobsQuery.error ? jobsQuery.error.message : 'The queue has not loaded yet.'}
+                actionTitle={jobsQuery.error ? 'Retry' : undefined}
+                onAction={() => { void refetch(); }}
+              />
+            </View>
+          ) : (
+            <SkeletonCardList count={4} />
+          )
         ) : visibleStops.length > 0 ? undefined : (
           <View style={styles.emptyWrap}>
             <ListEmpty
@@ -615,6 +650,7 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           </View>
         )}
       />
+      </Animated.View>
       {areaPickerOpen ? (
         <BottomSheet onClose={() => setAreaPickerOpen(false)} accessibilityLabel="Choose an area" autoHeight>
           <View style={styles.areaSheet}>

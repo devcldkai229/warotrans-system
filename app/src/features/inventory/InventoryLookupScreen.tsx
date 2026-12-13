@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   BackHandler,
-  Easing,
   FlatList,
   Keyboard,
   Platform,
@@ -13,6 +11,14 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
@@ -43,6 +49,11 @@ import {
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { t } from '../../shared/i18n';
+import {
+  EASE_OUT,
+  SkeletonCardList,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { Scanner } from '../../shared/scan/Scanner';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -73,10 +84,39 @@ const FILTER_MENU_WIDTHS: Record<FilterMenuKey, number> = {
   level: 168,
 };
 const SCREEN_MARGIN = 16;
-const POPOVER_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
+
+function RotatingPillChevron({
+  open,
+  color,
+  reducedMotion,
+}: {
+  open: boolean;
+  color: string;
+  reducedMotion: boolean;
+}) {
+  const rot = useSharedValue(open ? 180 : 0);
+
+  useEffect(() => {
+    rot.value = reducedMotion
+      ? open ? 180 : 0
+      : withTiming(open ? 180 : 0, { duration: 160, easing: EASE_OUT });
+  }, [open, reducedMotion, rot]);
+
+  const style = useAnimatedStyle(
+    () => ({ transform: [{ rotate: `${rot.value}deg` }] }),
+    Platform.OS === 'web' ? [rot] : undefined,
+  );
+
+  return (
+    <Animated.View style={style}>
+      <ChevronDown size={14} color={color} />
+    </Animated.View>
+  );
+}
 
 export function InventoryLookupScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const { goBack, navigate, params } = useNavigation();
   const { session } = useAuth();
   const client = useQueryClient();
@@ -100,7 +140,8 @@ export function InventoryLookupScreen() {
     status: { x: 144, width: 112 },
     level: { x: 264, width: 100 },
   });
-  const menuAnim = useRef(new Animated.Value(0)).current;
+  const [renderedFilterSheet, setRenderedFilterSheet] = useState<FilterSheetKind>(null);
+  const menuProgress = useSharedValue(0);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState(() => (typeof params?.search === 'string' ? params.search : ''));
   const [shelfScan, setShelfScan] = useState(false);
@@ -131,21 +172,54 @@ export function InventoryLookupScreen() {
     maxHeight: 280,
   });
 
-  useEffect(() => {
-    if (!filterSheet) {
-      menuAnim.setValue(0);
-      return;
+  const filterSheetRef = useRef(filterSheet);
+  filterSheetRef.current = filterSheet;
+
+  const finishFilterClose = useCallback(() => {
+    if (!filterSheetRef.current) {
+      setRenderedFilterSheet(null);
     }
-    menuAnim.setValue(0);
-    const anim = Animated.timing(menuAnim, {
-      toValue: 1,
-      duration: 145,
-      easing: POPOVER_EASE_OUT,
-      useNativeDriver: Platform.OS !== 'web',
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [filterSheet, menuAnim]);
+  }, []);
+
+  useEffect(() => {
+    cancelAnimation(menuProgress);
+    if (filterSheet) {
+      setRenderedFilterSheet(filterSheet);
+      menuProgress.value = withTiming(1, {
+        duration: reducedMotion ? 100 : 160,
+        easing: EASE_OUT,
+      });
+    } else if (renderedFilterSheet) {
+      menuProgress.value = withTiming(
+        0,
+        {
+          duration: reducedMotion ? 85 : 120,
+          easing: EASE_OUT,
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(finishFilterClose);
+          }
+        },
+      );
+    }
+  }, [filterSheet, renderedFilterSheet, reducedMotion, menuProgress, finishFilterClose]);
+
+  const filterMenuAnimStyle = useAnimatedStyle(
+    () => {
+      if (reducedMotion) {
+        return { opacity: menuProgress.value };
+      }
+      return {
+        opacity: menuProgress.value,
+        transform: [
+          { scale: interpolate(menuProgress.value, [0, 1], [0.95, 1]) },
+          { translateY: interpolate(menuProgress.value, [0, 1], [-4, 0]) },
+        ],
+      };
+    },
+    Platform.OS === 'web' ? [menuProgress, reducedMotion] : undefined,
+  );
 
   const openFilterMenu = useCallback(
     (kind: FilterMenuKey) => {
@@ -349,9 +423,10 @@ export function InventoryLookupScreen() {
   const onAccentInk = colors.darkActionText;
   const hasActiveFilters = activeLocationFilter !== 'ALL' || activeStatusFilter !== 'ALL' || selectedLevel !== 'ALL';
 
-  const sheetOptions = filterSheet === 'location'
+  const activeSheetKind = filterSheet ?? renderedFilterSheet;
+  const sheetOptions = activeSheetKind === 'location'
     ? locationOptions.map(opt => ({ key: opt.key, label: locationLabel(opt.key), count: opt.count }))
-    : filterSheet === 'status'
+    : activeSheetKind === 'status'
       ? statusOptions.map(opt => ({ key: opt.key, label: statusFilterLabel(opt.key), count: opt.count }))
       : levelOptions.map(opt => ({
           key: String(opt.value),
@@ -441,7 +516,11 @@ export function InventoryLookupScreen() {
           {verificationError}
         </Text>
       ) : null}
-      {loading ? <ActivityIndicator color={colors.textPrimary} style={styles.loader} /> : null}
+      {loading ? (
+        <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
+          <SkeletonCardList count={4} />
+        </View>
+      ) : null}
       {loadError ? (
         <View style={styles.errorBox}>
           <Text variant="body" color="dangerText" accessibilityRole="alert">
@@ -628,9 +707,11 @@ export function InventoryLookupScreen() {
                 >
                   {locationLabel(activeLocationFilter)}
                 </Text>
-                <View style={filterSheet === 'location' ? styles.chevronOpen : undefined}>
-                  <ChevronDown size={14} color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
-                </View>
+                <RotatingPillChevron
+                  open={filterSheet === 'location'}
+                  color={activeLocationFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong}
+                  reducedMotion={reducedMotion}
+                />
               </Pressable>
             </View>
 
@@ -662,9 +743,11 @@ export function InventoryLookupScreen() {
                 >
                   {statusFilterLabel(activeStatusFilter)}
                 </Text>
-                <View style={filterSheet === 'status' ? styles.chevronOpen : undefined}>
-                  <ChevronDown size={14} color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
-                </View>
+                <RotatingPillChevron
+                  open={filterSheet === 'status'}
+                  color={activeStatusFilter !== 'ALL' ? onAccentInk : colors.foregroundStrong}
+                  reducedMotion={reducedMotion}
+                />
               </Pressable>
             </View>
 
@@ -697,9 +780,11 @@ export function InventoryLookupScreen() {
                   >
                     {selectedLevel === 'ALL' ? t('All levels') : t('Level {level}', { level: selectedLevel })}
                   </Text>
-                  <View style={filterSheet === 'level' ? styles.chevronOpen : undefined}>
-                    <ChevronDown size={14} color={selectedLevel !== 'ALL' ? onAccentInk : colors.foregroundStrong} />
-                  </View>
+                  <RotatingPillChevron
+                    open={filterSheet === 'level'}
+                    color={selectedLevel !== 'ALL' ? onAccentInk : colors.foregroundStrong}
+                    reducedMotion={reducedMotion}
+                  />
                 </Pressable>
               </View>
             ) : null}
@@ -992,7 +1077,7 @@ export function InventoryLookupScreen() {
         />
       ) : null}
 
-      {filterSheet ? (
+      {renderedFilterSheet ? (
         <View style={styles.filterOverlay} pointerEvents="box-none">
           <Pressable
             style={styles.filterBackdrop}
@@ -1002,9 +1087,9 @@ export function InventoryLookupScreen() {
           />
           <Animated.View
             accessibilityLabel={
-              filterSheet === 'location'
+              activeSheetKind === 'location'
                 ? 'Choose a location'
-                : filterSheet === 'status'
+                : activeSheetKind === 'status'
                   ? 'Filter by status'
                   : 'Choose a level'
             }
@@ -1014,31 +1099,18 @@ export function InventoryLookupScreen() {
                 left: filterAnchor.left,
                 top: filterAnchor.top,
                 width: filterAnchor.width,
-                opacity: menuAnim,
-                transform: [
-                  {
-                    scale: menuAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.96, 1],
-                    }),
-                  },
-                  {
-                    translateY: menuAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [-4, 0],
-                    }),
-                  },
-                ],
+                transformOrigin: '0% 0%',
               },
+              filterMenuAnimStyle,
             ]}
           >
             <View style={[styles.filterMenuInner, { maxHeight: filterAnchor.maxHeight }]}>
               <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
                 {sheetOptions.map((option, index) => {
                   const chosen =
-                    filterSheet === 'location'
+                    activeSheetKind === 'location'
                       ? activeLocationFilter === option.key
-                      : filterSheet === 'status'
+                      : activeSheetKind === 'status'
                         ? activeStatusFilter === option.key
                         : String(selectedLevel) === option.key;
                   return (
@@ -1054,8 +1126,8 @@ export function InventoryLookupScreen() {
                         accessibilityState={{ checked: chosen }}
                         onPress={() => {
                           triggerHaptic('tap');
-                          if (filterSheet === 'location') setSelectedLocation(option.key);
-                          else if (filterSheet === 'status') setSelectedStatus(option.key);
+                          if (activeSheetKind === 'location') setSelectedLocation(option.key);
+                          else if (activeSheetKind === 'status') setSelectedStatus(option.key);
                           else setSelectedLevel(option.key === 'ALL' ? 'ALL' : (Number(option.key) as LevelFilterKey));
                           setFilterSheet(null);
                         }}

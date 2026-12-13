@@ -11,6 +11,15 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -67,6 +76,12 @@ import { MapViewport } from '../../shared/maps/MapViewport';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
+import {
+  EASE_OUT,
+  SkeletonPulse,
+  SPRING_POP,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   formatDispatchTimestamp,
@@ -125,6 +140,183 @@ const KIND_HINT: Record<WorkflowKind, string> = {
   OTHER: 'Containers ready for transport.',
 };
 
+function AnimatedProgressSegment({
+  active,
+  reducedMotion,
+  trackStyle,
+  fillStyle,
+}: {
+  active: boolean;
+  reducedMotion: boolean;
+  trackStyle: object;
+  fillStyle: object;
+}) {
+  const scaleX = useSharedValue(active ? 1 : 0);
+
+  useEffect(() => {
+    cancelAnimation(scaleX);
+    if (reducedMotion) {
+      scaleX.value = active ? 1 : 0;
+    } else {
+      scaleX.value = withTiming(active ? 1 : 0, { duration: 240, easing: EASE_OUT });
+    }
+  }, [active, reducedMotion, scaleX]);
+
+  const animatedStyle = useAnimatedStyle(
+    () => ({ transform: [{ scaleX: scaleX.value }] }),
+    Platform.OS === 'web' ? [scaleX] : undefined,
+  );
+
+  return (
+    <View style={trackStyle}>
+      <Animated.View style={[fillStyle, { transformOrigin: '0% 50%' }, animatedStyle]} />
+    </View>
+  );
+}
+
+function AnimatedStepBody({
+  direction,
+  animateEnter,
+  reducedMotion,
+  style,
+  children,
+}: {
+  direction: 1 | -1;
+  animateEnter: boolean;
+  reducedMotion: boolean;
+  style: object;
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(animateEnter ? 0 : 1);
+  const translateX = useSharedValue(animateEnter && !reducedMotion ? direction * 18 : 0);
+
+  useEffect(() => {
+    if (!animateEnter) return;
+    opacity.value = withTiming(1, {
+      duration: reducedMotion ? 100 : 180,
+      easing: EASE_OUT,
+    });
+    if (!reducedMotion) {
+      translateX.value = withTiming(0, { duration: 180, easing: EASE_OUT });
+    }
+  }, [animateEnter, reducedMotion, opacity, translateX]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateX: translateX.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateX] : undefined,
+  );
+
+  return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
+}
+
+function AnimatedCheckBox({
+  checked,
+  baseStyle,
+  activeStyle,
+  iconColor,
+  strokeWidth = 3,
+  reducedMotion,
+}: {
+  checked: boolean;
+  baseStyle: object;
+  activeStyle: object;
+  iconColor: string;
+  strokeWidth?: number;
+  reducedMotion: boolean;
+}) {
+  const prevRef = useRef(checked);
+  const scale = useSharedValue(1);
+
+  useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = checked;
+    if (!reducedMotion && !prev && checked) {
+      cancelAnimation(scale);
+      scale.value = withSequence(
+        withTiming(1.14, { duration: 90, easing: EASE_OUT }),
+        withSpring(1, SPRING_POP),
+      );
+    }
+  }, [checked, reducedMotion, scale]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: scale.value }] }),
+    Platform.OS === 'web' ? [scale] : undefined,
+  );
+
+  return (
+    <Animated.View style={[baseStyle, checked && activeStyle, animStyle]}>
+      {checked ? <Check size={14} color={iconColor} strokeWidth={strokeWidth} /> : null}
+    </Animated.View>
+  );
+}
+
+function RotatingAccordionChevron({
+  expanded,
+  color,
+  reducedMotion,
+}: {
+  expanded: boolean;
+  color: string;
+  reducedMotion: boolean;
+}) {
+  const rot = useSharedValue(expanded ? 180 : 0);
+
+  useEffect(() => {
+    rot.value = reducedMotion
+      ? expanded ? 180 : 0
+      : withTiming(expanded ? 180 : 0, { duration: 180, easing: EASE_OUT });
+  }, [expanded, reducedMotion, rot]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({ transform: [{ rotate: `${rot.value}deg` }] }),
+    Platform.OS === 'web' ? [rot] : undefined,
+  );
+
+  return (
+    <Animated.View style={animStyle}>
+      <CurvedChevronDown size={15} color={color} />
+    </Animated.View>
+  );
+}
+
+function StaggeredReceiptBlock({
+  delayMs,
+  reducedMotion,
+  style,
+  children,
+}: {
+  delayMs: number;
+  reducedMotion: boolean;
+  style?: object;
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(reducedMotion ? 0 : 10);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      opacity.value = withTiming(1, { duration: 120, easing: EASE_OUT });
+      return;
+    }
+    opacity.value = withDelay(delayMs, withTiming(1, { duration: 220, easing: EASE_OUT }));
+    translateY.value = withDelay(delayMs, withTiming(0, { duration: 220, easing: EASE_OUT }));
+  }, [delayMs, reducedMotion, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateY: translateY.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateY] : undefined,
+  );
+
+  return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
+}
+
 async function loadComposer(barcodes: string[], preferredWarehouseId?: string) {
   const [workflows, operating] = await Promise.all([
     listPublishedWorkflows(),
@@ -154,6 +346,7 @@ async function loadComposer(barcodes: string[], preferredWarehouseId?: string) {
 
 export function TransportComposerScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const { navigate, replace, goBack, params } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
@@ -185,6 +378,17 @@ export function TransportComposerScreen() {
   const [workflowId, setWorkflowId] = useState('');
   const [workflowSheet, setWorkflowSheet] = useState(false);
   const [step, setStep] = useState<Step>('containers');
+  const prevStepIndexRef = useRef<number>(0);
+  const stepDirRef = useRef<1 | -1>(1);
+  const hasTransitionedStepRef = useRef(false);
+  const changeStep = useCallback((nextStep: Step) => {
+    const idxOf = (s: Step) => (s === 'containers' ? 0 : s === 'places' ? 1 : 2);
+    const nextIdx = idxOf(nextStep);
+    stepDirRef.current = nextIdx >= prevStepIndexRef.current ? 1 : -1;
+    prevStepIndexRef.current = nextIdx;
+    hasTransitionedStepRef.current = true;
+    setStep(nextStep);
+  }, []);
   const [groupMode, setGroupMode] = useState<GroupMode>('default');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string[]>([]);
@@ -414,7 +618,7 @@ export function TransportComposerScreen() {
       setGroupMode('default');
       setPlaceSelectMode(false);
       setPlaceSelectedIds([]);
-      setStep('containers');
+      changeStep('containers');
     }
     setWorkflowId(id);
     setWorkflowSheet(false);
@@ -494,7 +698,7 @@ export function TransportComposerScreen() {
     setError(null);
     setPlaceSelectMode(false);
     setPlaceSelectedIds([]);
-    setStep('places');
+    changeStep('places');
   };
 
   const applyPlace = (place: ComposerPlace) => {
@@ -563,11 +767,11 @@ export function TransportComposerScreen() {
       goBack();
       return;
     }
-    if (step === 'review') setStep('places');
+    if (step === 'review') changeStep('places');
     else if (step === 'places') {
       setPlaceSelectMode(false);
       setPlaceSelectedIds([]);
-      setStep('containers');
+      changeStep('containers');
     } else goBack();
   };
 
@@ -576,19 +780,19 @@ export function TransportComposerScreen() {
     if (receipt || step === 'containers') return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       if (step === 'review') {
-        setStep('places');
+        changeStep('places');
         return true;
       }
       if (step === 'places') {
         setPlaceSelectMode(false);
         setPlaceSelectedIds([]);
-        setStep('containers');
+        changeStep('containers');
         return true;
       }
       return false;
     });
     return () => listener.remove();
-  }, [receipt, step]);
+  }, [receipt, step, changeStep]);
 
   const uniqueSources = [
     ...new Set(
@@ -711,7 +915,7 @@ export function TransportComposerScreen() {
             }}
           />
         ) : (
-          <View style={styles.skeletonScreen}>
+          <SkeletonPulse style={styles.skeletonScreen}>
             <View style={styles.skeletonSearchBar} />
             <View style={styles.groupedSurface}>
               {[0, 1, 2].map((slot) => (
@@ -727,7 +931,7 @@ export function TransportComposerScreen() {
                 </React.Fragment>
               ))}
             </View>
-          </View>
+          </SkeletonPulse>
         )}
       </View>
     );
@@ -857,21 +1061,27 @@ export function TransportComposerScreen() {
         />
       ) : (
         <>
-          {/* Flush monochrome 3-segment progress bar beneath the header */}
+          {/* Flush monochrome 3-segment GPU sweeping progress bar beneath the header */}
           <View style={styles.progressTrack}>
             {[0, 1, 2].map((index) => (
-              <View
+              <AnimatedProgressSegment
                 key={index}
-                style={[
-                  styles.progressSegment,
-                  index <= stepIndex && styles.progressSegmentActive,
-                ]}
+                active={index <= stepIndex}
+                reducedMotion={reducedMotion}
+                trackStyle={styles.progressSegment}
+                fillStyle={styles.progressSegmentFill}
               />
             ))}
           </View>
 
           {step === 'containers' ? (
-            <View style={styles.stepBody}>
+            <AnimatedStepBody
+              key="step-containers"
+              direction={stepDirRef.current}
+              animateEnter={hasTransitionedStepRef.current}
+              reducedMotion={reducedMotion}
+              style={styles.stepBody}
+            >
               <View style={styles.toolbar}>
                 <Pressable
                   style={({ pressed }) => [
@@ -1071,11 +1281,11 @@ export function TransportComposerScreen() {
                           </Text>
                         )}
 
-                        {isExpanded ? (
-                          <CurvedChevronUp size={15} color={colors.textPrimary} />
-                        ) : (
-                          <CurvedChevronDown size={15} color={colors.textPrimary} />
-                        )}
+                        <RotatingAccordionChevron
+                          expanded={isExpanded}
+                          color={colors.textPrimary}
+                          reducedMotion={reducedMotion}
+                        />
                       </Pressable>
 
                       {isExpanded ? (
@@ -1142,11 +1352,14 @@ export function TransportComposerScreen() {
                                     pressed && !on && styles.surfacePressed,
                                   ]}
                                 >
-                                  <View style={[styles.check, on && styles.checkOn]}>
-                                    {on ? (
-                                      <Check size={14} color={onAccentInk} strokeWidth={3} />
-                                    ) : null}
-                                  </View>
+                                  <AnimatedCheckBox
+                                    checked={on}
+                                    baseStyle={styles.check}
+                                    activeStyle={styles.checkOn}
+                                    iconColor={onAccentInk}
+                                    strokeWidth={3}
+                                    reducedMotion={reducedMotion}
+                                  />
 
                                   <View style={styles.containerInfo}>
                                     <Text variant="code" fontWeight="700" numberOfLines={1}>
@@ -1192,11 +1405,17 @@ export function TransportComposerScreen() {
                   onPress={goPlaces}
                 />
               </View>
-            </View>
+            </AnimatedStepBody>
           ) : null}
 
           {step === 'places' ? (
-            <View style={styles.stepBody}>
+            <AnimatedStepBody
+              key="step-places"
+              direction={stepDirRef.current}
+              animateEnter={true}
+              reducedMotion={reducedMotion}
+              style={styles.stepBody}
+            >
               <ScrollView
                 style={styles.listFlex}
                 contentContainerStyle={styles.listContent}
@@ -1584,15 +1803,14 @@ export function TransportComposerScreen() {
                                     pressed && styles.surfacePressed,
                                   ]}
                                 >
-                                  <View style={[styles.check, isChecked && styles.checkOn]}>
-                                    {isChecked ? (
-                                      <Check
-                                        size={14}
-                                        color={onAccentInk}
-                                        strokeWidth={2.6}
-                                      />
-                                    ) : null}
-                                  </View>
+                                  <AnimatedCheckBox
+                                    checked={isChecked}
+                                    baseStyle={styles.check}
+                                    activeStyle={styles.checkOn}
+                                    iconColor={onAccentInk}
+                                    strokeWidth={2.6}
+                                    reducedMotion={reducedMotion}
+                                  />
 
                                   <View style={styles.tripRowBody}>
                                     <View style={styles.tripTopRow}>
@@ -1856,14 +2074,21 @@ export function TransportComposerScreen() {
                   disabled={!placesReady}
                   onPress={() => {
                     triggerHaptic('tap');
-                    setStep('review');
+                    changeStep('review');
                   }}
                 />
               </View>
-            </View>
+            </AnimatedStepBody>
           ) : null}
 
           {step === 'review' ? (
+            <AnimatedStepBody
+              key="step-review"
+              direction={stepDirRef.current}
+              animateEnter={true}
+              reducedMotion={reducedMotion}
+              style={styles.stepBody}
+            >
             <KeyboardAvoidingView
               style={styles.stepBody}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -2048,6 +2273,7 @@ export function TransportComposerScreen() {
                 />
               </View>
             </KeyboardAvoidingView>
+            </AnimatedStepBody>
           ) : null}
         </>
       )}
@@ -2369,9 +2595,37 @@ function ReceiptView({
   onDone: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const insets = useSafeAreaInsets();
   const [retryingQueue, setRetryingQueue] = useState(false);
   const [retryQueueError, setRetryQueueError] = useState<string | null>(null);
+
+  const badgeScale = useSharedValue(reducedMotion ? 1 : 0.78);
+  const haloScale = useSharedValue(0.7);
+  const haloOpacity = useSharedValue(reducedMotion ? 0 : 0.5);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      badgeScale.value = 1;
+      haloOpacity.value = 0;
+      return;
+    }
+    badgeScale.value = withSpring(1, SPRING_POP);
+    haloScale.value = withTiming(1.75, { duration: 650, easing: EASE_OUT });
+    haloOpacity.value = withTiming(0, { duration: 650, easing: EASE_OUT });
+  }, [reducedMotion, badgeScale, haloScale, haloOpacity]);
+
+  const badgeAnimStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: badgeScale.value }] }),
+    Platform.OS === 'web' ? [badgeScale] : undefined,
+  );
+  const haloAnimStyle = useAnimatedStyle(
+    () => ({
+      opacity: haloOpacity.value,
+      transform: [{ scale: haloScale.value }],
+    }),
+    Platform.OS === 'web' ? [haloOpacity, haloScale] : undefined,
+  );
   const jobs = receipt.queued?.jobs ?? [];
   const startedCleanCount = receipt.started.filter((item) => !item.error).length;
   const sentToRobotQueue = receipt.started.length > 0 && !receipt.started.some((item) => Boolean(item.error));
@@ -2408,24 +2662,41 @@ function ReceiptView({
         showsVerticalScrollIndicator={false}
       >
         {/* Editorial open header directly on canvas */}
-        <View style={styles.receiptEditorialHeader}>
-          <View
-            style={[
-              styles.receiptStatusBadge,
-              dispatched
-                ? styles.receiptBadgeSuccess
-                : receipt.queued
-                  ? styles.receiptBadgeNeutral
-                  : styles.receiptBadgeWarning,
-            ]}
-          >
-            {dispatched ? (
-              <CheckCircle2 size={22} color={colors.successText} strokeWidth={2.2} />
-            ) : receipt.queued ? (
-              <Clock size={22} color={colors.textPrimary} strokeWidth={2} />
-            ) : (
-              <CircleAlert size={22} color={colors.warningText} strokeWidth={2} />
-            )}
+        <StaggeredReceiptBlock delayMs={0} reducedMotion={reducedMotion} style={styles.receiptEditorialHeader}>
+          <View style={styles.receiptBadgeSlot}>
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.receiptHaloRing,
+                {
+                  borderColor: dispatched
+                    ? colors.success
+                    : receipt.queued
+                      ? colors.textPrimary
+                      : colors.warning,
+                },
+                haloAnimStyle,
+              ]}
+            />
+            <Animated.View
+              style={[
+                styles.receiptStatusBadge,
+                dispatched
+                  ? styles.receiptBadgeSuccess
+                  : receipt.queued
+                    ? styles.receiptBadgeNeutral
+                    : styles.receiptBadgeWarning,
+                badgeAnimStyle,
+              ]}
+            >
+              {dispatched ? (
+                <CheckCircle2 size={22} color={colors.successText} strokeWidth={2.2} />
+              ) : receipt.queued ? (
+                <Clock size={22} color={colors.textPrimary} strokeWidth={2} />
+              ) : (
+                <CircleAlert size={22} color={colors.warningText} strokeWidth={2} />
+              )}
+            </Animated.View>
           </View>
           <Text variant="caption" color="textSecondary" fontWeight="600">
             {headline}
@@ -2456,10 +2727,10 @@ function ReceiptView({
               }}
             />
           ) : null}
-        </View>
+        </StaggeredReceiptBlock>
 
         {/* Card 1: Dispatch Summary Slip */}
-        <View style={styles.groupedSurface}>
+        <StaggeredReceiptBlock delayMs={50} reducedMotion={reducedMotion} style={styles.groupedSurface}>
           <View style={styles.slipRow}>
             <Text variant="caption" color="textSecondary" style={styles.slipLabel}>
               Type
@@ -2510,11 +2781,11 @@ function ReceiptView({
               </View>
             </>
           ) : null}
-        </View>
+        </StaggeredReceiptBlock>
 
         {/* Card 2: Generated Jobs */}
         {jobs.length > 0 ? (
-          <View style={styles.sectionBlock}>
+          <StaggeredReceiptBlock delayMs={100} reducedMotion={reducedMotion} style={styles.sectionBlock}>
             <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
               {jobs.length > 1 ? t('Jobs ({count})', { count: jobs.length }) : t('Job')}
             </Text>
@@ -2585,7 +2856,7 @@ function ReceiptView({
                 );
               })}
             </View>
-          </View>
+          </StaggeredReceiptBlock>
         ) : null}
       </ScrollView>
 
@@ -2653,8 +2924,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flex: 1,
       height: 3,
       backgroundColor: colors.surfaceMuted,
+      overflow: 'hidden',
     },
-    progressSegmentActive: {
+    progressSegmentFill: {
+      width: '100%',
+      height: '100%',
       backgroundColor: colors.textPrimary,
     },
     toolbar: {
@@ -3129,13 +3403,27 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingBottom: 6,
       gap: 6,
     },
+    receiptBadgeSlot: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: 4,
+      position: 'relative',
+    },
+    receiptHaloRing: {
+      position: 'absolute',
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      borderWidth: 1.5,
+    },
     receiptStatusBadge: {
       width: 44,
       height: 44,
       borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
-      marginBottom: 4,
     },
     receiptBadgeSuccess: {
       backgroundColor: colors.successBg,

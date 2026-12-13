@@ -1,12 +1,27 @@
 import { AlertTriangle, Bot, Check, Clock, Lock, Package, Route, ScanLine } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   beginHandoverStop, claimHandoverStop, confirmHandoverStop, extendHandoverStop,
   getHandoverStopAction, getUserErrorMessage, isHandoverStopActionAllowed, releaseHandoverStop,
 } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
+import {
+  EASE_OUT,
+  SPRING_POP,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import { Scanner, type ScanFeedback } from '../../shared/scan/Scanner';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
@@ -58,6 +73,179 @@ interface HandoverStopCardProps {
   onRefresh: () => Promise<unknown>;
 }
 
+function PulsingIndicatorDot({
+  color,
+  pulse,
+  reducedMotion,
+  style,
+}: {
+  color: string;
+  pulse: boolean;
+  reducedMotion: boolean;
+  style: object;
+}) {
+  const opacity = useSharedValue(1);
+
+  useEffect(() => {
+    cancelAnimation(opacity);
+    if (!pulse || reducedMotion) {
+      opacity.value = 1;
+      return;
+    }
+    opacity.value = withRepeat(
+      withSequence(
+        withTiming(0.38, { duration: 800, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 800, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(opacity);
+  }, [pulse, reducedMotion, opacity]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({ opacity: opacity.value }),
+    Platform.OS === 'web' ? [opacity] : undefined,
+  );
+
+  return <Animated.View style={[style, { backgroundColor: color }, animStyle]} />;
+}
+
+function UrgentClockIcon({
+  urgent,
+  color,
+  reducedMotion,
+}: {
+  urgent: boolean;
+  color: string;
+  reducedMotion: boolean;
+}) {
+  const opacity = useSharedValue(1);
+
+  useEffect(() => {
+    cancelAnimation(opacity);
+    if (!urgent || reducedMotion) {
+      opacity.value = 1;
+      return;
+    }
+    opacity.value = withRepeat(
+      withSequence(
+        withTiming(0.4, { duration: 550, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: 550, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(opacity);
+  }, [urgent, reducedMotion, opacity]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({ opacity: opacity.value }),
+    Platform.OS === 'web' ? [opacity] : undefined,
+  );
+
+  return (
+    <Animated.View style={[{ flexShrink: 0 }, animStyle]}>
+      <Clock size={13} color={color} />
+    </Animated.View>
+  );
+}
+
+function ManifestContainerRow({
+  label,
+  productSummary,
+  isScanned,
+  reducedMotion,
+  styles,
+}: {
+  label: string;
+  productSummary?: string;
+  isScanned: boolean;
+  reducedMotion: boolean;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const prevScannedRef = useRef(isScanned);
+  const flashOpacity = useSharedValue(0);
+  const rowScale = useSharedValue(1);
+
+  useEffect(() => {
+    const wasScanned = prevScannedRef.current;
+    prevScannedRef.current = isScanned;
+    if (!wasScanned && isScanned) {
+      cancelAnimation(flashOpacity);
+      cancelAnimation(rowScale);
+      flashOpacity.value = 1;
+      flashOpacity.value = withTiming(0, { duration: 560, easing: EASE_OUT });
+      if (!reducedMotion) {
+        rowScale.value = withSequence(
+          withTiming(1.015, { duration: 95, easing: EASE_OUT }),
+          withSpring(1, SPRING_POP),
+        );
+      }
+    }
+  }, [isScanned, reducedMotion, flashOpacity, rowScale]);
+
+  const washStyle = useAnimatedStyle(
+    () => ({ opacity: flashOpacity.value }),
+    Platform.OS === 'web' ? [flashOpacity] : undefined,
+  );
+
+  const rowAnimStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: rowScale.value }] }),
+    Platform.OS === 'web' ? [rowScale] : undefined,
+  );
+
+  return (
+    <Animated.View style={[styles.manifestRow, rowAnimStyle]}>
+      <Animated.View pointerEvents="none" style={[styles.manifestFlashWash, washStyle]} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text variant="body" color="textPrimary" style={styles.monoText}>
+          {label}
+        </Text>
+        {productSummary ? (
+          <Text variant="caption" color="textSecondary" numberOfLines={1}>
+            {productSummary}
+          </Text>
+        ) : null}
+      </View>
+      <StatusPill
+        status={isScanned ? 'CONFIRMED' : 'WAITING'}
+        label={isScanned ? t('Scanned') : t('To Scan')}
+        tone={isScanned ? 'success' : 'neutral'}
+        size="sm"
+      />
+    </Animated.View>
+  );
+}
+
+function ConfirmReadyEmphasis({
+  reducedMotion,
+  children,
+}: {
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const scale = useSharedValue(reducedMotion ? 1 : 0.96);
+  const opacity = useSharedValue(0.6);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, { duration: 160, easing: EASE_OUT });
+    if (!reducedMotion) {
+      scale.value = withSpring(1, SPRING_POP);
+    }
+  }, [reducedMotion, scale, opacity]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ scale: scale.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, scale] : undefined,
+  );
+
+  return <Animated.View style={animStyle}>{children}</Animated.View>;
+}
+
 export function HandoverStopCard({
   stop,
   placeName,
@@ -73,6 +261,7 @@ export function HandoverStopCard({
 }: HandoverStopCardProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const { language } = useLanguage();
+  const reducedMotion = useReducedMotionPreference();
   const [busy, setBusy] = useState<'claim' | 'begin' | 'release' | 'extend' | 'confirm' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scannedByContainerId, setScannedByContainerId] = useState<Record<string, string>>({});
@@ -239,11 +428,11 @@ export function HandoverStopCard({
         </Text>
         <View style={styles.headerStatusGroup}>
           <View style={styles.statusIndicator}>
-            <View
-              style={[
-                styles.statusIndicatorDot,
-                { backgroundColor: isAtStop ? colors.warning : colors.info },
-              ]}
+            <PulsingIndicatorDot
+              color={isAtStop ? colors.warning : colors.info}
+              pulse={isAtStop}
+              reducedMotion={reducedMotion}
+              style={styles.statusIndicatorDot}
             />
             <Text
               variant="caption"
@@ -342,10 +531,10 @@ export function HandoverStopCard({
           stop.workDeadline ? (
             <View style={styles.deadlineRow}>
               <View style={[styles.deadlineMeta, styles.deadlineText]}>
-                <Clock
-                  size={13}
+                <UrgentClockIcon
+                  urgent={Boolean(workCountdown?.urgent)}
                   color={workCountdown?.urgent ? colors.dangerText : colors.warningText}
-                  style={{ flexShrink: 0 }}
+                  reducedMotion={reducedMotion}
                 />
                 <Text
                   variant="caption"
@@ -384,10 +573,10 @@ export function HandoverStopCard({
           ) : null
         ) : stop.beginDeadline ? (
           <View style={styles.deadlineMeta}>
-            <Clock
-              size={13}
+            <UrgentClockIcon
+              urgent={Boolean(beginCountdown?.urgent)}
               color={beginCountdown?.urgent ? colors.dangerText : colors.warningText}
-              style={{ flexShrink: 0 }}
+              reducedMotion={reducedMotion}
             />
             <Text
               variant="caption"
@@ -436,24 +625,14 @@ export function HandoverStopCard({
             const label = item.barcode || item.containerId;
             const isScanned = Boolean(scannedByContainerId[item.containerId]);
             return (
-              <View key={item.containerId} style={styles.manifestRow}>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text variant="body" color="textPrimary" style={styles.monoText}>
-                    {label}
-                  </Text>
-                  {stop.containers.length === 1 && jobMeta?.productSummary ? (
-                    <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                      {jobMeta.productSummary}
-                    </Text>
-                  ) : null}
-                </View>
-                <StatusPill
-                  status={isScanned ? 'CONFIRMED' : 'WAITING'}
-                  label={isScanned ? t('Scanned') : t('To Scan')}
-                  tone={isScanned ? 'success' : 'neutral'}
-                  size="sm"
-                />
-              </View>
+              <ManifestContainerRow
+                key={item.containerId}
+                label={label}
+                productSummary={stop.containers.length === 1 ? jobMeta?.productSummary : undefined}
+                isScanned={isScanned}
+                reducedMotion={reducedMotion}
+                styles={styles}
+              />
             );
           })}
 
@@ -486,18 +665,20 @@ export function HandoverStopCard({
           ) : null}
 
           {progress.complete ? (
-            <Button
-              title={t('Confirm Handover ({done}/{total})', { done: progress.scanned, total: progress.total })}
-              variant="primary"
-              size="md"
-              fullWidth
-              icon={Check}
-              loading={busy === 'confirm'}
-              disabled={!!busy || !canConfirm}
-              onPress={() => {
-                void handleConfirmAll();
-              }}
-            />
+            <ConfirmReadyEmphasis key="confirm-ready" reducedMotion={reducedMotion}>
+              <Button
+                title={t('Confirm Handover ({done}/{total})', { done: progress.scanned, total: progress.total })}
+                variant="primary"
+                size="md"
+                fullWidth
+                icon={Check}
+                loading={busy === 'confirm'}
+                disabled={!!busy || !canConfirm}
+                onPress={() => {
+                  void handleConfirmAll();
+                }}
+              />
+            </ConfirmReadyEmphasis>
           ) : (
             <Button
               title={t('Scan Container ({done}/{total})', { done: progress.scanned, total: progress.total })}
@@ -753,11 +934,25 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.dangerBg,
     },
     manifestRow: {
+      position: 'relative',
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
-      paddingVertical: 2,
+      paddingVertical: 4,
+      paddingHorizontal: 6,
+      marginHorizontal: -6,
+      borderRadius: radii.sm,
+      overflow: 'hidden',
+    },
+    manifestFlashWash: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radii.sm,
+      backgroundColor: 'rgba(34, 197, 94, 0.16)',
     },
     missingLink: {
       minHeight: 44,

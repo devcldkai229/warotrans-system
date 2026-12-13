@@ -1,9 +1,22 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, X, XCircle } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
+import {
+  EASE_OUT,
+  SPRING_POP,
+  SPRING_PRESS,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import { Scanner } from '../../shared/scan/Scanner';
 import { resolveScan, type ContainerTask, type ScanTarget } from '../../shared/scan/scanRouter';
 import { createScanApi } from '../../shared/scan/scanApi';
@@ -24,6 +37,92 @@ import { ProblemCodeChips } from '../../shared/components/ProblemCodeChips';
 import { formatContainerLocation } from '../inventory/containerDetailData';
 
 const api = createScanApi();
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+function TactileInspectionChoice({
+  selected,
+  selectedStyle,
+  baseStyle,
+  reducedMotion,
+  onPress,
+  children,
+}: {
+  selected: boolean;
+  selectedStyle: object;
+  baseStyle: object;
+  reducedMotion: boolean;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  const scale = useSharedValue(1);
+
+  useEffect(() => {
+    if (!selected || reducedMotion) return;
+    scale.value = withSequence(
+      withTiming(1.03, { duration: 100, easing: EASE_OUT }),
+      withSpring(1, SPRING_POP),
+    );
+  }, [selected, reducedMotion, scale]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: scale.value }] }),
+    Platform.OS === 'web' ? [scale] : undefined,
+  );
+
+  return (
+    <AnimatedPressable
+      style={[baseStyle, selected && selectedStyle, animStyle]}
+      onPress={onPress}
+      onPressIn={() => {
+        if (!reducedMotion) {
+          scale.value = withSpring(0.96, SPRING_PRESS);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          scale.value = withSpring(1, SPRING_PRESS);
+        }
+      }}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+    >
+      {children}
+    </AnimatedPressable>
+  );
+}
+
+function DefectRevealBlock({
+  reducedMotion,
+  style,
+  children,
+}: {
+  reducedMotion: boolean;
+  style?: object;
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(reducedMotion ? 0 : 8);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, {
+      duration: reducedMotion ? 100 : 180,
+      easing: EASE_OUT,
+    });
+    if (!reducedMotion) {
+      translateY.value = withTiming(0, { duration: 180, easing: EASE_OUT });
+    }
+  }, [reducedMotion, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateY: translateY.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateY] : undefined,
+  );
+
+  return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
+}
 
 /**
  * One scanner for everything: it recognises the code (container, voucher, request, job, shelf, product) and opens what
@@ -143,6 +242,7 @@ function ContainerCard({ visible = true, container, tasks, canOperate = true, on
 /** Quality inspection: the result goes to the job's INSPECTION_CONFIRM step; a failure needs a reason. */
 export function InspectionSheet({ visible = true, task, container, onClose, onDismiss, onDone }: { visible?: boolean; task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDismiss?: () => void; onDone: () => void }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const [result, setResult] = useState<'PASSED' | 'FAILED' | null>(null);
   const [note, setNote] = useState('');
   const [defects, setDefects] = useState<string[]>([]);
@@ -228,38 +328,42 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
       <View style={styles.inspectHeaderDivider} />
       <ScrollView style={styles.inspectScroll} contentContainerStyle={styles.inspectBody} keyboardShouldPersistTaps="handled">
         <View style={styles.choiceRow}>
-          <Pressable
-            style={[styles.choice, result === 'PASSED' && styles.choicePass]}
+          <TactileInspectionChoice
+            selected={result === 'PASSED'}
+            baseStyle={styles.choice}
+            selectedStyle={styles.choicePass}
+            reducedMotion={reducedMotion}
             onPress={() => {
+              triggerHaptic('tap');
               setResult('PASSED');
               setError(null);
             }}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: result === 'PASSED' }}
           >
             <CheckCircle2 size={24} color={result === 'PASSED' ? colors.successText : colors.success} />
             <Text variant="bodyMedium" fontWeight="700" color={result === 'PASSED' ? 'successText' : 'textPrimary'}>
               Passed
             </Text>
-          </Pressable>
-          <Pressable
-            style={[styles.choice, result === 'FAILED' && styles.choiceFail]}
+          </TactileInspectionChoice>
+          <TactileInspectionChoice
+            selected={result === 'FAILED'}
+            baseStyle={styles.choice}
+            selectedStyle={styles.choiceFail}
+            reducedMotion={reducedMotion}
             onPress={() => {
+              triggerHaptic('tap');
               setResult('FAILED');
               setError(null);
             }}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: result === 'FAILED' }}
           >
             <XCircle size={24} color={result === 'FAILED' ? colors.dangerText : colors.danger} />
             <Text variant="bodyMedium" fontWeight="700" color={result === 'FAILED' ? 'dangerText' : 'textPrimary'}>
               Failed
             </Text>
-          </Pressable>
+          </TactileInspectionChoice>
         </View>
 
         {result === 'FAILED' ? (
-          <View style={styles.defectSection}>
+          <DefectRevealBlock reducedMotion={reducedMotion} style={styles.defectSection}>
             <Text variant="label" color="textSecondary">Select issues</Text>
             <ProblemCodeChips
               problems={inspectionProblems}
@@ -303,20 +407,22 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
               />
             </Pressable>
             {needsCustomNote ? (
-              <TextInput
-                style={styles.note}
-                value={note}
-                onChangeText={(text) => {
-                  setNote(text);
-                  if (error) setError(null);
-                }}
-                multiline
-                placeholder={t('Describe the issue…')}
-                placeholderTextColor={colors.textMuted}
-                accessibilityLabel="Inspection note"
-              />
+              <DefectRevealBlock reducedMotion={reducedMotion}>
+                <TextInput
+                  style={styles.note}
+                  value={note}
+                  onChangeText={(text) => {
+                    setNote(text);
+                    if (error) setError(null);
+                  }}
+                  multiline
+                  placeholder={t('Describe the issue…')}
+                  placeholderTextColor={colors.textMuted}
+                  accessibilityLabel="Inspection note"
+                />
+              </DefectRevealBlock>
             ) : null}
-          </View>
+          </DefectRevealBlock>
         ) : null}
       </ScrollView>
       <View style={styles.inspectFooter}>
