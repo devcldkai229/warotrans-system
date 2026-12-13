@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -6,8 +6,10 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertCircle,
   Eye,
@@ -41,30 +43,37 @@ export function LoginScreen() {
   const { language, toggleLanguage, t } = useLanguage();
   const styles = useThemedStyles(createStyles);
   const topInset = useTopInset();
+  const insets = useSafeAreaInsets();
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleLogin = async () => {
+    if (isSubmitting) return;
     if (!username.trim()) {
       triggerHaptic('error');
       setPasswordError(null);
-      setError(t('Staff Username is required.'));
+      setFormError(null);
+      setUsernameError(t('Staff Username is required.'));
       return;
     }
     if (!password) {
       triggerHaptic('error');
-      setError(null);
+      setUsernameError(null);
+      setFormError(null);
       setPasswordError(t('Access Password is required.'));
       return;
     }
 
     setIsSubmitting(true);
-    setError(null);
+    setUsernameError(null);
     setPasswordError(null);
+    setFormError(null);
 
     try {
       const session = await loginAsync(username, password);
@@ -77,7 +86,7 @@ export function LoginScreen() {
     } catch (err: any) {
       triggerHaptic('error');
       const msg = err?.message || t('Authentication failed. Please verify credentials.');
-      setError(t(msg));
+      setFormError(t(msg));
     } finally {
       setIsSubmitting(false);
     }
@@ -97,7 +106,15 @@ export function LoginScreen() {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={[styles.container, { paddingTop: topInset }]}>
+        <View
+          style={[
+            styles.container,
+            {
+              paddingTop: topInset,
+              paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 40 : 20) + 12,
+            },
+          ]}
+        >
           {/* Top Section with high stacking context to overlay over actionSection */}
           <View style={styles.topSection}>
             <View style={styles.themeBar}>
@@ -106,6 +123,7 @@ export function LoginScreen() {
                   triggerHaptic('tap');
                   toggleLanguage();
                 }}
+                hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel={t('Language: {lang}. Tap to switch language.', { lang: langLabel })}
                 style={({ pressed }) => [styles.themeCyclePill, pressed && styles.themeCyclePillPressed]}
@@ -121,6 +139,7 @@ export function LoginScreen() {
                   triggerHaptic('tap');
                   cycleMode();
                 }}
+                hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel={t('Appearance: {mode}. Tap to switch theme.', { mode: modeLabel })}
                 style={({ pressed }) => [styles.themeCyclePill, pressed && styles.themeCyclePillPressed]}
@@ -154,28 +173,36 @@ export function LoginScreen() {
                 value={username}
                 onChangeText={(text) => {
                   setUsername(text);
-                  if (error) setError(null);
+                  if (usernameError) setUsernameError(null);
+                  if (formError) setFormError(null);
                 }}
                 placeholder={t('e.g. alex.tran')}
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
                 leftIcon={<User size={18} color={colors.textSecondary} />}
                 containerStyle={styles.fieldSpacing}
                 inputStyle={styles.identifierInput}
-                error={error ? t(error) : undefined}
+                error={usernameError ? t(usernameError) : undefined}
               />
 
               <Input
+                inputRef={passwordInputRef}
                 label={t('Access Password')}
                 value={password}
                 onChangeText={(text) => {
                   setPassword(text);
                   if (passwordError) setPasswordError(null);
+                  if (formError) setFormError(null);
                 }}
                 placeholder={t('Enter password')}
                 secureTextEntry={!showPassword}
                 returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleLogin();
+                }}
                 leftIcon={<Lock size={18} color={colors.textSecondary} />}
                 containerStyle={styles.lastFieldSpacing}
                 error={passwordError ? t(passwordError) : undefined}
@@ -205,10 +232,10 @@ export function LoginScreen() {
           {/* Action Section */}
           <View style={styles.actionSection}>
             {/* Error Banner */}
-            {error && (
+            {formError && (
               <View style={styles.errorAlert}>
                 <AlertCircle size={16} color={colors.danger} style={styles.errorAlertIcon} />
-                <Text style={styles.errorAlertText}>{t(error)}</Text>
+                <Text style={styles.errorAlertText}>{t(formError)}</Text>
               </View>
             )}
 

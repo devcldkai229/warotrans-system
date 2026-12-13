@@ -139,7 +139,7 @@ export function RobotFloatingSheet({
         WEB_GLASS_STYLE,
         { bottom: bottomOffset },
       ]}
-      accessibilityLabel="Robot Telemetry"
+      accessibilityLabel={t('Robot Telemetry')}
     >
       {/* Grabber */}
       <View {...panResponder.panHandlers} style={styles.grabberHit}>
@@ -156,6 +156,7 @@ export function RobotFloatingSheet({
             }}
             accessibilityRole="button"
             accessibilityLabel={t('Back to layers')}
+            hitSlop={5}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
             <ChevronLeft size={17} color={colors.textPrimary} />
@@ -329,6 +330,7 @@ export function RobotFloatingSheet({
             robotCode={robot.code}
             isOnline={robot.isOnline}
             localizationStatus={robot.localizationStatus}
+            lastTelemetryAt={robot.lastTelemetryAt}
             mapVersionId={map.id}
             endpoints={map.endpoints}
             onLocalize={epId => onLocalizeRobot(robot.id, epId)}

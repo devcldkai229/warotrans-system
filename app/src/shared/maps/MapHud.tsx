@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { AlertTriangle, BookOpen, Focus, Layers, LocateFixed } from 'lucide-react-native';
+import { t } from '../i18n';
 import { ThemeColors } from '../theme/colors';
 import { ThemeShadows } from '../theme/shadows';
 import { typography } from '../theme/typography';
@@ -268,8 +269,9 @@ export function MapTopStatusPill({
         <Pressable
           onPress={onPressZonesHidden}
           disabled={!onPressZonesHidden}
+          hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel="Zones Hidden"
+          accessibilityLabel={t('Zones Hidden')}
           style={({ pressed }) => [styles.zonesWarningChip, pressed && styles.pressedScale]}
         >
           <AlertTriangle size={12} color={colors.warningText} strokeWidth={1.9} />
@@ -594,10 +596,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
+      minHeight: 32,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
       borderRadius: 999,
-      backgroundColor: colors.warningBg,
+      backgroundColor: isDark ? 'rgba(45, 34, 18, 0.95)' : colors.warningBg,
       borderWidth: 1,
       borderColor: colors.warningBorder,
       ...shadows.sm,

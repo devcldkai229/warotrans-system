@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, Check, Eye, EyeOff, Globe, ShieldCheck } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { ApiError } from '../../shared/api/client';
@@ -48,6 +49,8 @@ interface PasswordFieldRowProps {
   textContentType: 'password' | 'newPassword';
   returnKeyType: 'next' | 'done';
   onSubmitEditing?: () => void;
+  blurOnSubmit?: boolean;
+  inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
   editable: boolean;
   isFirst?: boolean;
   isLast?: boolean;
@@ -64,6 +67,8 @@ function PasswordFieldRow({
   textContentType,
   returnKeyType,
   onSubmitEditing,
+  blurOnSubmit,
+  inputRef,
   editable,
   isFirst,
   isLast,
@@ -86,6 +91,7 @@ function PasswordFieldRow({
       </Text>
       <View style={styles.inputLine}>
         <TextInput
+          ref={inputRef}
           value={value}
           onChangeText={onChangeText}
           placeholder={t(placeholder)}
@@ -96,6 +102,7 @@ function PasswordFieldRow({
           autoComplete={autoComplete}
           textContentType={textContentType}
           returnKeyType={returnKeyType}
+          blurOnSubmit={blurOnSubmit}
           onSubmitEditing={onSubmitEditing}
           editable={editable}
           accessibilityLabel={t(label)}
@@ -135,9 +142,13 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
   const { goBack } = useNavigation();
   const { language, toggleLanguage, t } = useLanguage();
   const topInset = useTopInset();
+  const insets = useSafeAreaInsets();
   const { styles, colors } = useThemedStyles(createStyles);
 
   const isForced = forced ?? Boolean(session?.mustChangePassword);
+  const nextInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const confirmInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const mountedRef = useRef(true);
 
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -147,6 +158,19 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
   const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || isForced || !busy) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [isForced, busy]);
 
   const clearError = () => {
     if (error) setError(null);
@@ -187,6 +211,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
     setError(null);
     try {
       await changePassword(current, next);
+      if (!mountedRef.current) return;
       triggerHaptic('success');
       if (!isForced) {
         toast.success(t('Password updated. Other devices were signed out.'));
@@ -195,6 +220,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
         toast.success(t('Password updated.'));
       }
     } catch (caught) {
+      if (!mountedRef.current) return;
       triggerHaptic('error');
       setError(describeError(caught, isForced));
       setBusy(false);
@@ -225,6 +251,8 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
             autoComplete="current-password"
             textContentType="password"
             returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => nextInputRef.current?.focus()}
             editable={!busy}
             isFirst
             isLast
@@ -239,6 +267,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
         </Text>
         <View style={styles.groupCard}>
           <PasswordFieldRow
+            inputRef={nextInputRef}
             label="New Password"
             placeholder="Choose a new password"
             value={next}
@@ -251,11 +280,14 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
             autoComplete="new-password"
             textContentType="newPassword"
             returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => confirmInputRef.current?.focus()}
             editable={!busy}
             isFirst
           />
           <View style={styles.groupDivider} />
           <PasswordFieldRow
+            inputRef={confirmInputRef}
             label="Repeat New Password"
             placeholder="Re-enter new password"
             value={confirm}
@@ -344,7 +376,10 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
         >
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={styles.voluntaryContent}
+          contentContainerStyle={[
+            styles.voluntaryContent,
+            { paddingBottom: Math.max(insets.bottom, 20) + 16 },
+          ]}
           keyboardShouldPersistTaps="handled"
         >
           {session ? (
@@ -381,7 +416,10 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
     >
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={[styles.forcedContent, { paddingTop: topInset + 16 }]}
+      contentContainerStyle={[
+        styles.forcedContent,
+        { paddingTop: topInset + 16, paddingBottom: Math.max(insets.bottom, 20) + 16 },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.topBar}>
@@ -390,6 +428,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
             triggerHaptic('tap');
             toggleLanguage();
           }}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={t('Language: {lang}. Tap to switch language.', { lang: langLabel })}
           style={({ pressed }) => [styles.langPill, pressed && styles.langPillPressed]}
@@ -568,6 +607,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       backgroundColor: colors.success,
     },
     ruleLabel: {
+      flex: 1,
+      minWidth: 0,
       fontSize: 12,
       lineHeight: 16,
       fontWeight: '500',

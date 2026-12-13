@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   Platform,
   Pressable,
   RefreshControl,
@@ -80,10 +81,18 @@ export function FleetRecallScreen() {
   const [auditLog, setAuditLog] = useState<RecallAuditEntry[]>([]);
 
   const mountedRef = useRef(true);
+  const alertOpenRef = useRef(false);
   const auditSeqRef = useRef(1);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const anyRobotStopping = Object.values(recallingMap).some(Boolean);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (!isRecallingAll && !anyRobotStopping) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [isRecallingAll, anyRobotStopping]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -194,6 +203,7 @@ export function FleetRecallScreen() {
 
     try {
       const result = await emergencyStopRobot(robot.id, reason);
+      if (!mountedRef.current) return;
       triggerHaptic('success');
       showToastSuccess(result.message);
 
@@ -219,15 +229,18 @@ export function FleetRecallScreen() {
       invalidateAfterStop();
       void fetchFleet(false);
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       triggerHaptic('error');
       showToastError(`${robot.code}: ${getUserErrorMessage(err, 'Emergency stop failed.')}`);
     } finally {
-      setRecallingMap((prev) => ({ ...prev, [robot.id]: false }));
+      if (mountedRef.current) {
+        setRecallingMap((prev) => ({ ...prev, [robot.id]: false }));
+      }
     }
   };
 
   const confirmStopSingle = (robot: RobotUiItem) => {
-    if (isRecallingAll || recallingMap[robot.id]) return;
+    if (isRecallingAll || recallingMap[robot.id] || alertOpenRef.current) return;
     const title = robot.isOnline
       ? t('Emergency Stop · {code}', { code: robot.code })
       : t('Pause & Clear Commands · {code}', { code: robot.code });
@@ -240,16 +253,34 @@ export function FleetRecallScreen() {
       }
       return;
     }
-    Alert.alert(title, message, [
-      { text: t('Cancel'), style: 'cancel' },
+    alertOpenRef.current = true;
+    Alert.alert(
+      title,
+      message,
+      [
+        {
+          text: t('Cancel'),
+          style: 'cancel',
+          onPress: () => {
+            alertOpenRef.current = false;
+          },
+        },
+        {
+          text: robot.isOnline ? t('Emergency Stop') : t('Pause & Clear'),
+          style: 'destructive',
+          onPress: () => {
+            alertOpenRef.current = false;
+            if (mountedRef.current) void handleStopSingle(robot);
+          },
+        },
+      ],
       {
-        text: robot.isOnline ? t('Emergency Stop') : t('Pause & Clear'),
-        style: 'destructive',
-        onPress: () => {
-          void handleStopSingle(robot);
+        cancelable: true,
+        onDismiss: () => {
+          alertOpenRef.current = false;
         },
       },
-    ]);
+    );
   };
 
   const handleStopAllRobots = async () => {
@@ -269,6 +300,7 @@ export function FleetRecallScreen() {
           emergencyStopRobot(r.id, 'Fleet-wide software emergency stop from mobile app'),
         ),
       );
+      if (!mountedRef.current) return;
 
       const accepted: { robot: RobotUiItem; summary: string; online: boolean }[] = [];
       const failed: RobotUiItem[] = [];
@@ -285,7 +317,7 @@ export function FleetRecallScreen() {
       });
 
       if (failed.length) {
-        showToastError(`Stop failed for ${failed.map((r) => r.code).join(', ')} · Retry Required`);
+        showToastError(t('Stop failed for {codes} · Retry Required', { codes: failed.map((r) => r.code).join(', ') }));
       }
       if (!accepted.length) return;
 
@@ -314,9 +346,10 @@ export function FleetRecallScreen() {
       invalidateAfterStop();
       void fetchFleet(false);
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       showToastError(getUserErrorMessage(err, 'Fleet emergency stop failed.'));
     } finally {
-      setIsRecallingAll(false);
+      if (mountedRef.current) setIsRecallingAll(false);
     }
   };
 
@@ -515,9 +548,9 @@ export function FleetRecallScreen() {
                     <View style={styles.telemetryCell}>
                       <View style={styles.metricLabelRow}>
                         <Compass size={13} color={colors.textSecondary} />
-                        <Text variant="caption" color={colors.textSecondary}>Pose (X, Y)</Text>
+                        <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>Pose (X, Y)</Text>
                       </View>
-                      <Text style={styles.metricValue}>
+                      <Text style={styles.metricValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
                         {Number.isFinite(robot.poseX) && Number.isFinite(robot.poseY)
                           ? `${robot.poseX.toFixed(1)}m, ${robot.poseY.toFixed(1)}m`
                           : '—'}

@@ -15,6 +15,7 @@ interface RobotLocalizePanelProps {
   robotCode: string;
   isOnline: boolean;
   localizationStatus?: string | null;
+  lastTelemetryAt?: string | null;
   mapVersionId: string;
   endpoints: EndpointDto[];
   /** Resolves when the server accepted the LOCALIZE command (202); throws the server error otherwise. */
@@ -25,7 +26,7 @@ interface RobotLocalizePanelProps {
  * LOCALIZE: tell the robot it stands at a map point where someone placed it (after power-on or being moved by hand).
  * Accepted (202) is not localized: the robot reports LOCALIZED in its telemetry once its pose estimate converged.
  */
-export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, mapVersionId, endpoints, onLocalize }: RobotLocalizePanelProps) {
+export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, lastTelemetryAt, mapVersionId, endpoints, onLocalize }: RobotLocalizePanelProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const options = useMemo(() => localizeEndpointOptions(endpoints, mapVersionId), [endpoints, mapVersionId]);
   const [open, setOpen] = useState(false);
@@ -35,30 +36,45 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, ma
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [localizeState, setLocalizeState] = useState<'pending' | 'confirmed' | null>(null);
   const seenNonLocalizedRef = useRef(false);
+  const sentTelemetryAtRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
   const chosen = options.find(endpoint => endpoint.id === selected);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (localizeState !== 'pending') return;
     if (localizationStatus !== 'LOCALIZED') {
       seenNonLocalizedRef.current = true;
-    } else if (seenNonLocalizedRef.current) {
+    } else if (
+      seenNonLocalizedRef.current
+      || (lastTelemetryAt && lastTelemetryAt !== sentTelemetryAtRef.current)
+    ) {
       setLocalizeState('confirmed');
     }
-  }, [localizationStatus, localizeState]);
+  }, [localizationStatus, lastTelemetryAt, localizeState]);
 
   const send = async () => {
     if (!chosen || busy) return;
     setBusy(true); setError(null);
     try {
       await onLocalize(chosen.id);
+      if (!mountedRef.current) return;
       seenNonLocalizedRef.current = localizationStatus !== 'LOCALIZED';
+      sentTelemetryAtRef.current = lastTelemetryAt ?? null;
       setSentTo(chosen.code);
       setLocalizeState('pending');
       setOpen(false);
     } catch (failure) {
+      if (!mountedRef.current) return;
       setError(getUserErrorMessage(failure, 'The robot could not be localized.'));
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -76,7 +92,9 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, ma
           onPress={() => { setOpen(true); setError(null); }} />
       ) : (
         <>
-          <Text variant="caption" color={colors.textSecondary}>Where does {robotCode} stand right now? Pick the point it was placed on.</Text>
+          <Text variant="caption" color={colors.textSecondary}>
+            {t('Where does {code} stand right now? Pick the point it was placed on.', { code: robotCode })}
+          </Text>
           <View style={styles.listWrap}>
             <ScrollView style={styles.list} nestedScrollEnabled>
               {options.map((endpoint, idx) => {
@@ -117,7 +135,7 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, ma
               ) : null}
             </ScrollView>
           </View>
-          <Button title={chosen ? `Localize At ${chosen.code}` : 'Pick A Point'} variant="primary" size="md" fullWidth
+          <Button title={chosen ? t('Localize At {code}', { code: chosen.code }) : t('Pick A Point')} variant="primary" size="md" fullWidth
             disabled={!chosen || !isOnline} loading={busy} onPress={send} />
           <Button title="Close" variant="secondary" size="md" fullWidth onPress={() => setOpen(false)} disabled={busy} />
         </>

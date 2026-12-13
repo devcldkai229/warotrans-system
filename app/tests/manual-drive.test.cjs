@@ -189,6 +189,32 @@ test('createTeleopController skips zero retry on 401/403/0 errors and interrupts
   controller.dispose();
 });
 
+test('createTeleopController.dispose aborts in-flight motion and sends an unaborted zero-stop', async () => {
+  const calls = [];
+  const controller = createTeleopController({
+    canDrive: () => true,
+    onError: () => {},
+    send: (linear, angular, signal) => {
+      const entry = { linear, angular, signal, abortedAtEnd: false };
+      calls.push(entry);
+      return new Promise(() => {});
+    },
+  });
+
+  controller.beginGesture();
+  controller.updateGesture(0.25, 0.1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].signal.aborted, false);
+
+  controller.dispose();
+
+  // The non-zero move was aborted, and a separate unaborted (0, 0) stop was dispatched.
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual({ linear: calls[1].linear, angular: calls[1].angular }, { linear: 0, angular: 0 });
+  assert.equal(calls[1].signal.aborted, false);
+});
+
 test('createSequencedLeaseTracker increments seq monotonically, keeps seq on renewal, and applies serverTime offset', () => {
   const tracker = createSequencedLeaseTracker();
   assert.equal(tracker.nextSetpoint(), null);

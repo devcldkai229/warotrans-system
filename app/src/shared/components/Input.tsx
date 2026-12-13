@@ -22,6 +22,7 @@ interface InputProps extends Omit<TextInputProps, 'style'> {
   inputStyle?: TextStyle;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
+  inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }
 
 export function Input({
@@ -32,6 +33,7 @@ export function Input({
   inputStyle,
   leftIcon,
   rightIcon,
+  inputRef,
   secureTextEntry,
   accessibilityLabel,
   ...props
@@ -55,6 +57,7 @@ export function Input({
       >
         {leftIcon && <View style={styles.iconLeft}>{leftIcon}</View>}
         <TextInput
+          ref={inputRef}
           {...props}
           placeholder={props.placeholder ? translateText(props.placeholder) : props.placeholder}
           accessibilityLabel={

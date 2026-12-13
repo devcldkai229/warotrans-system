@@ -79,7 +79,7 @@ export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
   return content;
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
   StyleSheet.create({
     bar: {
       flexDirection: 'row',
@@ -109,7 +109,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       paddingHorizontal: 14,
       paddingVertical: 7,
       borderRadius: radii.full,
-      backgroundColor: colors.warningBg,
+      backgroundColor: isDark ? 'rgba(45, 34, 18, 0.95)' : colors.warningBg,
       borderWidth: 1,
       borderColor: colors.warningBorder,
       ...shadows.md,

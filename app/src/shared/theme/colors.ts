@@ -151,7 +151,7 @@ export const darkColors: ThemeColors = {
   textPrimary: '#f3f5f8',
   foregroundStrong: '#ffffff',
   textSecondary: '#9ca3af',
-  textMuted: '#6b7280',
+  textMuted: '#8b93a1',
   textInverse: '#0b0c0f',
 
   /* ---------------------------------------------------------------- */

@@ -1,10 +1,13 @@
 import { CameraView, scanFromURLAsync, useCameraPermissions, type BarcodeType } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
+import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -88,11 +91,43 @@ export function BarcodeScannerHUD({
   const androidKeyboardInset = useAndroidKeyboardInset(visible);
   const [bounds, setBounds] = useState({ width: 390, height: 800 });
   const [torchOn, setTorchOn] = useState(false);
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [cameraActive, setCameraActive] = useState(false);
+  const [appActive, setAppActive] = useState(
+    AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
+  );
   const [manualOpen, setManualOpen] = useState(false);
   const [manualFocused, setManualFocused] = useState(false);
   const [iosKeepMounted, setIosKeepMounted] = useState(visible);
+  const mountedRef = useRef(true);
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const activeNow = nextState === 'active';
+      setAppActive(activeNow);
+      if (activeNow && visibleRef.current && Platform.OS !== 'web') {
+        void getPermission().then((res) => {
+          if (!mountedRef.current || !visibleRef.current) return;
+          if (res?.granted) {
+            setCameraActive(true);
+            setCameraError(null);
+            setManualOpen(false);
+          }
+        }).catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [getPermission]);
 
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
@@ -114,6 +149,7 @@ export function BarcodeScannerHUD({
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const triggerCornerFeedback = (kind: 'ok' | 'bad') => {
+    if (!mountedRef.current || !visibleRef.current) return;
     if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     setCornerFlash(kind);
     pulseAnim.setValue(0.95);
@@ -123,7 +159,9 @@ export function BarcodeScannerHUD({
       tension: 180,
       useNativeDriver: true,
     }).start();
-    flashTimerRef.current = setTimeout(() => setCornerFlash('idle'), 550);
+    flashTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setCornerFlash('idle');
+    }, 550);
   };
 
   useEffect(() => {
@@ -195,6 +233,7 @@ export function BarcodeScannerHUD({
       scanned.current = true;
       try {
         const feedback = await onScanResult(code.code, code);
+        if (!mountedRef.current || !visibleRef.current) return;
         if (feedback && !feedback.ok) {
           scanned.current = false;
           triggerHaptic('error');
@@ -205,6 +244,7 @@ export function BarcodeScannerHUD({
         triggerHaptic('success');
         triggerCornerFeedback('ok');
       } catch (err: unknown) {
+        if (!mountedRef.current || !visibleRef.current) return;
         scanned.current = false;
         triggerHaptic('error');
         triggerCornerFeedback('bad');
@@ -219,6 +259,7 @@ export function BarcodeScannerHUD({
     busy.current = true;
     try {
       const feedback = await onScanResult(code.code, code);
+      if (!mountedRef.current || !visibleRef.current) return;
       const entry = {
         code: code.code,
         ok: feedback ? feedback.ok : true,
@@ -230,6 +271,7 @@ export function BarcodeScannerHUD({
       setHistory((previous) => [entry, ...previous].slice(0, 30));
       setManualBarcode('');
     } catch (err: unknown) {
+      if (!mountedRef.current || !visibleRef.current) return;
       triggerHaptic('error');
       triggerCornerFeedback('bad');
       const message =
@@ -249,9 +291,11 @@ export function BarcodeScannerHUD({
     setReadingImage(true);
     try {
       const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+      if (!mountedRef.current || !visibleRef.current) return;
       const uri = picked.canceled ? null : picked.assets?.[0]?.uri;
       if (!uri) return;
       const found = await scanFromURLAsync(uri, BARCODE_TYPES);
+      if (!mountedRef.current || !visibleRef.current) return;
       const data = found.find((item) => item.data?.trim())?.data;
       if (!data) {
         triggerHaptic('error');
@@ -262,11 +306,12 @@ export function BarcodeScannerHUD({
       guard.current = createScanGuard();
       await submitBarcode(data);
     } catch {
+      if (!mountedRef.current || !visibleRef.current) return;
       triggerHaptic('error');
       triggerCornerFeedback('bad');
       setNotice({ ok: false, message: translateText('Could not read this image. Type the code instead.') });
     } finally {
-      setReadingImage(false);
+      if (mountedRef.current) setReadingImage(false);
     }
   };
 
@@ -290,7 +335,31 @@ export function BarcodeScannerHUD({
     return null;
   }
 
-  const hasCamera = Boolean(cameraActive && permission?.granted);
+  const hasCamera = Boolean(cameraActive && appActive && permission?.granted);
+  const canPromptCamera = Boolean(permission && !permission.granted && permission.canAskAgain);
+  const cameraPermanentlyDenied = Boolean(permission && !permission.granted && !permission.canAskAgain && Platform.OS !== 'web');
+
+  const handleEnableCamera = async () => {
+    triggerHaptic('tap');
+    if (cameraPermanentlyDenied) {
+      void Linking.openSettings().catch(() => {});
+      return;
+    }
+    try {
+      const res = await requestPermission();
+      if (!mountedRef.current || !visibleRef.current) return;
+      if (res.granted) {
+        setCameraActive(true);
+        setCameraError(null);
+        setManualOpen(false);
+      } else {
+        setCameraError('Camera access denied. Enter the code below.');
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      setCameraError('Camera unavailable. Enter the code below.');
+    }
+  };
   const resolvedSubtitle = subtitle
     ? translateText(subtitle)
     : expect?.length
@@ -326,6 +395,7 @@ export function BarcodeScannerHUD({
           if (width > 0 && height > 0) setBounds({ width, height });
         }}
       >
+        <StatusBar style="light" />
         {/* 1. Full-bleed Live Camera */}
         {hasCamera ? (
           <CameraView
@@ -382,7 +452,7 @@ export function BarcodeScannerHUD({
 
         {/* 3. Precision Viewfinder Frame (no laser) */}
         <Animated.View
-          pointerEvents="none"
+          pointerEvents={!hasCamera && (canPromptCamera || cameraPermanentlyDenied) ? 'box-none' : 'none'}
           style={[
             styles.cutoutFrame,
             {
@@ -400,6 +470,18 @@ export function BarcodeScannerHUD({
               <Text style={styles.cameraFallbackText}>
                 {translateText(cameraError ?? 'Starting camera…')}
               </Text>
+              {(canPromptCamera || cameraPermanentlyDenied) ? (
+                <Pressable
+                  onPress={() => { void handleEnableCamera(); }}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(cameraPermanentlyDenied ? 'Open Settings' : 'Allow Camera')}
+                  style={({ pressed }) => [styles.permissionPill, pressed && styles.btnPressed]}
+                >
+                  <Text style={styles.permissionPillText}>
+                    {t(cameraPermanentlyDenied ? 'Open Settings' : 'Allow Camera')}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -830,14 +912,30 @@ const createStyles = (_colors: ThemeColors) =>
       textShadowRadius: 3,
     },
     closeBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: 'rgba(18, 20, 24, 0.56)',
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(255, 255, 255, 0.12)',
+    },
+    permissionPill: {
+      marginTop: 6,
+      minHeight: 40,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: '#ffffff',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    permissionPillText: {
+      color: '#121317',
+      fontSize: 13,
+      fontWeight: '700',
+      fontFamily: typography.fontSans,
     },
     dockWrapper: {
       position: 'absolute',
@@ -987,15 +1085,15 @@ const createStyles = (_colors: ThemeColors) =>
       borderColor: 'rgba(255, 255, 255, 0.34)',
     },
     cameraToggleBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
     },
     manualInput: {
       flex: 1,
-      minHeight: 42,
+      minHeight: 44,
       paddingHorizontal: 8,
       color: '#ffffff',
       fontSize: 15.5,
@@ -1003,9 +1101,9 @@ const createStyles = (_colors: ThemeColors) =>
       fontFamily: typography.fontSans,
     },
     submitBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: '#ffffff',

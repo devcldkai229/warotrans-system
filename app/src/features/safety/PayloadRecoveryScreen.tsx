@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -193,6 +194,21 @@ export function PayloadRecoveryScreen() {
     });
     return () => subscription.remove();
   }, []);
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadRequestRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !busy) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [busy]);
 
   const loadRecoveryData = useCallback(async (options: { quiet?: boolean } = {}) => {
     const reqId = ++loadRequestRef.current;
@@ -607,6 +623,7 @@ export function PayloadRecoveryScreen() {
     setActionError(null);
     try {
       const updated = await fn();
+      if (!mountedRef.current) return;
       triggerHaptic('success');
       setRecovery(updated);
       if (kind === 'takeover' || kind === 'deliver' || kind === 'unload' || kind === 'resolve') {
@@ -625,10 +642,11 @@ export function PayloadRecoveryScreen() {
       invalidateRecoveryQueries(job?.id);
       void loadRecoveryData({ quiet: true });
     } catch (failure) {
+      if (!mountedRef.current) return;
       setActionError(getUserErrorMessage(failure, 'The recovery action failed. Refresh and try again.'));
       void loadRecoveryData({ quiet: true });
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 
@@ -714,6 +732,7 @@ export function PayloadRecoveryScreen() {
         transferProgress.scans,
         note,
       );
+      if (!mountedRef.current) return;
       triggerHaptic('success');
       invalidateRecoveryQueries(updatedJob.id);
       setCompleted({
@@ -724,10 +743,11 @@ export function PayloadRecoveryScreen() {
         count: transferProgress.total,
       });
     } catch (failure) {
+      if (!mountedRef.current) return;
       setActionError(getUserErrorMessage(failure, 'Payload transfer confirmation failed. Refresh and try again.'));
       void loadRecoveryData({ quiet: true });
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 
@@ -1631,7 +1651,7 @@ export function PayloadRecoveryScreen() {
       </KeyboardAvoidingView>
 
       <Scanner
-        visible={scannerOpen}
+        visible={scannerOpen && placeScannerMode === null}
         onClose={() => {
           setScannerOpen(false);
           setScannerMode(null);
@@ -1644,7 +1664,7 @@ export function PayloadRecoveryScreen() {
       />
 
       <Scanner
-        visible={placeScannerMode !== null}
+        visible={placeScannerMode !== null && !scannerOpen}
         onClose={() => setPlaceScannerMode(null)}
         expect={['LOCATION']}
         title={placeScannerMode === 'storage' ? 'Scan Shelf Label' : 'Scan Destination Label'}

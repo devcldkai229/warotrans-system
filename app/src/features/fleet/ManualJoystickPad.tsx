@@ -180,28 +180,28 @@ export function ManualJoystickPad({
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowLeft size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Left</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Left</Text>
         </Pressable>
         <Pressable
           {...nudgeProps(maxLinear, 0, 'Hold to drive forward')}
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowUp size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Forward</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Forward</Text>
         </Pressable>
         <Pressable
           {...nudgeProps(-maxLinear, 0, 'Hold to drive reverse')}
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowDown size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Reverse</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Reverse</Text>
         </Pressable>
         <Pressable
           {...nudgeProps(0, -maxAngular, 'Hold to turn right')}
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowRight size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Right</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Right</Text>
         </Pressable>
       </View>
     </View>

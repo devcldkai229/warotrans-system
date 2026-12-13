@@ -1,5 +1,6 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertTriangle, RotateCcw } from 'lucide-react-native';
 import { t } from '../shared/i18n';
 import { type ThemeColors } from '../shared/theme/colors';
@@ -8,6 +9,9 @@ import { useTheme } from '../shared/theme/ThemeContext';
 interface ErrorBoundaryInnerProps {
   children: ReactNode;
   colors: ThemeColors;
+  topInset: number;
+  bottomInset: number;
+  resetKey?: string | number;
   onReset?: () => void;
 }
 
@@ -20,6 +24,12 @@ class ErrorBoundaryInner extends Component<ErrorBoundaryInnerProps, ErrorBoundar
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error };
+  }
+
+  componentDidUpdate(prevProps: ErrorBoundaryInnerProps) {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null });
+    }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -39,10 +49,17 @@ class ErrorBoundaryInner extends Component<ErrorBoundaryInnerProps, ErrorBoundar
     const { error } = this.state;
     if (!error) return this.props.children;
 
-    const { colors } = this.props;
+    const { colors, topInset, bottomInset } = this.props;
     return (
       <View
-        style={[styles.container, { backgroundColor: colors.background }]}
+        style={[
+          styles.container,
+          {
+            backgroundColor: colors.background,
+            paddingTop: Math.max(topInset, 16) + 16,
+            paddingBottom: Math.max(bottomInset, 16) + 16,
+          },
+        ]}
         accessibilityRole="alert"
       >
         <View
@@ -83,14 +100,23 @@ class ErrorBoundaryInner extends Component<ErrorBoundaryInnerProps, ErrorBoundar
 
 export function AppErrorBoundary({
   children,
+  resetKey,
   onReset,
 }: {
   children: ReactNode;
+  resetKey?: string | number;
   onReset?: () => void;
 }) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   return (
-    <ErrorBoundaryInner colors={colors} onReset={onReset}>
+    <ErrorBoundaryInner
+      colors={colors}
+      topInset={insets.top}
+      bottomInset={insets.bottom}
+      resetKey={resetKey}
+      onReset={onReset}
+    >
       {children}
     </ErrorBoundaryInner>
   );

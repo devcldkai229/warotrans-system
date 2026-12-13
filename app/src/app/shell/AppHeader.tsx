@@ -9,6 +9,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { Text } from '../../shared/ui';
 import { BrandMark } from '../../shared/components/BrandMark';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { t } from '../../shared/i18n';
 import { AccountSheet } from './AccountSheet';
 import { NotificationSheet } from './NotificationSheet';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
@@ -83,8 +84,9 @@ export function AppHeader({
               triggerHaptic('tap');
               navigate('scanner');
             }}
+            hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel="Scan a code"
+            accessibilityLabel={t('Scan a code')}
             style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
           >
             <ScanLine size={21} color={colors.textPrimary} strokeWidth={2} />
@@ -95,8 +97,9 @@ export function AppHeader({
               triggerHaptic('tap');
               setIsNotificationOpen(true);
             }}
+            hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel={`Notifications, ${unreadCount} unread`}
+            accessibilityLabel={t('Notifications, {count} unread', { count: unreadCount })}
             style={({ pressed }) => [styles.iconBtn, pressed && styles.iconBtnPressed]}
           >
             <Bell size={21} color={colors.textPrimary} strokeWidth={2} />
@@ -116,7 +119,7 @@ export function AppHeader({
             }}
             hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel={`Account menu for ${operatorName}`}
+            accessibilityLabel={t('Account menu for {name}', { name: operatorName })}
             style={({ pressed }) => [styles.avatar, pressed && styles.avatarPressed]}
           >
             <Text variant="label" color={colors.textPrimary} style={styles.avatarText}>

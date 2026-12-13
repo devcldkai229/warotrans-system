@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -32,7 +33,7 @@ import type { RobotResponse } from '../types/contracts';
 import { useAuth } from '../../features/auth/authContext';
 import { ROLES, sessionIs } from '../auth/roles';
 import { formatBattery } from '../formatBattery';
-import { t } from '../i18n';
+import { t, translateText } from '../i18n';
 import { ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
@@ -695,10 +696,27 @@ function MapCanvas({
     }
   };
 
-  const close = () => {
+  const close = useCallback(() => {
     triggerHaptic('tap');
     setSheet(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !active) return;
+    if (!sheet && !inspected) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (sheet) {
+        setSheet(null);
+        return true;
+      }
+      if (inspected) {
+        setInspected(null);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [active, sheet, inspected]);
 
   const backToLayers = () => {
     triggerHaptic('tap');
@@ -1259,7 +1277,7 @@ function MapCanvas({
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
               >
-                {`${following ? 'Following · ' : ''}${state.label} · ${sampleAgeLabel(state.ageSeconds)}`}
+                {`${following ? `${t('Following')} · ` : ''}${t(state.label)} · ${translateText(sampleAgeLabel(state.ageSeconds))}`}
               </Text>
             </View>
           ) : null}
@@ -1943,7 +1961,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       top: 60,
       gap: 8,
       padding: 10,
-      backgroundColor: colors.warningBg,
+      backgroundColor: isDark ? 'rgba(45, 34, 18, 0.95)' : colors.warningBg,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
       borderRadius: 8,
     },
 

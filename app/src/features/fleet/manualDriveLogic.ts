@@ -370,10 +370,26 @@ export function createTeleopController({
     },
     dispose() {
       if (disposed) return;
-      interruptInternal();
+      clearTimer();
+      const hadMotion = moving || desired[0] !== 0 || desired[1] !== 0 || inFlightNonZero || pendingZero;
+      const zeroAlreadyInFlight = inFlight && !inFlightNonZero;
+      desired = [0, 0];
+      gestureActive = false;
+      latchedInterrupt = true;
+      generation += 1;
+      notifyMoving(false);
       disposed = true;
       pendingZero = false;
-      activeAbort?.abort();
+      if (inFlightNonZero) {
+        activeAbort?.abort();
+      }
+      if (hadMotion && !zeroAlreadyInFlight) {
+        try {
+          void Promise.resolve(send(0, 0, new AbortController().signal)).catch(() => {});
+        } catch {
+          // Best-effort final zero-stop on unmount; never throw during cleanup.
+        }
+      }
     },
     get isMoving() {
       return moving;

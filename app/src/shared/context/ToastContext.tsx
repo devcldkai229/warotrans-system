@@ -276,7 +276,8 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       fontFamily: typography.fontSans,
     },
     toastDesc: {
-      fontSize: 10,
+      fontSize: 12,
+      lineHeight: 16,
       fontWeight: '500',
       color: colors.textSecondary,
       fontFamily: typography.fontSans,

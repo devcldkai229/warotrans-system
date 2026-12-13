@@ -45,7 +45,13 @@ const NotificationInboxContext = createContext<NotificationInboxState | undefine
 const TELEMETRY_FLUSH_MS = 200;
 const BACKGROUND_STOP_GRACE_MS = 8_000;
 
-export function RealtimeProvider({ children }: { children: React.ReactNode }) {
+export function RealtimeProvider({
+  children,
+  enabled = true,
+}: {
+  children: React.ReactNode;
+  enabled?: boolean;
+}) {
   const client = useQueryClient();
   const [isConnected, setIsConnected] = useState(false);
   const [robotTelemetry, setRobotTelemetry] = useState<Record<string, RobotTelemetryEvent>>({});
@@ -53,7 +59,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const [robotHealth, setRobotHealth] = useState<Record<string, RobotHealthEvent>>({});
   const [lastTrafficUpdate, setLastTrafficUpdate] = useState<TrafficUpdatedEvent | null>(null);
 
-  const inbox = useNotificationInbox();
+  const inbox = useNotificationInbox(enabled);
   const [lastTransportStatus, setLastTransportStatus] = useState<TransportStatusEvent | null>(null);
   const [lastJobUpdate, setLastJobUpdate] = useState<JobUpdatedRealtimeEvent | null>(null);
   const [lastHandoverStopsChange, setLastHandoverStopsChange] = useState<HandoverStopsChangedEvent | null>(null);
@@ -66,7 +72,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const pendingTelemetryRef = useRef<Record<string, RobotTelemetryEvent>>({});
   const telemetryFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useHandoverStopHeartbeat(appActive, accessToken, heartbeatTrigger);
+  useHandoverStopHeartbeat(enabled && appActive, accessToken, heartbeatTrigger);
 
   useEffect(() => {
     const lifecycle = AppState.addEventListener('change', state => setAppActive(state === 'active'));
@@ -74,7 +80,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!accessToken || !getAccessToken() || !appActive) {
+    if (!enabled || !accessToken || !getAccessToken() || !appActive) {
       return;
     }
     let cancelled = false;
@@ -104,11 +110,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     hydrateLiveState().catch(() => {});
     const poll = setInterval(() => { void hydrateLiveState().catch(() => {}); }, 15000);
     return () => { cancelled = true; clearInterval(poll); };
-  }, [accessToken, appActive, isConnected]);
+  }, [enabled, accessToken, appActive, isConnected]);
 
   useEffect(() => {
-    realtimeClient.start().catch(() => {});
-
     const unsubConnState = realtimeClient.onConnectionStateChange((connected) => {
       setIsConnected(connected);
     });
@@ -212,7 +216,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, [client]);
 
   useEffect(() => {
-    if (!accessToken) return;
+    if (!enabled || !accessToken) {
+      void realtimeClient.stop();
+      return;
+    }
     if (!appActive) {
       // Grace period before closing SignalR in background (avoids rapid reconnect churn on quick app switchers).
       const graceTimer = setTimeout(() => {
@@ -223,7 +230,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     if (!realtimeClient.isConnected) void realtimeClient.start();
     const retry = setInterval(() => { if (!realtimeClient.isConnected) void realtimeClient.start(); }, 10000);
     return () => clearInterval(retry);
-  }, [accessToken, appActive]);
+  }, [enabled, accessToken, appActive]);
 
   const eventsValue = useMemo<RealtimeEventsValue>(
     () => ({

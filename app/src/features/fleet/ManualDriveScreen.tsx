@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, Lock, RefreshCw, ShieldAlert, Unlock } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
@@ -79,6 +79,7 @@ export function ManualDriveScreen() {
   const [maxLinear, setMaxLinear] = useState<number>(0.2);
   const [targetVelocity, setTargetVelocity] = useState({ linear: 0, angular: 0 });
   const [isMoving, setIsMoving] = useState(false);
+  const [joystickDragging, setJoystickDragging] = useState(false);
   const [leaseBusy, setLeaseBusy] = useState(false);
   const [stopBusy, setStopBusy] = useState(false);
   const [takeoverOpen, setTakeoverOpen] = useState(false);
@@ -313,20 +314,35 @@ export function ManualDriveScreen() {
       void releaseManualLease(selectedRobotId, leaseIdToRelease).catch(() => {});
     }
     setSelectedRobotKey(nextRobot.id);
+    setJoystickDragging(false);
   };
 
-  const handleExit = () => {
+  const handleExit = useCallback(() => {
     triggerHaptic('tap');
+    setJoystickDragging(false);
     controllerRef.current?.interrupt();
     setTargetVelocity({ linear: 0, angular: 0 });
-    if ((leaseDesiredRef.current || lease?.heldByMe) && selectedRobotId) {
+    if ((leaseDesiredRef.current || leaseRef.current?.heldByMe) && robotIdRef.current) {
       const leaseIdToRelease = leaseTrackerRef.current.leaseId;
       setLeaseDesired(false);
       leaseTrackerRef.current.clear();
-      void releaseManualLease(selectedRobotId, leaseIdToRelease).catch(() => {});
+      void releaseManualLease(robotIdRef.current, leaseIdToRelease).catch(() => {});
     }
     goBack();
-  };
+  }, [goBack]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (takeoverOpen) {
+        setTakeoverOpen(false);
+        return true;
+      }
+      handleExit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleExit, takeoverOpen]);
 
   const handleToggleLease = async () => {
     if (!selectedRobotId || leaseBusy) return;
@@ -436,7 +452,9 @@ export function ManualDriveScreen() {
   const handleBeginGesture = useCallback(() => {
     setTeleopError(null);
     setInterruptedNotice(false);
-    return controllerRef.current?.beginGesture() ?? false;
+    const began = controllerRef.current?.beginGesture() ?? false;
+    if (began) setJoystickDragging(true);
+    return began;
   }, []);
 
   const handleVelocityChange = useCallback((linear: number, angular: number) => {
@@ -449,6 +467,7 @@ export function ManualDriveScreen() {
   }, []);
 
   const handleEndGesture = useCallback(() => {
+    setJoystickDragging(false);
     setTargetVelocity({ linear: 0, angular: 0 });
     controllerRef.current?.endGesture();
   }, []);
@@ -510,6 +529,7 @@ export function ManualDriveScreen() {
 
       <ScrollView
         style={styles.scroll}
+        scrollEnabled={!joystickDragging}
         contentContainerStyle={[styles.content, { paddingBottom: dockReservedSpace(dockHeight) + 24 }]}
         showsVerticalScrollIndicator={false}
       >
@@ -777,7 +797,7 @@ export function ManualDriveScreen() {
               <View style={styles.safetyFootnote}>
                 <Info size={15} color={colors.infoText} style={styles.safetyIcon} />
                 <Text variant="caption" color="infoText" style={styles.flexText}>
-                  Teleop setpoints use best-effort delivery without motor ACKs, and physical robot checks (Semantic Mode authority/mux and iPhone deadman test) are still required.
+                  Teleop setpoints use best-effort delivery without motor ACKs, and physical robot checks (Semantic Mode authority/mux and deadman release test) are still required.
                 </Text>
               </View>
             </Card>

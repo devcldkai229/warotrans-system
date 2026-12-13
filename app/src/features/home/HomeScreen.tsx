@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  BackHandler,
   LayoutAnimation,
   Platform,
   Pressable,
@@ -178,6 +179,18 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
     setIsSheetExpanded((prev) => !prev);
   };
 
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isFocused || !isSheetExpanded) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (Platform.OS !== 'web') {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      }
+      setIsSheetExpanded(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [isFocused, isSheetExpanded]);
+
   const toggleFleetExpand = () => {
     triggerHaptic('tap');
     if (Platform.OS !== 'web') {
@@ -269,8 +282,9 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           <Pressable
             onPress={toggleSheetExpand}
             style={styles.cardHeaderHandle}
+            hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}
             accessibilityRole="button"
-            accessibilityLabel={isSheetExpanded ? 'Collapse card' : 'Expand card'}
+            accessibilityLabel={t(isSheetExpanded ? 'Collapse card' : 'Expand card')}
           >
             <View style={styles.dragPill} />
           </Pressable>
@@ -659,9 +673,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     color: colors.textPrimary,
   },
   compactStartBtn: {
-    minHeight: 36,
+    minHeight: 40,
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
     flexShrink: 0,
   },
   expandedHeaderActions: {
@@ -670,9 +684,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     gap: 8,
   },
   collapseBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(18, 19, 23, 0.05)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(18, 19, 23, 0.08)',
@@ -696,9 +710,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 30,
+    minHeight: 36,
     paddingHorizontal: 10,
-    borderRadius: 15,
+    borderRadius: 18,
     backgroundColor: isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(18, 19, 23, 0.05)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(18, 19, 23, 0.08)',
@@ -767,7 +781,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: 12,
     borderRadius: 10,
     borderCurve: 'continuous',

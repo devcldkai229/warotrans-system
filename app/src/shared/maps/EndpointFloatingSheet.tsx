@@ -215,21 +215,36 @@ export function EndpointFloatingSheet({
     }
   };
 
+  const mountedRef = useRef(true);
+  const endpointIdRef = useRef(endpoint.id);
+  endpointIdRef.current = endpoint.id;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const handleLocalizePick = async (robot: RobotResponse) => {
     if (!onLocalizeRobot || localizingId) return;
+    const targetEndpointId = endpoint.id;
     triggerHaptic('tap');
     setLocalizingId(robot.id);
     setLocalizeError(null);
     try {
-      await onLocalizeRobot(robot.id, endpoint.id);
+      await onLocalizeRobot(robot.id, targetEndpointId);
+      if (!mountedRef.current || endpointIdRef.current !== targetEndpointId) return;
       triggerHaptic('success');
       setLocalizeDone(robot.code);
       setLocalizeOpen(false);
     } catch (failure) {
+      if (!mountedRef.current || endpointIdRef.current !== targetEndpointId) return;
       triggerHaptic('error');
       setLocalizeError(getUserErrorMessage(failure, 'The robot could not be localized.'));
     } finally {
-      setLocalizingId(null);
+      if (mountedRef.current) {
+        setLocalizingId(null);
+      }
     }
   };
 
@@ -265,7 +280,7 @@ export function EndpointFloatingSheet({
         WEB_GLASS_STYLE,
         { bottom: bottomOffset },
       ]}
-      accessibilityLabel="Station Details"
+      accessibilityLabel={t('Station Details')}
     >
       {/* Grabber */}
       <View {...panResponder.panHandlers} style={styles.grabberHit}>
@@ -313,6 +328,7 @@ export function EndpointFloatingSheet({
               triggerHaptic('tap');
               onFocus();
             }}
+            hitSlop={5}
             accessibilityRole="button"
             accessibilityLabel={t('Focus on map')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
@@ -324,6 +340,7 @@ export function EndpointFloatingSheet({
               triggerHaptic('tap');
               onClose();
             }}
+            hitSlop={5}
             accessibilityRole="button"
             accessibilityLabel={t('Close station details')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
@@ -333,6 +350,12 @@ export function EndpointFloatingSheet({
         </View>
       </View>
 
+      <ScrollView
+        style={styles.bodyScroll}
+        contentContainerStyle={styles.bodyContent}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+      >
       {/* Active Job Role Tag */}
       {model.jobRole ? (
         <View style={styles.badgeRow}>
@@ -533,6 +556,7 @@ export function EndpointFloatingSheet({
           {`X ${endpoint.x.toFixed(2)} m · Y ${endpoint.y.toFixed(2)} m · Yaw ${((endpoint.yaw * 180) / Math.PI).toFixed(1)}°`}
         </Text>
       ) : null}
+      </ScrollView>
     </View>
   );
 }
@@ -544,6 +568,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       left: 14,
       right: 14,
       maxWidth: 540,
+      maxHeight: '68%',
       alignSelf: 'center',
       zIndex: 35,
       borderRadius: 22,
@@ -623,6 +648,12 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     btnPressed: {
       opacity: 0.65,
+    },
+    bodyScroll: {
+      flexShrink: 1,
+    },
+    bodyContent: {
+      gap: 8,
     },
     badgeRow: {
       flexDirection: 'row',

@@ -91,6 +91,7 @@ export function BottomSheet({
   useEffect(() => {
     if (visible) {
       closingRef.current = false;
+      setExpanded(false);
       dragY.setValue(0);
     }
   }, [visible, dragY]);

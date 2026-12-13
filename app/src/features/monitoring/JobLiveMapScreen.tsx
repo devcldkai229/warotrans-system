@@ -212,7 +212,7 @@ export function JobLiveMapScreen() {
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -243,7 +243,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     ...shadows.float,
   },
   toastDanger: {
-    backgroundColor: colors.dangerBg,
+    backgroundColor: isDark ? 'rgba(45, 22, 23, 0.95)' : colors.dangerBg,
     borderWidth: 1,
     borderColor: colors.dangerBorder,
   },

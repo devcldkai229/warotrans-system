@@ -15,9 +15,10 @@ if (__DEV__) {
 import { Wifi } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useQueryClient } from '@tanstack/react-query';
 import { AppErrorBoundary } from './src/app/ErrorBoundary';
 import { AppNavigator } from './src/app/navigation/AppNavigator';
-import { NavigationProvider } from './src/app/navigation/NavigationContext';
+import { NavigationProvider, useNavigation } from './src/app/navigation/NavigationContext';
 import { QueryProvider } from './src/app/providers/QueryProvider';
 import { AuthProvider, useAuth } from './src/features/auth/authContext';
 import { AuthConnectionScreen } from './src/features/auth/AuthConnectionScreen';
@@ -28,6 +29,22 @@ import { SIMULATED_STATUS_BAR } from './src/shared/theme/layout';
 import { LanguageProvider } from './src/shared/i18n/LanguageContext';
 import { ThemeProvider, useTheme, useThemedStyles } from './src/shared/theme/ThemeContext';
 import { typography } from './src/shared/theme/typography';
+
+function NavigatorErrorBoundary({ children }: { children: React.ReactNode }) {
+  const { currentScreen, switchTab } = useNavigation();
+  const queryClient = useQueryClient();
+  return (
+    <AppErrorBoundary
+      resetKey={currentScreen}
+      onReset={() => {
+        switchTab('home');
+        void queryClient.invalidateQueries();
+      }}
+    >
+      {children}
+    </AppErrorBoundary>
+  );
+}
 
 function AuthenticatedShell() {
   const { colors } = useTheme();
@@ -41,10 +58,10 @@ function AuthenticatedShell() {
   const hardwareBackEnabled = Boolean(session && !session.mustChangePassword);
   return (
     <NavigationProvider key={session?.id || 'signed-out'} hardwareBackEnabled={hardwareBackEnabled}>
-      <RealtimeProvider>
-        <AppErrorBoundary>
+      <RealtimeProvider enabled={hardwareBackEnabled}>
+        <NavigatorErrorBoundary>
           <AppNavigator />
-        </AppErrorBoundary>
+        </NavigatorErrorBoundary>
       </RealtimeProvider>
     </NavigationProvider>
   );

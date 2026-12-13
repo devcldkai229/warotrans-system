@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Camera, Image as ImageIcon, X } from 'lucide-react-native';
 import { getUserErrorMessage, uploadIssuePhoto } from '../../shared/api';
 import { t } from '../../shared/i18n';
@@ -47,6 +47,7 @@ export function IssuePhotoSection({
   const [pendingPhoto, setPendingPhoto] = useState<PendingIssuePhoto | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [permissionBlocked, setPermissionBlocked] = useState(false);
   const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
   const mountedRef = useRef(true);
   const issueIdRef = useRef(issue.id);
@@ -125,11 +126,13 @@ export function IssuePhotoSection({
     pickingRef.current = true;
     triggerHaptic('tap');
     setPhotoError(null);
+    setPermissionBlocked(false);
     try {
       if (source === 'camera') {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
         if (!perm.granted) {
+          setPermissionBlocked(!perm.canAskAgain && Platform.OS !== 'web');
           setPhotoError(t('Camera permission is required to take an evidence photo.'));
           return;
         }
@@ -137,6 +140,7 @@ export function IssuePhotoSection({
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
         if (!perm.granted) {
+          setPermissionBlocked(!perm.canAskAgain && Platform.OS !== 'web');
           setPhotoError(t('Photo library permission is required to select an evidence photo.'));
           return;
         }
@@ -332,6 +336,17 @@ export function IssuePhotoSection({
       {photoError ? (
         <View style={styles.dangerBanner}>
           <Text variant="caption" color="dangerText">{photoError}</Text>
+          {permissionBlocked ? (
+            <Button
+              title="Open Settings"
+              variant="outline"
+              size="sm"
+              onPress={() => {
+                void Linking.openSettings().catch(() => {});
+              }}
+              style={{ alignSelf: 'flex-start', marginTop: 6 }}
+            />
+          ) : null}
         </View>
       ) : null}
 

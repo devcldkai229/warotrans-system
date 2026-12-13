@@ -1,12 +1,13 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getCurrentAccount } from '../../shared/api/identityApi';
-import { useRealtimeEvents } from '../../shared/realtime';
+import { realtimeClient, useRealtimeEvents } from '../../shared/realtime';
 import {
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RawText as Text } from '../../shared/ui/Text';
 import {
   RefreshCw,
@@ -23,6 +24,7 @@ import { typography } from '../../shared/theme/typography';
 
 export function OfflineBannerHUD() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const { goBack } = useNavigation();
   const { isConnected } = useRealtimeEvents();
   const connection = useQuery({ queryKey: ['connection-check'], queryFn: getCurrentAccount, retry: false });
@@ -38,7 +40,7 @@ export function OfflineBannerHUD() {
         </View>
       </View>
     </View>
-    <ScrollView contentContainerStyle={styles.scrollContent}>
+    <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 20) + 28 }]}>
       <View style={styles.queueCard}>
         <View style={styles.queueHeader}><Text style={styles.queueTitle}>Server Connection</Text></View>
         <Text style={styles.taskLabel}>{connection.isFetching ? 'Checking server…' : connection.error ? 'Server check failed. Reconnect and retry.' : connection.data ? 'Server responded to the last check.' : 'Server has not been checked.'}</Text>
@@ -48,8 +50,18 @@ export function OfflineBannerHUD() {
         <View style={styles.queueHeader}><Text style={styles.queueTitle}>If An Action Fails</Text></View>
         <Text style={styles.taskLabel}>Reconnect, reopen the Job or request, and check its current status before trying again. The server may have received an action even if its response was lost.</Text>
       </View>
-      <Button label="Check Connection" icon={<RefreshCw size={18} color={colors.darkActionText} />}
-        onPress={() => { void connection.refetch(); }} loading={connection.isFetching} size="lg" />
+      <Button
+        label="Check Connection"
+        icon={<RefreshCw size={18} color={colors.darkActionText} />}
+        onPress={() => {
+          void connection.refetch();
+          if (!realtimeClient.isConnected) {
+            void realtimeClient.start().catch(() => {});
+          }
+        }}
+        loading={connection.isFetching}
+        size="lg"
+      />
     </ScrollView>
   </View>;
 }

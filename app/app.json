@@ -16,6 +16,7 @@
       "bundleIdentifier": "com.warotrans.app"
     },
     "android": {
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#E8F4F7",
         "foregroundImage": "./assets/android-icon-foreground.png",

@@ -8,10 +8,10 @@ import { ROLES, sessionIs } from '../auth/roles';
 import { notificationInboxKey, saveNotificationRead, subscribeInboxUpdates } from './notificationInbox';
 import { realtimeClient, toLiveNotification } from './realtimeClient';
 
-export function useNotificationInbox() {
+export function useNotificationInbox(enabled = true) {
   const { session } = useAuth();
   const client = useQueryClient();
-  const available = sessionIs(session, ROLES.everyone);
+  const available = enabled && sessionIs(session, ROLES.everyone);
   const accountId = session?.id || '';
   const role = session?.role || '';
   const queryKey = notificationInboxKey(accountId, role);

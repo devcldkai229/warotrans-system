@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -152,6 +152,14 @@ export function BlockPathHazardScreen() {
   const [transitionBusy, setTransitionBusy] = useState<string | null>(null);
   const [transitionError, setTransitionError] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const requestRef = useRef<{ fingerprint: string; requestId: string }>({
     fingerprint: '',
     requestId: createHazardRequestId(),
@@ -286,6 +294,7 @@ export function BlockPathHazardScreen() {
           description: trimmedDesc,
         }),
       );
+      if (!mountedRef.current) return;
       triggerHaptic('success');
       requestRef.current = { fingerprint: '', requestId: createHazardRequestId() };
       setSubmittedTicket(created);
@@ -294,6 +303,7 @@ export function BlockPathHazardScreen() {
       void client.invalidateQueries({ queryKey: ['recent-warehouse-hazards'] });
       void client.invalidateQueries({ queryKey: ['notification-inbox'] });
     } catch (failure) {
+      if (!mountedRef.current) return;
       triggerHaptic('error');
       setSubmitError(
         getUserErrorMessage(
@@ -302,7 +312,7 @@ export function BlockPathHazardScreen() {
         ),
       );
     } finally {
-      setSubmitBusy(false);
+      if (mountedRef.current) setSubmitBusy(false);
     }
   };
 
@@ -321,6 +331,7 @@ export function BlockPathHazardScreen() {
         expectedVersion: activeIssue.version,
         resolution: targetStatus === 'RESOLVED' ? resolutionNote.trim() : null,
       });
+      if (!mountedRef.current) return;
       triggerHaptic('success');
       if (submittedTicket?.id === updated.id) {
         setSubmittedTicket(updated);
@@ -329,22 +340,42 @@ export function BlockPathHazardScreen() {
       setResolutionNote('');
       void client.invalidateQueries({ queryKey: ['recent-warehouse-hazards'] });
     } catch (failure) {
+      if (!mountedRef.current) return;
       triggerHaptic('error');
       setTransitionError(getUserErrorMessage(failure, 'Issue could not be updated. Refresh and try again.'));
       void issueQuery.refetch();
     } finally {
-      setTransitionBusy(null);
+      if (mountedRef.current) setTransitionBusy(null);
     }
   };
 
-  const startNewReport = () => {
+  const startNewReport = useCallback(() => {
     triggerHaptic('tap');
     setInspectIssueId('');
     setSubmittedTicket(null);
     setSubmitError(null);
     setTransitionError(null);
     setResolutionNote('');
-  };
+  }, []);
+
+  const handleBack = useCallback(() => {
+    if (submitBusy || transitionBusy) return;
+    if (!initialIssueId && activeIssueId) {
+      startNewReport();
+      return;
+    }
+    goBack();
+  }, [submitBusy, transitionBusy, initialIssueId, activeIssueId, startNewReport, goBack]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    if (!submitBusy && !transitionBusy && (initialIssueId || !activeIssueId)) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [submitBusy, transitionBusy, initialIssueId, activeIssueId, handleBack]);
 
   const LocationKindIcon = locationIconFor(locationKind);
   const pickerTitle =
@@ -357,9 +388,9 @@ export function BlockPathHazardScreen() {
   return (
     <View style={styles.container}>
       <SubScreenHeader
-        label={mapQuery.data?.map ? `${mapQuery.data.map.code} · Safety` : 'Floor Safety'}
+        label={mapQuery.data?.map ? t('{code} · Safety', { code: mapQuery.data.map.code }) : 'Floor Safety'}
         title={activeIssueId ? 'Hazard Ticket' : 'Report Hazard'}
-        onBack={goBack}
+        onBack={handleBack}
         rightAction={
           <Pressable
             onPress={() => {
@@ -667,7 +698,7 @@ export function BlockPathHazardScreen() {
                         variant="caption"
                         color={selected ? 'dangerText' : 'textPrimary'}
                         fontWeight={selected ? '700' : '600'}
-                        numberOfLines={1}
+                        numberOfLines={2}
                         style={styles.typeLabel}
                       >
                         {t(item.label)}
