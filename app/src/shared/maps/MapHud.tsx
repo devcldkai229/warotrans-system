@@ -1,8 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,15 +7,30 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { AlertTriangle, BookOpen, Focus, Layers, LocateFixed } from 'lucide-react-native';
 import { t } from '../i18n';
+import { SPRING_PRESS, useReducedMotionPreference } from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { ThemeShadows } from '../theme/shadows';
 import { typography } from '../theme/typography';
 import { useTheme, useThemeColors, useThemedStyles } from '../theme/ThemeContext';
 import { SharpMinus, SharpPlus, Text } from '../ui';
 import type { MapUpdateMode } from './mapTelemetry';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function MapControl({
   label,
@@ -40,24 +52,42 @@ export function MapControl({
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
+  const pressScale = useSharedValue(1);
+
+  const pressStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: pressScale.value }] }),
+    Platform.OS === 'web' ? [pressScale] : undefined,
+  );
+
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      onPressIn={() => {
+        if (!disabled && !reducedMotion) {
+          pressScale.value = withSpring(0.93, SPRING_PRESS);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          pressScale.value = withSpring(1, SPRING_PRESS);
+        }
+      }}
+      style={[
         styles.control,
         { width, height },
         style,
         selected && styles.selected,
-        pressed && styles.pressed,
         disabled && styles.disabled,
+        pressStyle,
       ]}
     >
       {children}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -77,24 +107,42 @@ function ClusterButton({
   compact?: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
+  const pressScale = useSharedValue(1);
+
+  const pressStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: pressScale.value }] }),
+    Platform.OS === 'web' ? [pressScale] : undefined,
+  );
+
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
+      onPressIn={() => {
+        if (!disabled && !reducedMotion) {
+          pressScale.value = withSpring(0.91, SPRING_PRESS);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          pressScale.value = withSpring(1, SPRING_PRESS);
+        }
+      }}
       hitSlop={4}
-      style={({ pressed }) => [
+      style={[
         styles.clusterBtn,
         compact && styles.clusterBtnHorizontal,
         selected && styles.clusterBtnSelected,
-        pressed && styles.pressedScale,
         disabled && styles.disabled,
+        pressStyle,
       ]}
     >
       {children}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -131,48 +179,34 @@ export function MapTopStatusPill({
 }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotionPreference();
+  const pulse = useSharedValue(0);
 
   useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (active) setReducedMotion(enabled);
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReducedMotion);
-    return () => {
-      active = false;
-      sub?.remove?.();
-    };
-  }, []);
-
-  useEffect(() => {
+    cancelAnimation(pulse);
     if (updateMode !== 'live' || reducedMotion) {
-      pulseAnim.setValue(0);
+      pulse.value = 0;
       return;
     }
-    pulseAnim.setValue(0);
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1800,
-          easing: PULSE_EASE_OUT,
-          useNativeDriver: true,
-        }),
-        Animated.delay(600),
-        Animated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ]),
+    pulse.value = 0;
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1800, easing: PULSE_EASE_OUT }),
+        withDelay(600, withTiming(0, { duration: 0 })),
+      ),
+      -1,
+      false,
     );
-    loop.start();
-    return () => loop.stop();
-  }, [updateMode, reducedMotion, pulseAnim]);
+    return () => cancelAnimation(pulse);
+  }, [updateMode, reducedMotion, pulse]);
+
+  const pulseRingStyle = useAnimatedStyle(
+    () => ({
+      opacity: interpolate(pulse.value, [0, 1], [0.45, 0]),
+      transform: [{ scale: interpolate(pulse.value, [0, 1], [0.55, 1.45]) }],
+    }),
+    Platform.OS === 'web' ? [pulse] : undefined,
+  );
 
   const dotColor =
     updateMode === 'live'
@@ -206,21 +240,8 @@ export function MapTopStatusPill({
               <Animated.View
                 style={[
                   styles.pulseRing,
-                  {
-                    backgroundColor: dotColor,
-                    opacity: pulseAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.45, 0],
-                    }),
-                    transform: [
-                      {
-                        scale: pulseAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.55, 1.45],
-                        }),
-                      },
-                    ],
-                  },
+                  { backgroundColor: dotColor },
+                  pulseRingStyle,
                 ]}
               />
             ) : (

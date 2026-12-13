@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -9,6 +8,15 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   ArrowUpRight,
   Bot,
@@ -22,6 +30,12 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../../features/auth/authContext';
 import type { MapVersionDetailDto } from '../api/navigationApi';
 import { t } from '../i18n';
+import {
+  EASE_OUT,
+  SPRING_SHEET,
+  TIMING_EXIT,
+  useReducedMotionPreference,
+} from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
@@ -94,24 +108,74 @@ export function RobotFloatingSheet({
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const reducedMotion = useReducedMotionPreference();
+
+  const enterY = useSharedValue(reducedMotion ? 0 : 28);
+  const enterOpacity = useSharedValue(0);
+  const dragY = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(enterY);
+    cancelAnimation(enterOpacity);
+    cancelAnimation(dragY);
+    dragY.value = 0;
+    if (reducedMotion) {
+      enterY.value = 0;
+      enterOpacity.value = withTiming(1, { duration: 110, easing: EASE_OUT });
+    } else {
+      enterY.value = 28;
+      enterOpacity.value = 0;
+      enterY.value = withSpring(0, SPRING_SHEET);
+      enterOpacity.value = withTiming(1, { duration: 180, easing: EASE_OUT });
+    }
+  }, [reducedMotion, enterY, enterOpacity, dragY]);
 
   useEffect(() => () => {
     onLayoutHeight?.(0);
   }, [onLayoutHeight]);
 
-  const panResponder = useMemo(
+  const handleGestureDismiss = useCallback(() => {
+    triggerHaptic('tap');
+    onCloseRef.current();
+  }, []);
+
+  const dismissGesture = useMemo(
     () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          gesture.dy > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 36) {
-            triggerHaptic('tap');
-            onCloseRef.current();
+      Gesture.Pan()
+        .activeOffsetY(6)
+        .onUpdate((event) => {
+          if (event.translationY >= 0) {
+            dragY.value = event.translationY;
+          } else {
+            dragY.value = Math.max(-14, event.translationY * 0.16);
           }
-        },
-      }),
-    [],
+        })
+        .onEnd((event) => {
+          if (event.translationY > 44 || event.velocityY > 520) {
+            dragY.value = withTiming(220, TIMING_EXIT);
+            enterOpacity.value = withTiming(0, TIMING_EXIT, (finished) => {
+              if (finished) {
+                scheduleOnRN(handleGestureDismiss);
+              }
+            });
+          } else {
+            dragY.value = withSpring(0, SPRING_SHEET);
+          }
+        })
+        .onFinalize((_, success) => {
+          if (!success) {
+            dragY.value = withSpring(0, SPRING_SHEET);
+          }
+        }),
+    [dragY, enterOpacity, handleGestureDismiss],
+  );
+
+  const cardAnimatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: enterOpacity.value,
+      transform: [{ translateY: enterY.value + dragY.value }],
+    }),
+    Platform.OS === 'web' ? [enterOpacity, enterY, dragY] : undefined,
   );
 
   const isTechnicalRole = session?.role === 'ADMIN' || session?.role === 'TECHNICIAN';
@@ -131,23 +195,26 @@ export function RobotFloatingSheet({
   const hasSpeed = robot.isOnline && Number.isFinite(Number(robot.linearVelocity));
 
   return (
-    <View
+    <Animated.View
       onLayout={event => onLayoutHeight?.(event.nativeEvent.layout.height)}
       style={[
         styles.card,
         compact && styles.cardCompact,
         WEB_GLASS_STYLE,
         { bottom: bottomOffset },
+        cardAnimatedStyle,
       ]}
       accessibilityLabel={t('Robot Telemetry')}
     >
-      {/* Grabber */}
-      <View {...panResponder.panHandlers} style={styles.grabberHit}>
-        <View style={styles.grabber} />
-      </View>
+      <GestureDetector gesture={dismissGesture}>
+        <View style={styles.dragHandleGroup}>
+          {/* Grabber */}
+          <View style={styles.grabberHit}>
+            <View style={styles.grabber} />
+          </View>
 
-      {/* Header (no hard bottom divider) */}
-      <View {...panResponder.panHandlers} style={styles.header}>
+          {/* Header (no hard bottom divider) */}
+          <View style={styles.header}>
         {showBackToLayers ? (
           <Pressable
             onPress={() => {
@@ -186,6 +253,7 @@ export function RobotFloatingSheet({
             disabled={!state.showPose}
             accessibilityRole="button"
             accessibilityLabel={t('Focus on map')}
+            hitSlop={5}
             style={({ pressed }) => [
               styles.circleBtn,
               !state.showPose && styles.btnDisabled,
@@ -199,14 +267,17 @@ export function RobotFloatingSheet({
               triggerHaptic('tap');
               onClose();
             }}
+            hitSlop={5}
             accessibilityRole="button"
             accessibilityLabel={t('Close robot details')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
             <X size={16} color={colors.foregroundStrong} />
           </Pressable>
+          </View>
         </View>
-      </View>
+        </View>
+      </GestureDetector>
 
       <ScrollView
         style={styles.bodyScroll}
@@ -344,7 +415,7 @@ export function RobotFloatingSheet({
           </Text>
         ) : null}
       </ScrollView>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -379,6 +450,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       paddingHorizontal: 14,
       paddingBottom: 12,
       borderRadius: 20,
+    },
+    dragHandleGroup: {
+      gap: 8,
     },
     grabberHit: {
       alignItems: 'center',

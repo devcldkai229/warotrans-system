@@ -11,7 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import {
   AlertTriangle,
@@ -34,6 +34,7 @@ import { useAuth } from '../../features/auth/authContext';
 import { ROLES, sessionIs } from '../auth/roles';
 import { formatBattery } from '../formatBattery';
 import { t, translateText } from '../i18n';
+import { EASE_OUT } from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
@@ -158,6 +159,39 @@ const WEB_HUD_GLASS_STYLE: ViewStyle | null =
         WebkitBackdropFilter: 'blur(20px) saturate(170%)',
       } as unknown as ViewStyle)
     : null;
+
+function AnimatedInspectCard({
+  reducedMotion,
+  style,
+  children,
+}: {
+  reducedMotion: boolean;
+  style: ViewStyle[];
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(reducedMotion ? 0 : 12);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, {
+      duration: reducedMotion ? 100 : 180,
+      easing: EASE_OUT,
+    });
+    if (!reducedMotion) {
+      translateY.value = withTiming(0, { duration: 180, easing: EASE_OUT });
+    }
+  }, [reducedMotion, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateY: translateY.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateY] : undefined,
+  );
+
+  return <Animated.View style={[...style, animStyle]}>{children}</Animated.View>;
+}
 
 function SheetContainer({
   inline,
@@ -896,6 +930,8 @@ function MapCanvas({
                 zoom={camera.settledZoom}
                 sceneCamera={camera.sceneCamera}
                 isDark={isDark}
+                active={active}
+                reducedMotion={reducedMotion}
                 selectedZoneId={inspected?.kind === 'zone' ? inspected.zone.id : null}
                 selectedEdgeId={inspected?.kind === 'lane' ? inspected.edge.id : null}
                 plannedPaths={plannedPaths}
@@ -1074,6 +1110,8 @@ function MapCanvas({
                 camera={camera}
                 selected={selectedRobot}
                 now={now}
+                active={active}
+                reducedMotion={reducedMotion}
                 updateMode={updateMode}
                 onSelect={selectRobot}
               />
@@ -1171,10 +1209,12 @@ function MapCanvas({
 
       {/* Quick-Inspect Banner for Zones & Lanes */}
       {inspected && !sheet ? (
-        <View
+        <AnimatedInspectCard
+          key={inspected.kind === 'zone' ? `zone:${inspected.zone.id}` : `lane:${inspected.edge.id}`}
+          reducedMotion={reducedMotion}
           style={[
             styles.inspectCard,
-            WEB_HUD_GLASS_STYLE,
+            ...(WEB_HUD_GLASS_STYLE ? [WEB_HUD_GLASS_STYLE] : []),
             {
               bottom: inspectBottom,
               right: 12,
@@ -1250,7 +1290,7 @@ function MapCanvas({
           >
             <X size={15} color={colors.foregroundStrong} />
           </Pressable>
-        </View>
+        </AnimatedInspectCard>
       ) : null}
 
       {/* Bottom-Left: OTTO Orientation Crosshair & Metric Coordinate Readout */}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BackHandler,
@@ -10,6 +10,14 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   BatteryMedium,
   ChevronDown,
@@ -17,6 +25,7 @@ import {
   ShieldAlert,
 } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
+import { EASE_OUT, SPRING_SNAP, useReducedMotionPreference } from '../../shared/motion';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -55,6 +64,39 @@ const WEB_SHEET_GLASS_STYLE: ViewStyle | null =
       } as unknown as ViewStyle)
     : null;
 
+function AnimatedReveal({
+  offsetY = 8,
+  reducedMotion,
+  children,
+}: {
+  offsetY?: number;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(reducedMotion ? 0 : offsetY);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, {
+      duration: reducedMotion ? 100 : 180,
+      easing: EASE_OUT,
+    });
+    if (!reducedMotion && offsetY !== 0) {
+      translateY.value = withTiming(0, { duration: 180, easing: EASE_OUT });
+    }
+  }, [offsetY, reducedMotion, opacity, translateY]);
+
+  const animatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateY: translateY.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateY] : undefined,
+  );
+
+  return <Animated.View style={animatedStyle}>{children}</Animated.View>;
+}
+
 /**
  * Modern "Command Center" HomeScreen.
  *
@@ -68,6 +110,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { session } = useAuth();
   const { navigate, dockHeight } = useNavigation();
   const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const [peekSheetHeight, setPeekSheetHeight] = useState(86);
   const fleetQuery = useMapFleet(session?.id || '', isFocused);
   // robot.localize: tell a robot where it stands after power-on; the snapshot refresh shows LOCALIZED when it converged.
@@ -171,29 +214,71 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
     ? '1 robot online'
     : t('{count} robots online', { count: activeRobotCount });
 
-  const toggleSheetExpand = () => {
-    triggerHaptic('tap');
-    if (Platform.OS !== 'web') {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    }
-    setIsSheetExpanded((prev) => !prev);
-  };
+  const isSheetExpandedRef = useRef(isSheetExpanded);
+  isSheetExpandedRef.current = isSheetExpanded;
+  const peekDragY = useSharedValue(0);
+
+  const setSheetExpandedSmooth = useCallback(
+    (next: boolean) => {
+      if (isSheetExpandedRef.current === next) return;
+      triggerHaptic('tap');
+      if (!reducedMotion && Platform.OS !== 'web') {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      }
+      setIsSheetExpanded(next);
+    },
+    [reducedMotion],
+  );
+
+  const toggleSheetExpand = useCallback(() => {
+    setSheetExpandedSmooth(!isSheetExpandedRef.current);
+  }, [setSheetExpandedSmooth]);
+
+  const peekSwipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-10, 10])
+        .onUpdate((event) => {
+          peekDragY.value = Math.max(-12, Math.min(18, event.translationY * 0.24));
+        })
+        .onEnd((event) => {
+          peekDragY.value = withSpring(0, SPRING_SNAP);
+          if (event.translationY < -20 || event.velocityY < -360) {
+            scheduleOnRN(setSheetExpandedSmooth, true);
+          } else if (event.translationY > 24 || event.velocityY > 380) {
+            scheduleOnRN(setSheetExpandedSmooth, false);
+          }
+        })
+        .onFinalize((_, success) => {
+          if (!success) {
+            peekDragY.value = withSpring(0, SPRING_SNAP);
+          }
+        }),
+    [peekDragY, setSheetExpandedSmooth],
+  );
+
+  const peekCardMotionStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateY: peekDragY.value }],
+    }),
+    Platform.OS === 'web' ? [peekDragY] : undefined,
+  );
 
   useEffect(() => {
     if (Platform.OS !== 'android' || !isFocused || !isSheetExpanded) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (Platform.OS !== 'web') {
+      if (!reducedMotion && Platform.OS !== 'web') {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       }
       setIsSheetExpanded(false);
       return true;
     });
     return () => sub.remove();
-  }, [isFocused, isSheetExpanded]);
+  }, [isFocused, isSheetExpanded, reducedMotion]);
 
   const toggleFleetExpand = () => {
     triggerHaptic('tap');
-    if (Platform.OS !== 'web') {
+    if (!reducedMotion && Platform.OS !== 'web') {
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     }
     setIsFleetExpanded(!isFleetExpanded);
@@ -265,7 +350,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
 
       {/* 2. Floating Next Handover Task Card (Peek Sheet) */}
       {!endpointSheetOpen ? (
-      <View
+      <Animated.View
         onLayout={event => {
           if (!isSheetExpanded || !hasActiveJob) {
             setPeekSheetHeight(event.nativeEvent.layout.height);
@@ -276,18 +361,21 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           !hasActiveJob && styles.peekSheetCompact,
           WEB_SHEET_GLASS_STYLE,
           { bottom: dockHeight + 10 },
+          peekCardMotionStyle,
         ]}
       >
         {hasActiveJob ? (
-          <Pressable
-            onPress={toggleSheetExpand}
-            style={styles.cardHeaderHandle}
-            hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}
-            accessibilityRole="button"
-            accessibilityLabel={t(isSheetExpanded ? 'Collapse card' : 'Expand card')}
-          >
-            <View style={styles.dragPill} />
-          </Pressable>
+          <GestureDetector gesture={peekSwipeGesture}>
+            <Pressable
+              onPress={toggleSheetExpand}
+              style={styles.cardHeaderHandle}
+              hitSlop={{ top: 14, bottom: 14, left: 24, right: 24 }}
+              accessibilityRole="button"
+              accessibilityLabel={t(isSheetExpanded ? 'Collapse card' : 'Expand card')}
+            >
+              <View style={styles.dragPill} />
+            </Pressable>
+          </GestureDetector>
         ) : null}
         {fleetQuery.isError ? <Text variant="caption" color={colors.dangerText}>Fleet could not be refreshed. Showing last reported positions.</Text> : null}
 
@@ -351,6 +439,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           </View>
         ) : !isSheetExpanded ? (
           /* Collapsed Mode: crisp 2-line preview + primary CTA */
+          <AnimatedReveal key="peek-collapsed" offsetY={-4} reducedMotion={reducedMotion}>
           <View style={styles.collapsedRow}>
             <Pressable
               onPress={toggleSheetExpand}
@@ -387,8 +476,10 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
               style={styles.compactStartBtn}
             />
           </View>
+          </AnimatedReveal>
         ) : (
           /* Expanded Mode: Full inspection (scrollable so small screens never clip above header) */
+          <AnimatedReveal key="peek-expanded" offsetY={10} reducedMotion={reducedMotion}>
           <ScrollView
             style={styles.expandedScroll}
             contentContainerStyle={styles.expandedScrollContent}
@@ -397,7 +488,13 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           >
             {/* Top row: Status pill + Action controls */}
             <View style={styles.expandedTopBar}>
-              <StatusPill status={activeJob.status} label={activeStatusLabel} size="sm" dot />
+              <StatusPill
+                status={activeJob.status}
+                label={activeStatusLabel}
+                size="sm"
+                dot
+                pulse={isWaitingHandover || activeJob.status === 'RUNNING'}
+              />
 
               <View style={styles.expandedHeaderActions}>
                 <Pressable
@@ -485,6 +582,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
 
             {/* Optional Expanded Fleet Details */}
             {isFleetExpanded && (
+              <AnimatedReveal key="peek-fleet" offsetY={8} reducedMotion={reducedMotion}>
               <View style={styles.expandedFleetSection}>
                 {(operating.isPending || operating.error || !fleetStatusCurrent) ? (
                   <Text variant="caption" color={colors.textSecondary}>
@@ -570,10 +668,12 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                   </Text>
                 </Pressable>
               </View>
+              </AnimatedReveal>
             )}
           </ScrollView>
+          </AnimatedReveal>
         )}
-      </View>
+      </Animated.View>
       ) : null}
     </View>
   );

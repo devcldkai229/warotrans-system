@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
-import { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { cameraForPoint, clampCamera, FIT_CAMERA, zoomAtPoint, type MapCamera, type MapFrame, type MapPoint } from '../mapTransform';
 
-const transition = { duration: 180, reduceMotion: ReduceMotion.System };
+const CAMERA_EASE = Easing.bezier(0.22, 1, 0.36, 1);
+const transition = { duration: 240, easing: CAMERA_EASE, reduceMotion: ReduceMotion.System };
+const glideTransition = { duration: 320, easing: CAMERA_EASE, reduceMotion: ReduceMotion.System };
 const IS_WEB = typeof document !== 'undefined';
 
 /** Gestures stay on the UI runtime. React only receives a settled camera for LOD & native SVG re-rasterization. */
@@ -47,11 +49,22 @@ export function useMapCamera(
         if (pinching.get() || event.numberOfPointers !== 1) return;
         x.set(x.get()+dx); y.set(y.get()+dy);
       })
-      .onEnd(() => {
+      .onEnd((event) => {
         if (pinching.get()) return;
-        const bounded = clampCamera({ zoom: zoom.get(), x: x.get(), y: y.get() }, frame);
-        x.set(reducedMotion ? bounded.x : withTiming(bounded.x,transition));
-        y.set(reducedMotion ? bounded.y : withTiming(bounded.y,transition));
+        const currentZoom = zoom.get();
+        const vx = event?.velocityX ?? 0;
+        const vy = event?.velocityY ?? 0;
+        const speed = Math.hypot(vx, vy);
+        const shouldGlide = !reducedMotion && currentZoom > 1.01 && speed > 120;
+        const throwX = shouldGlide ? Math.max(-180, Math.min(180, vx * 0.14)) : 0;
+        const throwY = shouldGlide ? Math.max(-180, Math.min(180, vy * 0.14)) : 0;
+        const bounded = clampCamera(
+          { zoom: currentZoom, x: x.get() + throwX, y: y.get() + throwY },
+          frame,
+        );
+        const anim = shouldGlide ? glideTransition : transition;
+        x.set(reducedMotion ? bounded.x : withTiming(bounded.x, anim));
+        y.set(reducedMotion ? bounded.y : withTiming(bounded.y, anim));
         scheduleOnRN(committed, bounded);
       });
     const pinch = Gesture.Pinch()
@@ -89,7 +102,7 @@ export function useMapCamera(
         const base = { x: (event.x - x.get()) / z, y: (event.y - y.get()) / z };
         scheduleOnRN(onSingleTap, screen, base);
       });
-    return Gesture.Simultaneous(pan,pinch,doubleTap,singleTap);
+    return Gesture.Simultaneous(pan, pinch, Gesture.Exclusive(doubleTap, singleTap));
   }, [frame,reducedMotion,zoom,x,y,panX,panY,pinching,startZoom,anchorX,anchorY,committed,onManualChange,onSingleTap]);
 
   const settledZoom = settledCamera.zoom;
@@ -113,7 +126,7 @@ export function useMapCamera(
     onManualChange();
     moveTo(clampCamera(zoomAtPoint({zoom:zoom.get(),x:x.get(),y:y.get()},zoom.get()*factor,{x:frame.width/2,y:frame.height/2}),frame));
   }, [frame,zoom,x,y,moveTo,onManualChange]);
-  const center = useCallback((point: MapPoint) => moveTo(cameraForPoint(point,{zoom:zoom.get(),x:x.get(),y:y.get()},frame),false), [frame,moveTo,zoom,x,y]);
+  const center = useCallback((point: MapPoint, animate = true) => moveTo(cameraForPoint(point,{zoom:zoom.get(),x:x.get(),y:y.get()},frame),animate), [frame,moveTo,zoom,x,y]);
   return useMemo(
     () => ({ zoom, x, y, gesture, sceneStyle, sceneCamera, fit, zoomBy, center, settledZoom, lastGestureAt }),
     [zoom, x, y, gesture, sceneStyle, sceneCamera, fit, zoomBy, center, settledZoom, lastGestureAt],

@@ -1,4 +1,13 @@
-import React, { memo } from 'react';
+import React, { memo, useEffect } from 'react';
+import { Platform } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedProps,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Circle, ClipPath, Defs, G, Line, Path, Pattern, Polyline, Rect } from 'react-native-svg';
 import type { MapVersionDetailDto } from '../../api/navigationApi';
 import { LANE_ARROW_PATH, laneGlyphs, type DrawPoint } from '../laneGlyphs';
@@ -17,6 +26,10 @@ import type { MapPlannedPath } from '../mapTraffic';
 import type { MapJobMovement } from '../mapTrails';
 import { createSvgViewport, FIT_CAMERA, worldToBase, type MapCamera, type MapFrame, type MapPoint } from '../mapTransform';
 
+const IS_WEB = Platform.OS === 'web';
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
 interface Props {
   map: MapVersionDetailDto;
   frame: MapFrame;
@@ -25,6 +38,8 @@ interface Props {
   zoom: number;
   sceneCamera?: MapCamera;
   isDark: boolean;
+  active?: boolean;
+  reducedMotion?: boolean;
   selectedZoneId?: string | null;
   selectedEdgeId?: string | null;
   plannedPaths?: MapPlannedPath[];
@@ -35,6 +50,10 @@ interface Props {
 }
 
 const toPoints = (line: DrawPoint[]) => line.map(p => `${p.x},${p.y}`).join(' ');
+
+function pointsToPathD(line: readonly MapPoint[]): string {
+  return line.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ');
+}
 
 function ringsToPathD(rings: readonly MapPoint[][]): string {
   return rings
@@ -54,6 +73,8 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
   zoom,
   sceneCamera = FIT_CAMERA,
   isDark,
+  active = true,
+  reducedMotion = false,
   selectedZoneId = null,
   selectedEdgeId = null,
   plannedPaths = [],
@@ -73,6 +94,47 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
   const keepOutStroke = zoneStrokeColor('KEEP_OUT', isDark);
   const bandOpacity = laneBandOpacity(isDark);
   const point = (p: number[]) => worldToBase({ x: p[0], y: p[1] }, map, frame);
+
+  const hasFlowingRoute =
+    (showPaths && plannedPaths.length > 0) || (showJobRoute && Boolean(jobMovement));
+  const animateFlow = active && !reducedMotion && hasFlowingRoute;
+  const dashPhase = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(dashPhase);
+    if (!animateFlow) {
+      dashPhase.value = 0;
+      return;
+    }
+    dashPhase.value = 0;
+    dashPhase.value = withRepeat(
+      withTiming(1, { duration: 1200, easing: Easing.linear }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(dashPhase);
+  }, [animateFlow, dashPhase]);
+
+  const jobDashProps = useAnimatedProps(
+    () => ({ strokeDashoffset: -dashPhase.value * 9 * hair }),
+    IS_WEB ? [dashPhase, hair] : undefined,
+  );
+
+  const planDashProps = useAnimatedProps(
+    () => ({ strokeDashoffset: -dashPhase.value * 8 * hair }),
+    IS_WEB ? [dashPhase, hair] : undefined,
+  );
+
+  const goalBeaconProps = useAnimatedProps(
+    () => {
+      const wave = 0.5 - 0.5 * Math.cos(dashPhase.value * Math.PI * 2);
+      return {
+        fillOpacity: 0.12 + wave * 0.16,
+        strokeOpacity: 0.65 + wave * 0.35,
+      };
+    },
+    IS_WEB ? [dashPhase] : undefined,
+  );
 
   return (
     <Svg
@@ -244,16 +306,15 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
 
               return (
                 <G key={`job-route-${jobMovement.pickupId}-${jobMovement.dropoffId}`}>
-                  <Line
-                    x1={start.x}
-                    y1={start.y}
-                    x2={tipBack.x}
-                    y2={tipBack.y}
+                  <AnimatedPath
+                    d={`M${start.x} ${start.y} L${tipBack.x} ${tipBack.y}`}
+                    fill="none"
                     stroke={stroke}
                     strokeOpacity={isDark ? 0.72 : 0.68}
                     strokeWidth={1.6 * hair}
                     strokeDasharray={`${5 * hair} ${4 * hair}`}
                     strokeLinecap="round"
+                    animatedProps={jobDashProps}
                   />
                   <Path
                     d="M0 0 L-7 -3.4 L-7 3.4 Z"
@@ -374,8 +435,8 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                     </>
                   ) : null}
                   {remainingPts.length >= 2 ? (
-                    <Polyline
-                      points={toPoints(remainingPts)}
+                    <AnimatedPath
+                      d={pointsToPathD(remainingPts)}
                       fill="none"
                       stroke={path.color}
                       strokeOpacity={0.58}
@@ -383,16 +444,17 @@ export const InfrastructureLayer = memo(function InfrastructureLayer({
                       strokeDasharray={`${4 * hair} ${4 * hair}`}
                       strokeLinecap="round"
                       strokeLinejoin="round"
+                      animatedProps={planDashProps}
                     />
                   ) : null}
-                  <Circle
+                  <AnimatedCircle
                     cx={goal.x}
                     cy={goal.y}
                     r={5 * hair}
                     fill={path.color}
-                    fillOpacity={0.16}
                     stroke={path.color}
                     strokeWidth={1.8 * hair}
+                    animatedProps={goalBeaconProps}
                   />
                   <Circle cx={goal.x} cy={goal.y} r={1.8 * hair} fill={path.color} />
                 </G>
