@@ -156,6 +156,7 @@ export function BottomSheet({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="slide"
       onRequestClose={onClose}
       onDismiss={() => {

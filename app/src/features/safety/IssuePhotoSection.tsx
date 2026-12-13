@@ -17,6 +17,7 @@ import {
   createIssuePhotoId,
   decodeBase64ToBytes,
   isIssuePhotoPath,
+  MAX_ISSUE_PHOTO_BYTES,
   MAX_ISSUE_PHOTOS,
   validatePhotoUploadBytes,
   type IssuePhotoMimeType,
@@ -117,11 +118,15 @@ export function IssuePhotoSection({
       }
       const result =
         source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 });
+          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 });
       if (result.canceled || !result.assets?.[0]) return;
 
       const asset = result.assets[0];
+      if (typeof asset.fileSize === 'number' && asset.fileSize > MAX_ISSUE_PHOTO_BYTES) {
+        setPhotoError(t('Use a JPEG or PNG photo up to 2 MiB.'));
+        return;
+      }
       let bytes: Uint8Array;
       if (asset.base64) {
         bytes = decodeBase64ToBytes(asset.base64);
