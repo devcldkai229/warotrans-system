@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { LayoutAnimation, Pressable, StyleSheet, View } from 'react-native';
 import {
   AlertTriangle,
@@ -404,6 +404,10 @@ export function JobStepsAccordion({
   const current = stops.find(stop => stop.steps.some(item => item.step.id === activeStepId))
     ?? stops.find(stop => stopStatus(stop) !== 'COMPLETED');
   const [open, setOpen] = useState<Record<string, boolean>>(() => (current ? { [current.key]: true } : {}));
+  useEffect(() => {
+    if (!current?.key) return;
+    setOpen((prev) => (prev[current.key] ? prev : { ...prev, [current.key]: true }));
+  }, [current?.key]);
   const done = stops.filter(stop => stopStatus(stop) === 'COMPLETED').length;
   const cancelledStops = stops.filter(stop => stopStatus(stop) === 'CANCELLED').length;
   const subtitleText = cancelledStops > 0

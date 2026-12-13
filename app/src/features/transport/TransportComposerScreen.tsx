@@ -52,12 +52,12 @@ import {
   getContainerWithListContext,
   getMapVersionDetail,
   getOperatingContext,
-  getTransportRequest,
   getWorkflowRequestInputSchema,
   listContainers,
   listPublishedWorkflows,
   listStorageLocations,
   listTransportRequests,
+  queueTransportRequest,
   type ContainerListItem,
   type CreateTransportRequestResponse,
   type QueueTransportRequestResponse,
@@ -73,7 +73,6 @@ import {
   formatPlaceLabel,
   formatWorkflowDisplayName,
   parseStaffInputs,
-  staffInputDefaults,
 } from './dispatchData';
 import { submitDispatch } from './dispatchSubmission';
 import { startQueuedJobs, type JobStartResult } from './startQueuedJobs';
@@ -126,12 +125,11 @@ const KIND_HINT: Record<WorkflowKind, string> = {
   OTHER: 'Containers ready for transport.',
 };
 
-async function loadComposer(repeatId: string, barcodes: string[], preferredWarehouseId?: string) {
-  const [workflows, previous] = await Promise.all([
+async function loadComposer(barcodes: string[], preferredWarehouseId?: string) {
+  const [workflows, operating] = await Promise.all([
     listPublishedWorkflows(),
-    repeatId ? getTransportRequest(repeatId) : Promise.resolve(null),
+    getOperatingContext(preferredWarehouseId || undefined),
   ]);
-  const operating = await getOperatingContext(previous?.warehouseId || preferredWarehouseId || undefined);
   const [containers, locations, map, requests] = await Promise.all([
     listContainers({ warehouseId: operating.warehouse.id, eligibleOnly: false, take: 500 }),
     listStorageLocations({ warehouseId: operating.warehouse.id, activeOnly: true }),
@@ -147,7 +145,6 @@ async function loadComposer(repeatId: string, barcodes: string[], preferredWareh
   return {
     ...operating,
     map,
-    previous,
     workflows: workflows.items.filter((item) => item.staffVisible !== false),
     containers: [...containers.items, ...extra],
     locations: locations.items,
@@ -162,7 +159,6 @@ export function TransportComposerScreen() {
   const { language } = useLanguage();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
-  const repeatId = typeof params?.repeatRequestId === 'string' ? params.repeatRequestId : '';
   const routeWarehouseId = typeof params?.warehouseId === 'string' ? params.warehouseId : '';
   // "Move" on a shelved container or "Dispatch" on a voucher: containers arrive preselected.
   const routeBarcodes = useMemo(
@@ -178,14 +174,13 @@ export function TransportComposerScreen() {
   const routeKey = routeBarcodes.join('|');
   const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
   const context = useQuery({
-    queryKey: ['composer-context', session?.id, repeatId, routeWarehouseId, routeKey],
-    queryFn: () => loadComposer(repeatId, routeBarcodes, routeWarehouseId),
+    queryKey: ['composer-context', session?.id, routeWarehouseId, routeKey],
+    queryFn: () => loadComposer(routeBarcodes, routeWarehouseId),
     enabled: canStartJobs,
     retry: false,
     staleTime: 0,
   });
   const prefilled = useRef('');
-  const repeatInputsApplied = useRef('');
   const data = context.data;
   const [workflowId, setWorkflowId] = useState('');
   const [workflowSheet, setWorkflowSheet] = useState(false);
@@ -327,10 +322,10 @@ export function TransportComposerScreen() {
     setPlaceSelectedIds((prev) => (prev.includes(id) ? prev.filter((entry) => entry !== id) : [...prev, id]));
   };
 
-  // Workflow from the route ("workflow" param: id, code, or kind), repeated request, or the only one published.
+  // Workflow from the route ("workflow" param: id, code, or kind) or the only one published.
   useEffect(() => {
     if (!data || workflowId) return;
-    const wanted = String(data.previous?.workflowId || params?.workflow || '').toLowerCase();
+    const wanted = String(params?.workflow || '').toLowerCase();
     const explicitAliasKind: WorkflowKind | null =
       wanted === 'inbound'
         ? 'INBOUND'
@@ -356,75 +351,7 @@ export function TransportComposerScreen() {
     } else {
       setWorkflowSheet(true);
     }
-
-    if (data.previous) {
-      const initialPlaces = composerPlaces({
-        endpoints: data.map.endpoints,
-        locations: data.locations,
-        mapId: data.map.id,
-      });
-      const initialKind = match ? workflowKindOf(match.code) : 'OTHER';
-      const containerLookup = new Map(data.containers.map((item) => [item.id, item]));
-      const eligibleLines = data.previous.details.filter((line) => {
-        const container = containerLookup.get(line.containerId);
-        return Boolean(container && !ineligibleReason(container, initialKind, data.held));
-      });
-      const skippedCount = data.previous.details.length - eligibleLines.length;
-
-      if (initialKind === 'OUTBOUND') {
-        const previousGateId = data.previous.details[0]?.destinationEndpointId;
-        const previousGate = previousGateId
-          ? outboundGates(initialPlaces).find((gate) => gate.endpointId === previousGateId) ?? null
-          : null;
-        if (previousGate) setOutboundGate(previousGate);
-      }
-      setSelected(eligibleLines.map((line) => line.containerId));
-      setMovements(
-        Object.fromEntries(
-          eligibleLines.map((line) => {
-            const container = containerLookup.get(line.containerId);
-            // For internal relocation, always start from the container's current shelf instead of a stale previous source.
-            const freshSource =
-              initialKind === 'INTERNAL' && container
-                ? defaultSource(container, 'INTERNAL', initialPlaces)
-                : placeForEndpoint(initialPlaces, line.sourceEndpointId) ??
-                  (container ? defaultSource(container, initialKind, initialPlaces) : null);
-            const prevDest = placeForEndpoint(initialPlaces, line.destinationEndpointId);
-            const validDest =
-              prevDest && freshSource && prevDest.endpointId === freshSource.endpointId ? null : prevDest;
-            return [
-              line.containerId,
-              {
-                source: freshSource,
-                destination: validDest,
-              },
-            ];
-          }),
-        ),
-      );
-      if (skippedCount > 0) {
-        setNotice({
-          tone: 'warning',
-          text: t('{count} container(s) from the previous request are no longer eligible.', {
-            count: skippedCount,
-          }),
-        });
-      }
-    }
   }, [data, workflowId, params?.workflow]);
-
-  // Prefill workflow staff inputs when repeating a request once the workflow schema loads.
-  useEffect(() => {
-    const prevInputs = data?.previous?.workflowInputs;
-    if (!data?.previous || !prevInputs || !staffFields.length || repeatInputsApplied.current === `${data.previous.id}:${workflowId}`) {
-      return;
-    }
-    repeatInputsApplied.current = `${data.previous.id}:${workflowId}`;
-    const defaults = staffInputDefaults(staffFields, prevInputs);
-    if (Object.keys(defaults).length > 0) {
-      setInputs((prev) => ({ ...defaults, ...prev }));
-    }
-  }, [data?.previous, staffFields, workflowId]);
 
   useEffect(() => {
     if (!data || !workflow || !routeBarcodes.length || prefilled.current === routeKey) {
@@ -912,6 +839,15 @@ export function TransportComposerScreen() {
         <ReceiptView
           receipt={receipt}
           language={language}
+          canRetryQueue={canStartJobs && !receipt.queued && Boolean(receipt.queueError)}
+          onRetryQueue={async () => {
+            const queued = await queueTransportRequest(receipt.created.id);
+            const started = canStartJobs ? await startQueuedJobs(queued.jobs) : [];
+            invalidateTransportState(queryClient, receipt.created.id);
+            setReceipt((current) =>
+              current ? { ...current, queued, queueError: null, started } : current,
+            );
+          }}
           onOpenJob={(jobId) => {
             replace('transport_detail', { requestId: receipt.created.id });
             navigate('job_detail', { jobId });
@@ -2235,6 +2171,7 @@ function PlacePickerSheet({
   useLanguage();
   const [mode, setMode] = useState<'list' | 'map'>('list');
   const [query, setQuery] = useState('');
+  const [mapHint, setMapHint] = useState<string | null>(null);
   const renderPlaceSeparator = useCallback(
     () => <View style={styles.placeRowDivider} />,
     [styles.placeRowDivider],
@@ -2381,14 +2318,24 @@ function PlacePickerSheet({
                 compact={true}
                 onPickEndpoint={(endpoint) => {
                   const place = placeForEndpoint(places, endpoint.id);
-                  if (place) onPick(place);
+                  if (place) {
+                    setMapHint(null);
+                    onPick(place);
+                  } else {
+                    triggerHaptic('warning');
+                    setMapHint(
+                      t('{place} cannot be selected for this step.', {
+                        place: formatPlaceLabel(endpoint.name || endpoint.code, endpoint.code),
+                      }),
+                    );
+                  }
                 }}
               />
             </View>
             <View style={styles.mapHintRow}>
-              <MapIcon size={14} color={colors.textMuted} />
-              <Text variant="caption" color="textMuted">
-                Chargers and parking spots are unavailable.
+              <MapIcon size={14} color={mapHint ? colors.warningText : colors.textMuted} />
+              <Text variant="caption" color={mapHint ? 'warningText' : 'textMuted'} style={{ flex: 1 }}>
+                {mapHint ?? t('Only allowed stations and shelves for this step can be tapped.')}
               </Text>
             </View>
           </View>
@@ -2401,6 +2348,8 @@ function PlacePickerSheet({
 function ReceiptView({
   receipt,
   language,
+  canRetryQueue = false,
+  onRetryQueue,
   onOpenJob,
   onOpenRequest,
   onDone,
@@ -2413,12 +2362,16 @@ function ReceiptView({
     summary: ReceiptSummary;
   };
   language: 'en' | 'vi';
+  canRetryQueue?: boolean;
+  onRetryQueue?: () => Promise<void>;
   onOpenJob: (jobId: string) => void;
   onOpenRequest: () => void;
   onDone: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const [retryingQueue, setRetryingQueue] = useState(false);
+  const [retryQueueError, setRetryQueueError] = useState<string | null>(null);
   const jobs = receipt.queued?.jobs ?? [];
   const startedCleanCount = receipt.started.filter((item) => !item.error).length;
   const sentToRobotQueue = receipt.started.length > 0 && !receipt.started.some((item) => Boolean(item.error));
@@ -2481,8 +2434,28 @@ function ReceiptView({
             {receipt.created.requestCode}
           </Text>
           <Text variant="body" color="textSecondary" textAlign="center">
-            {statusSubtitle}
+            {retryQueueError || statusSubtitle}
           </Text>
+          {canRetryQueue && onRetryQueue ? (
+            <Button
+              title="Retry Queue"
+              variant="secondary"
+              size="sm"
+              loading={retryingQueue}
+              disabled={retryingQueue}
+              onPress={() => {
+                setRetryingQueue(true);
+                setRetryQueueError(null);
+                void onRetryQueue()
+                  .catch((failure) => {
+                    setRetryQueueError(getUserErrorMessage(failure, 'The request could not be queued.'));
+                  })
+                  .finally(() => {
+                    setRetryingQueue(false);
+                  });
+              }}
+            />
+          ) : null}
         </View>
 
         {/* Card 1: Dispatch Summary Slip */}
@@ -2562,7 +2535,7 @@ function ReceiptView({
                 const jobSubtitle = start?.robot && !start.error
                   ? t('Running on {robot}', { robot: start.robot })
                   : start?.error
-                    ? start.error
+                    ? t('Start Deferred')
                     : isQueued
                       ? t('Waiting for a free robot')
                       : t('Planned');

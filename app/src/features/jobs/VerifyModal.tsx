@@ -18,6 +18,7 @@ import { BarcodeScanField, Button, StatusPill, Text, TextField } from '../../sha
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { toast } from '../../shared/context/ToastContext';
+import { t } from '../../shared/i18n';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { ApiError, confirmHandover, failJobContainer, getContainerByBarcode } from '../../shared/api';
 import type { PutawayReason } from '../../shared/api/executionApi';
@@ -148,6 +149,11 @@ export function VerifyModal({
     if (!raw || isSubmitting || submissionPending.current || !status.canConfirm) return;
     const code = classifyCode(raw)?.code ?? raw;
     setVerificationError(null);
+
+    if (isDropoff && shelfOpen && shelfReason && !shelfCode.trim()) {
+      setVerificationError(t('Scan or enter the shelf label where you placed the container.'));
+      return;
+    }
 
     if (code.toUpperCase() === targetContainer.toUpperCase() || code.toUpperCase() === targetContainerId?.toUpperCase()) {
       const attempt = ++submissionVersion.current;
@@ -397,7 +403,7 @@ export function VerifyModal({
               />
               {jobStepId && targetContainerId ? (
                 <Button
-                  title="Mark Failed"
+                  title={failReason !== null ? 'Cancel Failure' : 'Mark Failed'}
                   variant="ghost"
                   size="sm"
                   onPress={() => setFailReason((prev) => (prev === null ? '' : null))}
@@ -426,7 +432,7 @@ export function VerifyModal({
                 />
               ) : null}
               <Button
-                title={isSubmitting ? 'Reporting...' : 'Mark Failed'}
+                title={isSubmitting ? 'Reporting...' : 'Confirm Container Failure'}
                 variant="danger"
                 disabled={!canFailSubmit}
                 loading={isSubmitting}
@@ -606,6 +612,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
   },
   targetCode: {

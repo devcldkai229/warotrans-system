@@ -549,7 +549,19 @@ export function JobDetailScreen() {
   const isActivelyScanningHandover = Boolean(
     job.status === 'RUNNING' && activeStop && activeStop.beganAt && activeStop.claimedBy === session?.id,
   );
-  const showBottomConsole = !isTerminal && !isActivelyScanningHandover;
+  const hasMenuItems = canShowMap || canPause || !isTerminal;
+  const hasInspectionInline = Boolean(inspectionStep && canOperate && !isQueuedOrCreated && job.status === 'RUNNING');
+  const showBottomConsole =
+    !isTerminal &&
+    !isActivelyScanningHandover &&
+    !hasInspectionInline &&
+    Boolean(
+      job.status === 'RECOVERY_REQUIRED' ||
+      robotFault ||
+      canOperate ||
+      (isQueuedOrCreated && canStart) ||
+      ((job.status === 'PAUSED' || job.status === 'REASSIGNING') && canResume),
+    );
   const hasOnboardCargo = (job.containers ?? []).some(container => container.status === 'ONBOARD');
   const liveMapRobotParam = hasAssignedRobot && job.robot && job.robot !== 'Unassigned' ? job.robot : undefined;
   const activeStopEndpointCode = activeStop
@@ -592,14 +604,18 @@ export function JobDetailScreen() {
           </Pressable>
         </View>
 
-        <Pressable
-          onPress={() => setShowMenu((prev) => !prev)}
-          style={({ pressed }) => [styles.headerBtn, pressed && styles.btnPressed]}
-          accessibilityRole="button"
-          accessibilityLabel="More options"
-        >
-          <MoreVertical size={18} color={colors.foregroundStrong} />
-        </Pressable>
+        {hasMenuItems ? (
+          <Pressable
+            onPress={() => setShowMenu((prev) => !prev)}
+            style={({ pressed }) => [styles.headerBtn, pressed && styles.btnPressed]}
+            accessibilityRole="button"
+            accessibilityLabel={t('More options')}
+          >
+            <MoreVertical size={18} color={colors.foregroundStrong} />
+          </Pressable>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
       </View>
 
       {/* Context Menu Dropdown */}
@@ -992,6 +1008,29 @@ export function JobDetailScreen() {
           />
         ) : null}
 
+        {hasInspectionInline ? (
+          <Card padding="md" gap={10}>
+            <Text variant="headline">{t('Quality Inspection')}</Text>
+            {inspectable.length ? inspectable.map((container) => (
+              <Button
+                key={container.containerId}
+                title={t('Inspect {code}', { code: container.code })}
+                variant="primary"
+                size="md"
+                fullWidth
+                onPress={() => {
+                  triggerHaptic('tap');
+                  setInspecting({ id: container.containerId!, barcode: container.code });
+                }}
+              />
+            )) : (
+              <Text variant="caption" color="textSecondary">
+                {t('Every container on board has been inspected.')}
+              </Text>
+            )}
+          </Card>
+        ) : null}
+
         {issuesQuery.data?.items?.length ? (
           <JobIssuesCard
             issues={issuesQuery.data.items}
@@ -1100,19 +1139,6 @@ export function JobDetailScreen() {
                 }
                 accessibilityLabel="Initiate emergency cargo rescue"
               />
-            ) : inspectionStep && canOperate ? (
-              <View style={{ gap: 8 }}>
-                {inspectable.length ? inspectable.map(container => (
-                  <Button
-                    key={container.containerId}
-                    title={t('Inspect {code}', { code: container.code })}
-                    variant="primary"
-                    size="lg"
-                    fullWidth
-                    onPress={() => { triggerHaptic('tap'); setInspecting({ id: container.containerId!, barcode: container.code }); }}
-                  />
-                )) : <Text variant="caption" color="textSecondary">{t('Every container on board has been inspected.')}</Text>}
-              </View>
             ) : isWaiting && allowLegacyStepHandover && canOperate ? (
               <View style={styles.consoleSplitRow}>
                 {canPause ? (
@@ -1299,6 +1325,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     borderRadius: radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerSpacer: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
   },
   btnPressed: {
     opacity: 0.7,

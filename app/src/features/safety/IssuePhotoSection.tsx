@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, Image as ImageIcon, X } from 'lucide-react-native';
 import { getUserErrorMessage, uploadIssuePhoto } from '../../shared/api';
 import { t } from '../../shared/i18n';
@@ -45,7 +44,6 @@ export function IssuePhotoSection({
   onRefreshIssue,
 }: IssuePhotoSectionProps) {
   const { styles, colors } = useThemedStyles(createStyles);
-  const insets = useSafeAreaInsets();
   const [pendingPhoto, setPendingPhoto] = useState<PendingIssuePhoto | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
@@ -250,7 +248,7 @@ export function IssuePhotoSection({
         onDismiss={flushPendingPick}
         accessibilityLabel="Add photo"
       >
-        <View style={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+        <View style={styles.sheetBody}>
           <View style={styles.sheetHeader}>
             <Text variant="headline" style={{ flex: 1 }}>
               Add Photo
@@ -319,7 +317,12 @@ export function IssuePhotoSection({
       ) : null}
 
       {photoItems.map((ev, index) => (
-        <AuthorizedEvidencePhoto key={ev.uri || `photo-${index}`} uri={ev.uri!} />
+        <AuthorizedEvidencePhoto
+          key={ev.uri || `photo-${index}`}
+          uri={ev.uri!}
+          index={index + 1}
+          total={photoItems.length}
+        />
       ))}
 
       {photoBusy ? (

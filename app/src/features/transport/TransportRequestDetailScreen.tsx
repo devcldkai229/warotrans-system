@@ -241,7 +241,11 @@ export function TransportRequestDetailScreen() {
       results
         .filter((item) => !item.error)
         .forEach((item) =>
-          toast.success(t('{job} is waiting for a free robot.', { job: item.jobNo })),
+          toast.success(
+            item.robot
+              ? t('{job} started on {robot}.', { job: item.jobNo, robot: item.robot })
+              : t('{job} is waiting for a free robot.', { job: item.jobNo }),
+          ),
         );
       if (failed.length) {
         setActionError(failed.map((item) => `${item.jobNo}: ${item.error}`).join(' · '));
@@ -361,14 +365,22 @@ export function TransportRequestDetailScreen() {
             compact
             title={!requestId ? 'No Request Selected' : request.isPending ? 'Loading Request…' : 'Request Unavailable'}
             message={request.error?.message}
-            actionTitle={requestId && request.isError ? 'Retry' : 'Back To Transport History'}
+            actionTitle={
+              requestId && request.isPending
+                ? undefined
+                : requestId && request.isError
+                  ? 'Retry'
+                  : 'Back To Transport History'
+            }
             actionVariant={requestId && request.isError ? 'primary' : 'secondary'}
             onAction={
-              requestId && request.isError
-                ? () => {
-                    void request.refetch();
-                  }
-                : () => replace('transport_history')
+              requestId && request.isPending
+                ? undefined
+                : requestId && request.isError
+                  ? () => {
+                      void request.refetch();
+                    }
+                  : () => replace('transport_history')
             }
           />
         </View>

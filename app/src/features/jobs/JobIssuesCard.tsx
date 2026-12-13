@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useAuth } from '../auth/authContext';
 import { getIssue, getUserErrorMessage, resolveOwnHandoverIssue, transitionIssue } from '../../shared/api';
 import { t } from '../../shared/i18n';
@@ -46,7 +45,6 @@ export function JobIssuesCard({
 }: JobIssuesCardProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
-  const insets = useSafeAreaInsets();
   const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
   const [detailIssue, setDetailIssue] = useState<IssueReportResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -131,8 +129,14 @@ export function JobIssuesCard({
       (canManageIssues ? isBlockingProblemCode && !isHeldByIssue : Boolean(resolvedIssue.problemCode)),
   );
 
+  const effectiveResolution =
+    resolution.trim() ||
+    (requiresOutcome && containerOutcome
+      ? (CONTAINER_OUTCOME_LABELS[containerOutcome] ?? containerOutcome)
+      : '');
+
   const handleResolve = async (issue: IssueReportResponse) => {
-    if (busyId || detailLoading) return;
+    if (busyId || detailLoading || !effectiveResolution) return;
     setBusyId(issue.id);
     setErrorsById(prev => ({ ...prev, [issue.id]: null }));
     try {
@@ -140,7 +144,7 @@ export function JobIssuesCard({
         await transitionIssue(issue.id, {
           status: 'RESOLVED',
           expectedVersion: issue.version,
-          resolution,
+          resolution: effectiveResolution,
           scannedBarcode: requiresBarcode ? scannedBarcode : null,
           containerOutcome: requiresOutcome ? containerOutcome : null,
           contentsQuantity: requiresQuantity ? parsedQuantity : null,
@@ -149,7 +153,7 @@ export function JobIssuesCard({
         await resolveOwnHandoverIssue(issue.id, {
           expectedVersion: issue.version,
           scannedBarcode,
-          resolution,
+          resolution: effectiveResolution,
         });
       }
       triggerHaptic('success');
@@ -204,6 +208,27 @@ export function JobIssuesCard({
     } finally {
       setBusyId(null);
     }
+  };
+
+  const confirmCloseIssue = (issue: IssueReportResponse) => {
+    if (busyId || !canManageIssues) return;
+    const msg = t('Close issue {code}? Closed issues cannot be reopened.', { code: issue.code });
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(msg)) {
+        void handleCloseIssue(issue);
+      }
+      return;
+    }
+    Alert.alert(t('Close Issue'), msg, [
+      { text: t('Cancel'), style: 'cancel' },
+      {
+        text: t('Close Issue'),
+        style: 'destructive',
+        onPress: () => {
+          void handleCloseIssue(issue);
+        },
+      },
+    ]);
   };
 
   return (
@@ -296,9 +321,7 @@ export function JobIssuesCard({
                     size="sm"
                     loading={busy}
                     disabled={!!busyId}
-                    onPress={() => {
-                      void handleCloseIssue(issue);
-                    }}
+                    onPress={() => confirmCloseIssue(issue)}
                     style={styles.flexBtn}
                   />
                 ) : null}
@@ -326,7 +349,7 @@ export function JobIssuesCard({
           <ScrollView
             bounces={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}
+            contentContainerStyle={styles.sheetBody}
           >
             <View style={{ gap: 2 }}>
               <Text variant="headline">{requiresBarcode ? 'Verify & Resolve' : 'Resolve Issue'}</Text>
@@ -402,7 +425,9 @@ export function JobIssuesCard({
               <View style={{ gap: 4 }}>
                 <TextField
                   value={contentsQuantity}
-                  onChangeText={(text) => setContentsQuantity(text.replace(/[^0-9.]/g, ''))}
+                  onChangeText={(text) =>
+                    setContentsQuantity(text.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'))
+                  }
                   label={t('Remaining Good Quantity')}
                   placeholder={
                     typeof heldQty === 'number'
@@ -423,11 +448,21 @@ export function JobIssuesCard({
             <TextField
               value={resolution}
               onChangeText={setResolution}
-              label="Resolution Note"
-              placeholder="Describe how this container issue was corrected"
+              label={requiresOutcome && containerOutcome ? 'Resolution Note (Optional)' : 'Resolution Note'}
+              placeholder={
+                resolvedIssue.issueType === 'CONTAINER'
+                  ? 'Describe how this container issue was corrected'
+                  : 'Describe how this issue was resolved'
+              }
               multiline
               editable={busyId !== resolvedIssue.id && !detailLoading}
             />
+
+            {!effectiveResolution && (!requiresBarcode || Boolean(scannedBarcode.trim())) && (!requiresOutcome || Boolean(containerOutcome)) ? (
+              <Text variant="caption" color="textSecondary">
+                {t('Add a short resolution note to confirm.')}
+              </Text>
+            ) : null}
 
             {errorsById[resolvedIssue.id] ? (
               <Text variant="caption" color="dangerText">
@@ -444,7 +479,7 @@ export function JobIssuesCard({
               disabled={
                 busyId === resolvedIssue.id ||
                 detailLoading ||
-                !resolution.trim() ||
+                !effectiveResolution ||
                 (requiresBarcode && !scannedBarcode.trim()) ||
                 (requiresOutcome && !containerOutcome) ||
                 !quantityValid
@@ -509,6 +544,7 @@ const createStyles = (colors: ThemeColors) =>
     sheetBody: {
       paddingHorizontal: 20,
       paddingTop: 16,
+      paddingBottom: 12,
       gap: 12,
     },
     detailLoadingRow: {
@@ -525,7 +561,7 @@ const createStyles = (colors: ThemeColors) =>
       gap: 8,
     },
     outcomeChip: {
-      minHeight: 38,
+      minHeight: 44,
       paddingHorizontal: 12,
       paddingVertical: 8,
       borderRadius: radii.md,

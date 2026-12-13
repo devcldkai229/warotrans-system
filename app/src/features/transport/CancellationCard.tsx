@@ -174,7 +174,11 @@ export function CancellationCard({
         const actions = openActions(item);
         const blocked = item.blockedActions ?? {};
         const onboard = cargoStillOnRobot(item).length;
-        const shows = (action: CancellationAction) => active && onboard > 0 && (actions.has(action) || !!blocked[action]);
+        const PERMANENTLY_HIDDEN_REASONS = new Set(['reason_forbids_delivery', 'already_requested', 'already_at_recovery_point']);
+        const shows = (action: CancellationAction) =>
+          active &&
+          onboard > 0 &&
+          (actions.has(action) || (Boolean(blocked[action]) && !PERMANENTLY_HIDDEN_REASONS.has(blocked[action]!)));
         const reasons = Array.from(new Set(Object.values(blocked).filter((why): why is string => !!why && why !== 'already_requested')));
         return (
           <React.Fragment key={item.jobId}>
@@ -244,7 +248,7 @@ export function CancellationCard({
                     t('Manual unload requested for {robot}.', { robot: robotName(item) }), 'Could not request manual unload.'); }}
                 />
               ) : null}
-              {active && onboard > 0 ? reasons.map(why => (
+              {canOperateJobs && active && onboard > 0 ? reasons.map(why => (
                 <Text key={why} variant="caption" color="textSecondary">{t(BLOCKED_ACTION_TEXT[why] ?? why)}</Text>
               )) : null}
               {item.handoverRequestedAt && active && onboard > 0 ? (
@@ -266,11 +270,11 @@ export function CancellationCard({
       {choosingPoint ? (
         <RecoveryPointSheet
           requestId={requestId}
-          item={choosingPoint}
+          item={cancellation.items.find(item => item.jobId === choosingPoint.jobId) ?? choosingPoint}
           onClose={() => setChoosingPoint(null)}
           onSent={code => {
             setChoosingPoint(null);
-            toast.success(t('{robot} takes its cargo to {code}.', { robot: robotName(choosingPoint), code }));
+            toast.success(t('{robot} takes its cargo to {code}.', { robot: robotName(choosingPoint), code: humanizeEndpointCode(code, code) }));
             refresh();
           }}
         />
@@ -371,8 +375,16 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
           {points.isError ? (
             <View style={styles.dangerCallout}>
               <Text variant="body" color="dangerText" accessibilityRole="alert">
-                {t('Recovery points could not be loaded.')}
+                {getUserErrorMessage(points.error, 'Recovery points could not be loaded.')}
               </Text>
+              <Button
+                title="Retry"
+                variant="secondary"
+                size="sm"
+                onPress={() => {
+                  void points.refetch();
+                }}
+              />
             </View>
           ) : null}
           {!points.isPending && !points.isError && list.length === 0 ? (
@@ -390,7 +402,7 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
                   <React.Fragment key={point.endpointId}>
                     {index > 0 ? <View style={styles.pointDivider} /> : null}
                     <Pressable
-                      disabled={!point.free}
+                      disabled={!point.free || sending}
                       onPress={() => {
                         triggerHaptic('tap');
                         setChosen(point.endpointId);
@@ -399,11 +411,11 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
                       style={({ pressed }) => [
                         styles.pointRow,
                         isSelected && styles.pointRowSelected,
-                        pressed && point.free && styles.rowPressed,
-                        !point.free && styles.pointTaken,
+                        pressed && point.free && !sending && styles.rowPressed,
+                        (!point.free || sending) && styles.pointTaken,
                       ]}
                       accessibilityRole="radio"
-                      accessibilityState={{ selected: isSelected, disabled: !point.free }}
+                      accessibilityState={{ selected: isSelected, disabled: !point.free || sending }}
                     >
                       <MapPin
                         size={17}
@@ -563,7 +575,22 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
               {shelves.isError ? (
                 <View style={styles.dangerCallout}>
                   <Text variant="body" color="dangerText" accessibilityRole="alert">
-                    {t('Shelves could not be loaded.')}
+                    {getUserErrorMessage(shelves.error, 'Shelves could not be loaded.')}
+                  </Text>
+                  <Button
+                    title="Retry"
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => {
+                      void shelves.refetch();
+                    }}
+                  />
+                </View>
+              ) : null}
+              {!shelves.isPending && !shelves.isError && !shelves.data?.items.length ? (
+                <View style={styles.dangerCallout}>
+                  <Text variant="body" color="dangerText" accessibilityRole="alert">
+                    {t('No active shelves are configured in this warehouse.')}
                   </Text>
                 </View>
               ) : null}
@@ -725,7 +752,11 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
     metricDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
     heading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     itemSection: { padding: 16, gap: 10 },
-    itemSectionWarn: { backgroundColor: colors.dangerBg },
+    itemSectionWarn: {
+      backgroundColor: colors.dangerBg,
+      borderTopWidth: 1,
+      borderTopColor: colors.dangerBorder,
+    },
     where: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
     containerList: {
       borderRadius: radii.md,
@@ -763,6 +794,7 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
     loadingWrap: { paddingVertical: 16, alignItems: 'center' },
     dangerCallout: {
       padding: 12,
+      gap: 8,
       borderRadius: radii.md,
       borderCurve: 'continuous',
       backgroundColor: colors.dangerBg,
@@ -804,9 +836,9 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      minHeight: 36,
-      paddingHorizontal: 13,
-      paddingVertical: 7,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
       borderRadius: radii.pill,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
@@ -828,7 +860,7 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
     compactStepper: {
       flexDirection: 'row',
       alignItems: 'center',
-      height: 36,
+      height: 44,
       padding: 3,
       borderRadius: radii.control,
       borderCurve: 'continuous',
@@ -837,8 +869,8 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       borderColor: colors.border,
     },
     stepperBtn: {
-      width: 30,
-      height: 30,
+      width: 38,
+      height: 38,
       borderRadius: 7,
       alignItems: 'center',
       justifyContent: 'center',
@@ -846,7 +878,7 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
     },
     stepperValue: {
       width: 44,
-      height: 30,
+      height: 38,
       padding: 0,
       textAlign: 'center',
       fontSize: 15,

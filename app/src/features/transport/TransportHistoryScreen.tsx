@@ -46,6 +46,7 @@ import {
   formatDispatchContainerSummary,
   formatDispatchRoute,
   formatDispatchTimestamp,
+  formatPlaceLabel,
   formatWorkflowDisplayName,
   requestStatusLabel,
 } from './dispatchData';
@@ -74,10 +75,10 @@ export interface TransportOrder {
   timeLabel: string;
 }
 
-function classifyCategory(workflowCode?: string | null): TransportOrder['category'] {
-  const wf = (workflowCode || '').toUpperCase();
-  if (wf.includes('INBOUND')) return 'INBOUND';
-  if (wf.includes('OUTBOUND')) return 'OUTBOUND';
+function classifyCategory(workflowCode?: string | null, workflowName?: string | null): TransportOrder['category'] {
+  const wf = `${workflowCode || ''} ${workflowName || ''}`.toUpperCase();
+  if (wf.includes('INBOUND') || wf.includes('PUTAWAY') || wf.includes('NHẬP')) return 'INBOUND';
+  if (wf.includes('OUTBOUND') || wf.includes('SHIPPING') || wf.includes('XUẤT')) return 'OUTBOUND';
   return 'INTERNAL';
 }
 
@@ -175,7 +176,7 @@ export function TransportHistoryScreen() {
         requestCode: item.requestCode,
         rawStatus: item.status,
         workflowName: formatWorkflowDisplayName(item.workflowName, item.workflowCode),
-        category: classifyCategory(item.workflowCode),
+        category: classifyCategory(item.workflowCode, item.workflowName),
         status: classifyTab(item.status),
         statusText: requestStatusLabel(item.status),
         source: route.source,
@@ -256,7 +257,7 @@ export function TransportHistoryScreen() {
     <View style={styles.screen}>
       <ScreenHeader
         title="Transport History"
-        subtitle={operating.data?.warehouse.name || 'Transport'}
+        subtitle={operating.data?.warehouse.name ? formatPlaceLabel(operating.data.warehouse.name, 'Transport') : 'Transport'}
         canGoBack
         onBack={goBack}
       />
@@ -273,7 +274,7 @@ export function TransportHistoryScreen() {
           accessibilityLabel="Filter requests by status"
           options={[
             { label: t('All'), value: 'TOTAL' },
-            { label: t('Active'), value: 'ACTIVE' },
+            { label: language === 'vi' ? 'Đang chạy' : 'Active', value: 'ACTIVE' },
             { label: t('Done'), value: 'DONE' },
             { label: t('Cancelled'), value: 'VOID' },
           ]}
@@ -764,8 +765,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       minWidth: 0,
     },
     queueChip: {
-      height: 26,
-      paddingHorizontal: 11,
+      minHeight: 34,
+      paddingHorizontal: 13,
       borderRadius: radii.pill,
       backgroundColor: colors.darkAction,
       alignItems: 'center',

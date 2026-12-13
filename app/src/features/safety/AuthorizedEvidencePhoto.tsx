@@ -14,7 +14,15 @@ function resolveIssuePhotoUrl(uri: string): string {
   return `${getApiBaseUrl().replace(/\/+$/, '')}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
 }
 
-export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
+export function AuthorizedEvidencePhoto({
+  uri,
+  index = 1,
+  total = 4,
+}: {
+  uri: string;
+  index?: number;
+  total?: number;
+}) {
   const { styles, colors } = useThemedStyles(createStyles);
   const isNative = Platform.OS !== 'web';
   const [attempt, setAttempt] = useState(0);
@@ -23,6 +31,11 @@ export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const retriedAuthRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => () => {
+    mountedRef.current = false;
+  }, []);
 
   // Native iOS/Android: stream directly into native <Image> with Bearer header (OS disk/RAM cache, zero JS base64 churn).
   useEffect(() => {
@@ -80,6 +93,7 @@ export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
       retriedAuthRef.current = true;
       void getFreshAccessToken(Number.MAX_SAFE_INTEGER)
         .then((fresh) => {
+          if (!mountedRef.current) return;
           if (fresh && fresh !== nativeToken) {
             setNativeToken(fresh);
             return;
@@ -88,13 +102,16 @@ export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
           setLoading(false);
         })
         .catch(() => {
+          if (!mountedRef.current) return;
           setFailed(true);
           setLoading(false);
         });
       return;
     }
-    setFailed(true);
-    setLoading(false);
+    if (mountedRef.current) {
+      setFailed(true);
+      setLoading(false);
+    }
   }, [nativeToken]);
 
   const nativeSource =
@@ -124,7 +141,7 @@ export function AuthorizedEvidencePhoto({ uri }: { uri: string }) {
               key={`${uri}:${attempt}:${nativeToken}`}
               source={nativeSource}
               resizeMode="cover"
-              accessibilityLabel={t('Photo Evidence ({count}/{max})', { count: 1, max: 4 })}
+              accessibilityLabel={t('Photo Evidence ({count}/{max})', { count: index, max: total })}
               onLoadEnd={() => setLoading(false)}
               onError={handleNativeError}
               style={styles.image}

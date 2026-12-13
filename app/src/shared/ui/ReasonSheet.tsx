@@ -35,16 +35,21 @@ export function ReasonSheet({
   onClose,
 }: ReasonSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const hasQuickReasons = Boolean(quickReasons?.length);
+  const showTextField = !hasQuickReasons || !selectedPreset;
+  const effectiveReason = selectedPreset ?? reason.trim();
+
   const submit = async () => {
-    if (busy || (required && !reason.trim())) return;
+    if (busy || (required && !effectiveReason)) return;
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(reason.trim());
+      await onSubmit(effectiveReason);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The action failed. Try again.');
     } finally {
@@ -92,14 +97,14 @@ export function ReasonSheet({
             <View style={styles.chipsRow}>
               {quickReasons.map((item) => {
                 const label = t(item);
-                const selected = reason.trim() === label;
+                const selected = selectedPreset === item;
                 return (
                   <Pressable
                     key={item}
                     disabled={busy}
                     onPress={() => {
                       triggerHaptic('tap');
-                      setReason(label);
+                      setSelectedPreset(selected ? null : item);
                       if (error) setError(null);
                     }}
                     style={({ pressed }) => [
@@ -107,7 +112,7 @@ export function ReasonSheet({
                       selected && styles.chipSelected,
                       pressed && styles.pressed,
                     ]}
-                    accessibilityRole="button"
+                    accessibilityRole="radio"
                     accessibilityState={{ selected }}
                   >
                     <Text
@@ -120,21 +125,47 @@ export function ReasonSheet({
                   </Pressable>
                 );
               })}
+              <Pressable
+                disabled={busy}
+                onPress={() => {
+                  triggerHaptic('tap');
+                  setSelectedPreset(null);
+                  if (error) setError(null);
+                }}
+                style={({ pressed }) => [
+                  styles.chip,
+                  selectedPreset === null && Boolean(reason.trim()) && styles.chipSelected,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: selectedPreset === null }}
+              >
+                <Text
+                  variant="caption"
+                  fontWeight={selectedPreset === null && Boolean(reason.trim()) ? '600' : '500'}
+                  color={selectedPreset === null && Boolean(reason.trim()) ? colors.darkActionText : colors.textPrimary}
+                >
+                  {t('Other')}
+                </Text>
+              </Pressable>
             </View>
           ) : null}
 
-          <TextField
-            label={required ? 'Reason' : 'Reason (Optional)'}
-            value={reason}
-            onChangeText={(next) => {
-              setReason(next);
-              if (error) setError(null);
-            }}
-            placeholder="Enter a short reason…"
-            multiline
-            maxLength={500}
-            editable={!busy}
-          />
+          {showTextField ? (
+            <TextField
+              label={required ? 'Reason' : 'Reason (Optional)'}
+              value={reason}
+              onChangeText={(next) => {
+                setSelectedPreset(null);
+                setReason(next);
+                if (error) setError(null);
+              }}
+              placeholder="Enter a short reason…"
+              multiline
+              maxLength={500}
+              editable={!busy}
+            />
+          ) : null}
 
           {error ? <Text variant="body" color={colors.dangerText}>{error}</Text> : null}
         </ScrollView>
@@ -146,7 +177,7 @@ export function ReasonSheet({
             size="lg"
             onPress={submit}
             loading={busy}
-            disabled={required && !reason.trim()}
+            disabled={required && !effectiveReason}
             fullWidth
           />
         </View>
@@ -212,9 +243,9 @@ const createStyles = (colors: ThemeColors) =>
       gap: 8,
     },
     chip: {
-      minHeight: 36,
-      paddingHorizontal: 13,
-      paddingVertical: 7,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
       borderRadius: radii.pill,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,

@@ -7,7 +7,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +20,7 @@ import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, Card, StatusPill, Text, TextField } from '../../shared/ui';
+import { Button, Card, StatusPill, Text, TextField, ToggleSwitch } from '../../shared/ui';
 import { useAndroidKeyboardInset } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import type { IssueStatus } from '../../shared/types/contracts';
@@ -101,7 +100,12 @@ export function IssueReportingModal({
   const { styles, colors } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const androidKeyboardInset = useAndroidKeyboardInset(visible);
-  const [selectedCat, setSelectedCat] = useState<IncidentCategory>(initialCategory ?? 'CONTAINER_DAMAGED');
+  const availableCategories = containers.length > 0 || (initialCategory && CONTAINER_CATEGORIES.has(initialCategory))
+    ? CATEGORIES
+    : CATEGORIES.filter((c) => !CONTAINER_CATEGORIES.has(c.id));
+  const defaultCategory: IncidentCategory = initialCategory
+    ?? (containers.length > 0 ? 'CONTAINER_DAMAGED' : 'ROBOT_FAULT');
+  const [selectedCat, setSelectedCat] = useState<IncidentCategory>(defaultCategory);
   const [selectedContainerId, setSelectedContainerId] = useState<string | undefined>(
     initialContainerId ?? containers[0]?.containerId,
   );
@@ -233,7 +237,7 @@ export function IssueReportingModal({
           <View style={styles.section}>
             <Text variant="label" color="textSecondary">Incident category</Text>
             <View style={styles.catGroup}>
-              {CATEGORIES.map((c, index) => {
+              {availableCategories.map((c, index) => {
                 const isSelected = selectedCat === c.id;
                 return (
                   <Pressable
@@ -340,16 +344,14 @@ export function IssueReportingModal({
                     Requests the robot to stop — verify stop before approaching
                   </Text>
                 </View>
-                <Switch
+                <ToggleSwitch
                   value={pauseJob}
                   onValueChange={(next) => {
                     triggerHaptic('tap');
                     setPauseJob(next);
                   }}
                   disabled={formLocked}
-                  trackColor={{ false: colors.surfaceMuted, true: colors.danger }}
-                  thumbColor="#ffffff"
-                  accessibilityLabel="Pause job on submit"
+                  accessibilityLabel={t('Pause job on submit')}
                 />
               </View>
             ) : null}

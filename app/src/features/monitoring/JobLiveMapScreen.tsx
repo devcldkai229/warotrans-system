@@ -27,7 +27,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { useRealtimeEvents } from '../../shared/realtime';
 import { getJobDetail, localizeRobot } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
-import { mapJobDetailToAppJobItem } from '../jobs/jobData';
+import { formatPlaceDisplayName, mapJobDetailToAppJobItem } from '../jobs/jobData';
 import { useAuth } from '../auth/authContext';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
 import { mapRobotState } from '../../shared/maps/mapTelemetry';
@@ -61,8 +61,16 @@ export function JobLiveMapScreen() {
   const liveJob = job.data ? mapJobDetailToAppJobItem(job.data) : null;
   const places = usePlaceDirectory();
   const mapError = job.error?.message || mapQuery.error?.message || fleet.error?.message || (!jobId ? 'Open a job to view its map.' : null);
-  const route = params?.route || 'No Job Selected';
+  const route = params?.route || t('No Job Selected');
   const headerJobNo = liveJob?.jobNo || jobId;
+  const topBanner = toastFeedback
+    ? { text: toastFeedback, tone: 'info' as const }
+    : mapError
+      ? { text: mapError, tone: 'danger' as const }
+      : null;
+  const formattedRoute = liveJob && (liveJob.sourceEndpointCode || liveJob.destinationEndpointCode)
+    ? `${formatPlaceDisplayName(places, liveJob.sourceEndpointCode, t('Pick-up'))} → ${formatPlaceDisplayName(places, liveJob.destinationEndpointCode, t('Drop-off'))}`
+    : route;
 
   useEffect(() => {
     if (lastJobUpdate?.jobId === jobId) void job.refetch();
@@ -126,9 +134,11 @@ export function JobLiveMapScreen() {
       />
 
       <View style={styles.mapViewport}>
-        {toastFeedback && (
-          <View style={styles.toast}>
-            <Text style={styles.toastText}>{toastFeedback}</Text>
+        {topBanner && (
+          <View style={[styles.toast, topBanner.tone === 'danger' && styles.toastDanger]}>
+            <Text variant="caption" fontWeight="600" color={topBanner.tone === 'danger' ? 'dangerText' : 'darkActionText'}>
+              {t(topBanner.text)}
+            </Text>
           </View>
         )}
 
@@ -154,7 +164,6 @@ export function JobLiveMapScreen() {
             : undefined}
           selectedRobot={selectedRobot} onSelectRobot={setSelectedRobot} updateMode={fleet.updateMode} loading={!!jobId && (job.isPending || mapQuery.isEnabled && mapQuery.isPending)} contentInsets={{ top: 0, bottom: dockZoneBottom }}
           floatingSheetBottom={sheetBottom} onEndpointSheetOpenChange={setEndpointSheetOpen} />
-        {mapError && <View style={styles.toast}><Text style={styles.toastText}>{mapError}</Text></View>}
 
         {/* Telemetry Bottom Sheet */}
         {!endpointSheetOpen ? (
@@ -163,10 +172,12 @@ export function JobLiveMapScreen() {
           onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
         >
           <View style={styles.sheetTop}>
-            <View>
-              <Text style={styles.sheetRobotId}>{selectedRobot}</Text>
-              <Text style={styles.sheetRoute} numberOfLines={1}>
-                {liveJob ? `${places.name(liveJob.sourceEndpointCode)} → ${places.name(liveJob.destinationEndpointCode)}` : route}
+            <View style={styles.sheetTitleCol}>
+              <Text variant="headline" style={styles.sheetRobotId} numberOfLines={1}>
+                {selectedRobot || t('No robot assigned')}
+              </Text>
+              <Text variant="caption" color="textSecondary" style={styles.sheetRoute} numberOfLines={1}>
+                {formattedRoute}
               </Text>
             </View>
             {telemetry ? <OnlineBadge online={!!telemetry.isOnline} /> : <OnlineBadge online={false} label="No robot" />}
@@ -176,21 +187,22 @@ export function JobLiveMapScreen() {
           <View style={styles.metricRow}>
             <View style={styles.metricCol}>
               <BatteryIndicator percent={telemetry && Number.isFinite(Number(telemetry.batteryPercent)) ? Number(telemetry.batteryPercent) : null} charging={telemetry?.status === 'CHARGING'} />
-              <Text style={styles.metricLabel}>Battery</Text>
+              <Text variant="caption" color="textMuted" style={styles.metricLabel}>Battery</Text>
             </View>
             <View style={styles.metricCol}>
-              <Text style={styles.metricVal}>
+              <Text variant="bodyMedium" fontWeight="700" style={styles.metricVal} numberOfLines={1}>
                 {telemetry && Number.isFinite(Number(telemetry.linearVelocity)) ? `${Math.abs(Number(telemetry.linearVelocity)).toFixed(2)} m/s` : '—'}
               </Text>
-              <Text style={styles.metricLabel}>Speed</Text>
+              <Text variant="caption" color="textMuted" style={styles.metricLabel}>Speed</Text>
             </View>
             <View style={[styles.metricCol, { borderRightWidth: 0 }]}>
               <StatusPill
                 status={telemetry?.status ?? 'UNKNOWN'}
                 label={t(robotStatusLabel(telemetry?.status))}
                 size="sm"
+                style={styles.statusPillCentered}
               />
-              <Text style={styles.metricLabel}>Status</Text>
+              <Text variant="caption" color="textMuted" style={styles.metricLabel}>Status</Text>
             </View>
           </View>
         </View>
@@ -222,18 +234,18 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     position: 'absolute',
     top: 56,
     alignSelf: 'center',
+    maxWidth: '90%',
     backgroundColor: colors.darkAction,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: radii.pill,
     zIndex: 50,
     ...shadows.float,
   },
-  toastText: {
-    color: colors.darkActionText,
-    fontSize: 12,
-    fontWeight: '600',
-    fontFamily: typography.fontSans,
+  toastDanger: {
+    backgroundColor: colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
   },
   mapViewport: {
     flex: 1,
@@ -254,22 +266,21 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   sheetTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  sheetTitleCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   sheetRobotId: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.textPrimary,
     fontFamily: typography.fontMono,
+    fontWeight: '700',
   },
   sheetRoute: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginTop: 2,
-    maxWidth: 220,
-    fontFamily: typography.fontSans,
+    marginTop: 0,
   },
   metricRow: {
     flexDirection: 'row',
@@ -280,24 +291,22 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   metricCol: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.border,
-    gap: 2,
+    paddingHorizontal: 4,
+    gap: 4,
+  },
+  statusPillCentered: {
+    alignSelf: 'center',
   },
   metricVal: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.textPrimary,
     fontFamily: typography.fontMono,
     fontVariant: ['tabular-nums'],
   },
   metricLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textMuted,
-    marginTop: 2,
-    fontFamily: typography.fontSans,
+    marginTop: 0,
   },
 });

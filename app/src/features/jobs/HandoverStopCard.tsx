@@ -400,7 +400,7 @@ export function HandoverStopCard({
                 : (beginClock ?? '—')}
             </Text>
           </View>
-        ) : owner === 'mine' && !stop.robotReadyAt ? (
+        ) : owner === 'mine' && !stop.robotReadyAt && !waitingForArrival ? (
           <Text variant="caption" color="textSecondary">
             Pre-arrival claim: begin window starts once robot arrives.
           </Text>
@@ -427,7 +427,7 @@ export function HandoverStopCard({
           {confirmAction?.reason === 'handover_issue_blocking' ? (
             <View style={styles.blockingNotice}>
               <Text variant="caption" color="dangerText">
-                Confirm All is blocked by an open wrong or missing container issue. Verify and resolve that issue before confirming.
+                Confirm Handover is blocked by an open wrong or missing container issue. Verify and resolve that issue before confirming.
               </Text>
             </View>
           ) : null}
@@ -645,6 +645,7 @@ const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      flexWrap: 'wrap',
       gap: 8,
     },
     headerStatusGroup: {

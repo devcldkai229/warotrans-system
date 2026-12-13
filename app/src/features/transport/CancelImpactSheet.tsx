@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'reac
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, X } from 'lucide-react-native';
 import { ApiError, cancelTransportRequest, getCancelPreview, getTransportRequest, getUserErrorMessage } from '../../shared/api';
-import { t } from '../../shared/i18n';
+import { localizeServerMessage, t } from '../../shared/i18n';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { Button, StatusPill, Text, TextField } from '../../shared/ui';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -169,8 +169,16 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
           {preview.isError ? (
             <View style={styles.dangerCallout}>
               <Text variant="body" color="dangerText" accessibilityRole="alert">
-                {t('The preview could not be loaded.')}
+                {getUserErrorMessage(preview.error, 'The preview could not be loaded.')}
               </Text>
+              <Button
+                title="Retry"
+                variant="secondary"
+                size="sm"
+                onPress={() => {
+                  void preview.refetch();
+                }}
+              />
             </View>
           ) : null}
 
@@ -221,12 +229,14 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
               {!data.canCancel ? (
                 <View style={styles.dangerCallout}>
                   <Text variant="body" color="dangerText" accessibilityRole="alert">
-                    {t('This request cannot be cancelled now.')}
+                    {data.cannotCancelReason
+                      ? localizeServerMessage(data.cannotCancelReason, data.cannotCancelReason.replace(/_/g, ' '))
+                      : t('This request cannot be cancelled now.')}
                   </Text>
                 </View>
               ) : null}
 
-              {cancellable.length > 0 && data.details.length > 1 ? (
+              {data.canCancel && cancellable.length > 0 && data.details.length > 1 ? (
                 <View style={styles.groupedSurface}>
                   <Pressable
                     style={({ pressed }) => [styles.checkRow, pressed && styles.rowPressed]}
@@ -272,9 +282,19 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                               <View style={[styles.checkbox, on && styles.checkboxChecked]}>
                                 {on ? <Check size={13} strokeWidth={2.6} color={colors.darkActionText} /> : null}
                               </View>
-                              <Text variant="code" fontWeight="600" style={[styles.flexOne, styles.tabularNums]} numberOfLines={1}>
-                                {detail.containerBarcode ?? detail.containerId.slice(0, 8)}
-                              </Text>
+                              <View style={styles.flexOne}>
+                                <Text variant="code" fontWeight="600" style={styles.tabularNums} numberOfLines={1}>
+                                  {detail.containerBarcode ?? detail.containerId.slice(0, 8)}
+                                </Text>
+                                {!detail.canCancelAlone && detail.cannotCancelAloneReason ? (
+                                  <Text variant="caption" color="textSecondary" numberOfLines={2}>
+                                    {localizeServerMessage(
+                                      detail.cannotCancelAloneReason,
+                                      detail.cannotCancelAloneReason.replace(/_/g, ' '),
+                                    )}
+                                  </Text>
+                                ) : null}
+                              </View>
                               <StatusPill status={detail.jobContainerStatus ?? detail.detailStatus} size="sm" />
                             </Pressable>
                           </React.Fragment>
@@ -284,56 +304,60 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                 </View>
               ) : null}
 
-              <View style={styles.sectionBlock}>
-                <Text variant="label" color="textSecondary">
-                  {t('Reason')}
-                </Text>
-                <View style={styles.chips}>
-                  {orderedReasonCodes.map((code) => {
-                    const selected = code === reasonCode;
-                    return (
-                      <Pressable
-                        key={code}
-                        disabled={busy}
-                        onPress={() => {
-                          triggerHaptic('tap');
-                          setReasonCode(code);
-                          if (error) setError(null);
-                        }}
-                        style={({ pressed }) => [
-                          styles.chip,
-                          selected && styles.chipSelected,
-                          pressed && styles.pressed,
-                        ]}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected }}
-                      >
-                        <Text
-                          variant="caption"
-                          fontWeight={selected ? '600' : '500'}
-                          color={selected ? colors.darkActionText : colors.textPrimary}
-                        >
-                          {formatReasonCode(code)}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
+              {data.canCancel ? (
+                <>
+                  <View style={styles.sectionBlock}>
+                    <Text variant="label" color="textSecondary">
+                      {t('Reason')}
+                    </Text>
+                    <View style={styles.chips}>
+                      {orderedReasonCodes.map((code) => {
+                        const selected = code === reasonCode;
+                        return (
+                          <Pressable
+                            key={code}
+                            disabled={busy}
+                            onPress={() => {
+                              triggerHaptic('tap');
+                              setReasonCode(code);
+                              if (error) setError(null);
+                            }}
+                            style={({ pressed }) => [
+                              styles.chip,
+                              selected && styles.chipSelected,
+                              pressed && styles.pressed,
+                            ]}
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected }}
+                          >
+                            <Text
+                              variant="caption"
+                              fontWeight={selected ? '600' : '500'}
+                              color={selected ? colors.darkActionText : colors.textPrimary}
+                            >
+                              {formatReasonCode(code)}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
 
-              {needsCustomNote ? (
-                <TextField
-                  label="Reason Details"
-                  value={reason}
-                  onChangeText={(next) => {
-                    setReason(next);
-                    if (error) setError(null);
-                  }}
-                  placeholder="Describe the reason for cancellation…"
-                  multiline
-                  maxLength={500}
-                  editable={!busy}
-                />
+                  {needsCustomNote ? (
+                    <TextField
+                      label="Reason Details"
+                      value={reason}
+                      onChangeText={(next) => {
+                        setReason(next);
+                        if (error) setError(null);
+                      }}
+                      placeholder="Describe the reason for cancellation…"
+                      multiline
+                      maxLength={500}
+                      editable={!busy}
+                    />
+                  ) : null}
+                </>
               ) : null}
 
               {safetyNoteText ? (
@@ -481,6 +505,7 @@ const createStyles = (colors: ThemeColors) =>
     calloutIcon: { marginTop: 1, flexShrink: 0 },
     dangerCallout: {
       padding: 12,
+      gap: 8,
       borderRadius: radii.md,
       borderCurve: 'continuous',
       backgroundColor: colors.dangerBg,
@@ -514,9 +539,9 @@ const createStyles = (colors: ThemeColors) =>
     sectionBlock: { gap: 8 },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
-      minHeight: 36,
-      paddingHorizontal: 13,
-      paddingVertical: 7,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
       borderRadius: radii.pill,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
