@@ -77,7 +77,9 @@ public sealed record IssueDto(
     IReadOnlyList<string>? ContainerOutcomes = null,
     string? ContainerOutcome = null,
     string? JiraKey = null,
-    string? JiraUrl = null)
+    string? JiraUrl = null,
+    string? ReportedByName = null,
+    string? AssigneeName = null)
 {
     public static IssueDto From(IssueReport i, IReadOnlyList<string> transitions, ContainerHoldSnapshot? hold = null) => new(
         i.Id,

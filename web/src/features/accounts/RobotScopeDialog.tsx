@@ -30,7 +30,7 @@ export function RobotScopeDialog({ account, onClose }: RobotScopeDialogProps) {
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([listRobots({ take: 200 }), getRobotScope(account)])
+    Promise.all([listRobots({ take: 100 }), getRobotScope(account)])
       .then(([list, scope]) => {
         if (cancelled) return
         setRobots(list.items.map((r) => ({ id: r.id, code: r.code, name: r.name })))

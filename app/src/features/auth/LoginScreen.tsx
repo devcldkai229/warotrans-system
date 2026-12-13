@@ -34,7 +34,7 @@ import { useAuth } from './authContext';
 import { LoginBackdrop } from './LoginBackdrop';
 
 export function LoginScreen() {
-  const { loginAsync } = useAuth();
+  const { loginAsync, sessionExpired } = useAuth();
   const { success: showToastSuccess } = useToast();
   const { mode, cycleMode, colors, isDark } = useTheme();
   const { language, toggleLanguage, t } = useLanguage();
@@ -200,10 +200,10 @@ export function LoginScreen() {
           {/* Action Section */}
           <View style={styles.actionSection}>
             {/* Error Banner */}
-            {error && (
+            {(error || sessionExpired) && (
               <View style={styles.errorAlert}>
                 <AlertCircle size={16} color={colors.danger} style={styles.errorAlertIcon} />
-                <Text style={styles.errorAlertText}>{t(error)}</Text>
+                <Text style={styles.errorAlertText}>{t(error || 'The session has expired. Sign in again.')}</Text>
               </View>
             )}
 

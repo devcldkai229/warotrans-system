@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { aiApi, type JournalDetection } from '@/shared/api/ai'
 import { t } from '@/shared/i18n'
 import { Icon } from '@/shared/ui/Icon'
@@ -23,6 +23,7 @@ function openCase(journalId: string): Promise<JournalDetection> {
 export function IncidentFromJournalPage() {
   const { journalId = '' } = useParams()
   const navigate = useNavigate()
+  const admin = useLocation().pathname.startsWith('/operations')
   const [state, setState] = useState<{ error?: string; noCase?: boolean }>({})
 
   useEffect(() => {
@@ -30,16 +31,16 @@ export function IncidentFromJournalPage() {
     openCase(journalId)
       .then((found) => {
         if (!live) return
-        if (found.caseId) navigate(`/tech/incidents/${found.caseId}`, { replace: true })
+        if (found.caseId) navigate(`${admin ? '/operations' : '/tech'}/incidents/${found.caseId}`, { replace: true })
         else setState({ noCase: true })
       })
       .catch((err: unknown) => { if (live) setState({ error: (err as Error).message }) })
     return () => { live = false }
-  }, [journalId, navigate])
+  }, [journalId, navigate, admin])
 
   return (
     <div className="mx-auto max-w-3xl p-6">
-      <Link to={`/tech/journals/${journalId}`} className="text-sm text-ink-2 hover:underline">← {t('Back to the journal')}</Link>
+      <Link to={`${admin ? '/monitor' : '/tech'}/journals/${journalId}`} className="text-sm text-ink-2 hover:underline">← {t('Back to the journal')}</Link>
       <div className="mt-4 rounded-lg border border-line bg-surface p-6">
         {state.error ? (
           <p className="text-sm text-red-ink">{state.error}</p>

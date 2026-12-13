@@ -277,4 +277,8 @@ export const vi_requests: Record<string, string> = {
   'Robot on another job': 'Robot đang làm việc khác',
   'Set by the workflow': 'Do quy trình quy định',
   'Endpoint not on this map': 'Điểm không có trên bản đồ này',
+  'Rejected because': 'Lý do từ chối',
+  'Rejected by': 'Người từ chối',
+  'Cancelled by': 'Người hủy',
+  'Cancelled because': 'Lý do hủy',
 }

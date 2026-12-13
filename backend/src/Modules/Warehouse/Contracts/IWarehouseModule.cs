@@ -21,6 +21,10 @@ public interface IWarehouseModule
     Task<StorageLocationSnapshot?> FindStorageLocationByCodeAsync(Guid warehouseId, string code, CancellationToken cancellationToken = default) =>
         Task.FromResult<StorageLocationSnapshot?>(null);
 
+    /// <summary>Containers whose barcode contains this text (any case), for searching other records by container.</summary>
+    Task<IReadOnlyList<Guid>> FindContainerIdsByBarcodeAsync(string barcodePart, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Guid>>([]);
+
     /// <summary>
     /// A person put a container that left its Job (payload recovery) back on this shelf: it is STORED there now and the
     /// stock counts it, recorded as a movement. Refused when it is held for a problem (its issue decides).

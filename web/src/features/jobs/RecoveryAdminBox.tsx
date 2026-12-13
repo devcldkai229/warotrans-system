@@ -91,7 +91,7 @@ export function RecoveryAdminBox({ recovery, act, busy, robotCode, initialTab }:
           <label className="flex flex-col gap-1">
             <span className="text-muted">🔧 {t('Technician in charge')}: <b>{recovery.technicianId ? who(recovery.technicianId) : t('any technician of the robot')}</b></span>
             <select className={controlClass('sm')} value={recovery.technicianId ?? ''} disabled={busy}
-              onChange={(e) => act(() => assignRecoveryTechnician(jobId, ref, e.target.value || null))}>
+              onChange={(e) => { const value = e.target.value; void act(() => assignRecoveryTechnician(jobId, ref, value || null)) }}>
               <option value="">{t('Any technician the robot is assigned to')}</option>
               {(techs.data?.items ?? []).map((p) => {
                 const scoped = !recovery.fromRobotId || p.robotIds.includes(recovery.fromRobotId)
@@ -103,7 +103,7 @@ export function RecoveryAdminBox({ recovery, act, busy, robotCode, initialTab }:
             <span className="text-muted">📦 {t('Staff in charge of the cargo')}: <b>{who(recovery.claimedBy)}</b>
               {recovery.pendingOperatorId ? <> → <b>{who(recovery.pendingOperatorId)}</b> ({t('takes over once they scan the cargo')})</> : null}</span>
             <select className={controlClass('sm')} value="" disabled={busy}
-              onChange={(e) => e.target.value && act(() => assignRecoveryOperator(jobId, ref, e.target.value))}>
+              onChange={(e) => { const value = e.target.value; if (value) void act(() => assignRecoveryOperator(jobId, ref, value)) }}>
               <option value="">{t('Give the case to…')}</option>
               {(staff.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>

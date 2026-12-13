@@ -101,7 +101,8 @@ export function summarizeShelfSlots(
   for (const slot of slots) {
     if (slot.status === 'OCCUPIED') {
       occupied += 1;
-      if (slot.occupiedByBarcode) occupiedBarcodes.push(slot.occupiedByBarcode);
+      // A level can hold several Containers (barcodes joined for display).
+      if (slot.occupiedByBarcode) occupiedBarcodes.push(...slot.occupiedByBarcode.split(', '));
     } else if (slot.status === 'RESERVED') {
       reserved += 1;
     } else {
@@ -117,6 +118,25 @@ export function summarizeShelfSlots(
     occupiedBarcodes,
     slots,
   };
+}
+
+/**
+ * The levels of a shelf as the stored Containers show them: L1 up to the highest level in use. The API has no level
+ * capacity, so no level above the highest used one is made up.
+ */
+export function shelfSlotsFromContainers(
+  containers: readonly { barcode: string; currentStorageLocationId: string | null; currentLevelNo: number | null }[],
+  locationId: string,
+): ShelfSlotOccupancy[] {
+  const here = containers.filter(item => item.currentStorageLocationId === locationId);
+  const highest = here.reduce((max, item) => Math.max(max, item.currentLevelNo ?? 1), 0);
+  return Array.from({ length: highest }, (_, index) => {
+    const levelNo = index + 1;
+    const barcodes = here.filter(item => (item.currentLevelNo ?? 1) === levelNo).map(item => item.barcode);
+    return barcodes.length > 0
+      ? { levelNo, status: 'OCCUPIED' as const, occupiedByBarcode: barcodes.join(', ') }
+      : { levelNo, status: 'AVAILABLE' as const };
+  });
 }
 
 /** Finds the closest online robot currently standing at an endpoint within `maxDistanceMeters`. */
@@ -141,6 +161,27 @@ export function findRobotAtEndpoint(
   }
 
   return closest;
+}
+
+/**
+ * The parking, charging or wait point an idle robot stands on. The robot marker covers the point, so a tap on the
+ * marker opens the station card (which offers "View <robot>") instead.
+ */
+export function findServiceStationUnderRobot(
+  robot: RobotResponse,
+  endpoints: readonly EndpointDto[],
+  maxDistanceMeters = 0.25,
+): EndpointDto | null {
+  if (!robot.isOnline || (robot.status !== 'AVAILABLE' && robot.status !== 'CHARGING')) return null;
+  if (!robot.lastTelemetryAt || !Number.isFinite(robot.poseX) || !Number.isFinite(robot.poseY)) return null;
+  return (
+    endpoints.find(endpoint => {
+      if (!endpoint.isEnabled || endpoint.mapVersionId !== robot.currentMapVersionId) return false;
+      const kind = endpointVisualKind(endpoint.endpointType, endpoint.code, endpoint.name);
+      return (kind === 'PARK' || kind === 'CHARGER' || kind === 'WAIT')
+        && Math.hypot(robot.poseX - endpoint.x, robot.poseY - endpoint.y) <= maxDistanceMeters;
+    }) ?? null
+  );
 }
 
 /** Resolves contextual status, shelf/robot state, and restrained CTAs for a map endpoint card. */

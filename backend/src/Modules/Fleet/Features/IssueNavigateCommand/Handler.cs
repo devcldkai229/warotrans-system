@@ -192,8 +192,12 @@ public sealed class IssueNavigateCommandHandler(
                 .ToListAsync(cancellationToken);
             foreach (var stale in previous)
             {
+                // The Job moved from another robot whose move was already told to stop (pause, then reassign): its result
+                // may not be back yet, and waiting for it made the new robot hit the one-active-per-Job index.
+                var movedAway = stale.JobId == jobId && stale.RobotId != robot.Id;
                 var inFlight = await db.RobotCommands.AnyAsync(c => c.JobAssignmentId == stale.Id
-                    && (c.Status == RobotCommandStatus.SENT || c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING),
+                    && (c.Status == RobotCommandStatus.SENT || c.Status == RobotCommandStatus.ACKED || c.Status == RobotCommandStatus.RUNNING)
+                    && !(movedAway && db.RobotCommands.Any(stop => stop.Type == RobotCommandType.CANCEL && stop.TargetCommandId == c.Id)),
                     cancellationToken);
                 if (!inFlight) stale.TryEnd(AssignmentEndReason.REASSIGNED, utcNow);
             }

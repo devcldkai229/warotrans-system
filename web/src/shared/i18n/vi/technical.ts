@@ -49,4 +49,5 @@ export const vi_technical: Record<string, string> = {
   'Issues are not available to you.': 'Bạn không có quyền xem sự cố.',
   'No open issues for this robot.': 'Robot này không có sự cố đang mở.',
   'Live': 'Hiện tại',
+  'position {x}, {y} m': 'vị trí {x}, {y} m',
 }

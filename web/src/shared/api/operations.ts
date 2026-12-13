@@ -22,6 +22,9 @@ export interface Issue {
   status: IssueStatus
   description: string
   reportedBy: string
+  // Filled when one issue is read; the list carries ids only.
+  reportedByName?: string | null
+  assigneeName?: string | null
   assigneeId: string | null
   containerId: string | null
   transportRequestId: string | null

@@ -183,6 +183,21 @@ export function HomeScreen() {
 
   const destructiveColor = isDark ? '#FF453A' : '#DC2626';
 
+  const viewJobsLink = (
+    <Pressable
+      onPress={() => {
+        triggerHaptic('tap');
+        navigate('jobs');
+      }}
+      accessibilityRole="link"
+      accessibilityLabel="View Jobs"
+      hitSlop={8}
+      style={({ pressed }) => [styles.viewJobsLink, pressed && styles.pressed]}
+    >
+      <Text variant="caption" color={colors.textPrimary} style={styles.viewJobsLinkText}>View Jobs</Text>
+    </Pressable>
+  );
+
   return (
     <View style={styles.root}>
       {/* 1. Full-screen Interactive 2D Facility Map */}
@@ -302,9 +317,10 @@ export function HomeScreen() {
         ) : !isSheetExpanded ? (
           /* Collapsed Mode: crisp 2-line preview + primary CTA */
           <View style={styles.collapsedRow}>
+            <View style={styles.collapsedInfo}>
             <Pressable
               onPress={toggleSheetExpand}
-              style={styles.collapsedInfo}
+              style={styles.collapsedBody}
               accessibilityRole="button"
               accessibilityLabel={`Job ${activeJob.jobNo || activeJob.id}, ${activeStatusLabel}. Tap to view details.`}
             >
@@ -326,6 +342,8 @@ export function HomeScreen() {
                 ) : null}
               </Text>
             </Pressable>
+            {viewJobsLink}
+            </View>
 
             <Button
               title={collapsedBtnTitle}
@@ -372,6 +390,13 @@ export function HomeScreen() {
               </View>
             </View>
 
+            {/* The card body opens the job */}
+            <Pressable
+              onPress={handleStartHandover}
+              accessibilityRole="button"
+              accessibilityLabel={`Open job ${activeJob.jobNo || activeJob.id}`}
+              style={({ pressed }) => [styles.expandedBody, pressed && styles.pressed]}
+            >
             {/* Second row: Job ID with full breathing room */}
             <Text variant="headline" color={colors.textPrimary} numberOfLines={1} style={styles.jobCode}>
               {activeJob.jobNo || activeJob.id}
@@ -416,6 +441,7 @@ export function HomeScreen() {
                 </View>
               ) : null}
             </View>
+            </Pressable>
 
             {/* Primary Action Button */}
             <Button
@@ -427,6 +453,7 @@ export function HomeScreen() {
               iconPosition="right"
               style={styles.actionBtn}
             />
+            {viewJobsLink}
 
             {/* Optional Expanded Fleet Details */}
             {isFleetExpanded && (
@@ -579,6 +606,20 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     flex: 1,
     minWidth: 0,
     gap: 4,
+  },
+  collapsedBody: {
+    gap: 4,
+  },
+  expandedBody: {
+    gap: 8,
+  },
+  viewJobsLink: {
+    alignSelf: 'flex-start',
+    paddingVertical: 2,
+  },
+  viewJobsLinkText: {
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   collapsedTopLine: {
     flexDirection: 'row',

@@ -70,13 +70,11 @@ export function FleetPage() {
   })
 
   const listQuery = useQuery({
-    queryKey: ['fleet-robots', 'list', search ?? '', statusFilter ?? 'ALL'],
-    queryFn: () =>
-      listRobots({
-        search,
-        status: statusFilter ?? undefined,
-        take: 100,
-      }),
+    // The status chips are applied here, not on the server: the server keeps the last status of a robot that went
+    // silent, so "Offline" would find nothing there.
+    queryKey: ['fleet-robots', 'list', search ?? ''],
+    queryFn: () => listRobots({ search, take: 100 }),
+    refetchInterval: 5000,
   })
 
   const robotsForCounts = useMemo(
@@ -122,8 +120,8 @@ export function FleetPage() {
               }
             : robot,
         )
-      }),
-    [listQuery.data, livePoses],
+      }).filter((robot) => !statusFilter || shownRobotStatus(robot) === statusFilter),
+    [listQuery.data, livePoses, statusFilter],
   )
   // A notification about a robot lands here with ?robotId=<id>: the screen is addressed by robot code, so go there.
   const linkedRobotId = searchParams.get('robotId')
@@ -141,7 +139,11 @@ export function FleetPage() {
   const counts = useMemo(() => {
     const map = new Map<RobotStatus, number>()
     ROBOT_STATUS_ORDER.forEach((status) => map.set(status, 0))
-    robotsForCounts.forEach((robot) => map.set(robot.status, (map.get(robot.status) ?? 0) + 1))
+    // Count what the list shows: a robot that stopped reporting is OFFLINE, whatever status it last had.
+    robotsForCounts.forEach((robot) => {
+      const shown = shownRobotStatus(robot)
+      map.set(shown, (map.get(shown) ?? 0) + 1)
+    })
     return map
   }, [robotsForCounts])
 

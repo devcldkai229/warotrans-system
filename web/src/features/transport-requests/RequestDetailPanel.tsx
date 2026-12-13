@@ -142,6 +142,10 @@ export function RequestDetailPanel({ request, selectedJobNo, onSelectJob, onClos
           {request.completedAt ? formatDateTimeWithYear(request.completedAt) : elapsed === null ? '—' : formatDuration(elapsed)}
         </MetaRow>
         {request.note ? <MetaRow label={t('Note')}>{request.note}</MetaRow> : null}
+        {request.rejectedByName ? <MetaRow label={t('Rejected by')}>{request.rejectedByName}</MetaRow> : null}
+        {request.rejectReason ? <MetaRow label={t('Rejected because')}>{request.rejectReason}</MetaRow> : null}
+        {request.cancelledByName ? <MetaRow label={t('Cancelled by')}>{request.cancelledByName}</MetaRow> : null}
+        {request.cancelReason ? <MetaRow label={t('Cancelled because')}>{request.cancelReason}</MetaRow> : null}
       </MetaList>
 
       {request.failureMessage ? <FailureNote>{request.failureMessage}</FailureNote> : null}

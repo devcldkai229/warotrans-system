@@ -26,7 +26,7 @@ import { Icon } from '@/shared/ui/Icon'
 import { Meter } from '@/shared/ui/Meter'
 import { StatusBadge, ToneDot } from '@/shared/ui/StatusBadge'
 import { REQUEST_STATUS_TONE } from '@/shared/ui/statusTones'
-import { formatDuration, secondsBetween, humanize } from '@/shared/lib/format'
+import { formatDateTimeWithYear, formatDuration, secondsBetween, humanize } from '@/shared/lib/format'
 import {
   TransportRequestComposer,
   type ComposerMapState,
@@ -53,10 +53,13 @@ function RequestCard({
 }) {
   const progress = detailProgress(request)
   const elapsed = secondsBetween(request.submittedAt, request.completedAt)
+  const jobCount = request.jobs.length || request.jobCount || 0
   const facts = [
+    { label: t('Workflow'), value: request.workflowName },
     { label: t('Route'), value: routeSummary(request) },
     { label: t('Containers'), value: request.details.length },
-    { label: t('Jobs'), value: request.jobs.length === 0 ? '—' : request.jobs.length },
+    { label: t('Jobs'), value: jobCount === 0 ? '—' : jobCount },
+    { label: t('Submitted'), value: formatDateTimeWithYear(request.submittedAt) },
   ]
 
   return (
@@ -244,8 +247,9 @@ export function TransportRequestsPage() {
   }, [hubConnected, onRequestUpdated])
 
   const workflowsQuery = useQuery({
-    queryKey: ['workflows', 'published'],
-    queryFn: () => listWorkflows({ status: 'PUBLISHED' }),
+    // Every version: a request keeps pointing at the version it was made with, even after that one was replaced.
+    queryKey: ['workflows', 'names'],
+    queryFn: () => listWorkflows(),
   })
 
   const workflowNameById = useMemo(() => {

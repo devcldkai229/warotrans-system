@@ -32,6 +32,12 @@ const entry = (title: string, meaning: string, owners: FailureOwner[], next: str
 /** Keyed by the lower-cased code (the backend writes ROBOT_OFFLINE for an assignment and robot_offline for a check). */
 const CATALOG: Record<string, Entry> = {
   // What a person or the request did to the Job
+  robot_stopped_by_operator: entry(
+    msg('Stopped by a person'),
+    msg('A person stopped the robot or cancelled its move. The job waits and will not move by itself.'),
+    ['ADMIN', 'STAFF'],
+    msg('Release the robot if it is held, then resume the job, or cancel it.'),
+  ),
   operator_paused: entry(
     msg('Paused by an operator'),
     msg('An operator paused this job on purpose. It will not move until someone resumes it.'),
@@ -52,6 +58,12 @@ const CATALOG: Record<string, Entry> = {
   ),
 
   // The robot or its connection
+  recovery_requested: entry(
+    msg('The job needs recovery'),
+    msg('The robot stopped the job while it carried cargo, so a person has to deal with the cargo and the robot.'),
+    ['TECHNICIAN', 'ADMIN'],
+    msg('Open the recovery case: Staff look after the cargo on the app, a Technician looks after the robot.'),
+  ),
   robot_offline: entry(
     msg('The robot went offline'),
     msg('The robot stopped answering (no heartbeat) while it had this job.'),

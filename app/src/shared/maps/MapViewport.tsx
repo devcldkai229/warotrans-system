@@ -44,6 +44,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { worldToMapPercent } from '../utils/mapCoordinates';
 import { EndpointIcon, EndpointTile } from './EndpointGlyph';
 import { EndpointFloatingSheet } from './EndpointFloatingSheet';
+import { findServiceStationUnderRobot } from './endpointInspect';
 import { RobotFloatingSheet } from './RobotFloatingSheet';
 import { useMapCamera } from './hooks/useMapCamera';
 import { useMapEnvironment } from './hooks/useMapEnvironment';
@@ -688,6 +689,22 @@ function MapCanvas({
     setSheet('robot');
   };
 
+  // A tap on the marker of a parked robot opens the station it covers; "View <robot>" there opens the robot card.
+  const selectRobotMarker = (code: string) => {
+    const tapped = robots.find(item => item.code === code);
+    const station = tapped ? findServiceStationUnderRobot(tapped, map.endpoints) : null;
+    if (!station) {
+      selectRobot(code);
+      return;
+    }
+    lastEntityPressRef.current = Date.now();
+    setInspected(null);
+    triggerHaptic('tap');
+    setEndpointId(station.id);
+    setSheetOrigin('map');
+    setSheet('endpoint');
+  };
+
   const selectEndpoint = (item: EndpointDto) => {
     lastEntityPressRef.current = Date.now();
     if (Date.now() - camera.lastGestureAt > 200) {
@@ -1061,7 +1078,7 @@ function MapCanvas({
                 selected={selectedRobot}
                 now={now}
                 updateMode={updateMode}
-                onSelect={selectRobot}
+                onSelect={selectRobotMarker}
               />
             ) : null}
           </View>

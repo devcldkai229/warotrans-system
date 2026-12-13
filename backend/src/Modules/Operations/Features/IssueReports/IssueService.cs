@@ -42,7 +42,8 @@ public sealed partial class IssueService(
     IStaffOperatingWarehouse staffWarehouse,
     IWarehouseRobotLookup robotLookup,
     TimeProvider clock,
-    IContainerHolds? containerHolds = null) : IIssueReporter
+    IContainerHolds? containerHolds = null,
+    IAccountNameLookup? accountNames = null) : IIssueReporter
 {
     public const int MaxTake = 100;
     private const string Entity = "ISSUE";
@@ -304,7 +305,21 @@ public sealed partial class IssueService(
     public async Task<IssueDto> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         var issue = await LoadVisibleAsync(id, cancellationToken);
-        return Project(issue, await ContainerOfAsync(issue, cancellationToken));
+        return await WithNamesAsync(Project(issue, await ContainerOfAsync(issue, cancellationToken)), cancellationToken);
+    }
+
+    /// <summary>The people on an issue by name, so the screens do not have to show account ids.</summary>
+    private async Task<IssueDto> WithNamesAsync(IssueDto dto, CancellationToken cancellationToken)
+    {
+        if (accountNames is null) return dto;
+        var ids = new[] { dto.ReportedBy, dto.AssigneeId ?? Guid.Empty }.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (ids.Count == 0) return dto;
+        var names = await accountNames.GetNamesAsync(ids, cancellationToken);
+        return dto with
+        {
+            ReportedByName = names.GetValueOrDefault(dto.ReportedBy),
+            AssigneeName = dto.AssigneeId is { } assignee ? names.GetValueOrDefault(assignee) : null
+        };
     }
 
     /// <summary>The container the issue is about, as Warehouse has it now (held by this issue or not).</summary>

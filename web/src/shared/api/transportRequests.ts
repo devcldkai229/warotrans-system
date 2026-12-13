@@ -66,6 +66,8 @@ export interface TransportRequestListDetail {
 }
 
 export interface TransportRequestListItem {
+  /** Number of trips (Jobs) of the request. */
+  jobCount?: number
   id: string
   requestCode: string
   status: TransportRequestStatus | string
@@ -140,6 +142,8 @@ export interface TransportRequestDetailDto {
   rejectedBy: string | null
   rejectReason: string | null
   rejectedAt: string | null
+  rejectedByName?: string | null
+  cancelledByName?: string | null
   jobs: { jobId: string; jobNo: string; status: string; transportRequestId: string }[]
   availableActions: ActionAvailability<TransportRequestAction>[]
   payloadRecovery?: PayloadRecoveryBadge | null

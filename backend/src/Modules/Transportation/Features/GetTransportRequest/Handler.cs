@@ -62,7 +62,10 @@ public sealed class GetTransportRequestHandler(
                 .ToListAsync(cancellationToken))
             .ToLookup(p => p.ContainerId);
 
-        var names = await accounts.GetNamesAsync([request.RequestedBy], cancellationToken);
+        var names = await accounts.GetNamesAsync(
+            new[] { request.RequestedBy, request.RejectedBy ?? Guid.Empty, request.CancelledBy ?? Guid.Empty }
+                .Where(accountId => accountId != Guid.Empty).Distinct().ToList(),
+            cancellationToken);
 
         return new GetTransportRequestResponse(
             request.Id,
@@ -141,7 +144,9 @@ public sealed class GetTransportRequestHandler(
                 .Where(r => r.TransportRequestId == request.Id)
                 .OrderBy(r => r.QueuePosition)
                 .Select(WaroTrans.Transportation.Features.ListTransportRequests.ListTransportRequestsHandler.Badge)
-                .FirstOrDefault());
+                .FirstOrDefault(),
+            request.RejectedBy is { } rejectedBy ? names.GetValueOrDefault(rejectedBy) : null,
+            request.CancelledBy is { } cancelledBy ? names.GetValueOrDefault(cancelledBy) : null);
     }
 
     private static WarehouseStockPostingResponse? WaitingForPosting(PendingStockHandover? handover) => handover is null

@@ -14,8 +14,10 @@ internal sealed class HandoverStopRealtime(
 {
     public async Task HandleAsync(HandoverStopNotice e, CancellationToken cancellationToken = default)
     {
+        var place = e.Action == "DROPOFF" ? "drop-off" : "pick-up";
         var (title, body) = e.Kind switch
         {
+            HandoverStopNotice.Arrived => ($"Robot arrived at {place}", $"The robot for {e.JobNo} has arrived at the {place} point."),
             HandoverStopNotice.Offer => ("Handover available", $"Accept the next handover of {e.JobNo}."),
             HandoverStopNotice.BeginReminder => ("Handover starts soon", $"Begin the handover of {e.JobNo} before your claim expires."),
             HandoverStopNotice.Unstarted => ("Handover waiting for Staff", $"The robot for {e.JobNo} is ready and Staff have not started."),
@@ -23,10 +25,10 @@ internal sealed class HandoverStopRealtime(
         };
         var audience = e.ReceiverId is { } account
             ? NotificationAudience.Person(account)
-            : e.Kind == HandoverStopNotice.Offer ? NotificationAudience.Floor
+            : e.Kind is HandoverStopNotice.Offer or HandoverStopNotice.Arrived ? NotificationAudience.Floor
             : e.RobotId is { } robot ? NotificationAudience.RobotCare(robot) : NotificationAudience.Admins;
         await notifications.PublishAsync(new NotificationDraft(
-            e.Kind == HandoverStopNotice.Offer ? NotificationType.ASSIGNMENT : NotificationType.WARNING,
+            e.Kind is HandoverStopNotice.Offer or HandoverStopNotice.Arrived ? NotificationType.ASSIGNMENT : NotificationType.WARNING,
             e.Kind, title, body, "JOB", e.JobId, $"handover:{e.StopId}:{e.MoveId}:{e.Version}:{e.Kind}:{e.ReceiverId}",
             OncePerSituation: true, Audience: audience with { WarehouseId = e.WarehouseId }), cancellationToken);
     }

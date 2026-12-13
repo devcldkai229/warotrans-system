@@ -32,7 +32,9 @@ public sealed record GetTransportRequestResponse(
     IReadOnlyList<RequestJobState> Jobs,
     IReadOnlyList<ActionAvailability> AvailableActions,
     string? RequestedByName = null,
-    WaroTrans.Transportation.Features.ListTransportRequests.PayloadRecoveryBadge? PayloadRecovery = null);
+    WaroTrans.Transportation.Features.ListTransportRequests.PayloadRecoveryBadge? PayloadRecovery = null,
+    string? RejectedByName = null,
+    string? CancelledByName = null);
 
 public sealed record TransportRequestDetailItemResponse(
     Guid Id,

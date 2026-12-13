@@ -116,6 +116,7 @@ function App() {
               <Route path="/operations/recovery" element={<Guard roles={ROLES.admin}><RecoveryAdminPage /></Guard>} />
               <Route path="/operations/recovery/:tab" element={<Guard roles={ROLES.admin}><RecoveryAdminPage /></Guard>} />
               {AI_ENABLED && <Route path="/operations/incidents" element={<Guard roles={ROLES.admin}><IncidentInboxPage /></Guard>} />}
+              {AI_ENABLED && <Route path="/operations/incidents/from-journal/:journalId" element={<Guard roles={ROLES.admin}><IncidentFromJournalPage /></Guard>} />}
               {AI_ENABLED && <Route path="/operations/incidents/:caseId" element={<Guard roles={ROLES.admin}><IncidentCasePage /></Guard>} />}
               <Route path="/operations/tickets/:ticketId" element={<Guard roles={ROLES.everyone}><TicketsPage /></Guard>} />
               <Route path="/operations/issues/:issueId" element={<Guard roles={ROLES.everyone}><IssuesPage /></Guard>} />

@@ -933,6 +933,10 @@ export interface TransportRequestView extends TransportRequest {
   availableActions: ActionAvailability<TransportRequestAction>[]
   cancelReason?: string | null
   rejectReason?: string | null
+  rejectedByName?: string | null
+  cancelledByName?: string | null
+  /** Number of Jobs, as the list gives it (the list does not load the Jobs themselves). */
+  jobCount?: number
   /** Set while a payload recovery of this request is open: pinned first in the list. */
   payloadRecovery?: PayloadRecoveryBadge | null
 }

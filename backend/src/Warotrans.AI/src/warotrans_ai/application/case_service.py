@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from warotrans_ai.agents.truth.derived import duration_text
@@ -287,17 +288,32 @@ class CaseService:
         primary = self._primary_robots(case)
         named = [f"{r} (fault)" if k == 0 else r for k, r in enumerate(primary)]
         lines.insert(1, "Robots: " + (", ".join(named) or "-"))
+        # When and on which trip it happened, so the report can be read without opening the case.
+        zone = timezone(timedelta(hours=self.settings.display_utc_offset_hours))
+        window = f"{case.window_from.astimezone(zone):%d/%m/%Y %H:%M:%S} - {case.window_to.astimezone(zone):%d/%m/%Y %H:%M:%S}"
+        job_numbers = self._job_numbers(case)
+        lines.insert(2, f"Time window: {window}" + (f"; job {', '.join(job_numbers[:3])}" if job_numbers else ""))
         if (res.get("owner") or diag.get("owner")) == "DEVELOPER":
             lines.insert(2, "Code fault: yes (a developer owns the fix)")
-        robot_id = None
-        if issue_type == "ROBOT":
-            ids = self.host.robot_ids(bearer) if (self.host and bearer) else {}
-            robot_id = next((ids[r] for r in primary if r in ids), None)
-            if robot_id is None:            # a ROBOT issue must name a robot the system knows
-                issue_type = "OTHER"
+        ids = self.host.robot_ids(bearer) if (self.host and bearer) else {}
+        robot_id = next((ids[r] for r in primary if r in ids), None)
+        if issue_type == "ROBOT" and robot_id is None:  # a ROBOT issue must name a robot the system knows
+            issue_type = "OTHER"
+        finder = getattr(self.host, "job_id", None)
+        job_id = finder(bearer, job_numbers[0]) if (finder and bearer and job_numbers) else None
         payload = {"issueType": issue_type, "severity": ISSUE_SEVERITY.get(case.severity.value, "MEDIUM"),
-                   "description": fit_description(lines, extra), "robotId": robot_id, "problemCode": None}
+                   "description": fit_description(lines, extra), "robotId": robot_id, "jobId": job_id,
+                   "problemCode": None}
         return {"action": "CREATE_ISSUE_REPORT", "payload": payload, "caseVersion": case.version}
+
+    def _job_numbers(self, case: Case) -> list[str]:
+        """Job numbers of the case: those the findings name, then those of the evidence."""
+        try:
+            evidence = [i.subject or "" for i in self.repo.latest_manifest(case.id).items]
+        except Exception:  # noqa: BLE001 - no manifest: the findings' subjects only
+            evidence = []
+        found = [m for text in [*case.subjects, *evidence] for m in re.findall(r"J\d{9}", text)]
+        return list(dict.fromkeys(found))
 
     def _primary_robots(self, case: Case) -> list[str]:
         """Robots of the case, those named by the first detector finding first."""

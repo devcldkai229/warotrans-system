@@ -30,7 +30,8 @@ public sealed record WorkflowDetailDto(
     Guid? PublishedBy,
     IReadOnlyList<WorkflowVariableDefinition> Variables,
     IReadOnlyList<WorkflowTaskDto> Tasks,
-    bool StaffVisible = true);
+    bool StaffVisible = true,
+    DateTimeOffset? ArchivedAt = null);
 
 public sealed record WorkflowTaskDto(
     Guid Id,
@@ -242,7 +243,8 @@ public static class WorkflowMapping
                             s.OnFailure))
                         .ToList()))
                 .ToList(),
-            workflow.StaffVisible);
+            workflow.StaffVisible,
+            workflow.ArchivedAt);
 
     public static WorkflowListItemDto ToListItem(Workflow workflow) =>
         new(

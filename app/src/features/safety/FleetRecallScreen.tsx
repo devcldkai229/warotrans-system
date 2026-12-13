@@ -55,8 +55,11 @@ interface RecallAuditEntry {
 }
 
 const nowTimeLabel = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+// A Robot waiting at a handover stop is still EXECUTING its Job but has nothing to cancel: its navigation is idle.
+// The status counts only while it is navigating, for the moment the polled command id is not there yet.
 const hasActiveRobotCommand = (robot: RobotUiItem) =>
-  Boolean(robot.currentCommandId) || robot.status.toUpperCase() === 'BUSY' || robot.status.toUpperCase() === 'EXECUTING';
+  Boolean(robot.currentCommandId)
+  || (['BUSY', 'EXECUTING'].includes(robot.status.toUpperCase()) && (robot.navigationStatus ?? '').toUpperCase() !== 'IDLE');
 
 export function FleetRecallScreen() {
   const { styles, colors } = useThemedStyles(createStyles);

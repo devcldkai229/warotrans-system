@@ -43,7 +43,10 @@ public sealed class ListTransportRequestsHandler(
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var term = request.Search.Trim();
-            query = query.Where(r => EF.Functions.ILike(r.RequestCode, $"%{term}%"));
+            // SRS 3.7.3.1: the search takes a request code or a container barcode.
+            var containerIds = await warehouseModule.FindContainerIdsByBarcodeAsync(term, cancellationToken);
+            query = query.Where(r => EF.Functions.ILike(r.RequestCode, $"%{term}%")
+                || r.Details.Any(d => containerIds.Contains(d.ContainerId)));
         }
 
         var total = await query.CountAsync(cancellationToken);
@@ -111,7 +114,8 @@ public sealed class ListTransportRequestsHandler(
                 .ToList(),
             TransportRequestActionPolicy.Evaluate(r, jobs.GetValueOrDefault(r.Id) ?? [], currentUser.IsIn),
             names.GetValueOrDefault(r.RequestedBy),
-            badgeOf.TryGetValue(r.Id, out var badge) ? Badge(badge) : null))
+            badgeOf.TryGetValue(r.Id, out var badge) ? Badge(badge) : null,
+            jobs.GetValueOrDefault(r.Id)?.Count ?? 0))
             .ToList();
 
         return new ListTransportRequestsResponse(items, total, pinned);

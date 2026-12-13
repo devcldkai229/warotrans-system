@@ -67,6 +67,14 @@ class HostClient:
         items = data.get("items", []) if isinstance(data, dict) else data
         return {str(i.get("code")): str(i.get("id")) for i in items if i.get("code") and i.get("id")}
 
+    def job_id(self, bearer: str, job_no: str) -> str | None:
+        """Job number → id (IssueReports reference jobs by id); None when the caller cannot see it."""
+        r = self._http.get("/api/workflow-execution/jobs", params={"search": job_no, "take": 5},
+                           headers={"Authorization": f"Bearer {bearer}"})
+        if r.status_code >= 400:
+            return None
+        return next((str(i.get("id")) for i in r.json().get("items", []) if i.get("jobNo") == job_no), None)
+
     def traffic_snapshot(self, bearer: str) -> dict[str, Any]:
         r = self._http.get("/api/fleet/traffic/snapshot", headers={"Authorization": f"Bearer {bearer}"})
         r.raise_for_status()

@@ -165,7 +165,13 @@ export function IssueReportingModal({
       setCreatedIssue(null);
       setPauseUncertain(false);
     }
-  }, [visible, jobId, containerCode, initialCategory, initialContainerId, containers]);
+  }, [visible, jobId, containerCode, initialCategory, initialContainerId]);
+
+  // The job list refreshes and hands over a new containers array: it may fill a missing container, but it must never
+  // reset the category or the notes the person is typing.
+  useEffect(() => {
+    if (visible && !selectedContainerId && containers[0]) setSelectedContainerId(containers[0].containerId);
+  }, [visible, containers, selectedContainerId]);
 
   const handleAction = async (shouldPause: boolean) => {
     if (isSubmitting) return;

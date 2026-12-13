@@ -20,6 +20,7 @@ interface AuthState {
   status: AuthStatus
   account: Account | null
   capabilities: Capabilities | null
+  sessionExpired?: boolean
 }
 
 const ANONYMOUS: AuthState = { status: 'anonymous', account: null, capabilities: null }
@@ -72,7 +73,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    setSessionExpiredHandler(() => setState(ANONYMOUS))
+    // Only a session that was open can "expire"; a visitor with no session just sees the Login page.
+    setSessionExpiredHandler(() =>
+      setState((previous) => ({ ...ANONYMOUS, sessionExpired: previous.status === 'authenticated' || previous.sessionExpired })),
+    )
     return () => setSessionExpiredHandler(null)
   }, [])
 

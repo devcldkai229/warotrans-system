@@ -63,6 +63,10 @@ export function snapshotSummary(ticket: Pick<TechnicalTicket, 'snapshot'>): stri
   if (snap.isOnline === false) parts.push(t('offline'))
   if (snap.motionHeld === true) parts.push(t('motion held'))
   if (typeof snap.batteryPercent === 'number') parts.push(t('battery {value}%', { value: Math.round(snap.batteryPercent) }))
+  const pose = snap.pose as { x?: number; y?: number } | null | undefined
+  if (pose && typeof pose.x === 'number' && typeof pose.y === 'number') {
+    parts.push(t('position {x}, {y} m', { x: pose.x.toFixed(1), y: pose.y.toFixed(1) }))
+  }
   if (typeof snap.localizationStatus === 'string') parts.push(t('localization {value}', { value: snap.localizationStatus }))
   if (typeof snap.lastErrorCode === 'string' && snap.lastErrorCode) parts.push(t('error {value}', { value: snap.lastErrorCode }))
   const health = snap.health as { overall?: string } | null | undefined

@@ -618,6 +618,9 @@ export function WorkflowEditor({
             {!isNew && detailQuery.data?.publishedAt ? (
               <span>{t('Published')}{' '}{formatDateTimeWithYear(detailQuery.data.publishedAt)}</span>
             ) : null}
+            {!isNew && detailQuery.data?.archivedAt ? (
+              <span>{t('Replaced')}{' '}{formatDateTimeWithYear(detailQuery.data.archivedAt)}</span>
+            ) : null}
           </div>
         </div>
       </div>

@@ -75,6 +75,7 @@ export interface ServerNotificationEvent {
 export function toLiveNotification(data: ServerNotificationEvent): LiveNotificationEvent {
   const category: LiveNotificationEvent['category'] =
     data.kind === 'ROBOT_BATTERY_LOW' ? 'BATTERY_LOW'
+      : data.kind === 'HANDOVER_ROBOT_ARRIVED' ? 'ROBOT_ARRIVED'
       : data.kind === 'ISSUE_ASSIGNED' || data.kind === 'JOB_STEP_WAITING_FOR_PERSON' || data.kind.startsWith('HANDOVER_') ? 'JOB_ASSIGNED'
         : data.kind === 'WAREHOUSE_HAZARD' || data.kind === 'JOB_RECOVERY_REQUIRED' || (data.kind.startsWith('ISSUE') && data.kind !== 'ISSUE_RESOLVED') ? 'HAZARD'
           : 'SYSTEM';

@@ -37,7 +37,7 @@ function describeSignInError(error: unknown): string {
 export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { status, signIn } = useAuth()
+  const { status, signIn, sessionExpired } = useAuth()
   const { theme, toggle: toggleTheme } = useTheme()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -117,7 +117,7 @@ export function LoginPage() {
               />
             </Field>
 
-            {error ? <FormError>{error}</FormError> : null}
+            {error ? <FormError>{error}</FormError> : sessionExpired ? <FormError>{t('The session has expired. Sign in again.')}</FormError> : null}
 
             <Button type="submit" variant="primary" size="lg" block className="mt-2" disabled={submitting}>
               {submitting ? t('Signing in…') : t('Sign in')}

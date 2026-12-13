@@ -1558,6 +1558,7 @@ export const vi: Record<string, string> = {
   'Cannot reach the server. Check your connection and try again.': 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.',
   'The server is temporarily unavailable. Please try again shortly.': 'Máy chủ tạm thời không khả dụng. Vui lòng thử lại sau ít phút.',
   'Check the information entered and try again.': 'Hãy kiểm tra lại thông tin đã nhập và thử lại.',
+  'The session has expired. Sign in again.': 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   'Your session could not be verified. Please sign in again.': 'Không xác minh được phiên đăng nhập. Vui lòng đăng nhập lại.',
   'You do not have permission to perform this action.': 'Bạn không có quyền thực hiện thao tác này.',
   'This record is no longer available. Refresh to see the latest information.': 'Bản ghi này không còn khả dụng. Hãy làm mới để xem thông tin mới nhất.',

@@ -62,6 +62,7 @@ export const vi_shell: Record<string, string> = {
   'The password could not be changed. Try again.': 'Không đổi được mật khẩu. Hãy thử lại.',
   'Cannot reach the server. Check your connection and try again.': 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.',
   'Restoring session…': 'Đang khôi phục phiên đăng nhập…',
+  'The session has expired. Sign in again.': 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   'Choose your own password': 'Chọn mật khẩu của riêng bạn',
   'You signed in with a temporary password. Replace it before using the console.': 'Bạn đã đăng nhập bằng mật khẩu tạm. Hãy đổi mật khẩu trước khi dùng bảng điều khiển.',
   'Other devices signed in to this account will be signed out.': 'Các thiết bị khác đang đăng nhập tài khoản này sẽ bị đăng xuất.',

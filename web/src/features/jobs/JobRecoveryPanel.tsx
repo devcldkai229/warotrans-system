@@ -295,7 +295,7 @@ function CargoStrip({ recovery, containerLabel, robotCode }: {
       {(recovery.containers ?? []).map((c) => (
         <span key={c.containerId} className="rounded-sm bg-container px-2 py-0.5">
           <span className="font-medium">{containerLabel(c.containerId)}</span>
-          <span className="text-muted"> · {t(HOLDER_LABEL[c.holderType] ?? c.holderType)}{c.holderType === 'ROBOT' ? ` ${robotCode(c.holderId)}` : ''}</span>
+          <span className="text-muted"> · {t(HOLDER_LABEL[c.holderType] ?? c.holderType)}{c.holderType === 'ROBOT' ? ` ${robotCode(c.holderId)}` : ''}{c.holderType === 'STAFF' && c.holderId && recovery.names?.[c.holderId] ? ` (${recovery.names[c.holderId]})` : ''}</span>
         </span>
       ))}
     </div>

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { usePaths } from '@/shared/routing/usePaths'
 import { useAuth } from '@/features/auth/authContext'
 import { SectionHead } from '@/features/management/SectionHead'
+import { AI_ENABLED } from '@/shared/api/ai'
 import { ApiError } from '@/shared/api/client'
 import {
   assignIssue,
@@ -310,6 +311,11 @@ export function IssuesPage() {
   )
 }
 
+/** The AI incident case a report was made from: its description starts with "[AI case case-…]". */
+function aiCaseId(description: string): string | null {
+  return /\[AI case (case-[0-9a-z-]+)\]/i.exec(description)?.[1] ?? null
+}
+
 function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const paths = usePaths()
   const queryClient = useQueryClient()
@@ -371,6 +377,14 @@ function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
         </IconButton>
       </div>
       <p className="mt-3 text-sm whitespace-pre-wrap">{current.description}</p>
+      {AI_ENABLED && mayManage && aiCaseId(current.description) ? (
+        // A report made from an AI incident case links back to it.
+        <p className="mt-2 text-sm">
+          <Link className="underline" to={`${paths.portal === 'tech' ? '/tech' : '/operations'}/incidents/${aiCaseId(current.description)}`}>
+            {t('Open AI case')}
+          </Link>
+        </p>
+      ) : null}
       <dl className="mt-4 grid grid-cols-[120px_1fr] gap-y-1.5 text-sm">
         <dt className="text-muted">{t('Type')}</dt>
         <dd>{current.issueType}</dd>
@@ -405,8 +419,10 @@ function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
         ) : null}
         <dt className="text-muted">{t('Reported')}</dt>
         <dd>{formatIsoDateTime(current.reportedAt)}</dd>
+        <dt className="text-muted">{t('Reported by')}</dt>
+        <dd>{current.reportedBy ? (current.reportedBy === account?.id ? t('You') : current.reportedByName ?? current.reportedBy.slice(0, 8)) : '—'}</dd>
         <dt className="text-muted">{t('Assignee')}</dt>
-        <dd>{current.assigneeId ? (current.assigneeId === account?.id ? t('You') : current.assigneeId.slice(0, 8)) : t('Nobody')}</dd>
+        <dd>{current.assigneeId ? (current.assigneeId === account?.id ? t('You') : current.assigneeName ?? current.assigneeId.slice(0, 8)) : t('Nobody')}</dd>
         {current.jobId ? (
           <>
             <dt className="text-muted">{t('Job')}</dt>

@@ -58,6 +58,7 @@ export function listItemToView(
       destinationLabel: detail.destinationEndpointCode ?? detail.destinationEndpointId.slice(0, 8),
     })),
     jobs: [],
+    jobCount: item.jobCount ?? 0,
     availableActions: item.availableActions ?? [],
     payloadRecovery: item.payloadRecovery ?? null,
   }
@@ -112,6 +113,8 @@ export function detailToView(
     availableActions: detail.availableActions ?? [],
     cancelReason: detail.cancelReason,
     rejectReason: detail.rejectReason,
+    rejectedByName: detail.rejectedByName,
+    cancelledByName: detail.cancelledByName,
     payloadRecovery: detail.payloadRecovery ?? null,
   }
 }

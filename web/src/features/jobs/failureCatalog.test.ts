@@ -10,7 +10,7 @@ afterEach(() => setLanguageForTests('en'))
  * A code added there needs an entry in the catalog.
  */
 const BACKEND_CODES = [
-  'operator_paused', 'request_cancelled_cargo_onboard', 'job_cancelled',
+  'operator_paused', 'robot_stopped_by_operator', 'request_cancelled_cargo_onboard', 'job_cancelled',
   'ROBOT_OFFLINE', 'ROBOT_REJECTED', 'ACK_TIMEOUT', 'NAVIGATION_BLOCKED', 'HUMAN_CONFIRM_TIMEOUT',
   'check_failed_robot_ready', 'check_failed_battery_min', 'check_failed_endpoint_available', 'check_failed_load_state',
   'check_failed_request_active', 'check_failed_inventory_available',

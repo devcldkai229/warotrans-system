@@ -485,7 +485,10 @@ export function PayloadRecoveryScreen() {
                       <Text variant="caption" color="warningText">
                         {isTechnician
                           ? carryReason || t('Take the cargo off first, then carry the robot away.')
-                          : t('🔧 Waiting for the technician to carry the robot away.')}
+                          // The person who holds the cargo also needs to know that the robot waits for the unload.
+                          : recovery.containers.some(c => c.holderType === 'ROBOT')
+                            ? t('Take the cargo off first, then carry the robot away.')
+                            : t('🔧 Waiting for the technician to carry the robot away.')}
                       </Text>
                     )}
                   </Card>

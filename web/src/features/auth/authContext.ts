@@ -11,6 +11,8 @@ export interface AuthValue {
   account: Account | null
   /** The session's role and robot scope (GET /api/identity/me/capabilities). */
   capabilities: Capabilities | null
+  /** The open session could not be renewed (account deactivated, role changed, ...): the Login page says so. */
+  sessionExpired?: boolean
   /** Whether the session's role is in `roles`: hides actions the server would refuse for this role. */
   isIn: (roles: RoleSet | readonly RoleSet[]) => boolean
   /** Rejects with an `ApiError` (wrong credentials, locked account) or a `ConsoleAccessError` (no console access). */

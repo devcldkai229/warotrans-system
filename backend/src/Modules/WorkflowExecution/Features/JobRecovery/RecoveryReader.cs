@@ -70,6 +70,8 @@ public sealed class RecoveryReader(
 
         var people = new[] { recovery.ClaimedBy, recovery.PendingOperatorId, recovery.TechnicianId, recovery.DecidedBy, recovery.AssessedBy, recovery.SourceSecuredBy }
             .Concat(discrepancies.Select(d => (Guid?)d.ReportedBy))
+            // Whoever holds cargo now is named on the cargo line.
+            .Concat(custody.Values.Where(c => c.Type == CustodyTypes.Staff).Select(c => (Guid?)c.Id))
             .Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
         var nameOf = names is null ? new Dictionary<Guid, string>() : await names.GetNamesAsync(people, cancellationToken);
 

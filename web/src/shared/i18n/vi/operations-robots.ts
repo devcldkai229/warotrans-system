@@ -35,6 +35,7 @@ export const vi_operations_robots: Record<string, string> = {
   'You': 'Bạn',
   'Nobody': 'Chưa có ai',
   'open job': 'mở công việc',
+  'Open AI case': 'Mở hồ sơ AI',
   'Resolution': 'Cách xử lý',
   'Assign to me': 'Giao cho tôi',
   'Resolution (required to resolve)': 'Cách xử lý (bắt buộc khi đánh dấu đã xử lý)',
@@ -495,4 +496,5 @@ export const vi_operations_robots: Record<string, string> = {
   'Navigation failure during route': 'Lỗi điều hướng trên lộ trình',
   'Robot deviated from planned lane': 'Robot đi lệch khỏi làn quy định',
   'Telemetry update delayed': 'Tín hiệu telemetry bị trễ',
+  'Reported by': 'Người báo cáo',
 }

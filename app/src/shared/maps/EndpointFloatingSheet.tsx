@@ -9,6 +9,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   Bot,
@@ -24,6 +25,7 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../../features/auth/authContext';
 import type { EndpointDto } from '../api/navigationApi';
 import { getUserErrorMessage } from '../api/client';
+import { listContainers } from '../api/warehouseApi';
 import { ROLES, sessionIs } from '../auth/roles';
 import { t } from '../i18n';
 import { usePlaceDirectory } from '../places/usePlaceDirectory';
@@ -38,10 +40,12 @@ import { BatteryIndicator } from '../ui/RobotBadges';
 import { triggerHaptic } from '../utils/haptics';
 import { EndpointIcon } from './EndpointGlyph';
 import {
+  findStorageLocationForEndpoint,
   resolveEndpointInspection,
+  shelfSlotsFromContainers,
   type EndpointActionSpec,
 } from './endpointInspect';
-import { JOB_HIGHLIGHT_COLOR, ROBOT_COLOR } from './mapStyle';
+import { endpointVisualKind, JOB_HIGHLIGHT_COLOR, ROBOT_COLOR } from './mapStyle';
 import type { MapJobContext } from './mapLabels';
 import { robotStatusLabel } from './robotLabels';
 
@@ -126,12 +130,27 @@ export function EndpointFloatingSheet({
     [],
   );
 
+  const shelfLocation = endpointVisualKind(endpoint.endpointType, endpoint.code, endpoint.name) === 'SHELF'
+    ? findStorageLocationForEndpoint(endpoint, places.locations)
+    : null;
+  const shelfContainers = useQuery({
+    queryKey: ['shelf-containers', shelfLocation?.id],
+    queryFn: () => listContainers({
+      warehouseId: shelfLocation!.warehouseId, storageLocationId: shelfLocation!.id,
+      status: 'STORED', eligibleOnly: false, take: 200,
+    }),
+    enabled: Boolean(shelfLocation),
+    refetchInterval: 15_000,
+  });
+
   const model = useMemo(() => {
     const isTechnicalRole = session?.role === 'ADMIN' || session?.role === 'TECHNICIAN';
     return resolveEndpointInspection({
       endpoint,
       robots,
-      locations: places.locations,
+      locations: places.locations.map(location => location.id === shelfLocation?.id
+        ? { ...location, shelfSlots: shelfSlotsFromContainers(shelfContainers.data?.items ?? [], location.id) }
+        : location),
       areas: places.areasOf(endpoint.id),
       jobContext,
       permissions: {
@@ -144,7 +163,7 @@ export function EndpointFloatingSheet({
         isTechnicalRole,
       },
     });
-  }, [endpoint, robots, places, jobContext, session, onLocalizeRobot]);
+  }, [endpoint, robots, places, jobContext, session, onLocalizeRobot, shelfLocation?.id, shelfContainers.data]);
 
   const showEmptyStationTag =
     !model.robotHere
@@ -404,7 +423,7 @@ export function EndpointFloatingSheet({
                       mono={isOccupied}
                       fontWeight={isOccupied ? '600' : '500'}
                       color={isOccupied ? 'textPrimary' : 'textSecondary'}
-                      numberOfLines={1}
+                      numberOfLines={isOccupied ? 3 : 1}
                       style={styles.slotValueText}
                     >
                       {isOccupied

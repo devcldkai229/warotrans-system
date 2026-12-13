@@ -26,6 +26,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   connectionError: string | null;
+  /** The open session could not be renewed (account deactivated, role changed, ...): the Login screen says so. */
+  sessionExpired: boolean;
   retrySession: () => void;
   login: (username: string, zone?: string, password?: string) => Promise<boolean> | boolean;
   loginAsync: (username: string, password?: string, zone?: string) => Promise<UserSession>;
@@ -43,6 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const authVersion = useRef(0);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const hasSession = useRef(false);
+  hasSession.current = !!session;
 
   useEffect(() => {
     let isMounted = true;
@@ -96,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mustChangePassword: capabilities.mustChangePassword,
     };
     await saveStoredUserSession(nextSession);
+    setSessionExpired(false);
     setSession(nextSession);
     setConnectionError(null);
     return nextSession;
@@ -122,10 +128,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setConnectionError(null);
     setIsLoading(false);
   };
-  useEffect(() => onSessionExpired(clearSession), []);
+  useEffect(() => onSessionExpired(() => {
+    if (hasSession.current) setSessionExpired(true);
+    clearSession();
+  }), []);
 
   const logout = () => {
     const token = getStoredRefreshToken();
+    setSessionExpired(false);
     // Revoke the captured refresh session after local state is removed.
     clearSession();
     void token.then(refreshToken => logoutSession(refreshToken)).catch(() => {});
@@ -149,6 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!session,
         isLoading,
         connectionError,
+        sessionExpired,
         retrySession,
         login,
         loginAsync,

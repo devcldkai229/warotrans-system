@@ -54,7 +54,7 @@ export function listWarehouses(params: { isActive?: boolean; skip?: number; take
   return apiFetch<ListWarehousesResponse>(`/api/warehouse/warehouses${queryString(params)}`, { signal });
 }
 /** `awaitingInbound`: received boxes on no open inbound voucher (what a new inbound voucher can take). */
-export async function listContainers(params: { warehouseId: string; status?: string; search?: string; eligibleOnly?: boolean; take?: number; skip?: number; awaitingInbound?: boolean }, signal?: AbortSignal): Promise<ListContainersResponse> {
+export async function listContainers(params: { warehouseId: string; status?: string; search?: string; eligibleOnly?: boolean; take?: number; skip?: number; awaitingInbound?: boolean; storageLocationId?: string }, signal?: AbortSignal): Promise<ListContainersResponse> {
   const response = await apiFetch<ListContainersResponse>(`/api/warehouse/containers${queryString(params)}`, { signal });
   containersSnapshot = response.items;
   return response;

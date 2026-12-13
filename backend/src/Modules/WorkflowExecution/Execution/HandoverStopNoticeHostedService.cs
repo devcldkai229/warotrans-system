@@ -93,6 +93,15 @@ internal sealed class HandoverStopNoticeHostedService(
             }
             else if (task.HandoverBeganAt is null && stop.ReadyAt is { } ready)
             {
+                // Once per move: to the person who holds the stop, else to the floor. A later claim does not repeat it.
+                var arrived = (stop.MoveId, 0, HandoverStopNotice.Arrived, (Guid?)null);
+                if (!_sent.Contains(arrived))
+                {
+                    await events.PublishAsync(new HandoverStopNotice(job.Id, job.JobNo, task.Id, stop.MoveId, 0,
+                        warehouse.Value, robotId, HandoverStopNotice.Arrived, owner, stop.Action), cancellationToken);
+                    _sent.Add(arrived);
+                }
+
                 if (ready.AddSeconds(Math.Max(settings.StopUnstartedEscalationSeconds, 1)) <= now)
                     await SendAsync(HandoverStopNotice.Unstarted);
                 if (owner is { } operatorId && stop.BeginDeadline(settings) is { } deadline

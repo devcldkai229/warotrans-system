@@ -811,8 +811,8 @@ export function FacilityPage() {
                         <button
                           type="button"
                           className="text-sm text-ink hover:underline"
-                          disabled={cloneMutation.isPending}
-                          title={t('Copy this map (image, endpoints, zones, edges) into a new DRAFT to edit')}
+                          disabled={cloneMutation.isPending || Boolean(draft)}
+                          title={draft ? t('Archive or publish the current draft first') : t('Copy this map (image, endpoints, zones, edges) into a new DRAFT to edit')}
                           onClick={() => cloneMutation.mutate(version.id)}
                         >
                           {cloneMutation.isPending && cloneMutation.variables === version.id ? t('Cloning…') : t('Clone to draft')}

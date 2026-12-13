@@ -14,7 +14,8 @@ public sealed record TransportRequestListItemResponse(
     IReadOnlyList<TransportRequestListDetailSummary> Details,
     IReadOnlyList<WaroTrans.BuildingBlocks.Abstractions.ActionAvailability> AvailableActions,
     string? RequestedByName = null,
-    PayloadRecoveryBadge? PayloadRecovery = null);
+    PayloadRecoveryBadge? PayloadRecovery = null,
+    int JobCount = 0);
 
 /// <summary>
 /// The request has cargo stuck on a failed robot: its payload recovery goes before every queued Job, the case opened

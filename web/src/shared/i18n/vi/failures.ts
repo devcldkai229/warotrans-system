@@ -154,6 +154,9 @@ export const vi_failures: Record<string, string> = {
   'The station bay is busy': 'Khoang trạm đang bận',
   'The bay could not be reserved for this job.': 'Không đặt trước được khoang cho công việc này.',
   'Run the job again in a moment.': 'Hãy chạy lại công việc sau một lát.',
+  'Stopped by a person': 'Đã bị người dừng',
+  'A person stopped the robot or cancelled its move. The job waits and will not move by itself.': 'Có người đã dừng robot hoặc hủy lệnh di chuyển. Công việc đang chờ và sẽ không tự chạy tiếp.',
+  'Release the robot if it is held, then resume the job, or cancel it.': 'Nếu robot đang bị giữ thì thả robot, rồi cho công việc chạy tiếp hoặc hủy.',
   'The system reported a problem': 'Hệ thống báo có sự cố',
   'This failure has no plain-language description yet.': 'Lỗi này chưa có mô tả dễ hiểu.',
   'Open the failed step for the details. If it repeats, report an issue.': 'Hãy mở bước thất bại để xem chi tiết. Nếu lặp lại, hãy báo sự cố.',
@@ -168,4 +171,7 @@ export const vi_failures: Record<string, string> = {
   'Needs recovery': 'Cần khôi phục',
   'The job lost its robot and cargo may still be on board.': 'Công việc mất robot và hàng có thể vẫn còn trên robot.',
   'Find where the cargo is and recover it, then decide whether to cancel or resume the job.': 'Hãy tìm xem hàng đang ở đâu và khôi phục, rồi quyết định hủy hay cho công việc chạy tiếp.',
+  'The job needs recovery': 'Công việc cần được phục hồi',
+  'The robot stopped the job while it carried cargo, so a person has to deal with the cargo and the robot.': 'Robot đã dừng công việc khi đang chở hàng, nên cần người xử lý hàng và robot.',
+  'Open the recovery case: Staff look after the cargo on the app, a Technician looks after the robot.': 'Mở hồ sơ phục hồi: nhân viên kho xử lý hàng trên ứng dụng, kỹ thuật viên xử lý robot.',
 }

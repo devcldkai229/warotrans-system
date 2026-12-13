@@ -16,6 +16,18 @@ public sealed class WarehouseModuleApi(WarehouseDbContext dbContext, ContainerMo
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Guid>> FindContainerIdsByBarcodeAsync(string barcodePart, CancellationToken cancellationToken = default)
+    {
+        var wanted = barcodePart.Trim().ToUpper();
+        return wanted.Length == 0
+            ? []
+            : await dbContext.Containers.AsNoTracking()
+                .Where(c => c.Barcode.ToUpper().Contains(wanted))
+                .Select(c => c.Id)
+                .Take(500)
+                .ToListAsync(cancellationToken);
+    }
+
     public Task ReturnContainerToStorageAsync(
         Guid containerId, Guid storageLocationId, short levelNo, string? note, Guid? actorAccountId,
         CancellationToken cancellationToken = default) =>
