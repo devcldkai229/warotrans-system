@@ -1,19 +1,29 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   ReactNode,
 } from 'react';
 import {
-  Animated,
   Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertOctagon,
@@ -26,6 +36,12 @@ import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { useThemedStyles } from '../theme/ThemeContext';
 import { typography } from '../theme/typography';
+import {
+  EASE_OUT,
+  SPRING_SHEET,
+  TIMING_EXIT,
+  useReducedMotionPreference,
+} from '../motion';
 
 export type ToastType = 'info' | 'success' | 'warning' | 'error';
 
@@ -86,76 +102,202 @@ export const toast = {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { styles, colors } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotionPreference();
   const [currentToast, setCurrentToast] = useState<ToastOptions | null>(null);
-  const animValue = useRef(new Animated.Value(0)).current;
+  const [isDragging, setIsDragging] = useState(false);
+
   const toastSeqRef = useRef(0);
-  const isWeb = Platform.OS === 'web';
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
 
-  const hideToast = (expectedSeq?: number) => {
-    const targetSeq = expectedSeq ?? toastSeqRef.current;
-    Animated.timing(animValue, {
-      toValue: 0,
-      duration: 180,
-      useNativeDriver: !isWeb,
-    }).start(({ finished }) => {
-      if (finished && toastSeqRef.current === targetSeq) {
-        setCurrentToast(null);
+  const enterOpacity = useSharedValue(0);
+  const enterY = useSharedValue(-24);
+  const enterScale = useSharedValue(0.96);
+  const dragY = useSharedValue(0);
+  const dragOpacity = useSharedValue(1);
+  const seqShared = useSharedValue(0);
+
+  const finishHide = useCallback((targetSeq: number) => {
+    setIsDragging(false);
+    if (toastSeqRef.current === targetSeq) {
+      setCurrentToast(null);
+    }
+  }, []);
+
+  const hideToast = useCallback(
+    (expectedSeq?: number) => {
+      const targetSeq = expectedSeq ?? toastSeqRef.current;
+      if (targetSeq !== toastSeqRef.current) return;
+      cancelAnimation(enterOpacity);
+      cancelAnimation(enterY);
+      cancelAnimation(enterScale);
+      cancelAnimation(dragY);
+      cancelAnimation(dragOpacity);
+
+      if (reducedMotionRef.current) {
+        enterOpacity.value = withTiming(0, { duration: 100 }, (finished) => {
+          if (finished) {
+            scheduleOnRN(finishHide, targetSeq);
+          }
+        });
+        return;
       }
-    });
-  };
 
-  const showToast = (options: ToastOptions) => {
-    toastSeqRef.current += 1;
-    animValue.stopAnimation();
-    setCurrentToast(options);
-    animValue.setValue(0);
-    Animated.timing(animValue, {
-      toValue: 1,
-      duration: 220,
-      useNativeDriver: !isWeb,
-    }).start();
-  };
+      enterY.value = withTiming(-18, TIMING_EXIT);
+      enterScale.value = withTiming(0.97, TIMING_EXIT);
+      enterOpacity.value = withTiming(0, TIMING_EXIT, (finished) => {
+        if (finished) {
+          scheduleOnRN(finishHide, targetSeq);
+        }
+      });
+    },
+    [dragOpacity, dragY, enterOpacity, enterScale, enterY, finishHide],
+  );
+
+  const showToast = useCallback(
+    (options: ToastOptions) => {
+      const nextSeq = toastSeqRef.current + 1;
+      toastSeqRef.current = nextSeq;
+      seqShared.value = nextSeq;
+      setIsDragging(false);
+
+      cancelAnimation(enterOpacity);
+      cancelAnimation(enterY);
+      cancelAnimation(enterScale);
+      cancelAnimation(dragY);
+      cancelAnimation(dragOpacity);
+
+      dragY.value = 0;
+      dragOpacity.value = 1;
+      setCurrentToast(options);
+
+      if (reducedMotionRef.current) {
+        enterY.value = 0;
+        enterScale.value = 1;
+        enterOpacity.value = 0;
+        enterOpacity.value = withTiming(1, { duration: 120 });
+        return;
+      }
+
+      enterOpacity.value = 0;
+      enterY.value = -24;
+      enterScale.value = 0.96;
+      enterOpacity.value = withTiming(1, { duration: 180, easing: EASE_OUT });
+      enterY.value = withSpring(0, SPRING_SHEET);
+      enterScale.value = withSpring(1, SPRING_SHEET);
+    },
+    [dragOpacity, dragY, enterOpacity, enterScale, enterY, seqShared],
+  );
 
   useEffect(() => {
     toastListener = showToast;
     return () => {
-      toastListener = null;
+      if (toastListener === showToast) {
+        toastListener = null;
+      }
     };
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
-    if (!currentToast) return;
+    if (!currentToast || isDragging) return;
     const seq = toastSeqRef.current;
     const duration = currentToast.duration ?? 3200;
     const timer = setTimeout(() => {
       hideToast(seq);
     }, duration);
     return () => clearTimeout(timer);
-  }, [currentToast]);
+  }, [currentToast, isDragging, hideToast]);
 
-  const info = (msg: string, desc?: string, opts?: ToastConfig | string) =>
-    showToast(buildToastOptions('info', msg, desc, opts));
-  const success = (msg: string, desc?: string, opts?: ToastConfig | string) =>
-    showToast(buildToastOptions('success', msg, desc, opts));
-  const warning = (msg: string, desc?: string, opts?: ToastConfig | string) =>
-    showToast(buildToastOptions('warning', msg, desc, opts));
-  const error = (msg: string, desc?: string, opts?: ToastConfig | string) =>
-    showToast(buildToastOptions('error', msg, desc, opts));
+  const info = useCallback(
+    (msg: string, desc?: string, opts?: ToastConfig | string) =>
+      showToast(buildToastOptions('info', msg, desc, opts)),
+    [showToast],
+  );
+  const success = useCallback(
+    (msg: string, desc?: string, opts?: ToastConfig | string) =>
+      showToast(buildToastOptions('success', msg, desc, opts)),
+    [showToast],
+  );
+  const warning = useCallback(
+    (msg: string, desc?: string, opts?: ToastConfig | string) =>
+      showToast(buildToastOptions('warning', msg, desc, opts)),
+    [showToast],
+  );
+  const error = useCallback(
+    (msg: string, desc?: string, opts?: ToastConfig | string) =>
+      showToast(buildToastOptions('error', msg, desc, opts)),
+    [showToast],
+  );
 
-  const translateY = animValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-40, 0],
-  });
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-6, 12])
+        .onStart(() => {
+          scheduleOnRN(setIsDragging, true);
+        })
+        .onUpdate((event) => {
+          if (event.translationY < 0) {
+            dragY.value = event.translationY;
+            dragOpacity.value = Math.max(0.25, 1 + event.translationY / 72);
+          } else {
+            dragY.value = Math.min(10, event.translationY * 0.16);
+            dragOpacity.value = 1;
+          }
+        })
+        .onEnd((event) => {
+          const activeSeq = seqShared.value;
+          if (event.translationY < -24 || event.velocityY < -420) {
+            dragY.value = withTiming(-56, TIMING_EXIT);
+            dragOpacity.value = withTiming(0, TIMING_EXIT, (finished) => {
+              if (finished) {
+                scheduleOnRN(finishHide, activeSeq);
+              }
+            });
+          } else {
+            dragY.value = withSpring(0, SPRING_SHEET);
+            dragOpacity.value = withTiming(1, { duration: 140, easing: EASE_OUT });
+            scheduleOnRN(setIsDragging, false);
+          }
+        })
+        .onFinalize((_, successFlag) => {
+          if (!successFlag) {
+            dragY.value = withSpring(0, SPRING_SHEET);
+            dragOpacity.value = withTiming(1, { duration: 140, easing: EASE_OUT });
+            scheduleOnRN(setIsDragging, false);
+          }
+        }),
+    [dragOpacity, dragY, finishHide, seqShared],
+  );
 
-  const opacity = animValue.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 1],
-  });
+  const animatedCardStyle = useAnimatedStyle(
+    () => ({
+      opacity: enterOpacity.value * dragOpacity.value,
+      transform: [
+        { translateY: enterY.value + dragY.value },
+        { scale: enterScale.value },
+      ],
+    }),
+    Platform.OS === 'web' ? [enterOpacity, dragOpacity, enterY, dragY, enterScale] : undefined,
+  );
 
   const toastType = currentToast?.type || 'info';
+  const accentColor =
+    toastType === 'success'
+      ? colors.success
+      : toastType === 'warning'
+        ? colors.warning
+        : toastType === 'error'
+          ? colors.danger
+          : colors.primary;
+
+  const contextValue = useMemo(
+    () => ({ showToast, hideToast, info, success, warning, error }),
+    [showToast, hideToast, info, success, warning, error],
+  );
 
   return (
-    <ToastContext.Provider value={{ showToast, hideToast, info, success, warning, error }}>
+    <ToastContext.Provider value={contextValue}>
       {children}
 
       {/* Floating Sonner-Style Toast Banner */}
@@ -168,53 +310,48 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           pointerEvents="box-none"
           accessibilityLiveRegion="polite"
         >
-          <Animated.View
-            style={[
-              styles.toastCard,
-              {
-                opacity,
-                transform: [{ translateY }],
-              },
-            ]}
-          >
-            <Pressable
-              onPress={() => hideToast()}
-              style={styles.toastPressable}
-              accessibilityRole="alert"
-              accessibilityLabel={translateText(currentToast.message)}
-            >
-              <View style={styles.iconCol}>
-                {currentToast.icon ? (
-                  typeof currentToast.icon === 'string' &&
-                  (currentToast.icon === 'pin' || currentToast.icon === '📍') ? (
-                    <MapPin size={16} color={colors.primary} />
-                  ) : typeof currentToast.icon === 'string' ? (
-                    <Text style={{ fontSize: 15 }}>{currentToast.icon}</Text>
+          <GestureDetector gesture={swipeGesture}>
+            <Animated.View style={[styles.toastCard, animatedCardStyle]}>
+              <Pressable
+                onPress={() => hideToast()}
+                style={styles.toastPressable}
+                accessibilityRole="alert"
+                accessibilityLabel={translateText(currentToast.message)}
+              >
+                <View style={[styles.accentBar, { backgroundColor: accentColor }]} />
+                <View style={styles.iconCol}>
+                  {currentToast.icon ? (
+                    typeof currentToast.icon === 'string' &&
+                    (currentToast.icon === 'pin' || currentToast.icon === '📍') ? (
+                      <MapPin size={16} color={colors.primary} />
+                    ) : typeof currentToast.icon === 'string' ? (
+                      <Text style={{ fontSize: 15 }}>{currentToast.icon}</Text>
+                    ) : (
+                      currentToast.icon
+                    )
                   ) : (
-                    currentToast.icon
-                  )
-                ) : (
-                  <>
-                    {toastType === 'info' && <Info size={16} color={colors.textPrimary} />}
-                    {toastType === 'success' && <CheckCircle2 size={16} color={colors.success} />}
-                    {toastType === 'warning' && <AlertTriangle size={16} color={colors.warning} />}
-                    {toastType === 'error' && <AlertOctagon size={16} color={colors.danger} />}
-                  </>
-                )}
-              </View>
+                    <>
+                      {toastType === 'info' && <Info size={16} color={colors.textPrimary} />}
+                      {toastType === 'success' && <CheckCircle2 size={16} color={colors.success} />}
+                      {toastType === 'warning' && <AlertTriangle size={16} color={colors.warning} />}
+                      {toastType === 'error' && <AlertOctagon size={16} color={colors.danger} />}
+                    </>
+                  )}
+                </View>
 
-              <View style={styles.textCol}>
-                <Text style={styles.toastMessage} numberOfLines={2}>
-                  {translateText(currentToast.message)}
-                </Text>
-                {currentToast.description ? (
-                  <Text style={styles.toastDesc} numberOfLines={2}>
-                    {translateText(currentToast.description)}
+                <View style={styles.textCol}>
+                  <Text style={styles.toastMessage} numberOfLines={2}>
+                    {translateText(currentToast.message)}
                   </Text>
-                ) : null}
-              </View>
-            </Pressable>
-          </Animated.View>
+                  {currentToast.description ? (
+                    <Text style={styles.toastDesc} numberOfLines={2}>
+                      {translateText(currentToast.description)}
+                    </Text>
+                  ) : null}
+                </View>
+              </Pressable>
+            </Animated.View>
+          </GestureDetector>
         </View>
       )}
     </ToastContext.Provider>
@@ -259,8 +396,15 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       flexDirection: 'row',
       alignItems: 'center',
       paddingVertical: 11,
-      paddingHorizontal: 14,
+      paddingLeft: 10,
+      paddingRight: 14,
       gap: 10,
+    },
+    accentBar: {
+      width: 3,
+      alignSelf: 'stretch',
+      minHeight: 20,
+      borderRadius: 2,
     },
     iconCol: {
       alignItems: 'center',

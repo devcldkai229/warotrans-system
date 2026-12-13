@@ -1,7 +1,8 @@
 import { LucideIcon } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -9,11 +10,22 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
+import { SPRING_PRESS, TIMING_FAST, useReducedMotionPreference } from '../motion';
 import { radii } from '../theme/radii';
 import { useThemeColors } from '../theme/ThemeContext';
 import { Text, TextColor } from './Text';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
@@ -68,11 +80,33 @@ export function Button({
   textStyle,
 }: ButtonProps) {
   const colors = useThemeColors();
+  const reducedMotion = useReducedMotionPreference();
   const isInteractive = !disabled && !loading;
   const tone = getTone(colors)[variant];
   const metrics = SIZE_METRICS[size];
   const IconCmp = Icon;
   const iconSize = metrics.icon;
+  const pressSV = useSharedValue(0);
+
+  useEffect(() => {
+    if (!isInteractive) {
+      pressSV.value = withTiming(0, TIMING_FAST);
+    }
+    return () => cancelAnimation(pressSV);
+  }, [isInteractive, pressSV]);
+
+  const pressStyle = useAnimatedStyle(
+    () => {
+      const p = pressSV.value;
+      const scale = reducedMotion ? 1 : interpolate(p, [0, 1], [1, 0.975]);
+      const opacity = interpolate(p, [0, 1], [1, 0.9]);
+      return {
+        opacity,
+        transform: [{ scale }],
+      };
+    },
+    Platform.OS === 'web' ? [pressSV, reducedMotion] : undefined,
+  );
 
   const iconNode = loading ? (
     <ActivityIndicator size="small" color={tone.text} />
@@ -84,19 +118,26 @@ export function Button({
   const labelColor = disabled && !isFilledVariant ? colors.textMuted : tone.text;
 
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={isInteractive ? onPress : undefined}
+      onPressIn={() => {
+        if (!isInteractive) return;
+        pressSV.value = reducedMotion ? 1 : withSpring(1, SPRING_PRESS);
+      }}
+      onPressOut={() => {
+        pressSV.value = reducedMotion ? 0 : withSpring(0, SPRING_PRESS);
+      }}
       disabled={!isInteractive}
       accessibilityRole="button"
       accessibilityLabel={translateText(accessibilityLabel ?? title)}
       accessibilityState={{ disabled, busy: loading }}
-      style={({ pressed }) => [
+      style={[
         styles.base,
         tone.container,
         sizeStyles[size],
         fullWidth && styles.fullWidth,
         disabled && styles.disabled,
-        pressed && isInteractive && styles.pressed,
+        pressStyle,
         style,
       ]}
     >
@@ -112,7 +153,7 @@ export function Button({
         </Text>
         {iconNode && iconPosition === 'right' ? <View style={styles.slot}>{iconNode}</View> : null}
       </View>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 

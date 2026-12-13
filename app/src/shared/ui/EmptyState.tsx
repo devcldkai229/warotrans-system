@@ -1,5 +1,16 @@
-import React from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  interpolate,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { TIMING_STANDARD, useReducedMotionPreference } from '../motion';
 import { SemanticTone, ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
@@ -52,12 +63,60 @@ export function EmptyState({
   style,
 }: EmptyStateProps) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const palette = getTonePalette(colors)[tone];
   const indicatorPalette = statusIndicator ? getTonePalette(colors)[statusIndicator.tone ?? 'neutral'] : null;
   const IconCmp = Icon;
+  const shouldPulseIndicator =
+    Boolean(statusIndicator)
+    && !reducedMotion
+    && (statusIndicator?.tone === 'success' || statusIndicator?.tone === 'warning' || statusIndicator?.tone === 'info');
+
+  const mountSV = useSharedValue(reducedMotion ? 1 : 0);
+  const radarSV = useSharedValue(0);
+
+  useEffect(() => {
+    mountSV.value = reducedMotion ? 1 : withTiming(1, TIMING_STANDARD);
+    return () => cancelAnimation(mountSV);
+  }, [mountSV, reducedMotion]);
+
+  useEffect(() => {
+    if (!shouldPulseIndicator) {
+      cancelAnimation(radarSV);
+      radarSV.value = 0;
+      return;
+    }
+    radarSV.value = 0;
+    radarSV.value = withRepeat(
+      withTiming(1, {
+        duration: 2100,
+        easing: Easing.out(Easing.cubic),
+        reduceMotion: ReduceMotion.System,
+      }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(radarSV);
+  }, [shouldPulseIndicator, radarSV]);
+
+  const enterStyle = useAnimatedStyle(
+    () => ({
+      opacity: mountSV.value,
+      transform: [{ translateY: reducedMotion ? 0 : interpolate(mountSV.value, [0, 1], [8, 0]) }],
+    }),
+    Platform.OS === 'web' ? [mountSV, reducedMotion] : undefined,
+  );
+
+  const radarRingStyle = useAnimatedStyle(
+    () => ({
+      opacity: interpolate(radarSV.value, [0, 0.2, 1], [0.42, 0.35, 0]),
+      transform: [{ scale: interpolate(radarSV.value, [0, 1], [1, 2.3]) }],
+    }),
+    Platform.OS === 'web' ? [radarSV] : undefined,
+  );
 
   return (
-    <View style={[styles.container, compact && styles.containerCompact, style]}>
+    <Animated.View style={[styles.container, compact && styles.containerCompact, enterStyle, style]}>
       {IconCmp ? (
         <View
           style={[
@@ -82,7 +141,15 @@ export function EmptyState({
 
       {statusIndicator && indicatorPalette ? (
         <View style={styles.statusPill}>
-          <View style={[styles.statusDot, { backgroundColor: indicatorPalette.dot }]} />
+          <View style={styles.statusDotWrap}>
+            {shouldPulseIndicator ? (
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.statusRadarRing, { backgroundColor: indicatorPalette.dot }, radarRingStyle]}
+              />
+            ) : null}
+            <View style={[styles.statusDot, { backgroundColor: indicatorPalette.dot }]} />
+          </View>
           <Text variant="caption" color={colors.textSecondary} fontWeight="500">
             {statusIndicator.label}
           </Text>
@@ -100,7 +167,7 @@ export function EmptyState({
           style={styles.action}
         />
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -164,6 +231,19 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
+    },
+    statusDotWrap: {
+      width: 10,
+      height: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    statusRadarRing: {
+      position: 'absolute',
+      width: 6,
+      height: 6,
+      borderRadius: 3,
     },
     statusDot: {
       width: 6,

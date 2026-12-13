@@ -2,12 +2,13 @@ import React, { useEffect, useRef } from 'react';
 import { Platform, Pressable, StyleSheet } from 'react-native';
 import Animated, {
   cancelAnimation,
+  interpolate,
   interpolateColor,
-  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { SPRING_PRESS, SPRING_SNAP, useReducedMotionPreference } from '../motion';
 import type { ThemeColors } from '../theme/colors';
 import type { ThemeShadows } from '../theme/shadows';
 import { useThemedStyles } from '../theme/ThemeContext';
@@ -24,13 +25,6 @@ const IOS_GREEN_DARK = '#30D158';
 const IOS_FILL_LIGHT = 'rgba(120, 120, 128, 0.16)';
 const IOS_FILL_DARK = 'rgba(120, 120, 128, 0.32)';
 
-const SWITCH_SPRING = {
-  duration: 240,
-  dampingRatio: 0.92,
-  overshootClamping: true,
-  reduceMotion: ReduceMotion.System,
-} as const;
-
 export interface ToggleSwitchProps {
   value: boolean;
   onValueChange: (next: boolean) => void;
@@ -40,7 +34,7 @@ export interface ToggleSwitchProps {
 
 /**
  * Apple iOS UISwitch-styled toggle with system green active track,
- * white tactile thumb across light/dark modes, and spring motion.
+ * white tactile thumb across light/dark modes, press-stretch, and spring motion.
  */
 export function ToggleSwitch({
   value,
@@ -49,38 +43,61 @@ export function ToggleSwitch({
   disabled = false,
 }: ToggleSwitchProps) {
   const { styles, isDark } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const onColor = isDark ? IOS_GREEN_DARK : IOS_GREEN_LIGHT;
   const offColor = isDark ? IOS_FILL_DARK : IOS_FILL_LIGHT;
 
   const progress = useSharedValue(value ? 1 : 0);
+  const pressedSV = useSharedValue(0);
   const prevValueRef = useRef(value);
 
   useEffect(() => {
     // Only animate actual value transitions so initial mount stays settled
     if (prevValueRef.current !== value) {
       prevValueRef.current = value;
-      progress.value = withSpring(value ? 1 : 0, SWITCH_SPRING);
+      progress.value = reducedMotion ? (value ? 1 : 0) : withSpring(value ? 1 : 0, SPRING_SNAP);
     }
-  }, [value, progress]);
+  }, [value, reducedMotion, progress]);
 
   useEffect(() => {
-    return () => cancelAnimation(progress);
-  }, [progress]);
+    return () => {
+      cancelAnimation(progress);
+      cancelAnimation(pressedSV);
+    };
+  }, [progress, pressedSV]);
 
   const trackAnimatedStyle = useAnimatedStyle(
     () => ({
       backgroundColor: interpolateColor(progress.value, [0, 1], [offColor, onColor]),
     }),
-    Platform.OS === 'web' ? [offColor, onColor] : undefined,
+    Platform.OS === 'web' ? [progress, offColor, onColor] : undefined,
   );
 
-  const thumbAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: progress.value * SWITCH_TRAVEL }],
-  }));
+  const thumbAnimatedStyle = useAnimatedStyle(
+    () => {
+      const stretch = reducedMotion ? 1 : interpolate(pressedSV.value, [0, 1], [1, 1.14]);
+      const extraHalf = ((stretch - 1) * THUMB_SIZE) / 2;
+      // Anchor stretch inward from whichever side the thumb currently rests on.
+      const anchorShift = interpolate(progress.value, [0, 1], [extraHalf, -extraHalf]);
+      return {
+        transform: [
+          { translateX: progress.value * SWITCH_TRAVEL + anchorShift },
+          { scaleX: stretch },
+        ],
+      };
+    },
+    Platform.OS === 'web' ? [progress, pressedSV, reducedMotion] : undefined,
+  );
 
   return (
     <Pressable
       onPress={() => onValueChange(!value)}
+      onPressIn={() => {
+        if (!disabled && !reducedMotion) pressedSV.value = withSpring(1, SPRING_PRESS);
+      }}
+      onPressOut={() => {
+        pressedSV.value = reducedMotion ? 0 : withSpring(0, SPRING_PRESS);
+      }}
       disabled={disabled}
       hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
       accessibilityRole="switch"

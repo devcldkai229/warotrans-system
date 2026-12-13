@@ -1,5 +1,17 @@
-import React from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Platform, StyleProp, StyleSheet, ViewStyle } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { SPRING_POP, SPRING_PRESS, useReducedMotionPreference } from '../motion';
 import { SemanticTone, ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
@@ -141,6 +153,8 @@ export interface StatusPillProps {
   size?: 'sm' | 'md';
   /** @deprecated No-op; tinted status pills convey status without a leading dot. */
   dot?: boolean;
+  /** Opt-in calm breathing indicator dot for live active hero statuses (never dense history rows). */
+  pulse?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -157,23 +171,101 @@ export function StatusPill({
   label,
   tone,
   size = 'md',
+  pulse = false,
   style,
 }: StatusPillProps) {
   const { colors, isDark } = useTheme();
+  const reducedMotion = useReducedMotionPreference();
   const resolvedTone = tone ?? statusTone(status);
   const palette = getTonePalette(colors, isDark)[resolvedTone];
   const isSm = size === 'sm';
 
+  const displayText = label ?? statusLabel(status);
+  const transitionKey = `${resolvedTone}:${displayText}`;
+  const prevKeyRef = useRef(transitionKey);
+  const popScale = useSharedValue(1);
+  const dotPulse = useSharedValue(1);
+
+  useEffect(() => {
+    if (prevKeyRef.current !== transitionKey) {
+      prevKeyRef.current = transitionKey;
+      if (!reducedMotion) {
+        popScale.value = withSequence(
+          withSpring(1.05, SPRING_POP),
+          withSpring(1, SPRING_PRESS),
+        );
+      }
+    }
+  }, [transitionKey, reducedMotion, popScale]);
+
+  useEffect(() => {
+    if (!pulse || reducedMotion) {
+      cancelAnimation(dotPulse);
+      dotPulse.value = 1;
+      return;
+    }
+    dotPulse.value = withRepeat(
+      withSequence(
+        withTiming(0.42, {
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          reduceMotion: ReduceMotion.System,
+        }),
+        withTiming(1, {
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          reduceMotion: ReduceMotion.System,
+        }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(dotPulse);
+  }, [pulse, reducedMotion, dotPulse]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(popScale);
+      cancelAnimation(dotPulse);
+    };
+  }, [popScale, dotPulse]);
+
+  const pillAnimStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ scale: popScale.value }],
+    }),
+    Platform.OS === 'web' ? [popScale] : undefined,
+  );
+
+  const dotAnimStyle = useAnimatedStyle(
+    () => ({
+      opacity: dotPulse.value,
+      transform: [{ scale: 0.85 + dotPulse.value * 0.18 }],
+    }),
+    Platform.OS === 'web' ? [dotPulse] : undefined,
+  );
+
   return (
-    <View
+    <Animated.View
       accessibilityRole="text"
       style={[
         styles.base,
         palette.container,
         isSm ? styles.baseSm : styles.baseMd,
+        pillAnimStyle,
         style,
       ]}
     >
+      {pulse ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.pulseDot,
+            { backgroundColor: palette.text },
+            dotAnimStyle,
+          ]}
+        />
+      ) : null}
       <Text
         variant={isSm ? 'caption' : 'label'}
         color={palette.text}
@@ -183,9 +275,9 @@ export function StatusPill({
           isSm ? styles.labelSm : styles.labelMd,
         ]}
       >
-        {label ?? statusLabel(status)}
+        {displayText}
       </Text>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -237,9 +329,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
+    gap: 5,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radii.pill,
     maxWidth: '100%',
+  },
+  pulseDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    flexShrink: 0,
   },
   baseSm: {
     paddingHorizontal: 8,

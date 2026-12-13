@@ -1,15 +1,26 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
   View,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { SPRING_PRESS, useReducedMotionPreference } from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
 import { useThemedStyles } from '../theme/ThemeContext';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
 
@@ -64,29 +75,66 @@ export function Card({
     return <View style={[styles.card, style]}>{body}</View>;
   }
 
-  const isInteractive = !disabled;
   return (
-    <Pressable
+    <TactilePressableCard
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityLabel={accessibilityLabel}
+      style={[styles.card, styles.cardPressable, disabled && styles.disabled, style]}
+    >
+      {body}
+    </TactilePressableCard>
+  );
+}
+
+function TactilePressableCard({
+  onPress,
+  disabled,
+  accessibilityLabel,
+  style,
+  children,
+}: {
+  onPress: () => void;
+  disabled: boolean;
+  accessibilityLabel?: string;
+  style: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
+  const reducedMotion = useReducedMotionPreference();
+  const isInteractive = !disabled;
+  const pressSV = useSharedValue(0);
+
+  useEffect(() => {
+    if (!isInteractive) pressSV.value = 0;
+    return () => cancelAnimation(pressSV);
+  }, [isInteractive, pressSV]);
+
+  const pressStyle = useAnimatedStyle(
+    () => ({
+      opacity: interpolate(pressSV.value, [0, 1], [1, 0.94]),
+      transform: [{ scale: reducedMotion ? 1 : interpolate(pressSV.value, [0, 1], [1, 0.988]) }],
+    }),
+    Platform.OS === 'web' ? [pressSV, reducedMotion] : undefined,
+  );
+
+  return (
+    <AnimatedPressable
       onPress={isInteractive ? onPress : undefined}
+      onPressIn={() => {
+        if (!isInteractive) return;
+        pressSV.value = reducedMotion ? 1 : withSpring(1, SPRING_PRESS);
+      }}
+      onPressOut={() => {
+        pressSV.value = reducedMotion ? 0 : withSpring(0, SPRING_PRESS);
+      }}
       disabled={!isInteractive}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
-      /**
-       * `minWidth` / `minHeight` keep a tappable card at the 44pt touch floor
-       * even when its content is a single short row — a two-word fleet chip is
-       * otherwise a ~30pt target, which is the size a gloved thumb misses.
-       */
-      style={({ pressed }) => [
-        styles.card,
-        styles.cardPressable,
-        pressed && isInteractive && styles.pressed,
-        disabled && styles.disabled,
-        style,
-      ]}
+      style={[style, pressStyle]}
     >
-      {body}
-    </Pressable>
+      {children}
+    </AnimatedPressable>
   );
 }
 

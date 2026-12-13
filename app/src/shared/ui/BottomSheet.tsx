@@ -1,18 +1,33 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
   DimensionValue,
   Keyboard,
   KeyboardAvoidingView,
+  LayoutAnimation,
   Modal,
-  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
   View,
   ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SPRING_SHEET,
+  TIMING_EXIT,
+  TIMING_FAST,
+  useReducedMotionPreference,
+} from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { useThemedStyles } from '../theme/ThemeContext';
 
@@ -69,90 +84,127 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const [expanded, setExpanded] = useState(false);
   const [availableHeight, setAvailableHeight] = useState(0);
+  const [rendered, setRendered] = useState(visible);
   const [iosKeepMounted, setIosKeepMounted] = useState(visible);
-  const dragY = useRef(new Animated.Value(0)).current;
+  const openSV = useSharedValue(visible ? 1 : 0);
+  const dragYSV = useSharedValue(0);
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
   const dismissibleRef = useRef(dismissible);
   dismissibleRef.current = dismissible;
   const androidKeyboardInset = useAndroidKeyboardInset(visible);
-  const useNativeDriver = Platform.OS !== 'web';
 
-  useEffect(() => {
-    if (Platform.OS !== 'ios') return;
-    if (visible) {
-      setIosKeepMounted(true);
+  const finishClose = useCallback(() => {
+    setRendered(false);
+    if (Platform.OS !== 'ios') {
+      onDismissRef.current?.();
     }
-  }, [visible]);
+  }, []);
 
   useEffect(() => {
     if (visible) {
       closingRef.current = false;
       setExpanded(false);
-      dragY.setValue(0);
+      setRendered(true);
+      if (Platform.OS === 'ios') setIosKeepMounted(true);
+      cancelAnimation(openSV);
+      cancelAnimation(dragYSV);
+      dragYSV.value = 0;
+      openSV.value = 0;
+      openSV.value = reducedMotion ? withTiming(1, TIMING_FAST) : withSpring(1, SPRING_SHEET);
+    } else if (rendered) {
+      cancelAnimation(openSV);
+      openSV.value = withTiming(0, TIMING_EXIT, (finished) => {
+        if (finished) {
+          scheduleOnRN(finishClose);
+        }
+      });
     }
-  }, [visible, dragY]);
+  }, [visible, reducedMotion, openSV, dragYSV, rendered, finishClose]);
 
   useEffect(() => {
     return () => {
-      dragY.stopAnimation();
+      cancelAnimation(openSV);
+      cancelAnimation(dragYSV);
     };
-  }, [dragY]);
+  }, [openSV, dragYSV]);
 
-  const pan = useMemo(() => {
-    const snapBack = () => {
-      Animated.spring(dragY, {
-        toValue: 0,
-        useNativeDriver,
-        tension: 120,
-        friction: 16,
-      }).start();
-    };
+  const requestClose = useCallback(() => {
+    if (!dismissibleRef.current || closingRef.current) return;
+    closingRef.current = true;
+    onCloseRef.current();
+  }, []);
 
-    return PanResponder.create({
-      onMoveShouldSetPanResponder: (_, gesture) =>
-        Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-      onPanResponderMove: (_, gesture) => {
-        if (closingRef.current) return;
-        if (gesture.dy >= 0) {
-          dragY.setValue(dismissibleRef.current ? gesture.dy : Math.min(gesture.dy * 0.25, 28));
-        } else {
-          dragY.setValue(Math.max(gesture.dy * 0.25, -28));
-        }
-      },
-      onPanResponderRelease: (_, gesture) => {
-        if (closingRef.current) return;
-        if (!expanded && (gesture.dy > 80 || gesture.vy > 0.65)) {
-          if (!dismissibleRef.current) {
-            snapBack();
+  const toggleExpanded = useCallback((next?: boolean) => {
+    if (Platform.OS !== 'web' && !reducedMotion) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    }
+    setExpanded((prev) => (typeof next === 'boolean' ? next : !prev));
+  }, [reducedMotion]);
+
+  const handlePanGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-6, 6])
+        .failOffsetX([-24, 24])
+        .onUpdate((event) => {
+          if (event.translationY >= 0) {
+            dragYSV.value = dismissible ? event.translationY : Math.min(event.translationY * 0.22, 28);
+          } else {
+            dragYSV.value = Math.max(event.translationY * 0.22, -28);
+          }
+        })
+        .onEnd((event) => {
+          const dy = event.translationY;
+          const vy = event.velocityY;
+          if (!expanded && (dy > 80 || vy > 650)) {
+            if (!dismissible) {
+              dragYSV.value = withSpring(0, SPRING_SHEET);
+              return;
+            }
+            dragYSV.value = withTiming(Math.max(availableHeight * 0.65, 320), TIMING_EXIT);
+            scheduleOnRN(requestClose);
             return;
           }
-          closingRef.current = true;
-          Animated.timing(dragY, {
-            toValue: Math.max(availableHeight * 0.85, 360),
-            duration: 180,
-            useNativeDriver,
-          }).start(() => {
-            closingRef.current = false;
-            onCloseRef.current();
-          });
-          return;
-        }
-        if (gesture.dy < -35 && !expanded) {
-          setExpanded(true);
-        } else if (gesture.dy > 35 && expanded) {
-          setExpanded(false);
-        }
-        snapBack();
-      },
-      onPanResponderTerminate: () => {
-        if (!closingRef.current) snapBack();
-      },
-    });
-  }, [availableHeight, dragY, expanded, useNativeDriver]);
+          if (dy < -35 && !expanded) {
+            scheduleOnRN(toggleExpanded, true);
+          } else if (dy > 35 && expanded) {
+            scheduleOnRN(toggleExpanded, false);
+          }
+          dragYSV.value = withSpring(0, SPRING_SHEET);
+        }),
+    [availableHeight, dismissible, dragYSV, expanded, requestClose, toggleExpanded],
+  );
+
+  const backdropAnimStyle = useAnimatedStyle(
+    () => {
+      const dragDim = dragYSV.value > 0
+        ? interpolate(dragYSV.value, [0, 260], [1, 0.22])
+        : 1;
+      return {
+        opacity: Math.max(0, Math.min(1, openSV.value * dragDim)),
+      };
+    },
+    Platform.OS === 'web' ? [openSV, dragYSV] : undefined,
+  );
+
+  const sheetAnimStyle = useAnimatedStyle(
+    () => {
+      const enterY = reducedMotion ? 0 : interpolate(openSV.value, [0, 1], [68, 0]);
+      const enterScale = reducedMotion ? 1 : interpolate(openSV.value, [0, 1], [0.985, 1]);
+      return {
+        opacity: openSV.value,
+        transform: [{ translateY: enterY + dragYSV.value }, { scale: enterScale }],
+      };
+    },
+    Platform.OS === 'web' ? [openSV, dragYSV, reducedMotion] : undefined,
+  );
 
   const floatingBottom = Math.max(insets.bottom, 14);
   const verticalSlack = floating ? insets.top + floatingBottom + 12 : insets.top + 12;
@@ -169,13 +221,13 @@ export function BottomSheet({
           : '72%') as DimensionValue,
       };
 
-  if (!visible) {
+  if (!rendered) {
     if (Platform.OS === 'ios' && iosKeepMounted) {
       return (
         <Modal
           visible={false}
           transparent
-          animationType="slide"
+          animationType="none"
           onRequestClose={onClose}
           onDismiss={() => {
             setIosKeepMounted(false);
@@ -191,65 +243,73 @@ export function BottomSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={rendered}
       transparent
       statusBarTranslucent
-      animationType="slide"
-      onRequestClose={dismissible ? onClose : () => {}}
+      animationType="none"
+      onRequestClose={dismissible ? requestClose : () => {}}
       onDismiss={() => {
         setIosKeepMounted(false);
         onDismiss?.();
       }}
     >
-      <KeyboardAvoidingView
-        style={[
-          styles.keyboard,
-          Platform.OS === 'android' && androidKeyboardInset > 0
-            ? { paddingBottom: androidKeyboardInset }
-            : undefined,
-        ]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View
-          style={[styles.overlay, floating && styles.overlayFloating]}
-          onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}
+      {/* Android Modal spawns a separate Dialog window; local GestureHandlerRootView enables RNGH inside it. */}
+      <GestureHandlerRootView style={styles.keyboard}>
+        <KeyboardAvoidingView
+          style={[
+            styles.keyboard,
+            Platform.OS === 'android' && androidKeyboardInset > 0
+              ? { paddingBottom: androidKeyboardInset }
+              : undefined,
+          ]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            disabled={!dismissible}
-            onPress={dismissible ? onClose : undefined}
-            accessibilityRole="button"
-            accessibilityLabel={`Dismiss ${accessibilityLabel}`}
-          />
-          <Animated.View
-            accessibilityViewIsModal
-            onAccessibilityEscape={dismissible ? onClose : undefined}
-            style={[
-              styles.sheet,
-              floating && styles.sheetFloating,
-              floating && WEB_FLOATING_GLASS_STYLE,
-              heightStyle,
-              { transform: [{ translateY: dragY }] },
-              floating
-                ? { marginBottom: floatingBottom, paddingBottom: 4 }
-                : { paddingBottom: Math.max(insets.bottom, 16) },
-            ]}
+          <View
+            style={[styles.overlay, floating && styles.overlayFloating]}
+            onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}
           >
-            <View {...pan.panHandlers}>
+            <Animated.View style={[styles.backdrop, backdropAnimStyle]}>
               <Pressable
-                onPress={() => setExpanded(value => !value)}
+                style={StyleSheet.absoluteFill}
+                disabled={!dismissible}
+                onPress={dismissible ? requestClose : undefined}
                 accessibilityRole="button"
-                accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} ${accessibilityLabel}`}
-                accessibilityState={{ expanded }}
-                style={styles.handleTarget}
-              >
-                <View style={styles.handle} />
-              </Pressable>
-            </View>
-            {children}
-          </Animated.View>
-        </View>
-      </KeyboardAvoidingView>
+                accessibilityLabel={`Dismiss ${accessibilityLabel}`}
+              />
+            </Animated.View>
+            <Animated.View
+              accessibilityViewIsModal
+              onAccessibilityEscape={dismissible ? requestClose : undefined}
+              style={[
+                styles.sheet,
+                floating && styles.sheetFloating,
+                floating && WEB_FLOATING_GLASS_STYLE,
+                heightStyle,
+                sheetAnimStyle,
+                floating
+                  ? { marginBottom: floatingBottom, paddingBottom: 4 }
+                  : { paddingBottom: Math.max(insets.bottom, 16) },
+              ]}
+            >
+              <GestureDetector gesture={handlePanGesture}>
+                <View>
+                  <Pressable
+                    onPress={() => toggleExpanded()}
+                    hitSlop={{ top: 8, bottom: 8, left: 24, right: 24 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${expanded ? 'Collapse' : 'Expand'} ${accessibilityLabel}`}
+                    accessibilityState={{ expanded }}
+                    style={styles.handleTarget}
+                  >
+                    <View style={styles.handle} />
+                  </Pressable>
+                </View>
+              </GestureDetector>
+              {children}
+            </Animated.View>
+          </View>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -257,7 +317,15 @@ export function BottomSheet({
 const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =>
   StyleSheet.create({
     keyboard: { flex: 1 },
-    overlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end', alignItems: 'center' },
+    overlay: { flex: 1, justifyContent: 'flex-end', alignItems: 'center' },
+    backdrop: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: colors.overlay,
+    },
     overlayFloating: { paddingHorizontal: 14 },
     sheet: {
       width: '100%',
@@ -286,7 +354,7 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       shadowRadius: 28,
       elevation: 20,
     },
-    handleTarget: { minHeight: 30, paddingTop: 8, paddingBottom: 6, alignItems: 'center', justifyContent: 'center' },
+    handleTarget: { minHeight: 32, paddingTop: 8, paddingBottom: 6, alignItems: 'center', justifyContent: 'center' },
     handle: {
       width: 36,
       height: 5,

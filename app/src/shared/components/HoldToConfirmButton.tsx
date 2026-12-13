@@ -1,21 +1,38 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated,
-  Easing,
   Platform,
   Pressable,
   StyleSheet,
   Text,
-  Vibration,
   View,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Check } from 'lucide-react-native';
+import {
+  SPRING_POP,
+  SPRING_PRESS,
+  TIMING_STANDARD,
+  useReducedMotionPreference,
+} from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { useThemedStyles } from '../theme/ThemeContext';
 import { radii } from '../theme/radii';
 import { typography } from '../theme/typography';
+import { triggerHaptic } from '../utils/haptics';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface HoldToConfirmButtonProps {
   onConfirm: () => void;
@@ -35,15 +52,17 @@ export function HoldToConfirmButton({
   style,
 }: HoldToConfirmButtonProps) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const [isHolding, setIsHolding] = useState(false);
   const [isHalfway, setIsHalfway] = useState(false);
   const [btnWidth, setBtnWidth] = useState(0);
-  const fillAnim = useRef(new Animated.Value(0)).current;
+  const fillSV = useSharedValue(0);
+  const scaleSV = useSharedValue(1);
   const halfwayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdingRef = useRef(false);
+  const holdTokenRef = useRef(0);
   const onConfirmRef = useRef(onConfirm);
   onConfirmRef.current = onConfirm;
-  const useNativeDriver = Platform.OS !== 'web';
 
   const clearTimers = () => {
     if (halfwayTimerRef.current) {
@@ -55,74 +74,109 @@ export function HoldToConfirmButton({
   useEffect(() => {
     return () => {
       holdingRef.current = false;
+      holdTokenRef.current += 1;
       clearTimers();
-      fillAnim.stopAnimation();
+      cancelAnimation(fillSV);
+      cancelAnimation(scaleSV);
     };
-  }, [fillAnim]);
+  }, [fillSV, scaleSV]);
+
+  const completeHold = useCallback((token: number) => {
+    if (!holdingRef.current || holdTokenRef.current !== token) return;
+    holdingRef.current = false;
+    clearTimers();
+    setIsHolding(false);
+    setIsHalfway(false);
+    triggerHaptic('success');
+    if (!reducedMotion) {
+      scaleSV.value = withSequence(
+        withSpring(1.02, SPRING_POP),
+        withSpring(1, SPRING_PRESS),
+      );
+    } else {
+      scaleSV.value = 1;
+    }
+    fillSV.value = withTiming(0, TIMING_STANDARD);
+    onConfirmRef.current();
+  }, [fillSV, scaleSV, reducedMotion]);
 
   const startHold = () => {
     if (disabled || holdingRef.current) return;
     holdingRef.current = true;
+    const token = ++holdTokenRef.current;
 
-    try {
-      Vibration.vibrate(30);
-    } catch {
-      // Haptics fallback
-    }
-
+    triggerHaptic('hold');
     setIsHolding(true);
     setIsHalfway(false);
-    fillAnim.setValue(0);
     clearTimers();
+
+    if (!reducedMotion) {
+      scaleSV.value = withSpring(0.985, SPRING_PRESS);
+    }
+
     halfwayTimerRef.current = setTimeout(() => {
-      if (!holdingRef.current) return;
+      if (!holdingRef.current || holdTokenRef.current !== token) return;
       setIsHalfway(true);
-      try {
-        Vibration.vibrate(20);
-      } catch {}
+      triggerHaptic('hold');
     }, Math.round(holdDurationMs * 0.5));
 
-    Animated.timing(fillAnim, {
-      toValue: 1,
-      duration: holdDurationMs,
-      easing: Easing.linear,
-      useNativeDriver,
-    }).start(({ finished }) => {
-      if (!finished || !holdingRef.current) return;
-      holdingRef.current = false;
-      clearTimers();
-      setIsHolding(false);
-      setIsHalfway(false);
-      fillAnim.setValue(0);
-      try {
-        Vibration.vibrate([0, 60, 40, 80]);
-      } catch {}
-      onConfirmRef.current();
-    });
+    cancelAnimation(fillSV);
+    fillSV.value = 0;
+    fillSV.value = withTiming(
+      1,
+      {
+        duration: holdDurationMs,
+        easing: Easing.linear,
+        reduceMotion: ReduceMotion.Never,
+      },
+      (finished) => {
+        if (finished) {
+          scheduleOnRN(completeHold, token);
+        }
+      },
+    );
   };
 
   const endHold = () => {
     if (!holdingRef.current) return;
     holdingRef.current = false;
+    holdTokenRef.current += 1;
     clearTimers();
     setIsHolding(false);
     setIsHalfway(false);
-    fillAnim.stopAnimation();
-    fillAnim.setValue(0);
+    cancelAnimation(fillSV);
+    // Asymmetric exit: smooth 220ms ease-out retract instead of harsh snap to 0.
+    fillSV.value = reducedMotion ? 0 : withTiming(0, TIMING_STANDARD);
+    scaleSV.value = reducedMotion ? 1 : withSpring(1, SPRING_PRESS);
   };
 
   const resolvedLabel = translateText(isHolding && confirmingLabel ? confirmingLabel : label);
+
+  const containerAnimStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ scale: scaleSV.value }],
+    }),
+    Platform.OS === 'web' ? [scaleSV] : undefined,
+  );
+
   // Translate from left edge while scaling on the UI thread (zero layout passes per frame).
-  const fillTransform = btnWidth > 0
-    ? [
-        { translateX: -btnWidth / 2 },
-        { scaleX: fillAnim },
-        { translateX: btnWidth / 2 },
-      ]
-    : [{ scaleX: fillAnim }];
+  const fillAnimStyle = useAnimatedStyle(
+    () => {
+      const ratio = fillSV.value;
+      if (btnWidth <= 0) {
+        return { opacity: ratio > 0 ? 1 : 0, transform: [{ scaleX: ratio }] };
+      }
+      const half = btnWidth / 2;
+      return {
+        opacity: ratio > 0.001 ? 1 : 0,
+        transform: [{ translateX: -half }, { scaleX: ratio }, { translateX: half }],
+      };
+    },
+    Platform.OS === 'web' ? [fillSV, btnWidth] : undefined,
+  );
 
   return (
-    <Pressable
+    <AnimatedPressable
       onPressIn={startHold}
       onPressOut={endHold}
       disabled={disabled}
@@ -133,6 +187,7 @@ export function HoldToConfirmButton({
       style={[
         styles.buttonContainer,
         disabled && styles.buttonDisabled,
+        containerAnimStyle,
         style,
       ]}
       accessibilityRole="button"
@@ -143,7 +198,8 @@ export function HoldToConfirmButton({
         pointerEvents="none"
         style={[
           styles.progressFill,
-          { width: '100%', transform: fillTransform },
+          { width: '100%' },
+          fillAnimStyle,
         ]}
       />
 
@@ -163,7 +219,7 @@ export function HoldToConfirmButton({
           {resolvedLabel}
         </Text>
       </View>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
