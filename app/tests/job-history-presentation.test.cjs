@@ -16,6 +16,7 @@ const {
   groupHistoryJobs,
   humanizeEndpointCode,
   humanizeProblemCode,
+  mapJobDetailToAppJobItem,
 } = createLoader()('src/features/jobs/jobData.ts');
 
 test('formatJobClockTime returns local 24h HH:mm and null for missing or invalid timestamps', () => {
@@ -190,5 +191,31 @@ test('formatJobDuration, extractJobCancelReason, formatDeadlineCountdown, and hu
   assert.equal(
     formatIssueDescription('[AMR_PATH_BLOCKED] Staff reported AMR_PATH_BLOCKED on job J011226009', null),
     'AMR Path Blocked',
+  );
+});
+
+test('mapJobDetailToAppJobItem preserves FAILED and CANCELLED container actions and failure notes', () => {
+  const mapped = mapJobDetailToAppJobItem({
+    id: 'job-1',
+    jobNo: 'J131226001',
+    mapVersionId: 'map-1',
+    workflowId: 'wf-1',
+    status: 'CANCELLED',
+    createdAt: '2026-12-13T10:00:00Z',
+    tasks: [],
+    containers: [
+      { id: 'jc-1', containerId: 'c-1', slotNo: 1, status: 'FAILED', failureCode: 'handover_failed', failureMessage: 'Damaged box' },
+      { id: 'jc-2', containerId: 'c-2', slotNo: 2, status: 'CANCELLED' },
+      { id: 'jc-3', containerId: 'c-3', slotNo: 3, status: 'DELIVERED' },
+    ],
+    contextValues: {},
+  });
+  assert.deepEqual(
+    plain(mapped.containers.map((c) => [c.containerId, c.action, c.failureCode ?? null, c.failureMessage ?? null])),
+    [
+      ['c-1', 'FAILED', 'handover_failed', 'Damaged box'],
+      ['c-2', 'CANCELLED', null, null],
+      ['c-3', 'DELIVERED', null, null],
+    ],
   );
 });

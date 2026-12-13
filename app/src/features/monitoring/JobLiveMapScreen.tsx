@@ -46,7 +46,9 @@ export function JobLiveMapScreen() {
   const [sheetHeight, setSheetHeight] = useState(0);
   const sheetBottom = Math.max(insets.bottom, SHEET_GAP);
   const dockZoneBottom = sheetBottom + (sheetHeight || SHEET_FALLBACK_HEIGHT) + DOCK_ZONE_GAP;
-  const [selectedRobot, setSelectedRobot] = useState<string>(params?.robotId || '');
+  const initialRobotParam =
+    typeof params?.robotId === 'string' && params.robotId !== 'Unassigned' ? params.robotId : '';
+  const [selectedRobot, setSelectedRobot] = useState<string>(initialRobotParam);
   const [endpointSheetOpen, setEndpointSheetOpen] = useState(false);
   const [toastFeedback, setToastFeedback] = useState<string | null>(null);
   const jobId = params?.jobId || '';
@@ -66,18 +68,27 @@ export function JobLiveMapScreen() {
     if (lastJobUpdate?.jobId === jobId) void job.refetch();
   }, [lastJobUpdate, jobId, job.refetch]);
 
-  useEffect(() => { setSelectedRobot(params?.robotId || ''); }, [jobId, params?.robotId]);
+  useEffect(() => { setSelectedRobot(initialRobotParam); }, [jobId, initialRobotParam]);
 
   useEffect(() => {
     const robots = fleet.data?.items || [];
-    const requested = robots.find(robot => robot.id === params?.robotId || robot.code === params?.robotId);
+    const requested = initialRobotParam
+      ? robots.find(robot => robot.id === initialRobotParam || robot.code === initialRobotParam)
+      : undefined;
     const assigned = robots.find(robot => robot.id === job.data?.contextValues?.assignedRobotId);
-    setSelectedRobot(current => robots.find(robot => (robot.code === current || robot.id === current) && robot.currentMapVersionId === mapId)?.code
-      || requested?.code || assigned?.code || robots.find(robot => robot.currentMapVersionId === mapId)?.code || '');
-  }, [fleet.data, job.data, params?.robotId, mapId]);
+    setSelectedRobot(current => {
+      if (current) {
+        const match = robots.find(robot => (robot.code === current || robot.id === current) && (!mapId || robot.currentMapVersionId === mapId));
+        if (match) return match.code;
+      }
+      return assigned?.code || requested?.code || '';
+    });
+  }, [fleet.data, job.data, initialRobotParam, mapId]);
 
   // SignalR refreshes the complete snapshot; it never joins an event pose to an older map ID.
-  const telemetry = fleetRobots.find(robot => robot.code === selectedRobot && robot.currentMapVersionId === activeMap?.id && robot.lastTelemetryAt);
+  const telemetry = selectedRobot
+    ? fleetRobots.find(robot => robot.code === selectedRobot && (!activeMap?.id || robot.currentMapVersionId === activeMap.id))
+    : undefined;
   const telemetryState = telemetry && activeMap ? mapRobotState(telemetry, activeMap, Date.now(), fleet.updateMode) : null;
   const lastReported = telemetryState?.lastReported;
   const handleRefresh = async () => {
@@ -138,7 +149,7 @@ export function JobLiveMapScreen() {
                     : telemetry?.id ?? null,
                 pickupCode: liveJob.sourceEndpointCode,
                 dropoffCode: liveJob.destinationEndpointCode,
-                robotCode: liveJob.robot,
+                robotCode: liveJob.robot && liveJob.robot !== 'Unassigned' ? liveJob.robot : undefined,
               }
             : undefined}
           selectedRobot={selectedRobot} onSelectRobot={setSelectedRobot} updateMode={fleet.updateMode} loading={!!jobId && (job.isPending || mapQuery.isEnabled && mapQuery.isPending)} contentInsets={{ top: 0, bottom: dockZoneBottom }}

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ActivityIndicator,
   AppState,
@@ -116,6 +117,7 @@ interface CompletedRecoveryReceipt {
 
 export function PayloadRecoveryScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const queryClient = useQueryClient();
   const { session } = useAuth();
   const { goBack, replace, switchTab, params, dockHeight } = useNavigation();
   const { lastJobUpdate } = useRealtimeEvents();
@@ -149,6 +151,8 @@ export function PayloadRecoveryScreen() {
   const [manualCode, setManualCode] = useState('');
   const [scanError, setScanError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerMode, setScannerMode] = useState<RecoveryScanMode | null>(null);
+  const [placeScannerMode, setPlaceScannerMode] = useState<'storage' | 'delivery' | null>(null);
 
   const [completed, setCompleted] = useState<CompletedRecoveryReceipt | null>(null);
 
@@ -159,7 +163,22 @@ export function PayloadRecoveryScreen() {
   const [sourcePointId, setSourcePointId] = useState('');
 
   const lastCaseKeyRef = useRef<string>('');
+  const lastRecoveryIdRef = useRef<string>('');
   const loadRequestRef = useRef(0);
+
+  const invalidateRecoveryQueries = useCallback((jobId?: string | null) => {
+    void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    void queryClient.invalidateQueries({ queryKey: ['handover-stops-mine'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-history'] });
+    void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
+    void queryClient.invalidateQueries({ queryKey: ['job-robot'] });
+    void queryClient.invalidateQueries({ queryKey: ['robot-stop-state'] });
+    if (jobId) {
+      void queryClient.invalidateQueries({ queryKey: ['job-detail', jobId] });
+    }
+  }, [queryClient]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -218,12 +237,24 @@ export function PayloadRecoveryScreen() {
       const nextCaseKey = loadedRecovery
         ? `${loadedRecovery.id}:${loadedRecovery.status}:${loadedRecovery.toRobotId || ''}`
         : '';
+      const nextRecoveryId = loadedRecovery?.id ?? '';
+      if (lastRecoveryIdRef.current && lastRecoveryIdRef.current !== nextRecoveryId) {
+        setBrokenParts([]);
+        setAssessNote('');
+        setSourcePointId('');
+        setNote('');
+        setPlaceCode('');
+        setPlaceLevel('');
+        setPlaceScannerMode(null);
+      }
+      lastRecoveryIdRef.current = nextRecoveryId;
       if (lastCaseKeyRef.current && lastCaseKeyRef.current !== nextCaseKey) {
         scansRef.current = {};
         setScannedByContainerId({});
         setScanError(null);
         setManualCode('');
         setScannerOpen(false);
+        setScannerMode(null);
       }
       lastCaseKeyRef.current = nextCaseKey;
 
@@ -249,6 +280,15 @@ export function PayloadRecoveryScreen() {
     setScanError(null);
     setActionError(null);
     setCompleted(null);
+    setScannerOpen(false);
+    setScannerMode(null);
+    setPlaceScannerMode(null);
+    setBrokenParts([]);
+    setAssessNote('');
+    setSourcePointId('');
+    setNote('');
+    setPlaceCode('');
+    setPlaceLevel('');
     void loadRecoveryData();
   }, [loadRecoveryData]);
 
@@ -262,16 +302,28 @@ export function PayloadRecoveryScreen() {
       !appActive
       || !resolvedJobId
       || !recovery
-      || (recovery.status !== 'TARGET_ASSIGNED' && !recovery.buttonArmed)
-      || (recovery.robotArrived && !recovery.buttonArmed)
+      || Boolean(recovery.resolvedAt)
+      || job?.status !== 'RECOVERY_REQUIRED'
     ) {
       return;
     }
+    const fastPoll = Boolean(
+      recovery.buttonArmed || (recovery.status === 'TARGET_ASSIGNED' && !recovery.robotArrived),
+    );
     const timer = setInterval(() => {
       void loadRecoveryData({ quiet: true });
-    }, recovery.buttonArmed ? 3_000 : 5_000);
+    }, fastPoll ? 3_000 : 5_000);
     return () => clearInterval(timer);
-  }, [appActive, resolvedJobId, recovery?.status, recovery?.robotArrived, recovery?.buttonArmed, loadRecoveryData]);
+  }, [
+    appActive,
+    resolvedJobId,
+    recovery?.resolvedAt,
+    recovery?.status,
+    recovery?.robotArrived,
+    recovery?.buttonArmed,
+    job?.status,
+    loadRecoveryData,
+  ]);
 
   const inRobotScope = !recovery?.fromRobotId || canAccessRobot(session, recovery.fromRobotId);
   const canCarry = inRobotScope && isRecoveryActionAllowed(recovery, 'SOURCE_CARRY');
@@ -518,11 +570,14 @@ export function PayloadRecoveryScreen() {
         setScanError(null);
         setManualCode('');
         setScannerOpen(false);
+        setScannerMode(null);
         if (kind === 'deliver' || kind === 'resolve') {
           setPlaceCode('');
           setPlaceLevel('');
+          setPlaceScannerMode(null);
         }
       }
+      invalidateRecoveryQueries(job?.id);
       void loadRecoveryData({ quiet: true });
     } catch (failure) {
       setActionError(getUserErrorMessage(failure, 'The recovery action failed. Refresh and try again.'));
@@ -541,31 +596,40 @@ export function PayloadRecoveryScreen() {
         : canUnloadCargo && !canResolveManually
           ? 'unload'
           : 'resolve';
-  const activeScanProgress =
-    activeScanMode === 'takeover'
+  const step3ScanMode: RecoveryScanMode = canResolveManually ? 'resolve' : 'unload';
+  const currentScannerMode = scannerMode ?? activeScanMode;
+  const progressForMode = (mode: RecoveryScanMode) =>
+    mode === 'takeover'
       ? takeoverProgress
-      : activeScanMode === 'transfer'
+      : mode === 'transfer'
         ? transferProgress
-        : activeScanMode === 'deliver'
+        : mode === 'deliver'
           ? deliverProgress
-          : activeScanMode === 'unload'
+          : mode === 'unload'
             ? unloadProgress
             : resolveProgress;
+  const currentScannerProgress = progressForMode(currentScannerMode);
 
-  const applyRecoveryScan = (rawCode: string): ScanFeedback => {
+  const openContainerScanner = (mode: RecoveryScanMode) => {
+    triggerHaptic('tap');
+    setScannerMode(mode);
+    setScannerOpen(true);
+  };
+
+  const applyRecoveryScan = (rawCode: string, mode: RecoveryScanMode = activeScanMode): ScanFeedback => {
     const outcome = recordRecoveryScan(recovery, scansRef.current, rawCode);
     if (!outcome.ok || !outcome.containerId) {
       const msg = outcome.message || 'This barcode is not part of the recovery manifest.';
       setScanError(msg);
       return { ok: false, message: msg };
     }
-    if (activeScanMode === 'unload' || activeScanMode === 'takeover' || activeScanMode === 'deliver') {
-      const eligible = recoveryScanTargets(recovery, activeScanMode);
+    if (mode === 'unload' || mode === 'takeover' || mode === 'deliver') {
+      const eligible = recoveryScanTargets(recovery, mode);
       if (!eligible.some(item => item.containerId === outcome.containerId)) {
         const msg =
-          activeScanMode === 'unload'
+          mode === 'unload'
             ? t('This container was already unloaded from the failed robot.')
-            : activeScanMode === 'takeover'
+            : mode === 'takeover'
               ? t('This container is not held by the current operator.')
               : t('Unload this container off the failed robot before delivering by hand.');
         setScanError(msg);
@@ -576,9 +640,10 @@ export function PayloadRecoveryScreen() {
     setScannedByContainerId(outcome.nextScanned);
     setManualCode('');
     setScanError(null);
-    const nextProgress = recoveryScanProgress(recovery, outcome.nextScanned, activeScanMode);
+    const nextProgress = recoveryScanProgress(recovery, outcome.nextScanned, mode);
     if (nextProgress.complete) {
       setScannerOpen(false);
+      setScannerMode(null);
     }
     triggerHaptic('success');
     const codeLabel = outcome.barcode || outcome.containerId;
@@ -605,6 +670,7 @@ export function PayloadRecoveryScreen() {
         note,
       );
       triggerHaptic('success');
+      invalidateRecoveryQueries(updatedJob.id);
       setCompleted({
         mode: 'transfer',
         job: updatedJob,
@@ -939,8 +1005,8 @@ export function PayloadRecoveryScreen() {
                 <BarcodeScanField
                   value={manualCode}
                   onChangeText={(text) => { setManualCode(text); if (scanError) setScanError(null); }}
-                  onSubmit={() => { triggerHaptic('tap'); applyRecoveryScan(manualCode); }}
-                  onOpenScanner={() => setScannerOpen(true)}
+                  onSubmit={() => { triggerHaptic('tap'); applyRecoveryScan(manualCode, 'takeover'); }}
+                  onOpenScanner={() => openContainerScanner('takeover')}
                   error={scanError}
                   disabled={!!busy}
                 />
@@ -1128,9 +1194,9 @@ export function PayloadRecoveryScreen() {
                       }}
                       onSubmit={() => {
                         triggerHaptic('tap');
-                        applyRecoveryScan(manualCode);
+                        applyRecoveryScan(manualCode, step3ScanMode);
                       }}
-                      onOpenScanner={() => setScannerOpen(true)}
+                      onOpenScanner={() => openContainerScanner(step3ScanMode)}
                       error={scanError}
                       disabled={!!busy}
                     />
@@ -1162,18 +1228,24 @@ export function PayloadRecoveryScreen() {
                         </Text>
                         {manualDisposition === 'RETURN_TO_STORAGE' ? (
                           <>
-                            <TextField
+                            <BarcodeScanField
                               label={t('Shelf Label (Return to Storage)')}
                               value={placeCode}
                               onChangeText={setPlaceCode}
+                              onSubmit={() => {}}
+                              onOpenScanner={() => {
+                                triggerHaptic('tap');
+                                setPlaceScannerMode('storage');
+                              }}
+                              showVerifyButton={false}
                               placeholder={t('Scan the label of the shelf you put it on (any shelf of this warehouse)')}
-                              maxLength={100}
-                              editable={!busy}
+                              disabled={!!busy}
+                              accessibilityLabel={t('Shelf Label (Return to Storage)')}
                             />
                             <TextField
                               label={t('Shelf Level (Optional)')}
                               value={placeLevel}
-                              onChangeText={(text) => setPlaceLevel(text.replace(/[^0-9]/g, ''))}
+                              onChangeText={(text) => setPlaceLevel(text.replace(/[^0-9]/g, '').replace(/^0+/, ''))}
                               placeholder={t('Empty: its own level on its own shelf, else 1')}
                               keyboardType="number-pad"
                               maxLength={2}
@@ -1186,12 +1258,23 @@ export function PayloadRecoveryScreen() {
                               fullWidth
                               loading={busy === 'resolve'}
                               disabled={!!busy || resolveProgress.scans.length === 0 || !placeCode.trim()}
-                              onPress={() =>
+                              onPress={() => {
+                                const parsedLevel = Number.parseInt(placeLevel, 10);
+                                const safeLevel = Number.isFinite(parsedLevel) && parsedLevel >= 1 ? parsedLevel : null;
                                 void runRecoveryMutation('resolve', () =>
-                                  resolveRecoveryManually(job.id, recovery.id, recovery.version, 'RETURN_TO_STORAGE', resolveProgress.scans, null, note, placeCode,
-                                    placeLevel ? Number(placeLevel) : null),
-                                )
-                              }
+                                  resolveRecoveryManually(
+                                    job.id,
+                                    recovery.id,
+                                    recovery.version,
+                                    'RETURN_TO_STORAGE',
+                                    resolveProgress.scans,
+                                    null,
+                                    note,
+                                    placeCode.trim(),
+                                    safeLevel,
+                                  ),
+                                );
+                              }}
                             />
                           </>
                         ) : (
@@ -1294,18 +1377,24 @@ export function PayloadRecoveryScreen() {
                     <BarcodeScanField
                       value={manualCode}
                       onChangeText={(text) => { setManualCode(text); if (scanError) setScanError(null); }}
-                      onSubmit={() => { triggerHaptic('tap'); applyRecoveryScan(manualCode); }}
-                      onOpenScanner={() => setScannerOpen(true)}
+                      onSubmit={() => { triggerHaptic('tap'); applyRecoveryScan(manualCode, 'deliver'); }}
+                      onOpenScanner={() => openContainerScanner('deliver')}
                       error={scanError}
                       disabled={!!busy}
                     />
-                    <TextField
+                    <BarcodeScanField
                       label={t('Destination Label')}
                       value={placeCode}
                       onChangeText={setPlaceCode}
+                      onSubmit={() => {}}
+                      onOpenScanner={() => {
+                        triggerHaptic('tap');
+                        setPlaceScannerMode('delivery');
+                      }}
+                      showVerifyButton={false}
                       placeholder={t('Scan the shelf or point label where you set it down')}
-                      maxLength={100}
-                      editable={!busy}
+                      disabled={!!busy}
+                      accessibilityLabel={t('Destination Label')}
                     />
                     <Button
                       title={t('Delivered at the Destination — Confirm ({done}/{total})', { done: deliverProgress.done, total: deliverProgress.total })}
@@ -1315,7 +1404,7 @@ export function PayloadRecoveryScreen() {
                       loading={busy === 'deliver'}
                       disabled={!!busy || deliverProgress.scans.length === 0 || !placeCode.trim()}
                       onPress={() => void runRecoveryMutation('deliver', () =>
-                        confirmRecoveryManualDelivery(job.id, recovery.id, recovery.version, deliverProgress.scans, note, placeCode))}
+                        confirmRecoveryManualDelivery(job.id, recovery.id, recovery.version, deliverProgress.scans, note, placeCode.trim()))}
                     />
                   </Card>
                 ) : null}
@@ -1360,12 +1449,9 @@ export function PayloadRecoveryScreen() {
                           }}
                           onSubmit={() => {
                             triggerHaptic('tap');
-                            applyRecoveryScan(manualCode);
+                            applyRecoveryScan(manualCode, 'transfer');
                           }}
-                          onOpenScanner={() => {
-                            triggerHaptic('tap');
-                            setScannerOpen(true);
-                          }}
+                          onOpenScanner={() => openContainerScanner('transfer')}
                           error={scanError}
                           disabled={!!busy}
                         />
@@ -1446,12 +1532,31 @@ export function PayloadRecoveryScreen() {
 
       <Scanner
         visible={scannerOpen}
-        onClose={() => setScannerOpen(false)}
+        onClose={() => {
+          setScannerOpen(false);
+          setScannerMode(null);
+        }}
         expect={['CONTAINER']}
-        continuous={!activeScanProgress.complete}
+        continuous={!currentScannerProgress.complete}
         title="Scan Recovery Containers"
         manualLabel="Container Barcode"
-        onScanResult={(barcode) => applyRecoveryScan(barcode)}
+        onScanResult={(barcode) => applyRecoveryScan(barcode, currentScannerMode)}
+      />
+
+      <Scanner
+        visible={placeScannerMode !== null}
+        onClose={() => setPlaceScannerMode(null)}
+        expect={['LOCATION']}
+        title={placeScannerMode === 'storage' ? 'Scan Shelf Label' : 'Scan Destination Label'}
+        manualLabel={placeScannerMode === 'storage' ? 'Shelf Label' : 'Destination Label'}
+        onScanResult={(barcode) => {
+          const clean = barcode.trim();
+          if (clean) {
+            triggerHaptic('success');
+            setPlaceCode(clean);
+            setPlaceScannerMode(null);
+          }
+        }}
       />
     </View>
   );

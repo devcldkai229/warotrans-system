@@ -1,5 +1,5 @@
 import { ApiError, onSessionChange } from '../api/client';
-import { getContainerByBarcode, listStockVouchers, listStorageLocations, resolveProduct } from '../api/warehouseApi';
+import { getContainerWithListContext, listStockVouchers, listStorageLocations, resolveProduct } from '../api/warehouseApi';
 import { listTransportRequests } from '../api/transportApi';
 import { getJobDetail, listJobSummaries } from '../api/executionApi';
 import { getOperatingContext } from '../api/operatingContextApi';
@@ -38,7 +38,15 @@ export function createScanApi(): ScanApi {
     return inFlightWarehouse;
   };
   return {
-    container: code => orNull(() => getContainerByBarcode(code)),
+    async container(code) {
+      let currentWarehouseId: string | undefined;
+      try {
+        currentWarehouseId = await warehouseId();
+      } catch {
+        currentWarehouseId = undefined;
+      }
+      return orNull(() => getContainerWithListContext(code, currentWarehouseId));
+    },
     async voucher(code) {
       const id = await warehouseId();
       const page = await listStockVouchers({ warehouseId: id, search: code, take: 10 });

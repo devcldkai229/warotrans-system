@@ -102,6 +102,7 @@ test('rehydrated Job activity reports actual dates and never invents Just now', 
 
 test('navigation stack unwinds completed flows and resets cleanly to main tabs', () => {
   assert.equal(tabFor('payload_recovery'), 'jobs');
+  assert.equal(tabFor('fleet_recall'), 'home');
 
   // Navigating to a main tab resets stack instead of piling on top of sub-screens.
   const tabReset = pushNavigationEntry(

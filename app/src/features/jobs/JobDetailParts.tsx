@@ -263,6 +263,8 @@ const CONTAINER_STATE: Record<string, { label: string; tone: Tone }> = {
   'KEEP ONBOARD': { label: 'Onboard', tone: 'warning' },
   UNLOAD: { label: 'Unload', tone: 'warning' },
   DELIVERED: { label: 'Delivered', tone: 'success' },
+  FAILED: { label: 'Failed', tone: 'danger' },
+  CANCELLED: { label: 'Cancelled', tone: 'neutral' },
 };
 
 /** Every container of the job, its state, and where it goes. */
@@ -298,10 +300,21 @@ export function JobContainersCard({
         </View>
       </View>
       {containers.map(container => {
-        const isCancelledContainer = jobStatus === 'CANCELLED' && container.action !== 'DELIVERED';
-        const state = isCancelledContainer
-          ? { label: 'Cancelled', tone: 'neutral' as Tone }
-          : CONTAINER_STATE[container.action] ?? { label: container.action, tone: 'neutral' as Tone };
+        const isFailedContainer = container.action === 'FAILED' || container.status === 'FAILED';
+        const isCancelledContainer =
+          !isFailedContainer &&
+          (container.action === 'CANCELLED' ||
+            container.status === 'CANCELLED' ||
+            (jobStatus === 'CANCELLED' && container.action !== 'DELIVERED'));
+        const effectiveAction = isFailedContainer
+          ? 'FAILED'
+          : isCancelledContainer
+            ? 'CANCELLED'
+            : container.action;
+        const state = CONTAINER_STATE[effectiveAction] ?? { label: effectiveAction, tone: 'neutral' as Tone };
+        const failureNote = isFailedContainer
+          ? formatJobFailureReason(container.failureCode, container.failureMessage)
+          : null;
         const fromPlace = routes[container.code]?.from
           ? formatPlaceDisplayName(places, routes[container.code].from)
           : from;
@@ -322,9 +335,12 @@ export function JobContainersCard({
                 <ArrowRight size={12} color={colors.textMuted} style={{ flexShrink: 0 }} />
                 <Text variant="caption" color="textPrimary" fontWeight="600" numberOfLines={1} style={{ flexShrink: 1 }}>{toPlace}</Text>
               </View>
+              {failureNote ? (
+                <Text variant="caption" color="dangerText" numberOfLines={2}>{failureNote}</Text>
+              ) : null}
             </View>
             <StatusPill
-              status={isCancelledContainer ? 'CANCELLED' : container.action}
+              status={effectiveAction}
               label={t(state.label)}
               tone={state.tone}
               size="sm"

@@ -1,6 +1,7 @@
 import type {
   HandoverStopResponse, HandoverStopScan, HumanConfirmationOutputs, IssueReportResponse, JobStatus, JobStepResponse,
 } from '../../shared/types/contracts';
+import { classifyCode } from '../../shared/scan/scanCodes';
 
 export function humanConfirmation(step?: JobStepResponse): HumanConfirmationOutputs | null {
   if (step?.stepType !== 'HUMAN_INTERACTION' || step.status !== 'COMPLETED') return null;
@@ -110,10 +111,11 @@ export function recordStopScan(
   scannedByContainerId: Record<string, string>,
   rawScan: string,
 ): { matchedContainerId: string | null; duplicate: boolean; nextScans: Record<string, string> } {
-  const code = rawScan.trim();
-  if (!code) {
+  const trimmed = rawScan.trim();
+  if (!trimmed) {
     return { matchedContainerId: null, duplicate: false, nextScans: scannedByContainerId };
   }
+  const code = classifyCode(trimmed)?.code ?? trimmed;
   const needle = code.toUpperCase();
   const match = stop.containers.find(
     item =>

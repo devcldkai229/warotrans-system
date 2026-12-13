@@ -1,3 +1,4 @@
+import { classifyCode } from '../../shared/scan/scanCodes';
 import type {
   Cancellation,
   CancellationAction,
@@ -130,12 +131,13 @@ export type ScanMatch =
  * would answer the same, but the person sees it at once); any other label is not on this robot.
  */
 export function matchScannedContainer(item: CancellationItem, scanned: string): ScanMatch {
-  const code = scanned.trim().toUpperCase();
-  const found = item.containers.find(container => (container.barcode ?? '').trim().toUpperCase() === code);
-  if (!found) return { kind: 'not_on_robot', barcode: scanned.trim() };
-  if (found.resolution === 'HANDED_OVER') return { kind: 'already', barcode: found.barcode ?? scanned.trim() };
-  if (found.jobContainerStatus !== 'ONBOARD') return { kind: 'not_on_robot', barcode: found.barcode ?? scanned.trim() };
-  return { kind: 'match', containerId: found.containerId, barcode: found.barcode ?? scanned.trim() };
+  const trimmed = scanned.trim();
+  const normalized = (classifyCode(trimmed)?.code ?? trimmed).trim().toUpperCase();
+  const found = item.containers.find(container => (container.barcode ?? '').trim().toUpperCase() === normalized);
+  if (!found) return { kind: 'not_on_robot', barcode: trimmed };
+  if (found.resolution === 'HANDED_OVER') return { kind: 'already', barcode: found.barcode ?? trimmed };
+  if (found.jobContainerStatus !== 'ONBOARD') return { kind: 'not_on_robot', barcode: found.barcode ?? trimmed };
+  return { kind: 'match', containerId: found.containerId, barcode: found.barcode ?? trimmed };
 }
 
 /** A key per confirmation: a double tap or a retried request never starts two cancellations. */

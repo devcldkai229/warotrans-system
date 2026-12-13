@@ -69,6 +69,7 @@ function formatCompactTime(createdAt: string | undefined, fallbackLabel: string)
 function summarizeNotification(
   localizedTitle: string,
   localizedContent: string,
+  hasDestination = true,
 ): { headline: string; summary: string } {
   const match = ENTITY_CODE_RE.exec(localizedTitle);
   if (!match) {
@@ -94,9 +95,19 @@ function summarizeNotification(
     remainder = capitalizeFirst(remainder);
   }
 
+  let summary = remainder || localizedContent;
+  if (!hasDestination && localizedContent) {
+    const cleanBody = localizedContent.trim();
+    if (cleanBody && !cleanBody.toLowerCase().includes(summary.toLowerCase()) && !summary.toLowerCase().includes(cleanBody.toLowerCase())) {
+      summary = remainder ? `${remainder} · ${cleanBody}` : cleanBody;
+    } else if (cleanBody.length > summary.length) {
+      summary = cleanBody;
+    }
+  }
+
   return {
     headline: code,
-    summary: remainder || localizedContent,
+    summary,
   };
 }
 
@@ -220,11 +231,13 @@ export function NotificationSheet({
 
   const handleItemPress = async (item: LiveNotificationEvent) => {
     triggerHaptic('tap');
+    const destination = notificationDestination(item, session);
     try {
       if (!item.isRead) await markNotificationRead(item.id);
-    } catch { return; }
+    } catch {
+      if (!destination) return;
+    }
     if (!open.current) return;
-    const destination = notificationDestination(item, session);
     if (destination) {
       onClose();
       navigate(destination.screen, destination.params);
@@ -417,9 +430,11 @@ export function NotificationSheet({
                 });
                 const localizedTime = translateText(item.timeLabel);
                 const compactTime = formatCompactTime(item.createdAt, item.timeLabel);
+                const destination = notificationDestination(item, session);
                 const { headline, summary } = summarizeNotification(
                   localized.title,
                   localized.content,
+                  Boolean(destination),
                 );
                 const isLast = idx === notifications.length - 1;
 

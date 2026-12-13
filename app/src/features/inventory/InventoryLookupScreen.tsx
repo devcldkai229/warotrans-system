@@ -31,7 +31,7 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import {
   ApiError,
   type ContainerListItem,
-  getContainerByBarcode,
+  getContainerWithListContext,
   getOperatingContext,
   listContainers,
   listInventory,
@@ -242,7 +242,7 @@ export function InventoryLookupScreen() {
     setIsVerifyingBarcode(true);
     const request = ++verificationRequest.current;
     try {
-      const res = await getContainerByBarcode(raw);
+      const res = await getContainerWithListContext(raw, activeWarehouseId);
       if (request !== verificationRequest.current) return;
       if (res && res.barcode) {
         setVerifiedContainer(res);

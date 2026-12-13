@@ -561,12 +561,12 @@ export function StockVoucherDetailScreen() {
                     fullWidth
                     onPress={() => {
                       triggerHaptic('tap');
+                      const checkedDispatch = dispatchLines.filter(line => checked.includes(line.containerBarcode));
+                      const toDispatch = checkedDispatch.length > 0 ? checkedDispatch : dispatchLines;
                       navigate('transport_create', {
                         warehouseId: data.warehouseId,
                         workflow: inbound ? 'inbound' : 'outbound',
-                        containers: dispatchLines
-                          .filter(line => !checked.length || checked.includes(line.containerBarcode))
-                          .map(line => line.containerBarcode),
+                        containers: toDispatch.map(line => line.containerBarcode),
                       });
                     }}
                   />

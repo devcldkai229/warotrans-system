@@ -24,7 +24,7 @@ export function isMainTabScreen(screen: string): screen is MainTab { return ['ho
 export function tabFor(screen: AppScreen): MainTab {
   if (isMainTabScreen(screen)) return screen;
   if (['job_detail', 'job_monitoring', 'live_map', 'payload_recovery'].includes(screen)) return 'jobs';
-  if (screen === 'change_password' || screen === 'block_path') return 'home';
+  if (screen === 'change_password' || screen === 'block_path' || screen === 'fleet_recall') return 'home';
   return 'transport';
 }
 function normalizeEntry(screen: AppScreen, params: Record<string, any> = {}): Entry {

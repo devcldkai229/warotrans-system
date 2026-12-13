@@ -117,6 +117,14 @@ test('uncertain cancel failures only include network errors and 5xx, never 4xx r
   assert.equal(isUncertainCancelFailure({ status: 409 }), false);
 });
 
+test('matchScannedContainer strips printed WT:C: QR prefixes', () => {
+  const { matchScannedContainer } = createLoader()('src/features/transport/cancellationData.ts');
+  const hit = matchScannedContainer(item, 'WT:C:C211126004');
+  assert.equal(hit.kind, 'match');
+  assert.equal(hit.containerId, 'c4');
+  assert.equal(hit.barcode, 'C211126004');
+});
+
 test('reconciliation confirms whole-request and partial cancellations without false positives', () => {
   assert.equal(didCancelTakeEffect({ status: 'CANCELLED', cancelRequestedAt: null, details: [] }), true);
   assert.equal(didCancelTakeEffect({ status: 'CANCELLING', cancelRequestedAt: '2026-12-13T10:08:26Z', details: [] }), true);

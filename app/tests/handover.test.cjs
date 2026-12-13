@@ -279,7 +279,7 @@ test('recordStopScan, stopScanProgress and isBlockingHandoverIssue track multi-c
     ],
   });
 
-  const step1 = recordStopScan(stop, {}, ' ctn-0001 ');
+  const step1 = recordStopScan(stop, {}, ' WT:C:ctn-0001 ');
   assert.equal(step1.matchedContainerId, 'ctn-1');
   assert.equal(step1.duplicate, false);
 

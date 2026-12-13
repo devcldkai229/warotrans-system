@@ -1,13 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertOctagon,
@@ -35,6 +37,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { Text } from '../../shared/ui/Text';
+import { EmptyState } from '../../shared/ui';
 import { StatusPill } from '../../shared/ui/StatusPill';
 import { useRealtime } from '../../shared/realtime';
 import { emergencyStopRobot, getUserErrorMessage, listRobots, RobotDto } from '../../shared/api';
@@ -60,28 +63,56 @@ const nowTimeLabel = () => new Date().toLocaleTimeString([], { hour: '2-digit', 
 export function FleetRecallScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const { goBack } = useNavigation();
   const { session } = useAuth();
   const { success: showToastSuccess, error: showToastError } = useToast();
   const { robotTelemetry, robotConnectivity, isConnected } = useRealtime();
 
+  const [appActive, setAppActive] = useState(
+    AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
+  );
   const [robots, setRobots] = useState<RobotUiItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [recallingMap, setRecallingMap] = useState<Record<string, boolean>>({});
   const [isRecallingAll, setIsRecallingAll] = useState(false);
   const [auditLog, setAuditLog] = useState<RecallAuditEntry[]>([]);
 
   const mountedRef = useRef(true);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const anyRobotStopping = Object.values(recallingMap).some(Boolean);
 
-  const fetchFleet = async (showInitialSpinner = false) => {
-    if (showInitialSpinner) setIsLoading(true);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      setAppActive(state === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  const invalidateAfterStop = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    void queryClient.invalidateQueries({ queryKey: ['handover-stops-mine'] });
+    void queryClient.invalidateQueries({ queryKey: ['job-robot'] });
+    void queryClient.invalidateQueries({ queryKey: ['robot-stop-state'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request'] });
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs'] });
+  }, [queryClient]);
+
+  const fetchFleet = useCallback(async (showInitialSpinner = false) => {
+    if (showInitialSpinner) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const res = await listRobots();
       if (!mountedRef.current) return;
+      const activeSession = sessionRef.current;
       if (res && res.items) {
         setRobots(previous =>
           res.items
-            .filter(robot => canAccessRobot(session, robot.id))
+            .filter(robot => canAccessRobot(activeSession, robot.id))
             .map(robot => {
               const prev = previous.find(item => item.id === robot.id);
               return {
@@ -92,22 +123,28 @@ export function FleetRecallScreen() {
             }),
         );
       }
-    } catch (err: any) {
-      console.warn('Failed to load fleet robots:', err);
+      setLoadError(null);
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      setLoadError(getUserErrorMessage(err, 'Could not load fleet robots.'));
     } finally {
       if (mountedRef.current) setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     void fetchFleet(true);
-    const poll = setInterval(() => { void fetchFleet(false); }, 10000);
     return () => {
       mountedRef.current = false;
-      clearInterval(poll);
     };
-  }, [session?.id]);
+  }, [session?.id, session?.role, fetchFleet]);
+
+  useEffect(() => {
+    if (!appActive) return;
+    const poll = setInterval(() => { void fetchFleet(false); }, 10000);
+    return () => clearInterval(poll);
+  }, [appActive, fetchFleet]);
 
   // Merge backend robot entities with live SignalR telemetry and connectivity updates
   const mergedRobots = useMemo(() => {
@@ -144,6 +181,7 @@ export function FleetRecallScreen() {
   }, [robots, robotTelemetry, robotConnectivity]);
 
   const handleStopSingle = async (robot: RobotUiItem, reasonText?: string) => {
+    if (isRecallingAll || recallingMap[robot.id]) return;
     if (!canAccessRobot(session, robot.id)) {
       showToastError(t('This robot is outside your assigned robot scope.'));
       return;
@@ -176,6 +214,7 @@ export function FleetRecallScreen() {
             : r,
         ),
       );
+      invalidateAfterStop();
       void fetchFleet(false);
     } catch (err: unknown) {
       triggerHaptic('error');
@@ -185,7 +224,34 @@ export function FleetRecallScreen() {
     }
   };
 
+  const confirmStopSingle = (robot: RobotUiItem) => {
+    if (isRecallingAll || recallingMap[robot.id]) return;
+    const title = robot.isOnline
+      ? t('Emergency Stop · {code}', { code: robot.code })
+      : t('Pause & Clear Commands · {code}', { code: robot.code });
+    const message = robot.isOnline
+      ? t('Stop {code}, pause its active job, and clear open commands? Does not replace a physical E-stop.', { code: robot.code })
+      : t('Pause active jobs and clear open commands for offline robot {code}?', { code: robot.code });
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(message)) {
+        void handleStopSingle(robot);
+      }
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: t('Cancel'), style: 'cancel' },
+      {
+        text: robot.isOnline ? t('Emergency Stop') : t('Pause & Clear'),
+        style: 'destructive',
+        onPress: () => {
+          void handleStopSingle(robot);
+        },
+      },
+    ]);
+  };
+
   const handleStopAllRobots = async () => {
+    if (isRecallingAll || anyRobotStopping) return;
     triggerHaptic('error');
     setIsRecallingAll(true);
 
@@ -243,6 +309,7 @@ export function FleetRecallScreen() {
             : r,
         ),
       );
+      invalidateAfterStop();
       void fetchFleet(false);
     } catch (err: unknown) {
       showToastError(getUserErrorMessage(err, 'Fleet emergency stop failed.'));
@@ -298,7 +365,7 @@ export function FleetRecallScreen() {
             variant="danger"
             size="lg"
             loading={isRecallingAll}
-            disabled={isRecallingAll || mergedRobots.length === 0}
+            disabled={isRecallingAll || anyRobotStopping || mergedRobots.length === 0}
             onPress={() => {
               if (Platform.OS === 'web') {
                 if (window.confirm('Trigger software emergency stop for ALL robots in scope? Running jobs will be paused.')) {
@@ -343,8 +410,37 @@ export function FleetRecallScreen() {
               Connecting to Fleet Management Service...
             </Text>
           </View>
+        ) : loadError && mergedRobots.length === 0 ? (
+          <EmptyState
+            icon={AlertTriangle}
+            tone="danger"
+            title="Could Not Load Fleet"
+            message={loadError}
+            actionTitle="Retry"
+            onAction={() => {
+              void fetchFleet(true);
+            }}
+          />
+        ) : mergedRobots.length === 0 ? (
+          <EmptyState
+            icon={Radio}
+            tone="neutral"
+            title="No Robots In Scope"
+            message="No robots are currently assigned to your scope."
+            actionTitle="Refresh"
+            onAction={() => {
+              void fetchFleet(true);
+            }}
+          />
         ) : (
           <View style={styles.robotList}>
+            {loadError ? (
+              <View style={styles.emergencyCard}>
+                <Text variant="caption" color={colors.dangerText}>
+                  {loadError}
+                </Text>
+              </View>
+            ) : null}
             {mergedRobots.map((robot) => {
               const isStoppingThis = recallingMap[robot.id] || false;
               const isOnline = robot.isOnline;
@@ -438,9 +534,9 @@ export function FleetRecallScreen() {
                       variant="danger"
                       size="md"
                       loading={isStoppingThis}
-                      disabled={isStoppingThis}
+                      disabled={isStoppingThis || isRecallingAll}
                       icon={<AlertTriangle size={16} color="#ffffff" />}
-                      onPress={() => { void handleStopSingle(robot); }}
+                      onPress={() => confirmStopSingle(robot)}
                       style={styles.singleRecallBtn}
                     />
                   </View>

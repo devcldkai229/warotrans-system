@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   BackHandler,
   FlatList,
   KeyboardAvoidingView,
@@ -48,7 +49,7 @@ import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { typography } from '../../shared/theme/typography';
 import {
-  getContainerByBarcode,
+  getContainerWithListContext,
   getMapVersionDetail,
   getOperatingContext,
   getTransportRequest,
@@ -76,6 +77,7 @@ import {
 } from './dispatchData';
 import { submitDispatch } from './dispatchSubmission';
 import { startQueuedJobs, type JobStartResult } from './startQueuedJobs';
+import { invalidateTransportState } from './transportCache';
 import { activeContainerIds } from './transportDraft';
 import {
   allowedPlaces,
@@ -137,8 +139,11 @@ async function loadComposer(repeatId: string, barcodes: string[], preferredWareh
     listTransportRequests({ take: 200 }),
   ]);
   const missing = barcodes.filter((code) => !containers.items.some((item) => item.barcode === code));
-  const extra = (await Promise.allSettled(missing.map((code) => getContainerByBarcode(code))))
-    .flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+  const extra = (
+    await Promise.allSettled(
+      missing.map((code) => getContainerWithListContext(code, operating.warehouse.id)),
+    )
+  ).flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
   return {
     ...operating,
     map,
@@ -422,10 +427,10 @@ export function TransportComposerScreen() {
   }, [data?.previous, staffFields, workflowId]);
 
   useEffect(() => {
-    if (!data || !workflow || !routeBarcodes.length || prefilled.current === `${routeKey}:${workflow.id}`) {
+    if (!data || !workflow || !routeBarcodes.length || prefilled.current === routeKey) {
       return;
     }
-    prefilled.current = `${routeKey}:${workflow.id}`;
+    prefilled.current = routeKey;
     const wanted = routeBarcodes
       .map((code) => allContainers.find((item) => item.barcode === code))
       .filter((item): item is ContainerListItem => !!item);
@@ -521,7 +526,7 @@ export function TransportComposerScreen() {
     let item = allContainers.find((entry) => entry.barcode === value);
     if (!item) {
       try {
-        item = await getContainerByBarcode(value);
+        item = await getContainerWithListContext(value, data?.warehouse.id);
         setExtra((previous) => [...previous, item!]);
       } catch {
         setNotice({ tone: 'warning', text: t('{code} was not found.', { code: value }) });
@@ -674,7 +679,7 @@ export function TransportComposerScreen() {
   ];
 
   const submit = async () => {
-    if (lock.current || !data || !workflow) return;
+    if (lock.current || !data || !workflow || !schema.isSuccess) return;
     lock.current = true;
     setPending(true);
     setError(null);
@@ -708,9 +713,7 @@ export function TransportComposerScreen() {
             ? `${uniqueSources[0]} → ${t('{count} destinations', { count: uniqueDestinations.length })}`
             : t('{count} routes', { count: selectedItems.length });
       triggerHaptic('success');
-      void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
-      void queryClient.invalidateQueries({ queryKey: ['transport-history'] });
-      void queryClient.invalidateQueries({ queryKey: ['inventory-containers'] });
+      invalidateTransportState(queryClient, result.created.id);
       setReceipt({
         ...result,
         started,
@@ -1264,6 +1267,29 @@ export function TransportComposerScreen() {
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
               >
+                {schema.isPending ? (
+                  <View style={styles.warningBox}>
+                    <ActivityIndicator size="small" color={colors.textSecondary} />
+                    <Text variant="caption" color="textSecondary" style={{ flex: 1 }}>
+                      {t('Loading workflow requirements…')}
+                    </Text>
+                  </View>
+                ) : schema.isError ? (
+                  <View style={styles.errorBox}>
+                    <CircleAlert size={16} color={colors.dangerText} />
+                    <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
+                      {getUserErrorMessage(schema.error, 'Workflow input schema could not be loaded.')}
+                    </Text>
+                    <Button
+                      title="Retry"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => {
+                        void schema.refetch();
+                      }}
+                    />
+                  </View>
+                ) : null}
                 {kind === 'OUTBOUND' ? (
                   <>
                     <View style={styles.sectionBlock}>
@@ -1976,7 +2002,31 @@ export function TransportComposerScreen() {
                   </View>
                 </View>
 
-                {staffFields.length > 0 ? (
+                {schema.isPending ? (
+                  <View style={styles.inputsCard}>
+                    <View style={styles.queueNoteRow}>
+                      <ActivityIndicator size="small" color={colors.textSecondary} />
+                      <Text variant="caption" color="textSecondary" style={{ flex: 1 }}>
+                        {t('Loading workflow requirements…')}
+                      </Text>
+                    </View>
+                  </View>
+                ) : schema.isError ? (
+                  <View style={styles.errorBox}>
+                    <CircleAlert size={16} color={colors.dangerText} />
+                    <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
+                      {getUserErrorMessage(schema.error, 'Workflow input schema could not be loaded.')}
+                    </Text>
+                    <Button
+                      title="Retry"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => {
+                        void schema.refetch();
+                      }}
+                    />
+                  </View>
+                ) : staffFields.length > 0 ? (
                   <View style={styles.inputsCard}>
                     {staffFields.map((field) => {
                       const setValue = (value: string) =>
@@ -2055,7 +2105,7 @@ export function TransportComposerScreen() {
                   title="Create Request"
                   fullWidth
                   loading={pending}
-                  disabled={pending}
+                  disabled={pending || !schema.isSuccess}
                   onPress={() => {
                     void submit();
                   }}

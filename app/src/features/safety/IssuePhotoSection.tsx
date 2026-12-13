@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as ImagePicker from 'expo-image-picker';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, Image as ImageIcon, X } from 'lucide-react-native';
 import { getUserErrorMessage, uploadIssuePhoto } from '../../shared/api';
@@ -50,11 +50,30 @@ export function IssuePhotoSection({
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [sourceSheetOpen, setSourceSheetOpen] = useState(false);
+  const mountedRef = useRef(true);
+  const issueIdRef = useRef(issue.id);
+  issueIdRef.current = issue.id;
+  const pickingRef = useRef(false);
+  const pendingSourceRef = useRef<'camera' | 'library' | null>(null);
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    mountedRef.current = false;
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     setPendingPhoto(null);
     setPhotoError(null);
     setSourceSheetOpen(false);
+    pendingSourceRef.current = null;
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
   }, [issue.id]);
 
   const photoItems = (issue.evidence ?? []).filter(
@@ -70,22 +89,24 @@ export function IssuePhotoSection({
     return null;
   }
 
-  const uploadPhotoCandidate = async (candidate: PendingIssuePhoto) => {
+  const uploadPhotoCandidate = async (candidate: PendingIssuePhoto, targetIssueId = issue.id) => {
     if (photoBusy) return;
     setPhotoBusy(true);
     setPhotoError(null);
     try {
       const updated = await uploadIssuePhoto(
-        issue.id,
+        targetIssueId,
         candidate.photoId,
         issue.version,
         candidate.bytes,
         candidate.mimeType,
       );
+      if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
       triggerHaptic('success');
       setPendingPhoto(null);
       await onUploaded?.(updated);
     } catch (failure) {
+      if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
       setPhotoError(
         getUserErrorMessage(
           failure,
@@ -94,23 +115,29 @@ export function IssuePhotoSection({
       );
       void onRefreshIssue?.();
     } finally {
-      setPhotoBusy(false);
+      if (mountedRef.current && issueIdRef.current === targetIssueId) {
+        setPhotoBusy(false);
+      }
     }
   };
 
   const handlePickPhoto = async (source: 'camera' | 'library') => {
-    if (!canAttachPhoto || photoBusy) return;
+    if (!canAttachPhoto || photoBusy || pickingRef.current) return;
+    const targetIssueId = issue.id;
+    pickingRef.current = true;
     triggerHaptic('tap');
     setPhotoError(null);
     try {
       if (source === 'camera') {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
         if (!perm.granted) {
           setPhotoError(t('Camera permission is required to take an evidence photo.'));
           return;
         }
       } else {
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
         if (!perm.granted) {
           setPhotoError(t('Photo library permission is required to select an evidence photo.'));
           return;
@@ -120,6 +147,7 @@ export function IssuePhotoSection({
         source === 'camera'
           ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 })
           : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 });
+      if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
       if (result.canceled || !result.assets?.[0]) return;
 
       const asset = result.assets[0];
@@ -132,11 +160,13 @@ export function IssuePhotoSection({
         bytes = decodeBase64ToBytes(asset.base64);
       } else if (asset.uri) {
         const fetched = await fetch(asset.uri);
+        if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
         bytes = new Uint8Array(await fetched.arrayBuffer());
       } else {
         setPhotoError(t('Select a JPEG or PNG image up to 2 MiB.'));
         return;
       }
+      if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
 
       const validation = validatePhotoUploadBytes(bytes);
       if (!validation.ok) {
@@ -150,14 +180,41 @@ export function IssuePhotoSection({
         mimeType: validation.mimeType,
       };
       setPendingPhoto(candidate);
-      await uploadPhotoCandidate(candidate);
+      await uploadPhotoCandidate(candidate, targetIssueId);
     } catch (failure) {
+      if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
       setPhotoError(
         getUserErrorMessage(
           failure,
           'Photo upload failed; your ticket was kept so you can retry safely.',
         ),
       );
+    } finally {
+      pickingRef.current = false;
+    }
+  };
+
+  const flushPendingPick = () => {
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+    const source = pendingSourceRef.current;
+    if (!source) return;
+    pendingSourceRef.current = null;
+    void handlePickPhoto(source);
+  };
+
+  const requestPickSource = (source: 'camera' | 'library') => {
+    if (photoBusy || pickingRef.current) return;
+    pendingSourceRef.current = source;
+    setSourceSheetOpen(false);
+    if (Platform.OS !== 'ios') {
+      if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = setTimeout(() => {
+        fallbackTimerRef.current = null;
+        flushPendingPick();
+      }, 220);
     }
   };
 
@@ -182,13 +239,15 @@ export function IssuePhotoSection({
     </Pressable>
   );
 
-  const renderSourceSheet = () =>
-    sourceSheetOpen ? (
+  const renderSourceSheet = () => (
       <BottomSheet
+        visible={sourceSheetOpen}
         autoHeight
+        dismissible={!photoBusy}
         onClose={() => {
           if (!photoBusy) setSourceSheetOpen(false);
         }}
+        onDismiss={flushPendingPick}
         accessibilityLabel="Add photo"
       >
         <View style={[styles.sheetBody, { paddingBottom: Math.max(insets.bottom, 20) }]}>
@@ -209,10 +268,7 @@ export function IssuePhotoSection({
 
           <View style={styles.sourceGroup}>
             <Pressable
-              onPress={() => {
-                setSourceSheetOpen(false);
-                void handlePickPhoto('camera');
-              }}
+              onPress={() => requestPickSource('camera')}
               disabled={photoBusy}
               accessibilityRole="button"
               style={({ pressed }) => [styles.sourceRow, pressed && styles.sourceRowPressed]}
@@ -223,10 +279,7 @@ export function IssuePhotoSection({
               </Text>
             </Pressable>
             <Pressable
-              onPress={() => {
-                setSourceSheetOpen(false);
-                void handlePickPhoto('library');
-              }}
+              onPress={() => requestPickSource('library')}
               disabled={photoBusy}
               accessibilityRole="button"
               style={({ pressed }) => [
@@ -243,7 +296,7 @@ export function IssuePhotoSection({
           </View>
         </View>
       </BottomSheet>
-    ) : null;
+  );
 
   if (compact && !hasExistingContent && canAttachPhoto) {
     return (

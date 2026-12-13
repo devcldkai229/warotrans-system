@@ -24,6 +24,7 @@ import type { PutawayReason } from '../../shared/api/executionApi';
 import type { JobDetailResponse, JobStatus, JobStepResponse } from '../../shared/types/contracts';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { handoverStatus } from './handoverData';
+import { classifyCode } from '../../shared/scan/scanCodes';
 import { problemsFor } from '../../shared/containerProblems';
 import { ProblemCodeChips } from '../../shared/components/ProblemCodeChips';
 
@@ -50,8 +51,8 @@ interface VerifyModalProps {
   isBulkMode?: boolean;
   onClose: () => void;
   onDismiss?: () => void;
-  onSuccess: (code: string, updatedJob?: JobDetailResponse | null) => void;
-  onReportIssue: () => void;
+  onSuccess: (code: string, updatedJob?: JobDetailResponse | null, outcome?: 'verified' | 'failed') => void;
+  onReportIssue: (mismatch?: boolean) => void;
   onRefreshJob: () => Promise<JobDetailResponse>;
 }
 
@@ -143,8 +144,9 @@ export function VerifyModal({
   }, [status.canConfirm]);
 
   const handleVerify = async (codeToVerify?: string) => {
-    const code = (codeToVerify ?? barcodeInput).trim();
-    if (!code || isSubmitting || submissionPending.current || !status.canConfirm) return;
+    const raw = (codeToVerify ?? barcodeInput).trim();
+    if (!raw || isSubmitting || submissionPending.current || !status.canConfirm) return;
+    const code = classifyCode(raw)?.code ?? raw;
     setVerificationError(null);
 
     if (code.toUpperCase() === targetContainer.toUpperCase() || code.toUpperCase() === targetContainerId?.toUpperCase()) {
@@ -174,7 +176,7 @@ export function VerifyModal({
         triggerHaptic('success');
         setMismatch(false);
         toast.success(`Payload ${code} verified. Handover completed.`);
-        onSuccess(code, res && 'status' in res && res.id ? res as JobDetailResponse : null);
+        onSuccess(code, res && 'status' in res && res.id ? res as JobDetailResponse : null, 'verified');
       } catch (err: any) {
         if (attempt !== submissionVersion.current) return;
         setVerificationError(err?.message || 'Handover confirmation failed');
@@ -212,7 +214,8 @@ export function VerifyModal({
     <>
       <BottomSheet
         visible={modalSlot.active === 'sheet'}
-        onClose={isSubmitting ? () => {} : onClose}
+        onClose={onClose}
+        dismissible={!isSubmitting}
         onDismiss={handleModalDismiss}
         accessibilityLabel="Confirm handover"
         autoHeight
@@ -389,7 +392,7 @@ export function VerifyModal({
                 variant="ghost"
                 size="sm"
                 icon={AlertTriangle}
-                onPress={onReportIssue}
+                onPress={() => onReportIssue(false)}
                 style={styles.secondaryBtn}
               />
               {jobStepId && targetContainerId ? (
@@ -439,7 +442,11 @@ export function VerifyModal({
                       toast.success('Container reported failed. The job goes on without it.');
                       setFailReason(null);
                       setFailCode([]);
-                      onSuccess(targetContainer ?? '', res && 'status' in res && res.id ? (res as unknown as JobDetailResponse) : null);
+                      onSuccess(
+                        targetContainer ?? '',
+                        res && 'status' in res && res.id ? (res as unknown as JobDetailResponse) : null,
+                        'failed',
+                      );
                     })
                     .catch(async (err: unknown) => {
                       if (attempt !== submissionVersion.current) return;
@@ -511,7 +518,7 @@ export function VerifyModal({
             <Button
               title="Report Wrong Container"
               variant="secondary"
-              onPress={onReportIssue}
+              onPress={() => onReportIssue(true)}
               icon={AlertTriangle}
               size="md"
               fullWidth

@@ -7,7 +7,9 @@ export interface JobStopStep { type: string; label: string; status: 'done' | 'wa
 export interface JobStopItem { id: number; name: string; description: string; state: 'done' | 'active' | 'future'; current?: boolean; steps?: JobStopStep[] }
 export interface JobContainerItem {
   containerId?: string; status?: string; isTarget?: boolean; code: string; slot: string;
-  action: 'UNLOAD' | 'KEEP ONBOARD' | 'PICKUP' | 'DELIVERED'; location: string; product: string; qty: number;
+  action: 'UNLOAD' | 'KEEP ONBOARD' | 'PICKUP' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
+  location: string; product: string; qty: number;
+  failureCode?: string | null; failureMessage?: string | null;
 }
 export interface AppJobItem extends JobSummary {
   mapVersionId: string;
@@ -366,8 +368,13 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
   const containers = Array.isArray(context.containerMeta) ? context.containerMeta as JobContainerItem[]
     : detail.containers.map((allocation, index): JobContainerItem => ({
       containerId: allocation.containerId, status: allocation.status, code: allocation.containerId, slot: `Bay ${index + 1}`,
-      action: allocation.status === 'DELIVERED' ? 'DELIVERED' : allocation.status === 'ONBOARD' ? 'KEEP ONBOARD' : 'PICKUP',
+      action: allocation.status === 'FAILED' ? 'FAILED'
+        : allocation.status === 'CANCELLED' ? 'CANCELLED'
+        : allocation.status === 'DELIVERED' ? 'DELIVERED'
+        : allocation.status === 'ONBOARD' ? 'KEEP ONBOARD' : 'PICKUP',
       location: 'Unknown Location', product: 'Unknown Product', qty: 1,
+      failureCode: allocation.failureCode ?? null,
+      failureMessage: allocation.failureMessage ?? null,
     }));
   const orderedTasks = [...detail.tasks].sort((a, b) => a.sequenceNo - b.sequenceNo);
   const tasks: AppJobTaskItem[] = orderedTasks.map(task => {
@@ -412,7 +419,9 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     return {
       slotNo: bay as 1 | 2, slotLabel: bay === 1 ? 'Bay 1 (Front)' : 'Bay 2 (Rear)',
       containerBarcode: container?.code, productName: container?.product, quantity: container ? 1 : undefined,
-      action: !container || container.action === 'DELIVERED' ? 'EMPTY' : container.action === 'KEEP ONBOARD' ? 'KEEP_ONBOARD' : container.action,
+      action: !container || container.action === 'DELIVERED' || container.action === 'FAILED' || container.action === 'CANCELLED'
+        ? 'EMPTY'
+        : container.action === 'KEEP ONBOARD' ? 'KEEP_ONBOARD' : container.action,
     };
   });
   const completed = allSteps.filter(({ step }) => step.status === 'COMPLETED').length;

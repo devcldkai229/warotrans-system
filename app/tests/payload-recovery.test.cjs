@@ -227,7 +227,7 @@ test('payloadRecoveryData tracks manifest scans, phases, enabled map endpoints a
   const badScan = recordRecoveryScan(rec, {}, 'WRONG-999');
   assert.equal(badScan.ok, false);
 
-  const first = recordRecoveryScan(rec, {}, ' ctn-0001 ');
+  const first = recordRecoveryScan(rec, {}, ' WT:C:ctn-0001 ');
   assert.equal(first.ok, true);
   assert.equal(first.containerId, 'ctn-1');
   assert.equal(first.alreadyScanned, false);

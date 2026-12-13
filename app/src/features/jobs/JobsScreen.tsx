@@ -10,8 +10,8 @@ import {
   Search,
   SearchX,
 } from 'lucide-react-native';
-import React, { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
@@ -27,6 +27,7 @@ import {
   TextField,
 } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { toast } from '../../shared/context/ToastContext';
 import {
   getUserErrorMessage, listHandoverStops, listJobs,
 } from '../../shared/api';
@@ -165,6 +166,8 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { currentScreen, navigate, params, dockHeight, setActiveJobCount } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
+  const queryClient = useQueryClient();
+  const prevFocusedRef = useRef(isFocused);
   const { isConnected, lastJobUpdate, lastHandoverStopsChange } = useRealtimeEvents();
   const deepLinkedScope = currentScreen === 'jobs' ? scopeFromParams(params?.view) : null;
   const [scope, setScope] = useState<JobScope>(deepLinkedScope ?? 'fleet');
@@ -204,6 +207,15 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { refetch } = jobsQuery;
   const { refetch: refetchStops } = stopsQuery;
   useEffect(() => {
+    const wasFocused = prevFocusedRef.current;
+    prevFocusedRef.current = isFocused;
+    if (!wasFocused && isFocused && session?.id) {
+      void refetch();
+      if (canOperate) void refetchStops();
+    }
+  }, [isFocused, session?.id, canOperate, refetch, refetchStops]);
+
+  useEffect(() => {
     if (lastJobUpdate && isFocused) {
       void refetch();
       if (canOperate) void refetchStops();
@@ -232,6 +244,7 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
 
   const bottomInset = dockReservedSpace(dockHeight);
   const area = places.areas.find(item => item.id === areaId) ?? null;
+  const activeAreaId = area?.id ?? null;
   const myStopJobIds = useMemo(
     () => mergeMyJobIdsWithStops(jobsList, stopsQuery.data ?? [], session?.id),
     [jobsList, stopsQuery.data, session?.id],
@@ -239,14 +252,36 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
 
   const counts = useMemo(() => {
     const filtered = jobsList.filter(
-      (job) => matchesQuery(job, query) && matchesArea(job, areaId, places)
+      (job) => matchesQuery(job, query) && matchesArea(job, activeAreaId, places)
     );
+    const stops = stopsQuery.data ?? [];
+    const mineJobs = filtered.filter((job) => inScope(job, 'mine', myStopJobIds));
+    const fleetJobs = filtered.filter((job) => inScope(job, 'fleet', myStopJobIds));
+    const mineJobIds = new Set(mineJobs.map((j) => j.id));
+    const fleetJobIds = new Set(fleetJobs.map((j) => j.id));
+    const extraMineStops = canOperate
+      ? stops.filter(
+          (s) =>
+            matchesStopQuery(s, query, places) &&
+            matchesStopArea(s, activeAreaId, places) &&
+            handoverStopOwnerState(s, session?.id) === 'mine' &&
+            !mineJobIds.has(s.jobId),
+        ).length
+      : 0;
+    const extraFleetStops = canOperate
+      ? stops.filter(
+          (s) =>
+            matchesStopQuery(s, query, places) &&
+            matchesStopArea(s, activeAreaId, places) &&
+            !fleetJobIds.has(s.jobId),
+        ).length
+      : 0;
     return {
-      mine: filtered.filter((job) => inScope(job, 'mine', myStopJobIds)).length,
-      fleet: filtered.filter((job) => inScope(job, 'fleet', myStopJobIds)).length,
+      mine: mineJobs.length + extraMineStops,
+      fleet: fleetJobs.length + extraFleetStops,
       history: filtered.filter((job) => inScope(job, 'history', myStopJobIds)).length,
     } as Record<JobScope, number>;
-  }, [jobsList, query, areaId, places, myStopJobIds]);
+  }, [jobsList, query, activeAreaId, places, myStopJobIds, stopsQuery.data, canOperate, session?.id]);
 
   const unfilteredCounts = useMemo(() => {
     const stops = stopsQuery.data ?? [];
@@ -272,11 +307,8 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   }, [jobsList, myStopJobIds, stopsQuery.data, canOperate, session?.id]);
 
   useEffect(() => {
-    const myActive = jobsList.filter(
-      (j) => !isTerminalJobStatus(j.status) && (j.isMine || myStopJobIds.has(j.id)),
-    ).length;
-    setActiveJobCount(myActive);
-  }, [jobsList, myStopJobIds, setActiveJobCount]);
+    setActiveJobCount(unfilteredCounts.mine);
+  }, [unfilteredCounts.mine, setActiveJobCount]);
 
   const visibleStops = useMemo(() => {
     if (!canOperate || scope === 'history') return [];
@@ -287,19 +319,19 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
     const matched = (stopsQuery.data ?? []).filter(
       (stop) =>
         matchesStopQuery(stop, query, places) &&
-        matchesStopArea(stop, areaId, places) &&
+        matchesStopArea(stop, activeAreaId, places) &&
         (scope === 'fleet' || handoverStopOwnerState(stop, session?.id) === 'mine'),
     );
     if (scope === 'mine') return matched;
     return [...matched].sort((a, b) => ownerRank(a) - ownerRank(b));
-  }, [canOperate, scope, stopsQuery.data, query, areaId, places, session?.id]);
+  }, [canOperate, scope, stopsQuery.data, query, activeAreaId, places, session?.id]);
 
   const visible = useMemo(
     () =>
       jobsList.filter(
-        (job) => inScope(job, scope, myStopJobIds) && matchesQuery(job, query) && matchesArea(job, areaId, places)
+        (job) => inScope(job, scope, myStopJobIds) && matchesQuery(job, query) && matchesArea(job, activeAreaId, places)
       ),
-    [jobsList, scope, myStopJobIds, query, areaId, places]
+    [jobsList, scope, myStopJobIds, query, activeAreaId, places]
   );
 
   const filteredVisible = useMemo(
@@ -510,11 +542,15 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                   </Text>
                   {visibleStops.map((stop) => {
                     const stopJob = jobsById.get(stop.jobId);
+                    const stopEndpointCode = stopJob?.tasks.find((task) => task.id === stop.id)?.endpointCode;
+                    const stopPlaceName =
+                      places.name(stop.endpointId, '') ||
+                      (stopEndpointCode ? formatPlaceDisplayName(places, stopEndpointCode, t('Handover Stop')) : t('Handover Stop'));
                     return (
                       <HandoverStopCard
                         key={`${stop.jobId}:${stop.id}:${stop.moveId}`}
                         stop={stop}
-                        placeName={formatPlaceDisplayName(places, stop.endpointId, stop.endpointId)}
+                        placeName={stopPlaceName}
                         jobMeta={stopJob ? {
                           workflowName: stopJob.workflowName,
                           routeLabel: stopJob.route,
@@ -524,14 +560,22 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                         canOperate={canOperate}
                         showJobLink
                         onOpenJob={() => navigate('job_detail', { jobId: stop.jobId })}
-                        onUpdated={() => {
+                        onUpdated={(updated) => {
+                          queryClient.setQueryData<HandoverStopResponse[]>(
+                            ['handover-stops', session?.id],
+                            (prev) => (prev ? prev.map((item) => (item.id === updated.id ? updated : item)) : prev),
+                          );
                           void refetchStops();
                           void refetch();
                         }}
                         onConfirmedJob={() => {
+                          toast.success('Handover stop confirmed.');
                           void refetchStops();
                           void refetch();
                         }}
+                        onReportContainerProblem={(category, containerId) =>
+                          navigate('job_detail', { jobId: stop.jobId, modal: 'issue', category, containerId })
+                        }
                         onRefresh={refetchStops}
                       />
                     );

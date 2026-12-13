@@ -74,6 +74,9 @@ export function notificationDestination(item: LiveNotificationEvent, session: Us
     return { screen: 'block_path' as const, params: { issueId: item.entityId } };
   }
   if (item.entityType === 'RECOVERY' && sessionIs(session, ROLES.everyone)) {
+    if (item.kind === 'RECOVERY_TRANSFERRED') {
+      return { screen: 'job_detail' as const, params: { jobId: item.entityId } };
+    }
     return { screen: 'payload_recovery' as const, params: { jobId: item.entityId } };
   }
   return null;

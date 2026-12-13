@@ -201,7 +201,7 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
     && (result === 'PASSED' || (defects.length > 0 && removed && (!needsCustomNote || Boolean(note.trim()))));
 
   return (
-    <BottomSheet visible={visible} onClose={pending ? () => {} : onClose} onDismiss={onDismiss} accessibilityLabel="Inspection" autoHeight>
+    <BottomSheet visible={visible} onClose={onClose} dismissible={!pending} onDismiss={onDismiss} accessibilityLabel="Inspection" autoHeight>
       <View style={styles.inspectHeader}>
         <View style={styles.inspectHeaderMeta}>
           <Text variant="title" numberOfLines={1}>

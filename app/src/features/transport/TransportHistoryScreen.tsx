@@ -11,10 +11,11 @@ import {
 } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowRight, Check, Search } from 'lucide-react-native';
+import { AlertTriangle, ArrowRight, Check, Search } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import {
   getOperatingContext,
+  getUserErrorMessage,
   listTransportRequests,
   queueTransportRequest,
   type TransportRequestListItem,
@@ -48,6 +49,7 @@ import {
   formatWorkflowDisplayName,
   requestStatusLabel,
 } from './dispatchData';
+import { invalidateTransportState } from './transportCache';
 
 type CategoryFilter = 'ALL' | 'INBOUND' | 'OUTBOUND' | 'INTERNAL';
 export type TabFilter = 'TOTAL' | 'ACTIVE' | 'DONE' | 'VOID';
@@ -237,11 +239,10 @@ export function TransportHistoryScreen() {
           ? t('{code} queued (1 job).', { code: order.requestCode })
           : t('{code} queued ({count} jobs).', { code: order.requestCode, count: res.jobs.length }),
       );
-      void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
+      invalidateTransportState(queryClient, order.rawId);
       await refetchHistory();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : undefined;
-      toast.error(message || t('Could not queue transport request.'));
+      toast.error(getUserErrorMessage(err, 'Could not queue transport request.'));
     } finally {
       setQueueingId(null);
     }
@@ -359,6 +360,29 @@ export function TransportHistoryScreen() {
             colors={[colors.textPrimary]}
           />
         }
+        ListHeaderComponent={
+          historyQuery.isError && historyQuery.data ? (
+            <View style={styles.errorBanner}>
+              <AlertTriangle size={15} color={colors.dangerText} strokeWidth={2} />
+              <Text variant="caption" color="dangerText" style={styles.errorBannerText}>
+                {getUserErrorMessage(historyQuery.error, 'Could not refresh transport history. Showing cached data.')}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('tap');
+                  void refetchHistory();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={t('Retry')}
+                style={({ pressed }) => [styles.retryChip, pressed && styles.pressed]}
+              >
+                <Text variant="caption" fontWeight="600" color="textPrimary">
+                  Retry
+                </Text>
+              </Pressable>
+            </View>
+          ) : undefined
+        }
         ListEmptyComponent={
           !initialLoaded ? (
             <View style={styles.ledgerSurface}>
@@ -375,6 +399,22 @@ export function TransportHistoryScreen() {
                   </View>
                 </React.Fragment>
               ))}
+            </View>
+          ) : historyQuery.isError && !historyQuery.data ? (
+            <View style={styles.emptyWrap}>
+              <EmptyState
+                compact
+                icon={AlertTriangle}
+                tone="danger"
+                title="Could Not Load Requests"
+                message={getUserErrorMessage(historyQuery.error, 'Transport history could not be loaded.')}
+                actionTitle="Retry"
+                actionVariant="primary"
+                onAction={() => {
+                  triggerHaptic('tap');
+                  void refetchHistory();
+                }}
+              />
             </View>
           ) : (
             <View style={styles.emptyWrap}>
@@ -815,6 +855,32 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     tabularNums: {
       fontVariant: ['tabular-nums'],
+    },
+    errorBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      marginBottom: 10,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      borderColor: colors.dangerBorder,
+      backgroundColor: colors.dangerBg,
+    },
+    errorBannerText: {
+      flex: 1,
+      minWidth: 0,
+    },
+    retryChip: {
+      minHeight: 34,
+      paddingHorizontal: 10,
+      borderRadius: radii.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      backgroundColor: colors.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     pressed: {
       opacity: 0.76,

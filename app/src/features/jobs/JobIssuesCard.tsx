@@ -165,6 +165,18 @@ export function JobIssuesCard({
         ...prev,
         [issue.id]: getUserErrorMessage(failure, 'Could not resolve the issue. Refresh and try again.'),
       }));
+      if (canManageIssues && issue.issueType === 'CONTAINER') {
+        const reqId = ++detailReqRef.current;
+        void getIssue(issue.id)
+          .then((fresh) => {
+            if (detailReqRef.current === reqId) setDetailIssue(fresh);
+          })
+          .catch(() => {
+            if (detailReqRef.current === reqId) setDetailIssue(null);
+          });
+      } else {
+        setDetailIssue(null);
+      }
       void onIssueUpdated();
     } finally {
       setBusyId(null);
@@ -300,6 +312,7 @@ export function JobIssuesCard({
         <BottomSheet
           visible={modalSlot.active === 'resolve'}
           autoHeight
+          dismissible={!busyId}
           onClose={() => {
             if (!busyId) {
               detailReqRef.current += 1;

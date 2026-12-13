@@ -77,6 +77,18 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
     mountedRef.current = false;
   }, []);
 
+  const prevRequestIdRef = useRef(requestId);
+  useEffect(() => {
+    if (prevRequestIdRef.current === requestId) return;
+    prevRequestIdRef.current = requestId;
+    setIdempotencyKey(newIdempotencyKey());
+    setReasonCode('OPERATOR_REQUESTED');
+    setReason('');
+    setOnlySome(false);
+    setChosen([]);
+    setError(null);
+  }, [requestId]);
+
   const rotateKey = () => setIdempotencyKey(newIdempotencyKey());
 
   const submit = async () => {
@@ -114,7 +126,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
   };
 
   return (
-    <BottomSheet autoHeight onClose={busy ? () => {} : onClose} accessibilityLabel={t('Cancel {code}', { code: requestCode })}>
+    <BottomSheet autoHeight dismissible={!busy} onClose={onClose} accessibilityLabel={t('Cancel {code}', { code: requestCode })}>
       <View style={styles.sheetWrap}>
         <View style={styles.sheetHeader}>
           <View style={styles.headerMeta}>

@@ -78,6 +78,43 @@ export function getContainer(id: string) { return getContainerDetails(`/api/ware
 export function getContainerByBarcode(barcode: string) {
   return getContainerDetails(`/api/warehouse/containers/by-barcode/${encodeURIComponent(barcode.trim())}`);
 }
+/**
+ * Looks up a container by barcode and hydrates list-only context (`voucher`, `inActiveTransport`, `currentEndpointCode`)
+ * from `GET /api/warehouse/containers` without mutating the shared containers snapshot.
+ */
+export async function getContainerWithListContext(
+  barcode: string,
+  warehouseId?: string | null,
+): Promise<ContainerListItem> {
+  const clean = barcode.trim();
+  const detail = await getContainerByBarcode(clean);
+  const targetWarehouseId = warehouseId?.trim();
+  if (!targetWarehouseId) return detail;
+  try {
+    const page = await apiFetch<ListContainersResponse>(
+      `/api/warehouse/containers${queryString({
+        warehouseId: targetWarehouseId,
+        search: clean,
+        eligibleOnly: false,
+        take: 10,
+      })}`,
+    );
+    const exact = page.items.find(
+      (item) =>
+        item.id === detail.id ||
+        item.barcode.trim().toUpperCase() === detail.barcode.trim().toUpperCase(),
+    );
+    if (!exact) return detail;
+    return {
+      ...detail,
+      inActiveTransport: exact.inActiveTransport ?? detail.inActiveTransport,
+      voucher: exact.voucher !== undefined ? exact.voucher : detail.voucher,
+      currentEndpointCode: exact.currentEndpointCode ?? detail.currentEndpointCode,
+    };
+  } catch {
+    return detail;
+  }
+}
 export function listInventory(params: { warehouseId: string; search?: string; skip?: number; take?: number }) {
   return apiFetch<{ items: InventoryStockItem[]; total: number; warehouseContainerCount?: number; unallocatedContainerCount?: number }>(`/api/warehouse/inventory${queryString(params)}`);
 }

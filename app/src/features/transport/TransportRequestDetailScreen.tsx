@@ -48,6 +48,7 @@ import { CancelImpactSheet } from './CancelImpactSheet';
 import { CancellationCard } from './CancellationCard';
 import { formatWorkflowDisplayName, requestStatusLabel } from './dispatchData';
 import { startQueuedJobs } from './startQueuedJobs';
+import { invalidateTransportState } from './transportCache';
 import {
   detailWarehouseSyncEntries,
   hasPendingWarehouseSync,
@@ -107,22 +108,43 @@ export function TransportRequestDetailScreen() {
     () => new Set((jobs.data?.items ?? []).map((job) => job.id)),
     [jobs.data?.items],
   );
+  const knownJobIdsRef = useRef(knownJobIds);
+  knownJobIdsRef.current = knownJobIds;
+  const hasJobsDataRef = useRef(Boolean(jobs.data));
+  hasJobsDataRef.current = Boolean(jobs.data);
+  const lastProcessedUpdateRef = useRef(lastJobUpdate);
+  const lastProcessedTransportRef = useRef(lastTransportStatus);
   const robotById = useMemo(
     () => new Map((fleet.data?.items ?? []).map((robot) => [robot.id, robot])),
     [fleet.data?.items],
   );
 
   useEffect(() => {
-    if (!lastJobUpdate || !requestId) return;
-    if (jobs.data && knownJobIds.size > 0 && !knownJobIds.has(lastJobUpdate.jobId)) return;
+    lastProcessedUpdateRef.current = lastJobUpdate;
+    lastProcessedTransportRef.current = lastTransportStatus;
+  }, [requestId]);
+
+  useEffect(() => {
+    if (!lastJobUpdate || !requestId || lastJobUpdate === lastProcessedUpdateRef.current) return;
+    lastProcessedUpdateRef.current = lastJobUpdate;
+    if (hasJobsDataRef.current && knownJobIdsRef.current.size > 0 && !knownJobIdsRef.current.has(lastJobUpdate.jobId)) {
+      return;
+    }
     void queryClient.invalidateQueries({ queryKey: ['transport-request', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
-  }, [lastJobUpdate, requestId, queryClient, jobs.data, knownJobIds]);
+  }, [lastJobUpdate, requestId, queryClient]);
 
   // RTM-02: this request moved (detail delivered, cancelled, rejected …): refetch it from the API.
   useEffect(() => {
-    if (!lastTransportStatus || lastTransportStatus.transportRequestId !== requestId) return;
+    if (
+      !lastTransportStatus ||
+      lastTransportStatus === lastProcessedTransportRef.current ||
+      lastTransportStatus.transportRequestId !== requestId
+    ) {
+      return;
+    }
+    lastProcessedTransportRef.current = lastTransportStatus;
     void queryClient.invalidateQueries({ queryKey: ['transport-request', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-jobs', requestId] });
     void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
@@ -169,6 +191,7 @@ export function TransportRequestDetailScreen() {
   const refresh = () => {
     void request.refetch();
     void jobs.refetch();
+    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
   };
   const { session } = useAuth();
   const [sheet, setSheet] = useState<'cancel' | 'reject' | null>(null);
@@ -176,14 +199,18 @@ export function TransportRequestDetailScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const canStartJobs = sessionIs(session, ROLES.adminOrStaff);
 
+  useEffect(() => {
+    setSheet(null);
+    setActionError(null);
+  }, [requestId]);
+
   // Start puts the first planned trip in the robot queue; QUEUED trips already wait for a robot.
   const unstarted = (jobs.data?.items || []).filter((job) => job.status === 'CREATED');
+  const hasActiveJob = (jobs.data?.items || []).some((job) =>
+    ['QUEUED', 'RUNNING', 'PAUSED'].includes(job.status),
+  );
   const afterAction = () => {
-    void queryClient.invalidateQueries({ queryKey: requestKey });
-    void queryClient.invalidateQueries({ queryKey: jobsKey });
-    void queryClient.invalidateQueries({ queryKey: ['transport-request-cancellation', requestId] });
-    void queryClient.invalidateQueries({ queryKey: ['recent-dispatches'] });
-    void queryClient.invalidateQueries({ queryKey: ['transport-history'] });
+    invalidateTransportState(queryClient, requestId);
   };
 
   const queue = async () => {
@@ -258,7 +285,9 @@ export function TransportRequestDetailScreen() {
   }, [data, hasAnySyncEntries, syncSummary.retrying, syncSummary.pending]);
 
   const canQueue = Boolean(data && isActionAllowed(data, 'QUEUE'));
-  const canDispatch = Boolean(data && canStartJobs && unstarted.length > 0);
+  const canDispatch = Boolean(
+    data && data.status === 'QUEUED' && canStartJobs && unstarted.length > 0 && !hasActiveJob,
+  );
   const canCancel = Boolean(data && isActionAllowed(data, 'CANCEL'));
   const canReject = Boolean(data && isActionAllowed(data, 'REJECT'));
 

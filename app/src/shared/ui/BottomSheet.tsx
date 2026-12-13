@@ -19,6 +19,7 @@ interface BottomSheetProps {
   visible?: boolean;
   onClose: () => void;
   onDismiss?: () => void;
+  dismissible?: boolean;
   children: React.ReactNode;
   accessibilityLabel?: string;
   autoHeight?: boolean;
@@ -37,6 +38,7 @@ export function BottomSheet({
   visible = true,
   onClose,
   onDismiss,
+  dismissible = true,
   children,
   accessibilityLabel = 'task details',
   autoHeight = false,
@@ -51,6 +53,8 @@ export function BottomSheet({
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const dismissibleRef = useRef(dismissible);
+  dismissibleRef.current = dismissible;
   const useNativeDriver = Platform.OS !== 'web';
 
   useEffect(() => {
@@ -88,11 +92,19 @@ export function BottomSheet({
         Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
       onPanResponderMove: (_, gesture) => {
         if (closingRef.current) return;
-        dragY.setValue(gesture.dy >= 0 ? gesture.dy : Math.max(gesture.dy * 0.25, -28));
+        if (gesture.dy >= 0) {
+          dragY.setValue(dismissibleRef.current ? gesture.dy : Math.min(gesture.dy * 0.25, 28));
+        } else {
+          dragY.setValue(Math.max(gesture.dy * 0.25, -28));
+        }
       },
       onPanResponderRelease: (_, gesture) => {
         if (closingRef.current) return;
         if (!expanded && (gesture.dy > 80 || gesture.vy > 0.65)) {
+          if (!dismissibleRef.current) {
+            snapBack();
+            return;
+          }
           closingRef.current = true;
           Animated.timing(dragY, {
             toValue: Math.max(availableHeight * 0.85, 360),
@@ -158,7 +170,7 @@ export function BottomSheet({
       transparent
       statusBarTranslucent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={dismissible ? onClose : () => {}}
       onDismiss={() => {
         setIosKeepMounted(false);
         onDismiss?.();
@@ -172,10 +184,16 @@ export function BottomSheet({
           style={[styles.overlay, floating && styles.overlayFloating]}
           onLayout={event => setAvailableHeight(event.nativeEvent.layout.height)}
         >
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel={`Dismiss ${accessibilityLabel}`} />
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            disabled={!dismissible}
+            onPress={dismissible ? onClose : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={`Dismiss ${accessibilityLabel}`}
+          />
           <Animated.View
             accessibilityViewIsModal
-            onAccessibilityEscape={onClose}
+            onAccessibilityEscape={dismissible ? onClose : undefined}
             style={[
               styles.sheet,
               floating && styles.sheetFloating,

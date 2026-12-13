@@ -32,7 +32,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { Button, Card, CurvedArrowLeft, CurvedArrowRight, EmptyState, ReasonSheet, StatusPill, Text } from '../../shared/ui';
 import { JobContainersCard, JobOverviewCard, JobStepsAccordion, ReportProblemCard } from './JobDetailParts';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AppJobItem,
   EMPTY_JOB,
@@ -82,7 +82,8 @@ import { createJobRefresh } from './jobRefresh';
 
 export function JobDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, goBack, switchTab, params } = useNavigation();
+  const { navigate, goBack, params } = useNavigation();
+  const queryClient = useQueryClient();
   const topInset = useTopInset();
   const insets = useSafeAreaInsets();
   const { language } = useLanguage();
@@ -104,8 +105,12 @@ export function JobDetailScreen() {
   const [isMismatch, setIsMismatch] = useState(isInitialMismatch);
   const [isIssueOpen, setIsIssueOpen] = useState(isInitialIssue);
   const [isRequestingRecovery, setIsRequestingRecovery] = useState(false);
-  const [issueModalCategory, setIssueModalCategory] = useState<IncidentCategory | undefined>(undefined);
-  const [issueModalContainerId, setIssueModalContainerId] = useState<string | undefined>(undefined);
+  const initialCategoryParam =
+    typeof params?.category === 'string' ? (params.category as IncidentCategory) : undefined;
+  const initialContainerParam =
+    typeof params?.containerId === 'string' ? params.containerId : undefined;
+  const [issueModalCategory, setIssueModalCategory] = useState<IncidentCategory | undefined>(initialCategoryParam);
+  const [issueModalContainerId, setIssueModalContainerId] = useState<string | undefined>(initialContainerParam);
   const [showMenu, setShowMenu] = useState(false);
 
   useEffect(() => {
@@ -146,17 +151,23 @@ export function JobDetailScreen() {
     setIsLoadingJob(true); setJobError(null); setJobRefreshError(null); setJob(EMPTY_JOB);
     setShowFullJobNo(false); setVerificationStepId(null);
     setPauseSheetOpen(false); setPauseNotice(null);
-    setIsVerifyOpen(isInitialVerify); setIsIssueOpen(isInitialIssue);
+    setIsVerifyOpen(isInitialVerify); setIsMismatch(isInitialMismatch);
+    setIsIssueOpen(isInitialIssue);
+    setIssueModalCategory(initialCategoryParam);
+    setIssueModalContainerId(initialContainerParam);
+    setInspecting(null); setShowMenu(false); setShowOtherContainers(false);
     if (!jobId) { setJobError('No job was selected.'); setIsLoadingJob(false); return; }
     const initialRequestVersion = jobReader.version + 1;
     refreshJob()
       .catch((err) => {
-        if (isMounted && initialRequestVersion === jobReader.version) setJobError(err.message || 'Job could not be loaded.');
+        if (isMounted && initialRequestVersion === jobReader.version) {
+          setJobError(getUserErrorMessage(err, 'Job could not be loaded.'));
+        }
       })
     .finally(() => { if (isMounted) setIsLoadingJob(false); });
     const poll = setInterval(() => { void refreshJob().catch(() => {}); }, 5000);
     return () => { isMounted = false; clearInterval(poll); jobReader.invalidate(); };
-  }, [jobId, refreshJob]);
+  }, [jobId, refreshJob, isInitialVerify, isInitialMismatch, isInitialIssue, initialCategoryParam, initialContainerParam]);
 
   const canOperate = sessionIs(session, ROLES.adminOrStaff);
   const canReadIssues = sessionIs(session, ROLES.everyone);
@@ -267,6 +278,12 @@ export function JobDetailScreen() {
     setTargetContainer(primaryTarget?.code || '');
   }, [job.id, primaryTarget?.code]);
 
+  const invalidateJobLists = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    void queryClient.invalidateQueries({ queryKey: ['handover-stops', session?.id] });
+    void queryClient.invalidateQueries({ queryKey: ['handover-stops-mine'] });
+  }, [queryClient, session?.id]);
+
   const handleStartJob = async () => {
     if (isStartingJob) return;
     setIsStartingJob(true);
@@ -277,10 +294,15 @@ export function JobDetailScreen() {
       jobReader.invalidate();
       const started = mapJobDetailToAppJobItem(updated, session?.id);
       setJob(started);
-      const assigned = started.robot && started.robot !== 'Unassigned' ? started.robot : started.assignedRobotId;
-      toast.success(`Job ${started.jobNo || started.id} started${assigned ? ` on ${assigned}` : ''}.`);
-    } catch (err: any) {
-      if (activeJobId.current === job.id) toast.error(err?.message || 'Failed to start job');
+      invalidateJobLists();
+      const assigned = started.robot && started.robot !== 'Unassigned' ? started.robot : undefined;
+      toast.success(
+        assigned
+          ? t('{job} started on {robot}.', { job: started.jobNo || started.id, robot: assigned })
+          : t('{job} is waiting for a free robot.', { job: started.jobNo || started.id }),
+      );
+    } catch (err: unknown) {
+      if (activeJobId.current === job.id) toast.error(getUserErrorMessage(err, 'Failed to start job'));
     } finally {
       setIsStartingJob(false);
     }
@@ -302,6 +324,11 @@ export function JobDetailScreen() {
     refetchInterval: q => isStopStateInFlight(q.state.data?.state) ? 2_000 : job.status === 'PAUSED' ? 5_000 : false,
     retry: false,
   });
+  const refetchStopState = useCallback(() => {
+    if (job.assignedRobotId && canReadAssignedRobot) {
+      void stopStateQuery.refetch();
+    }
+  }, [job.assignedRobotId, canReadAssignedRobot, stopStateQuery]);
   const handlePullRefresh = useCallback(async () => {
     triggerHaptic('tap');
     setIsPullRefreshing(true);
@@ -357,15 +384,16 @@ export function JobDetailScreen() {
       if (activeJobId.current !== job.id) return;
       jobReader.invalidate();
       setJob(mapJobDetailToAppJobItem(updated, session?.id));
+      invalidateJobLists();
       setPauseSheetOpen(false);
       setPauseNotice(null);
-      if (canReadAssignedRobot) void stopStateQuery.refetch();
+      refetchStopState();
       toast.success('Job paused. Checking robot stop state.');
     } catch (error: unknown) {
       if (activeJobId.current === job.id && isUncertainCommandError(error)) {
         setPauseNotice(t('The pause result could not be confirmed. Refresh the job and robot stop state before retrying.'));
         void refreshJob().catch(() => {});
-        if (canReadAssignedRobot) void stopStateQuery.refetch();
+        refetchStopState();
       }
       throw new Error(getUserErrorMessage(error, 'Job could not be paused.'));
     }
@@ -379,9 +407,14 @@ export function JobDetailScreen() {
     setIsRequestingRecovery(true);
     try {
       await requestPayloadRecovery(job.id, 'Requested from the mobile app');
-      navigate('payload_recovery', { jobId: job.id });
+      invalidateJobLists();
+      if (activeJobId.current === job.id) {
+        navigate('payload_recovery', { jobId: job.id });
+      }
     } catch (failure) {
-      setJobRefreshError(getUserErrorMessage(failure, t('The payload recovery could not be requested.')));
+      if (activeJobId.current === job.id) {
+        toast.error(getUserErrorMessage(failure, t('The payload recovery could not be requested.')));
+      }
     } finally {
       setIsRequestingRecovery(false);
     }
@@ -395,8 +428,9 @@ export function JobDetailScreen() {
       if (activeJobId.current !== job.id) return;
       jobReader.invalidate();
       setJob(mapJobDetailToAppJobItem(updated, session?.id));
+      invalidateJobLists();
       setPauseNotice(null);
-      void stopStateQuery.refetch();
+      refetchStopState();
       toast.success('Job resumed.');
     } catch (error: unknown) {
       if (activeJobId.current === job.id) toast.error(getUserErrorMessage(error, 'Job could not be resumed.'));
@@ -411,11 +445,15 @@ export function JobDetailScreen() {
     setIsVerifyOpen(true);
   };
 
-  const handleVerifySuccess = (scannedCode: string, updatedJob?: JobDetailResponse | null) => {
+  const handleVerifySuccess = (
+    _scannedCode: string,
+    updatedJob?: JobDetailResponse | null,
+    _outcome: 'verified' | 'failed' = 'verified',
+  ) => {
     setIsVerifyOpen(false);
     if (updatedJob) { jobReader.invalidate(); setJob(mapJobDetailToAppJobItem(updatedJob, session?.id)); }
+    invalidateJobLists();
     void refreshJob().catch(() => {});
-    toast.success(`Handover verified for ${scannedCode}.`);
   };
 
   const handleIssueSubmit = async (input: IssueSubmitInput) => {
@@ -441,13 +479,14 @@ export function JobDetailScreen() {
     if (outcome.pausedJob && activeJobId.current === job.id) {
       jobReader.invalidate();
       setJob(mapJobDetailToAppJobItem(outcome.pausedJob, session?.id));
+      invalidateJobLists();
       setPauseNotice(null);
-      void stopStateQuery.refetch();
+      refetchStopState();
       toast.success(t('Issue {code} recorded and job paused.', { code: outcome.issue.code }));
     } else if (outcome.pauseError && outcome.pauseUncertain && activeJobId.current === job.id) {
       setPauseNotice(t('The pause result could not be confirmed. Refresh the job and robot stop state before retrying.'));
       void refreshJob().catch(() => {});
-      void stopStateQuery.refetch();
+      refetchStopState();
     } else if (!outcome.pauseError) {
       toast.success(t('Issue {code} recorded. Robot state has not been changed.', { code: outcome.issue.code }));
     }
@@ -464,9 +503,27 @@ export function JobDetailScreen() {
             icon={jobError ? AlertTriangle : undefined}
             title={isLoadingJob ? 'Loading Job…' : 'Job Unavailable'}
             message={jobError ?? undefined}
-            actionTitle={isLoadingJob ? undefined : 'Back to Jobs'}
-            actionVariant="secondary"
-            onAction={isLoadingJob ? undefined : () => switchTab('jobs')}
+            actionTitle={isLoadingJob ? undefined : jobId ? 'Retry' : 'Back'}
+            actionVariant={jobId ? 'primary' : 'secondary'}
+            onAction={
+              isLoadingJob
+                ? undefined
+                : jobId
+                  ? () => {
+                      setIsLoadingJob(true);
+                      setJobError(null);
+                      refreshJob()
+                        .catch((err) => {
+                          if (activeJobId.current === jobId) {
+                            setJobError(getUserErrorMessage(err, 'Job could not be loaded.'));
+                          }
+                        })
+                        .finally(() => {
+                          if (activeJobId.current === jobId) setIsLoadingJob(false);
+                        });
+                    }
+                  : goBack
+            }
           />
         </View>
       </View>
@@ -478,6 +535,14 @@ export function JobDetailScreen() {
   );
   const showBottomConsole = !isTerminal && !isActivelyScanningHandover;
   const hasOnboardCargo = (job.containers ?? []).some(container => container.status === 'ONBOARD');
+  const liveMapRobotParam = hasAssignedRobot && job.robot && job.robot !== 'Unassigned' ? job.robot : undefined;
+  const activeStopEndpointCode = activeStop
+    ? job.tasks.find((task) => task.id === activeStop.id)?.endpointCode
+    : undefined;
+  const activeStopPlaceName = activeStop
+    ? places.name(activeStop.endpointId, '') ||
+      (activeStopEndpointCode ? formatPlaceDisplayName(places, activeStopEndpointCode, t('Handover Stop')) : t('Handover Stop'))
+    : t('Handover Stop');
 
   return (
     <View style={styles.root}>
@@ -531,7 +596,7 @@ export function JobDetailScreen() {
                 style={styles.menuItem}
                 onPress={() => {
                   setShowMenu(false);
-                  navigate('live_map', { jobId: job.id, robotId: job.robot });
+                  navigate('live_map', { jobId: job.id, robotId: liveMapRobotParam });
                 }}
               >
                 <Maximize2 size={16} color={colors.primaryText} />
@@ -611,7 +676,7 @@ export function JobDetailScreen() {
           charging={robotQuery.data?.status === 'CHARGING'}
           language={language}
           cancelReason={cancelReason}
-          onOpenMap={() => navigate('live_map', { jobId: job.id, robotId: job.robot })}
+          onOpenMap={() => navigate('live_map', { jobId: job.id, robotId: liveMapRobotParam })}
         />
 
         {(job.status === 'PAUSED' || Boolean(pauseNotice)) && (() => {
@@ -656,7 +721,7 @@ export function JobDetailScreen() {
                     onPress={() => {
                       setPauseNotice(null);
                       void refreshJob().catch(() => {});
-                      if (job.assignedRobotId) void stopStateQuery.refetch();
+                      refetchStopState();
                     }}
                   />
                 </View>
@@ -740,14 +805,18 @@ export function JobDetailScreen() {
         {job.status === 'RUNNING' && activeStop ? (
           <HandoverStopCard
             stop={activeStop}
-            placeName={formatPlaceDisplayName(places, activeStop.endpointId, activeStop.endpointId)}
+            placeName={activeStopPlaceName}
             jobMeta={{
               productSummary: primaryTarget?.product && primaryTarget.product !== 'Unknown Product' ? primaryTarget.product : undefined,
               otherContainers,
             }}
             accountId={session?.id}
             canOperate={canOperate}
-            onUpdated={() => {
+            onUpdated={(updated) => {
+              queryClient.setQueryData<typeof stopsQuery.data>(
+                ['handover-stops', session?.id],
+                (prev) => (prev ? prev.map((item) => (item.id === updated.id ? updated : item)) : prev),
+              );
               void refetchStops();
               void refreshJob().catch(() => {});
             }}
@@ -755,6 +824,7 @@ export function JobDetailScreen() {
               if (activeJobId.current !== job.id) return;
               jobReader.invalidate();
               setJob(mapJobDetailToAppJobItem(detail, session?.id));
+              invalidateJobLists();
               void refetchStops();
               if (canReadIssues) void refetchIssues();
               void refreshJob().catch(() => {});
@@ -1064,7 +1134,7 @@ export function JobDetailScreen() {
                   size="md"
                   icon={Maximize2}
                   iconPosition="right"
-                  onPress={() => navigate('live_map', { jobId: job.id, robotId: job.robot })}
+                  onPress={() => navigate('live_map', { jobId: job.id, robotId: liveMapRobotParam })}
                   accessibilityLabel="View live AMR tracking"
                   style={styles.consolePrimaryFlex}
                 />
@@ -1075,7 +1145,7 @@ export function JobDetailScreen() {
       ) : null}
 
       {inspecting && inspectionStep ? <InspectionSheet task={{ stepId: inspectionStep.id, jobNo: job.jobNo || job.id }} container={inspecting}
-        onClose={() => setInspecting(null)} onDone={() => { setInspecting(null); jobReader.invalidate(); void refreshJob().catch(() => {}); }} /> : null}
+        onClose={() => setInspecting(null)} onDone={() => { setInspecting(null); jobReader.invalidate(); invalidateJobLists(); void refreshJob().catch(() => {}); }} /> : null}
 
       {/* Verification Modal Sheet */}
       <VerifyModal
@@ -1093,8 +1163,12 @@ export function JobDetailScreen() {
         onClose={() => setIsVerifyOpen(false)}
         onSuccess={handleVerifySuccess}
         onRefreshJob={refreshJob}
-        onReportIssue={() => {
+        onReportIssue={(mismatch) => {
           setIsVerifyOpen(false);
+          if (mismatch) {
+            setIssueModalCategory('WRONG_CONTAINER');
+            setIssueModalContainerId(verificationContainer?.containerId);
+          }
           setIsIssueOpen(true);
         }}
       />
@@ -1118,7 +1192,7 @@ export function JobDetailScreen() {
         onSubmit={handleIssueSubmit}
         onRefreshJob={async () => {
           await refreshJob();
-          if (job.assignedRobotId) void stopStateQuery.refetch();
+          refetchStopState();
           if (canOperate) void refetchStops();
           if (canReadIssues) void refetchIssues();
         }}

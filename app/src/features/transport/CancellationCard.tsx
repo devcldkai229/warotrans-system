@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Hand, MapPin, ScanLine, Truck, X } from 'lucide-react-native';
@@ -63,8 +63,44 @@ export function CancellationCard({
   const [unloading, setUnloading] = useState<CancellationItem | null>(null);
   const [choosingPoint, setChoosingPoint] = useState<CancellationItem | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUnloading(null);
+    setChoosingPoint(null);
+    setBusy(null);
+  }, [requestId]);
+
   const cancellation = query.data;
-  if (!cancellation) return null;
+  const expectsCancellation = ['CANCELLING', 'CANCELLED', 'PARTIALLY_COMPLETED'].includes(requestStatus) || hasCancelledDetails;
+  if (!cancellation) {
+    if (query.isError && expectsCancellation) {
+      return (
+        <View style={styles.cardSurface}>
+          <View style={styles.cardHeader}>
+            <Text variant="headline" style={styles.flex}>
+              Cancellation
+            </Text>
+          </View>
+          <View style={styles.cardBody}>
+            <View style={styles.dangerCallout}>
+              <Text variant="caption" color="dangerText" accessibilityRole="alert">
+                {getUserErrorMessage(query.error, 'Cancellation status could not be loaded.')}
+              </Text>
+            </View>
+            <Button
+              title="Retry"
+              variant="secondary"
+              size="sm"
+              onPress={() => {
+                void query.refetch();
+              }}
+            />
+          </View>
+        </View>
+      );
+    }
+    return null;
+  }
   const active = cancellation.status !== 'FINALIZED';
 
   const refresh = () => {
@@ -72,6 +108,7 @@ export function CancellationCard({
     onChanged();
   };
   const run = async (id: string, action: () => Promise<unknown>, success: string, fallback: string) => {
+    if (busy) return;
     setBusy(id);
     try {
       await action();
@@ -174,13 +211,13 @@ export function CancellationCard({
                 </View>
               ) : null}
               {active && onboard > 0 && canRecover && actions.has('UNLOAD_BY_SCAN') ? (
-                <Button title={t('Unload Cargo ({count})', { count: onboard })} onPress={() => setUnloading(item)} fullWidth icon={ScanLine} />
+                <Button title={t('Unload Cargo ({count})', { count: onboard })} disabled={!!busy} onPress={() => setUnloading(item)} fullWidth icon={ScanLine} />
               ) : null}
               {canOperateJobs && shows('CONTINUE_DELIVERY') ? (
                 <Button
                   title={item.phase === 'AT_DROPOFF' ? 'Confirm Drop-off' : 'Continue Delivery'}
                   variant="secondary" icon={Truck} fullWidth
-                  disabled={!actions.has('CONTINUE_DELIVERY')}
+                  disabled={!!busy || !actions.has('CONTINUE_DELIVERY')}
                   loading={busy === `${item.jobId}:deliver`}
                   onPress={() => { void run(`${item.jobId}:deliver`, () => deliverCancelledCargo(requestId, item.jobId),
                     t('{robot} is delivering remaining cargo.', { robot: robotName(item) }), 'Could not continue delivery.'); }}
@@ -188,11 +225,11 @@ export function CancellationCard({
               ) : null}
               {canOperateJobs && shows('SEND_TO_RECOVERY') ? (
                 <Button title="Move to Recovery Point" variant="secondary" icon={MapPin} fullWidth
-                  disabled={!actions.has('SEND_TO_RECOVERY')} onPress={() => setChoosingPoint(item)} />
+                  disabled={!!busy || !actions.has('SEND_TO_RECOVERY')} onPress={() => setChoosingPoint(item)} />
               ) : null}
               {canOperateJobs && shows('REQUEST_MANUAL_HANDOVER') ? (
                 <Button title="Request Manual Unload" variant="secondary" icon={Hand} fullWidth
-                  disabled={!actions.has('REQUEST_MANUAL_HANDOVER')}
+                  disabled={!!busy || !actions.has('REQUEST_MANUAL_HANDOVER')}
                   loading={busy === `${item.jobId}:handover`}
                   onPress={() => { void run(`${item.jobId}:handover`, () => requestManualCargoHandover(requestId, item.jobId),
                     t('Manual unload requested for {robot}.', { robot: robotName(item) }), 'Could not request manual unload.'); }}
@@ -267,7 +304,7 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
   const selected = chosen ?? list.find(point => point.free)?.endpointId ?? null;
 
   const send = async () => {
-    if (!selected) return;
+    if (!selected || sending) return;
     setSending(true);
     setSubmitError(null);
     try {
@@ -281,7 +318,7 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
   };
 
   return (
-    <BottomSheet autoHeight onClose={sending ? () => {} : onClose} accessibilityLabel={t('Send To Recovery Point')}>
+    <BottomSheet autoHeight dismissible={!sending} onClose={onClose} accessibilityLabel={t('Send To Recovery Point')}>
       <View style={styles.sheetWrap}>
         <View style={styles.sheetHeader}>
           <View style={styles.headerMeta}>
@@ -433,6 +470,13 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
   const levelNo = Number.parseInt(level, 10) || 0;
   const setLevelNumber = (next: number) => setLevel(String(Math.max(1, Math.min(99, next))));
   const shelf = shelves.data?.items.find(location => location.id === shelfId);
+  const remaining = cargoStillOnRobot(item).length;
+
+  useEffect(() => {
+    if (remaining === 0 && scanning) {
+      setScanning(false);
+    }
+  }, [remaining, scanning]);
 
   const onScan = async (barcode: string): Promise<ScanFeedback> => {
     const match = matchScannedContainer(item, barcode);
@@ -440,9 +484,13 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
     if (match.kind === 'not_on_robot') return { ok: false, message: t('{code} is not on this robot.', { code: match.barcode }) };
     try {
       await handOverCancelledCargo(requestId, item.jobId, {
-        containerId: match.containerId, scannedBarcode: barcode.trim(), storageLocationId: shelfId!, levelNo,
+        containerId: match.containerId, scannedBarcode: match.barcode, storageLocationId: shelfId!, levelNo,
       });
       onScanned();
+      if (remaining <= 1) {
+        setScanning(false);
+        onDone();
+      }
       return { ok: true, message: t('{code} unloaded to {shelf} level {level}.', { code: match.barcode, shelf: shelf?.code ?? '', level: levelNo }) };
     } catch (failure) {
       return { ok: false, message: getUserErrorMessage(failure, 'This container could not be unloaded.') };
@@ -597,11 +645,11 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
 
           <View style={styles.stickyFooter}>
             <Button
-              title={t('Scan Containers ({count})', { count: cargoStillOnRobot(item).length })}
+              title={t('Scan Containers ({count})', { count: remaining })}
               icon={ScanLine}
               size="lg"
               onPress={() => setScanning(true)}
-              disabled={!shelfId || !(levelNo >= 1)}
+              disabled={!shelfId || !(levelNo >= 1) || remaining === 0}
               fullWidth
             />
           </View>

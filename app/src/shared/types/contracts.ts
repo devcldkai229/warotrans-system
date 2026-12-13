@@ -467,6 +467,8 @@ export interface JobContainerResponse {
   containerId: string;
   sequenceNo: number;
   status: JobContainerStatus;
+  failureCode?: string | null;
+  failureMessage?: string | null;
   loadedAt?: UtcDateTime | null;
   deliveredAt?: UtcDateTime | null;
   createdAt?: UtcDateTime;

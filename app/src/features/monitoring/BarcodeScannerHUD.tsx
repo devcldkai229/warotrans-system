@@ -167,19 +167,24 @@ export function BarcodeScannerHUD({
     };
   }, [visible]);
 
-  const submitBarcode = async (value: string) => {
+  const submitBarcode = async (value: string, fromManual = false) => {
     const barcode = value.trim();
-    if (!barcode || scanned.current || busy.current || !guard.current(barcode)) return;
+    if (!barcode || scanned.current || busy.current || (!fromManual && !guard.current(barcode))) return;
     const code = classifyCode(barcode);
     if (!code) return;
-    if (expect?.length && !expect.includes(code.kind)) {
+    // Allow unclassified non-WT codes (defaulted to PRODUCT) through to caller validation so custom shelf/demo labels work.
+    const explicitMismatch =
+      Boolean(expect?.length) &&
+      !expect!.includes(code.kind) &&
+      (/^WT:/i.test(barcode) || code.kind !== 'PRODUCT');
+    if (explicitMismatch) {
       triggerHaptic('error');
       triggerCornerFeedback('bad');
       setNotice({
         ok: false,
         message: t('This is a {kind} code. Scan a {expected}.', {
           kind: t(SCAN_KIND_LABEL[code.kind]).toLowerCase(),
-          expected: expect.map((kind) => t(SCAN_KIND_LABEL[kind]).toLowerCase()).join(' / '),
+          expected: expect!.map((kind) => t(SCAN_KIND_LABEL[kind]).toLowerCase()).join(' / '),
         }),
       });
       return;
@@ -621,14 +626,14 @@ export function BarcodeScannerHUD({
                     onBlur={() => setManualFocused(false)}
                     accessibilityLabel={translateText(manualLabel)}
                     onSubmitEditing={() => {
-                      void submitBarcode(manualBarcode);
+                      void submitBarcode(manualBarcode, true);
                     }}
                     style={[styles.manualInput, WEB_INPUT_NO_OUTLINE]}
                     returnKeyType="done"
                   />
                   <Pressable
                     onPress={() => {
-                      void submitBarcode(manualBarcode);
+                      void submitBarcode(manualBarcode, true);
                     }}
                     disabled={!manualBarcode.trim()}
                     style={({ pressed }) => [

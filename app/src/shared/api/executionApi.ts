@@ -126,12 +126,16 @@ async function hydrateJobs(rawJobs: RuntimeJob[]): Promise<JobDetailResponse[]> 
       const isTarget = Boolean(waitingContainerId && waitingContainerId === allocation.containerId);
       return {
         containerId: allocation.containerId, status: allocation.status, code: container?.barcode || allocation.containerId,
-        slot: `Bay ${index + 1}`, action: allocation.status === 'DELIVERED' ? 'DELIVERED'
+        slot: `Bay ${index + 1}`, action: allocation.status === 'FAILED' ? 'FAILED'
+          : allocation.status === 'CANCELLED' ? 'CANCELLED'
+          : allocation.status === 'DELIVERED' ? 'DELIVERED'
           : isTarget && operation === 'DROPOFF_CONFIRM' ? 'UNLOAD'
           : isTarget && operation === 'PICKUP_CONFIRM' ? 'PICKUP'
           : allocation.status === 'ONBOARD' ? 'KEEP ONBOARD' : 'PICKUP',
         isTarget, location: container?.currentStorageLocationCode || endpointCode(container?.currentEndpointId),
         product: container?.productName || 'Unknown Product', qty: 1,
+        failureCode: allocation.failureCode ?? null,
+        failureMessage: allocation.failureMessage ?? null,
       };
     });
     return {
@@ -159,6 +163,7 @@ export interface JobListItem {
   workflowId: string;
   mapVersionId: string;
   assignedRobotId: string | null;
+  robotCode?: string | null;
   transportRequestIds: string[];
   containerCount: number;
   completedSteps: number;

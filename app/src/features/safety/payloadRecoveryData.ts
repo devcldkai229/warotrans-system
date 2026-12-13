@@ -1,3 +1,4 @@
+import { classifyCode } from '../../shared/scan/scanCodes';
 import type {
   HandoverStopScan,
   JobRecoveryResponse,
@@ -97,10 +98,12 @@ export function recordRecoveryScan(
       nextScanned: scanned,
     };
   }
-  const normalized = trimmed.toUpperCase();
+  const classified = classifyCode(trimmed);
+  const candidate = (classified?.code ?? trimmed).trim();
+  const normalized = candidate.toUpperCase();
   const match = recovery?.containers.find((item) => {
     const code = item.barcode?.trim();
-    return Boolean(code && code.toUpperCase() === normalized) || item.containerId === trimmed;
+    return Boolean(code && code.toUpperCase() === normalized) || item.containerId === candidate || item.containerId === trimmed;
   });
   if (!match) {
     return {

@@ -53,7 +53,7 @@ export function ReasonSheet({
   };
 
   return (
-    <BottomSheet onClose={busy ? () => {} : onClose} accessibilityLabel={title} autoHeight>
+    <BottomSheet onClose={onClose} dismissible={!busy} accessibilityLabel={title} autoHeight>
       <View style={styles.sheetWrap}>
         <View style={styles.headerRow}>
           <Text variant="title" numberOfLines={1} style={styles.headerTitle}>
