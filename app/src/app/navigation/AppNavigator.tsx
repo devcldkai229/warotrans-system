@@ -1,5 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, ViewStyle } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useAuth } from '../../features/auth/authContext';
 import { ChangePasswordScreen } from '../../features/auth/ChangePasswordScreen';
 import { LoginScreen } from '../../features/auth/LoginScreen';
@@ -25,14 +32,156 @@ import { TransportScreen } from '../../features/transport/TransportScreen';
 import { AppHeader } from '../shell/AppHeader';
 import { RealtimeStatusBanner } from '../shell/RealtimeStatusBanner';
 import { ScanScreen } from '../../features/scan/ScanScreen';
+import { EASE_OUT, useReducedMotionPreference } from '../../shared/motion';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { UserSession } from '../../shared/types/contracts';
 import { BottomTabBar } from './BottomTabBar';
-import { isMainTabScreen, MainTab, useNavigation } from './NavigationContext';
+import {
+  AppScreen,
+  isMainTabScreen,
+  MainTab,
+  TransitionKind,
+  useNavigation,
+} from './NavigationContext';
 
 const WEB_HIDDEN_STYLE: ViewStyle | null =
   Platform.OS === 'web' ? ({ visibility: 'hidden' } as unknown as ViewStyle) : null;
+
+function subScreenKey(screen: AppScreen, params: Record<string, any>): string {
+  switch (screen) {
+    case 'job_detail':
+    case 'job_monitoring':
+    case 'payload_recovery':
+    case 'live_map':
+      return `${screen}:${params?.jobId ?? ''}`;
+    case 'transport_detail':
+      return `${screen}:${params?.requestId ?? ''}`;
+    case 'stock_voucher_detail':
+      return `${screen}:${params?.voucherId ?? ''}`;
+    case 'container_detail':
+      return `${screen}:${params?.containerId ?? params?.barcode ?? ''}`;
+    case 'manual_drive':
+      return `${screen}:${params?.robotId ?? ''}`;
+    default:
+      return screen;
+  }
+}
+
+function AnimatedTabLayer({
+  isVisible,
+  reducedMotion,
+  baseStyle,
+  visibleStyle,
+  hiddenStyle,
+  children,
+}: {
+  isVisible: boolean;
+  reducedMotion: boolean;
+  baseStyle: ViewStyle;
+  visibleStyle: ViewStyle;
+  hiddenStyle: ViewStyle;
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(isVisible ? 1 : 0);
+  const [settledHidden, setSettledHidden] = useState(!isVisible);
+  const visibleRef = useRef(isVisible);
+  visibleRef.current = isVisible;
+
+  const markHiddenIfInactive = useCallback(() => {
+    if (!visibleRef.current) {
+      setSettledHidden(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    cancelAnimation(opacity);
+    if (isVisible) {
+      setSettledHidden(false);
+      opacity.value = withTiming(1, {
+        duration: reducedMotion ? 90 : 150,
+        easing: EASE_OUT,
+      });
+    } else {
+      opacity.value = withTiming(
+        0,
+        {
+          duration: reducedMotion ? 80 : 130,
+          easing: EASE_OUT,
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(markHiddenIfInactive);
+          }
+        },
+      );
+    }
+  }, [isVisible, reducedMotion, opacity, markHiddenIfInactive]);
+
+  const animatedStyle = useAnimatedStyle(
+    () => ({ opacity: opacity.value }),
+    Platform.OS === 'web' ? [opacity] : undefined,
+  );
+
+  return (
+    <Animated.View
+      pointerEvents={isVisible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!isVisible}
+      importantForAccessibility={isVisible ? 'yes' : 'no-hide-descendants'}
+      style={[
+        baseStyle,
+        isVisible ? visibleStyle : hiddenStyle,
+        animatedStyle,
+        !isVisible && settledHidden && WEB_HIDDEN_STYLE,
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+function AnimatedSubScreen({
+  screen,
+  transitionKind,
+  reducedMotion,
+  style,
+  children,
+}: {
+  screen: AppScreen;
+  transitionKind: TransitionKind;
+  reducedMotion: boolean;
+  style: ViewStyle;
+  children: React.ReactNode;
+}) {
+  const fadeOnly =
+    reducedMotion ||
+    screen === 'scanner' ||
+    screen === 'scanner_hud' ||
+    screen === 'offline_hud';
+  const initialKindRef = useRef(transitionKind);
+  const initialOffset = fadeOnly ? 0 : initialKindRef.current === 'pop' ? -16 : 24;
+  const duration = fadeOnly ? 120 : initialKindRef.current === 'pop' ? 170 : 200;
+
+  const opacity = useSharedValue(0);
+  const translateX = useSharedValue(initialOffset);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, { duration, easing: EASE_OUT });
+    if (initialOffset !== 0) {
+      translateX.value = withTiming(0, { duration, easing: EASE_OUT });
+    }
+  }, [duration, initialOffset, opacity, translateX]);
+
+  const animatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateX: translateX.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateX] : undefined,
+  );
+
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
 
 function renderMainTab(tab: MainTab, isFocused: boolean) {
   switch (tab) {
@@ -52,8 +201,9 @@ function AuthenticatedShell({
   session: UserSession;
   onLogout: () => void;
 }) {
-  const { currentScreen, params } = useNavigation();
+  const { currentScreen, params, transitionKind } = useNavigation();
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const isMainTab = isMainTabScreen(currentScreen);
 
   const [visitedTabs, setVisitedTabs] = useState<MainTab[]>(() =>
@@ -137,26 +287,29 @@ function AuthenticatedShell({
         {visitedTabs.map((tab) => {
           const isVisible = isMainTab && currentScreen === tab;
           return (
-            <View
+            <AnimatedTabLayer
               key={tab}
-              pointerEvents={isVisible ? 'auto' : 'none'}
-              accessibilityElementsHidden={!isVisible}
-              importantForAccessibility={isVisible ? 'yes' : 'no-hide-descendants'}
-              style={[
-                styles.tabLayer,
-                isVisible ? styles.tabLayerVisible : styles.tabLayerHidden,
-                !isVisible && WEB_HIDDEN_STYLE,
-              ]}
+              isVisible={isVisible}
+              reducedMotion={reducedMotion}
+              baseStyle={styles.tabLayer}
+              visibleStyle={styles.tabLayerVisible}
+              hiddenStyle={styles.tabLayerHidden}
             >
               {renderMainTab(tab, isVisible)}
-            </View>
+            </AnimatedTabLayer>
           );
         })}
 
         {!isMainTab && (
-          <View style={styles.subScreenLayer}>
+          <AnimatedSubScreen
+            key={subScreenKey(currentScreen, params)}
+            screen={currentScreen}
+            transitionKind={transitionKind}
+            reducedMotion={reducedMotion}
+            style={styles.subScreenLayer}
+          >
             {renderSubScreen()}
-          </View>
+          </AnimatedSubScreen>
         )}
       </View>
 
@@ -205,11 +358,9 @@ const createStyles = (colors: ThemeColors) =>
     },
     tabLayerVisible: {
       zIndex: 1,
-      opacity: 1,
     },
     tabLayerHidden: {
       zIndex: 0,
-      opacity: 0,
     },
     subScreenLayer: {
       position: 'absolute',

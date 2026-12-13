@@ -1,9 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
-  Animated,
-  Easing,
   Modal,
   Platform,
   Pressable,
@@ -12,6 +9,14 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   AlertTriangle,
   Bell,
@@ -21,6 +26,7 @@ import {
   Truck,
   type LucideIcon,
 } from 'lucide-react-native';
+import { EASE_OUT, useReducedMotionPreference } from '../../shared/motion';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useTopInset } from '../../shared/theme/layout';
 import { ThemeShadows } from '../../shared/theme/shadows';
@@ -38,8 +44,6 @@ export interface NotificationSheetProps {
   onClose: () => void;
   onUnreadCountChange?: (count: number) => void;
 }
-
-const POPOVER_EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 const ALERT_TITLE_PATTERN =
   /\b(cancel|cancelled|cargo|block|blocked|fail|failed|error|hazard|fault)\b/i;
@@ -168,44 +172,45 @@ export function NotificationSheet({
   const { navigate } = useNavigation();
   const { session } = useAuth();
   const open = useRef(visible);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const enterAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(enabled => {
-        if (active) setReducedMotion(enabled);
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReducedMotion);
-    return () => {
-      active = false;
-      sub?.remove?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!visible) {
-      enterAnim.setValue(0);
-      return;
-    }
-    enterAnim.setValue(0);
-    const animation = Animated.timing(enterAnim, {
-      toValue: 1,
-      duration: reducedMotion ? 120 : 180,
-      easing: POPOVER_EASE_OUT,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [visible, reducedMotion, enterAnim]);
+  const reducedMotion = useReducedMotionPreference();
+  const [rendered, setRendered] = useState(visible);
+  const progress = useSharedValue(visible ? 1 : 0);
 
   open.current = visible;
   useEffect(() => {
     open.current = visible;
     return () => { open.current = false; };
   }, [visible]);
+
+  const finishClose = useCallback(() => {
+    if (!open.current) {
+      setRendered(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cancelAnimation(progress);
+    if (visible) {
+      setRendered(true);
+      progress.value = withTiming(1, {
+        duration: reducedMotion ? 110 : 180,
+        easing: EASE_OUT,
+      });
+    } else if (rendered) {
+      progress.value = withTiming(
+        0,
+        {
+          duration: reducedMotion ? 90 : 120,
+          easing: EASE_OUT,
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(finishClose);
+          }
+        },
+      );
+    }
+  }, [visible, rendered, reducedMotion, progress, finishClose]);
 
   const {
     notifications,
@@ -264,32 +269,32 @@ export function NotificationSheet({
         } as unknown as ViewStyle)
       : null;
 
-  const popoverMotionStyle = reducedMotion
-    ? { opacity: enterAnim }
-    : {
-        opacity: enterAnim,
-        transformOrigin: '100% 0%',
+  const backdropAnimatedStyle = useAnimatedStyle(
+    () => ({ opacity: progress.value }),
+    Platform.OS === 'web' ? [progress] : undefined,
+  );
+
+  const popoverMotionStyle = useAnimatedStyle(
+    () => {
+      if (reducedMotion) {
+        return { opacity: progress.value };
+      }
+      return {
+        opacity: progress.value,
         transform: [
-          {
-            scale: enterAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0.94, 1],
-            }),
-          },
-          {
-            translateY: enterAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [-4, 0],
-            }),
-          },
+          { scale: interpolate(progress.value, [0, 1], [0.94, 1]) },
+          { translateY: interpolate(progress.value, [0, 1], [-6, 0]) },
         ],
       };
+    },
+    Platform.OS === 'web' ? [progress, reducedMotion] : undefined,
+  );
 
-  if (!visible) return null;
+  if (!rendered) return null;
 
   return (
     <Modal
-      visible={visible}
+      visible={rendered}
       transparent
       animationType="none"
       onRequestClose={onClose}
@@ -297,12 +302,14 @@ export function NotificationSheet({
     >
       <View style={StyleSheet.absoluteFill} onAccessibilityEscape={onClose}>
         {/* Dismiss Backdrop */}
-        <Pressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel={translateText('Close notifications dropdown')}
-        />
+        <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel={translateText('Close notifications dropdown')}
+          />
+        </Animated.View>
 
         {/* Anchored Popover Card below Header Bell */}
         <Animated.View
@@ -310,7 +317,7 @@ export function NotificationSheet({
             styles.dropdownCard,
             webGlassStyle,
             compact && styles.cardCompact,
-            { top: topInset + 54 },
+            { top: topInset + 54, transformOrigin: '100% 0%' },
             popoverMotionStyle,
           ]}
         >

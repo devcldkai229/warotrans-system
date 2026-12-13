@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useRef, useEffect, useCallb
 import { BackHandler, Linking, Platform } from 'react-native';
 
 export type MainTab = 'home' | 'jobs' | 'transport';
+export type TransitionKind = 'initial' | 'push' | 'pop' | 'replace' | 'tab';
 export type AppScreen = MainTab | 'job_detail' | 'job_monitoring' | 'transport_create' | 'create_container'
   | 'stock_vouchers' | 'stock_voucher_create' | 'stock_voucher_detail' | 'container_detail'
   | 'inventory_lookup' | 'live_map' | 'manual_drive' | 'payload_recovery' | 'fleet_recall' | 'replenishment'
@@ -13,6 +14,7 @@ interface NavigationContextType extends NavigationState {
   navigate: (screen: AppScreen, params?: Record<string, any>) => void;
   replace: (screen: AppScreen, params?: Record<string, any>) => void;
   switchTab: (tab: MainTab) => void; goBack: () => void;
+  transitionKind: TransitionKind; transitionSeq: number;
   activeJobCount: number; setActiveJobCount: (count: number) => void;
   dockHeight: number; setDockHeight: (height: number) => void;
 }
@@ -129,40 +131,59 @@ export function NavigationProvider({
 }) {
   const [stack, setStack] = useState<Entry[]>(() => [initialEntry()]);
   const stackRef = useRef(stack);
+  const [transition, setTransition] = useState<{ kind: TransitionKind; seq: number }>({
+    kind: 'initial',
+    seq: 0,
+  });
   const [activeJobCount, setActiveJobCount] = useState(0);
   const [dockHeight, setDockHeight] = useState(64);
   const current = stack[stack.length - 1];
-  const applyStack = useCallback((entries: Entry[], write: 'push' | 'replace' | false = false) => {
-    stackRef.current = entries;
-    setStack(entries);
-    if (write && Platform.OS === 'web' && typeof window !== 'undefined') {
-      const entry = entries[entries.length - 1];
-      const url = new URL(window.location.href);
-      url.search = '';
-      url.searchParams.set('screen', entry.screen);
-      Object.entries(entry.params).forEach(([key, value]) => {
-        if (typeof value === 'string' || typeof value === 'number') url.searchParams.set(key === 'jobId' ? 'job' : key, String(value));
-      });
-      window.history[write === 'push' ? 'pushState' : 'replaceState']({ waroTransStack: entries }, '', url);
-    }
-  }, []);
+  const applyStack = useCallback(
+    (entries: Entry[], write: 'push' | 'replace' | false = false, kind: TransitionKind = 'replace') => {
+      stackRef.current = entries;
+      setStack(entries);
+      if (kind !== 'initial') {
+        setTransition((prev) => ({ kind, seq: prev.seq + 1 }));
+      }
+      if (write && Platform.OS === 'web' && typeof window !== 'undefined') {
+        const entry = entries[entries.length - 1];
+        const url = new URL(window.location.href);
+        url.search = '';
+        url.searchParams.set('screen', entry.screen);
+        Object.entries(entry.params).forEach(([key, value]) => {
+          if (typeof value === 'string' || typeof value === 'number') url.searchParams.set(key === 'jobId' ? 'job' : key, String(value));
+        });
+        window.history[write === 'push' ? 'pushState' : 'replaceState']({ waroTransStack: entries }, '', url);
+      }
+    },
+    [],
+  );
   const navigate = useCallback((screen: AppScreen, params: Record<string, any> = {}) => {
     const { stack: nextStack, historyMode } = pushNavigationEntry(stackRef.current, screen, params);
-    applyStack(nextStack, historyMode);
+    const nextTop = nextStack[nextStack.length - 1];
+    const kind: TransitionKind = isMainTabScreen(nextTop.screen)
+      ? 'tab'
+      : historyMode === 'push'
+        ? 'push'
+        : 'replace';
+    applyStack(nextStack, historyMode, kind);
   }, [applyStack]);
   const replace = useCallback((screen: AppScreen, params: Record<string, any> = {}) => {
-    applyStack(replaceNavigationEntry(stackRef.current, screen, params), 'replace');
+    const nextStack = replaceNavigationEntry(stackRef.current, screen, params);
+    const nextTop = nextStack[nextStack.length - 1];
+    applyStack(nextStack, 'replace', isMainTabScreen(nextTop.screen) ? 'tab' : 'replace');
   }, [applyStack]);
   const switchTab = useCallback((tab: MainTab) => {
-    applyStack([{ screen: tab, params: {} }], 'replace');
+    applyStack([{ screen: tab, params: {} }], 'replace', 'tab');
   }, [applyStack]);
   const goBack = useCallback(() => {
-    applyStack(popNavigationEntry(stackRef.current), 'replace');
+    applyStack(popNavigationEntry(stackRef.current), 'replace', 'pop');
   }, [applyStack]);
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      applyStack(stackRef.current, 'replace');
-      const onPop = (event: PopStateEvent) => applyStack(event.state?.waroTransStack || [parseNavigationUrl(window.location.href)]);
+      applyStack(stackRef.current, 'replace', 'initial');
+      const onPop = (event: PopStateEvent) =>
+        applyStack(event.state?.waroTransStack || [parseNavigationUrl(window.location.href)], false, 'pop');
       window.addEventListener('popstate', onPop);
       return () => window.removeEventListener('popstate', onPop);
     }
@@ -173,7 +194,7 @@ export function NavigationProvider({
         })
       : null;
     let mounted = true;
-    const open = (url: string) => { try { applyStack([parseNavigationUrl(url)]); } catch {} };
+    const open = (url: string) => { try { applyStack([parseNavigationUrl(url)], false, 'replace'); } catch {} };
     void Linking.getInitialURL().then(url => { if (url && mounted) open(url); });
     const links = Linking.addEventListener('url', ({ url }) => open(url));
     return () => { mounted = false; hardware?.remove(); links.remove(); };
@@ -181,7 +202,9 @@ export function NavigationProvider({
   return (
     <NavigationContext.Provider value={{
       currentScreen: current.screen, activeTab: tabFor(current.screen), params: current.params,
-      navigate, replace, switchTab, goBack, activeJobCount, setActiveJobCount, dockHeight, setDockHeight,
+      navigate, replace, switchTab, goBack,
+      transitionKind: transition.kind, transitionSeq: transition.seq,
+      activeJobCount, setActiveJobCount, dockHeight, setDockHeight,
     }}>{children}</NavigationContext.Provider>
   );
 }
