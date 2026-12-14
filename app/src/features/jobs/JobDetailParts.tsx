@@ -136,7 +136,7 @@ export function JobOverviewCard({
   const progress = job.progressPercent ?? 0;
   const terminal = isTerminalJobStatus(job.status);
   const showMapLink = Boolean(onOpenMap) && (!terminal || (job.status === 'COMPLETED' && assigned));
-  const blockingText = job.status === 'QUEUED' ? formatJobBlockingReason(job.blockingReason) : null;
+  const blockingText = job.status === 'QUEUED' ? formatJobBlockingReason(job.blockingReason, t) : null;
 
   const endIso = job.completedAt ?? job.createdAtUtc;
   const endDateLabel = endIso ? formatHistoryDateHeader(endIso, new Date(), language) : null;
@@ -254,7 +254,7 @@ export function JobOverviewCard({
             <View style={styles.blockingNotice}>
               <Clock size={14} color={colors.warningText} style={{ marginTop: 1, flexShrink: 0 }} />
               <Text variant="caption" color="warningText" style={{ flex: 1 }}>
-                {t(blockingText)}
+                {blockingText}
               </Text>
             </View>
           ) : null}

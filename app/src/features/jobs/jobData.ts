@@ -196,28 +196,141 @@ export function formatJobFailureReason(
   return msg || (rawCode ? humanizeProblemCode(rawCode) : null);
 }
 
-/** Humanizes backend Job `blockingReason` strings (e.g., `waits_for_robot: RBT-001 (robot_busy)`). */
-export function formatJobBlockingReason(reason: string | null | undefined): string | null {
+const DISPATCH_REASON_LABELS: Record<string, string> = {
+  robot_disabled: 'Disabled',
+  robot_offline: 'Offline',
+  robot_in_maintenance: 'In maintenance',
+  robot_not_available: 'Not available',
+  robot_motion_held: 'Stopped (holding motion)',
+  robot_in_manual_mode: 'Manual drive',
+  robot_map_mismatch: 'On another map',
+  robot_reported_map_mismatch: 'Runs another map',
+  robot_faulted: 'Faulted',
+  robot_not_localized: 'Not localized',
+  robot_busy: 'Running another job',
+  battery_low: 'Low battery',
+  battery_unknown: 'Battery unknown',
+  battery_stale: 'Battery reading stale',
+  robot_payload_exceeded: 'Load too heavy',
+  robot_container_limit_exceeded: 'Too many containers',
+  robot_larger_than_traffic_footprint: 'Too large for lane',
+  robot_no_path_to_pickup: 'No path to pickup',
+  robot_localization_verifying: 'Verifying pose',
+  robot_localization_unverified: 'Pose unverified',
+  robot_reserved_for_other: 'Reserved for another job',
+  robot_telemetry_stale: 'Telemetry stale',
+  robot_reassigned_from: 'Just reassigned',
+};
+
+function formatDispatchReasonCodes(
+  rawCodes: string,
+  translate: (text: string) => string,
+): string {
+  const tokens = rawCodes
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  // Drop generic `robot_not_available` whenever a more specific reason (e.g. `robot_busy`) is also listed.
+  const filtered =
+    tokens.length > 1
+      ? tokens.filter((code) => code.toLowerCase() !== 'robot_not_available')
+      : tokens;
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const code of filtered) {
+    const key = code.toLowerCase();
+    const label = translate(DISPATCH_REASON_LABELS[key] ?? humanizeProblemCode(code));
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels.join(', ');
+}
+
+function formatRobotReasonList(
+  details: string,
+  translate: (text: string) => string,
+): string {
+  return details
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const m = /^(\S+)\s+(.+)$/.exec(entry);
+      if (!m) {
+        return entry.replace(/[a-z]+(?:_[a-z]+)+/gi, (code) =>
+          translate(DISPATCH_REASON_LABELS[code.toLowerCase()] ?? humanizeProblemCode(code)),
+        );
+      }
+      const robot = m[1];
+      const formattedReasons = formatDispatchReasonCodes(m[2], translate);
+      return formattedReasons ? `${robot} (${formattedReasons})` : robot;
+    })
+    .join('; ');
+}
+
+/** Humanizes backend Job `blockingReason` strings (e.g., `no_robot_available: RBT-001 robot_busy`). */
+export function formatJobBlockingReason(
+  reason: string | null | undefined,
+  translate: (text: string) => string = (text) => text,
+): string | null {
   const raw = reason?.trim() ?? '';
   if (!raw) return null;
+
+  const noRobotMatch = /^no_robot_available:\s*(.+)$/i.exec(raw);
+  if (noRobotMatch) {
+    const details = formatRobotReasonList(noRobotMatch[1], translate);
+    const prefix = translate('No robot available right now');
+    return details ? `${prefix}: ${details}` : `${prefix}.`;
+  }
+
+  const takenMatch = /^robots_taken:\s*(.+)$/i.exec(raw);
+  if (takenMatch) {
+    const list = takenMatch[1].replace(/earlier work/gi, translate('earlier work'));
+    return `${translate('Robots assigned to other work')}: ${list}`;
+  }
+
   const waitsMatch = /^waits_for_robot:\s*(\S+)(?:\s*\((.+)\))?$/i.exec(raw);
   if (waitsMatch) {
     const robot = waitsMatch[1];
-    const details = waitsMatch[2]
-      ? waitsMatch[2].split(',').map((s) => humanizeProblemCode(s.trim())).filter(Boolean).join(', ')
-      : '';
-    return details ? `Waiting for ${robot} (${details})` : `Waiting for ${robot}`;
+    const details = waitsMatch[2] ? formatDispatchReasonCodes(waitsMatch[2], translate) : '';
+    const prefix = translate('Waiting for');
+    return details ? `${prefix} ${robot} (${details})` : `${prefix} ${robot}`;
   }
+
   const dropMatch = /^reservation_dropped:\s*(\S+)(?:\s*\((.+)\))?$/i.exec(raw);
   if (dropMatch) {
     const robot = dropMatch[1];
-    const why = dropMatch[2] ? humanizeProblemCode(dropMatch[2].trim()) : '';
-    return why ? `Reservation for ${robot} released (${why})` : `Reservation for ${robot} released`;
+    const why = dropMatch[2] ? formatDispatchReasonCodes(dropMatch[2], translate) : '';
+    const base = translate('Reservation for {robot} released').replace('{robot}', robot);
+    return why ? `${base} (${why})` : base;
   }
+
   if (/^[a-z0-9_]+$/i.test(raw)) {
-    return humanizeProblemCode(raw);
+    return translate(DISPATCH_REASON_LABELS[raw.toLowerCase()] ?? humanizeProblemCode(raw));
   }
   return raw;
+}
+
+/** Humanizes raw server start-job error strings containing snake_case dispatch codes. */
+export function formatDispatchErrorMessage(
+  message: string,
+  translate: (text: string) => string = (text) => text,
+): string {
+  const raw = message.trim();
+  const noEligibleMatch = /^No robot on the Job's map version is eligible to take this Job:\s*(.+)$/i.exec(raw);
+  if (noEligibleMatch) {
+    const details = formatRobotReasonList(noEligibleMatch[1], translate);
+    const prefix = translate('No robot available right now');
+    return details ? `${prefix}: ${details}` : `${prefix}.`;
+  }
+  if (/^(?:no_robot_available|robots_taken|waits_for_robot|reservation_dropped):/i.test(raw)) {
+    return formatJobBlockingReason(raw, translate) ?? raw;
+  }
+  return raw.replace(/\brobot_[a-z_]+\b|\bbattery_[a-z_]+\b/gi, (code) =>
+    translate(DISPATCH_REASON_LABELS[code.toLowerCase()] ?? humanizeProblemCode(code)),
+  );
 }
 
 export function formatIssueDescription(

@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertTriangle,
+  Clock,
   Lock,
   Maximize2,
   MoreVertical,
@@ -37,6 +38,7 @@ import {
   AppJobItem,
   EMPTY_JOB,
   extractJobCancelReason,
+  formatDispatchErrorMessage,
   formatHistoryDateHeader,
   formatJobClockTime,
   formatJobFailureReason,
@@ -243,7 +245,9 @@ export function JobDetailScreen() {
   const [targetContainer, setTargetContainer] = useState(primaryTarget?.code || '');
 
   const isWaiting = Boolean(job.hasWaitingHandover);
-  const isQueuedOrCreated = job.status === 'CREATED' || job.status === 'QUEUED';
+  const isCreated = job.status === 'CREATED';
+  const isQueued = job.status === 'QUEUED';
+  const isQueuedOrCreated = isCreated || isQueued;
   const isEnRoute = job.status === 'RUNNING' && !isWaiting;
   const isTerminal = isTerminalJobStatus(job.status);
   const hasAssignedRobot = Boolean(job.assignedRobotId || (job.robot && job.robot !== 'Unassigned'));
@@ -303,7 +307,10 @@ export function JobDetailScreen() {
           : t('{job} is waiting for a free robot.', { job: started.jobNo || started.id }),
       );
     } catch (err: unknown) {
-      if (activeJobId.current === job.id) toast.error(getUserErrorMessage(err, 'Failed to start job'));
+      if (activeJobId.current === job.id) {
+        const msg = getUserErrorMessage(err, 'Failed to start job');
+        toast.error(formatDispatchErrorMessage(msg, t));
+      }
     } finally {
       setIsStartingJob(false);
     }
@@ -1074,7 +1081,7 @@ export function JobDetailScreen() {
           style={[styles.bottomConsole, { paddingBottom: Math.max(insets.bottom, 16) }]}
           onLayout={(event) => setBottomConsoleHeight(event.nativeEvent.layout.height)}
         >
-          {isQueuedOrCreated ? (
+          {isCreated ? (
             <Text variant="caption" color={!canStart && startAction?.reason ? colors.warningText : colors.textSecondary}>
               {!canStart && startAction?.reason
                 ? actionReasonText(startAction.reason)
@@ -1092,7 +1099,21 @@ export function JobDetailScreen() {
           ) : null}
 
           <View style={styles.consoleCtaRow}>
-            {isQueuedOrCreated ? (
+            {isQueued ? (
+              <View style={styles.autoQueueBar} accessibilityLiveRegion="polite">
+                <View style={styles.autoQueueIconWell}>
+                  <Clock size={16} color={colors.primaryText} strokeWidth={2.1} />
+                </View>
+                <View style={styles.autoQueueTextCol}>
+                  <Text variant="bodyMedium" display="semibold" color="textPrimary" style={styles.autoQueueTitle}>
+                    Queued for Auto-Dispatch
+                  </Text>
+                  <Text variant="caption" color="textSecondary">
+                    Starts automatically as soon as an eligible robot is free.
+                  </Text>
+                </View>
+              </View>
+            ) : isCreated ? (
               <Button
                 title="Start Job"
                 variant="primary"
@@ -1494,6 +1515,38 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
   },
   consoleCtaRow: {
     width: '100%',
+  },
+  autoQueueBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  autoQueueIconWell: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: colors.primaryLight,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  autoQueueTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  autoQueueTitle: {
+    fontSize: 14.5,
+    lineHeight: 19,
+    letterSpacing: -0.25,
   },
   consoleSplitRow: {
     flexDirection: 'row',

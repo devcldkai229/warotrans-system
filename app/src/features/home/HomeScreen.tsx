@@ -174,7 +174,8 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const hasActiveJob = Boolean(activeJob.id);
 
   const isWaitingHandover = Boolean(activeJob.hasWaitingHandover);
-  const isQueuedOrCreated = activeJob.status === 'CREATED' || activeJob.status === 'QUEUED';
+  const isCreated = activeJob.status === 'CREATED';
+  const isQueuedOrCreated = isCreated || activeJob.status === 'QUEUED';
   const activeStatusLabel = isWaitingHandover ? 'Awaiting Handover' : JOB_STATUS_PRESENTATION[activeJob.status]?.label || activeJob.status;
   const collapsedStatusLabel = isWaitingHandover ? 'At Stop' : JOB_STATUS_PRESENTATION[activeJob.status]?.label || activeJob.status;
   const activeTargetLabel = formatPlaceDisplayName(
@@ -183,8 +184,8 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
     t('Unknown Destination'),
   );
   const activePositionLabel = isWaitingHandover ? 'At Stop' : isQueuedOrCreated ? 'Queued' : activeJob.status === 'RUNNING' ? 'En Route' : activeJob.status;
-  const collapsedBtnTitle = isWaitingHandover ? 'Verify' : isQueuedOrCreated ? 'Start' : 'Open';
-  const expandedBtnTitle = isWaitingHandover ? 'Verify Handover' : isQueuedOrCreated ? 'Open & Start Job' : 'View Job Detail';
+  const collapsedBtnTitle = isWaitingHandover ? 'Verify' : isCreated ? 'Start' : 'Open';
+  const expandedBtnTitle = isWaitingHandover ? 'Verify Handover' : isCreated ? 'Open & Start Job' : 'View Job Detail';
 
   const collapsedTone = statusTone(isWaitingHandover ? 'WAITING_HANDOVER' : activeJob.status);
   const collapsedStatusDotColor =

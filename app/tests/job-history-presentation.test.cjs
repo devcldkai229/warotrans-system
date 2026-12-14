@@ -9,6 +9,7 @@ const {
   formatDeadlineCountdown,
   formatHistoryDateHeader,
   formatJobBlockingReason,
+  formatDispatchErrorMessage,
   formatJobClockTime,
   formatJobDuration,
   formatJobFailureReason,
@@ -124,7 +125,23 @@ test('formatJobDuration, extractJobCancelReason, formatDeadlineCountdown, and hu
   assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T12:05:00Z', 'vi'), '2g 5p');
   assert.equal(
     formatJobBlockingReason('waits_for_robot: RBT-001 (robot_busy)'),
-    'Waiting for RBT-001 (Robot Busy)',
+    'Waiting for RBT-001 (Running another job)',
+  );
+  assert.equal(
+    formatJobBlockingReason(
+      'no_robot_available: RBT-001 robot_not_available, robot_busy; RBT-002 robot_not_available, robot_busy',
+    ),
+    'No robot available right now: RBT-001 (Running another job); RBT-002 (Running another job)',
+  );
+  assert.equal(
+    formatJobBlockingReason('robots_taken: RBT-001 → J141226001'),
+    'Robots assigned to other work: RBT-001 → J141226001',
+  );
+  assert.equal(
+    formatDispatchErrorMessage(
+      "No robot on the Job's map version is eligible to take this Job: RBT-001 robot_not_available, robot_busy",
+    ),
+    'No robot available right now: RBT-001 (Running another job)',
   );
   assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:00:42Z', 'en'), '42s');
   assert.equal(formatJobDuration('2026-11-27T10:05:00Z', '2026-11-27T10:00:00Z', 'en'), null);
