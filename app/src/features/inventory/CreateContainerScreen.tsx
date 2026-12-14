@@ -168,7 +168,7 @@ export function CreateContainerScreen() {
   const allowed = sessionIs(session, ROLES.adminOrStaff);
   const number = Math.min(200, Number.parseInt(count, 10) || 0);
   const setNumber = (next: number) => setCount(String(Math.max(1, Math.min(200, next))));
-  const blankNumber = Math.max(1, Math.min(200, Number.parseInt(blankCount, 10) || 0));
+  const blankNumber = Math.min(200, Number.parseInt(blankCount, 10) || 0);
   const quantity = contentsQuantity(perBox);
 
   useEffect(() => {
@@ -276,6 +276,8 @@ export function CreateContainerScreen() {
   const claimLabel = async (label: string) => {
     if (!product || !operating.data) return { ok: false, message: t('Choose the product first.') };
     if (quantity === null) return { ok: false, message: t('Enter how many goods each container holds.') };
+    const normalizedLabel = label.trim().toUpperCase();
+    if (!normalizedLabel) return { ok: false, message: t('Not a WaroTrans label') };
     const group = {
       ...newBatchGroup([], '1', perBox.trim()),
       product: packageBarcode.trim() ? { ...product, supplierBarcode: packageBarcode.trim() } : product,
@@ -283,11 +285,11 @@ export function CreateContainerScreen() {
     try {
       const body = {
         ...buildContainerBatchBody(operating.data.warehouse.id, createBatchRequestId(), '1', [group]),
-        labelBarcode: label,
+        labelBarcode: normalizedLabel,
       };
       const result = await createContainerBatch(body);
       if (aliveRef.current) {
-        setClaimed(previous => [{ code: label, id: result.items[0]?.id ?? '' }, ...previous]);
+        setClaimed(previous => [{ code: normalizedLabel, id: result.items[0]?.id ?? '' }, ...previous]);
       }
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
       void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
@@ -307,9 +309,9 @@ export function CreateContainerScreen() {
   };
 
   const printBlank = async () => {
-    if (printLock.current) return;
+    if (printLock.current || blankNumber < 1) return;
     printLock.current = true;
-    const amount = Math.max(1, Math.min(200, Number.parseInt(blankCount, 10) || 0));
+    const amount = Math.max(1, Math.min(200, blankNumber));
     setPrinting(true);
     setError(null);
     try {
@@ -789,23 +791,19 @@ export function CreateContainerScreen() {
                   </React.Fragment>
                 ))}
               </View>
-              <Pressable
-                style={({ pressed }) => [styles.secondaryActionBtn, pressed && styles.rowPressed]}
-                accessibilityRole="button"
-                accessibilityLabel="New Inbound Voucher"
+              <Button
+                title="New Inbound Voucher"
+                icon={CurvedChevronRight}
+                iconPosition="right"
+                variant="secondary"
+                fullWidth
                 onPress={() => {
-                  triggerHaptic('tap');
                   replace('stock_voucher_create', {
                     voucherType: 'INBOUND',
                     containerIds: claimed.map(item => item.id).filter(Boolean),
                   });
                 }}
-              >
-                <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
-                  New Inbound Voucher
-                </Text>
-                <CurvedChevronRight size={15} color={colors.textPrimary} />
-              </Pressable>
+              />
             </View>
           ) : null}
 
@@ -860,14 +858,14 @@ export function CreateContainerScreen() {
                       accessibilityLabel={t('Number of labels')}
                     />
                     <Pressable
-                      disabled={printing}
+                      disabled={printing || blankNumber < 1}
                       onPress={() => {
                         triggerHaptic('tap');
                         void printBlank();
                       }}
                       style={({ pressed }) => [
                         styles.printBlankBtn,
-                        printing && styles.disabled,
+                        (printing || blankNumber < 1) && styles.disabled,
                         pressed && styles.rowPressed,
                       ]}
                       accessibilityRole="button"

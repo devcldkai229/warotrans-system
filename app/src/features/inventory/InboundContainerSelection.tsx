@@ -237,8 +237,6 @@ export function InboundContainerSelection({
           {groups.map((group) => {
             const chosen = group.items.filter(item => !!value.selected[item.id]);
             const all = chosen.length === group.items.length;
-            const chosenQuantities = new Set(chosen.map(item => inboundQuantityOf(value, item)));
-            const shared = chosenQuantities.size === 1 ? [...chosenQuantities][0] : '';
             const expanded = term ? true : (expandedGroups[group.productId] ?? groups.length <= 2);
 
             return (
@@ -291,22 +289,9 @@ export function InboundContainerSelection({
                       </Pressable>
                     </View>
 
-                    {chosen.length > 1 ? (
-                      <View style={styles.batchQtyWrap}>
-                        <TextField
-                          label="Goods Per Container (Selected)"
-                          value={shared}
-                          placeholder={t('Different quantities')}
-                          keyboardType="decimal-pad"
-                          maxLength={16}
-                          editable={editable}
-                          onChangeText={quantity => setQuantity(chosen.map(item => item.id), quantity)}
-                        />
-                      </View>
-                    ) : null}
-
                     {group.items.map((item) => {
                       const checked = !!value.selected[item.id];
+                      const needsLegacyQty = item.contentsQuantity == null || item.contentsQuantity <= 0;
                       const quantity = inboundQuantityOf(value, item);
                       const invalid = checked && contentsQuantity(quantity) === null;
                       return (
@@ -328,11 +313,19 @@ export function InboundContainerSelection({
                             <Text variant="code" fontWeight="700" numberOfLines={1} style={[styles.barcodeText, styles.tabularNums]}>
                               {item.barcode}
                             </Text>
-                            <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
-                              {quantity ? t('Qty {quantity}', { quantity }) : t('Quantity not set')}
-                            </Text>
+                            <View style={[styles.qtyPill, !quantity && styles.qtyPillMissing]}>
+                              <Text
+                                variant="caption"
+                                fontWeight="600"
+                                color={quantity ? 'textSecondary' : 'warningText'}
+                                numberOfLines={1}
+                                style={styles.tabularNums}
+                              >
+                                {quantity ? t('Qty {quantity}', { quantity }) : t('Quantity not set')}
+                              </Text>
+                            </View>
                           </Pressable>
-                          {checked && chosen.length === 1 ? (
+                          {checked && needsLegacyQty ? (
                             <View style={styles.inlineQtyWrap}>
                               <TextField
                                 label="Goods Per Container"
@@ -347,12 +340,6 @@ export function InboundContainerSelection({
                                   Enter a quantity greater than zero.
                                 </Text>
                               ) : null}
-                            </View>
-                          ) : invalid ? (
-                            <View style={styles.inlineQtyWrap}>
-                              <Text variant="caption" color="dangerText">
-                                Enter a quantity greater than zero.
-                              </Text>
                             </View>
                           ) : null}
                         </React.Fragment>
@@ -518,6 +505,18 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     borderColor: colors.darkAction,
   },
   barcodeText: { flex: 1, minWidth: 0 },
+  qtyPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  qtyPillMissing: {
+    backgroundColor: colors.warningBg,
+    borderColor: colors.warningBorder,
+  },
   inlineQtyWrap: {
     paddingLeft: 46,
     paddingRight: 14,
