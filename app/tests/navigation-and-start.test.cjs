@@ -162,6 +162,18 @@ test('navigation stack unwinds completed flows and resets cleanly to main tabs',
   ]);
   assert.deepEqual(plain(popNavigationEntry(s2)), [{ screen: 'transport', params: {} }]);
 
+  // Consuming one-shot modal params on job_detail keeps the stack intact and prevents modal reopen after Back from live_map.
+  const modalStack = [
+    { screen: 'jobs', params: {} },
+    { screen: 'job_detail', params: { jobId: 'j1', modal: 'issue', category: 'DAMAGED', containerId: 'c1' } },
+  ];
+  const cleanedJobStack = replaceNavigationEntry(modalStack, 'job_detail', { jobId: 'j1' });
+  const withMap = pushNavigationEntry(cleanedJobStack, 'live_map', { jobId: 'j1' }).stack;
+  assert.deepEqual(plain(popNavigationEntry(withMap)), [
+    { screen: 'jobs', params: {} },
+    { screen: 'job_detail', params: { jobId: 'j1' } },
+  ]);
+
   // Popping a single deep-linked sub-screen falls back to its owning tab.
   assert.deepEqual(
     plain(popNavigationEntry([{ screen: 'payload_recovery', params: { jobId: 'j1' } }])),

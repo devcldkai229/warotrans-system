@@ -866,6 +866,8 @@ export function InventoryLookupScreen() {
                 ? ` · ${t('Level {level}', { level: c.currentLevelNo })}`
                 : '';
 
+              const showMove = Boolean(canMove && isStored && c.currentStorageLocationId && !c.inActiveTransport);
+
               return (
                 <View
                   style={[
@@ -875,67 +877,70 @@ export function InventoryLookupScreen() {
                   ]}
                 >
                   {index > 0 ? <View style={styles.insetRowDivider} /> : null}
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      navigate('container_detail', { containerId: c.id, barcode: c.barcode });
-                    }}
-                    style={({ pressed }) => [styles.containerRow, pressed && styles.rowPressed]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open container ${c.barcode} details`}
-                  >
-                    <View style={styles.containerRowTop}>
+                  <View style={styles.containerRowShell}>
+                    <Pressable
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        navigate('container_detail', { containerId: c.id, barcode: c.barcode });
+                      }}
+                      style={({ pressed }) => [
+                        styles.containerRow,
+                        showMove && styles.containerRowWithAction,
+                        pressed && styles.rowPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open container ${c.barcode} details`}
+                    >
                       <View style={styles.containerRowIdentity}>
                         <Text variant="bodyMedium" display="bold" numberOfLines={1} style={[styles.containerBarcodeTitle, styles.tabularValue]}>
                           {c.barcode}
                         </Text>
                         <StatusPill status={c.status || 'UNKNOWN'} size="sm" />
                       </View>
-                      {canMove && isStored && c.currentStorageLocationId && !c.inActiveTransport ? (
-                        <Pressable
-                          onPress={(event) => {
-                            event.stopPropagation();
-                            triggerHaptic('tap');
-                            navigate('transport_create', { workflow: 'INTERNAL_RELOCATION', containers: [c.barcode] });
-                          }}
-                          hitSlop={8}
-                          style={({ pressed }) => [styles.moveChip, pressed && styles.pressed]}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Move container ${c.barcode} to another shelf`}
+
+                      <Text variant="bodyMedium" numberOfLines={1} style={styles.productLine}>
+                        {c.productName || t('Product Unavailable')}
+                        <Text variant="caption" color="textSecondary">
+                          {` · ${c.productSku || t('SKU Unavailable')}`}
+                          {c.contentsQuantity != null ? ` · ${t('Qty {quantity}', { quantity: c.contentsQuantity })}` : ''}
+                        </Text>
+                      </Text>
+
+                      <View style={styles.locationRow}>
+                        <MapPin
+                          size={13}
+                          color={c.currentStorageLocationCode || c.currentEndpointId ? colors.textSecondary : colors.textMuted}
+                        />
+                        <Text
+                          variant="caption"
+                          color={c.currentStorageLocationCode || c.currentEndpointId ? 'textPrimary' : 'textMuted'}
+                          fontWeight={c.currentStorageLocationCode || c.currentEndpointId ? '600' : '400'}
+                          numberOfLines={1}
+                          style={styles.locationText}
                         >
-                          <ArrowUpRight size={13} color={colors.primaryText} strokeWidth={2.2} />
-                          <Text variant="caption" fontWeight="600" color="primaryText">
-                            Move
-                          </Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-
-                    <Text variant="bodyMedium" numberOfLines={1} style={styles.productLine}>
-                      {c.productName || t('Product Unavailable')}
-                      <Text variant="caption" color="textSecondary">
-                        {` · ${c.productSku || t('SKU Unavailable')}`}
-                        {c.contentsQuantity != null ? ` · ${t('Qty {quantity}', { quantity: c.contentsQuantity })}` : ''}
-                      </Text>
-                    </Text>
-
-                    <View style={styles.locationRow}>
-                      <MapPin
-                        size={13}
-                        color={c.currentStorageLocationCode || c.currentEndpointId ? colors.textSecondary : colors.textMuted}
-                      />
-                      <Text
-                        variant="caption"
-                        color={c.currentStorageLocationCode || c.currentEndpointId ? 'textPrimary' : 'textMuted'}
-                        fontWeight={c.currentStorageLocationCode || c.currentEndpointId ? '600' : '400'}
-                        numberOfLines={1}
-                        style={styles.locationText}
+                          {placeText}
+                          {levelSuffix}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    {showMove ? (
+                      <Pressable
+                        onPress={() => {
+                          triggerHaptic('tap');
+                          navigate('transport_create', { workflow: 'INTERNAL_RELOCATION', containers: [c.barcode] });
+                        }}
+                        hitSlop={8}
+                        style={({ pressed }) => [styles.moveChip, styles.moveChipAccessory, pressed && styles.pressed]}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Move container ${c.barcode} to another shelf`}
                       >
-                        {placeText}
-                        {levelSuffix}
-                      </Text>
-                    </View>
-                  </Pressable>
+                        <ArrowUpRight size={13} color={colors.primaryText} strokeWidth={2.2} />
+                        <Text variant="caption" fontWeight="600" color="primaryText">
+                          Move
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </View>
               );
             }}
@@ -1309,22 +1314,24 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     backgroundColor: colors.rowSeparator,
     marginLeft: 16,
   },
+  containerRowShell: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
   containerRow: {
+    flex: 1,
+    minWidth: 0,
     paddingHorizontal: 16,
     paddingVertical: 12,
     gap: 4,
   },
-  containerRowTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+  containerRowWithAction: {
+    paddingRight: 10,
   },
   containerRowIdentity: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    flex: 1,
     minWidth: 0,
   },
   moveChip: {
@@ -1337,6 +1344,10 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     backgroundColor: colors.primaryLight,
     borderWidth: 1,
     borderColor: colors.primaryBorder,
+  },
+  moveChipAccessory: {
+    marginTop: 12,
+    marginRight: 16,
   },
   productLine: { fontWeight: '500' },
   locationRow: {

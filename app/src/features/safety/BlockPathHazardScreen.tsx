@@ -360,22 +360,22 @@ export function BlockPathHazardScreen() {
 
   const handleBack = useCallback(() => {
     if (submitBusy || transitionBusy) return;
-    if (!initialIssueId && activeIssueId) {
+    if (!initialIssueId && activeIssueId && !submittedTicket) {
       startNewReport();
       return;
     }
     goBack();
-  }, [submitBusy, transitionBusy, initialIssueId, activeIssueId, startNewReport, goBack]);
+  }, [submitBusy, transitionBusy, initialIssueId, activeIssueId, submittedTicket, startNewReport, goBack]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
-    if (!submitBusy && !transitionBusy && (initialIssueId || !activeIssueId)) return;
+    if (!submitBusy && !transitionBusy && (initialIssueId || !activeIssueId || Boolean(submittedTicket))) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       handleBack();
       return true;
     });
     return () => sub.remove();
-  }, [submitBusy, transitionBusy, initialIssueId, activeIssueId, handleBack]);
+  }, [submitBusy, transitionBusy, initialIssueId, activeIssueId, submittedTicket, handleBack]);
 
   const LocationKindIcon = locationIconFor(locationKind);
   const pickerTitle =

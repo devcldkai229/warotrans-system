@@ -779,7 +779,10 @@ export function PayloadRecoveryScreen() {
       <SubScreenHeader
         label={job ? `${job.jobNo} · Payload Recovery` : 'Payload Recovery'}
         title="Emergency Cargo Rescue"
-        onBack={goBack}
+        onBack={() => {
+          if (busy) return;
+          goBack();
+        }}
         rightAction={
           <Pressable
             onPress={() => {

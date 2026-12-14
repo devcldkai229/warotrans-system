@@ -379,6 +379,7 @@ export function TransportComposerScreen() {
   const [workflowId, setWorkflowId] = useState('');
   const [workflowSheet, setWorkflowSheet] = useState(false);
   const [step, setStep] = useState<Step>('containers');
+  const [preselectedEntry, setPreselectedEntry] = useState(false);
   const prevStepIndexRef = useRef<number>(0);
   const stepDirRef = useRef<1 | -1>(1);
   const hasTransitionedStepRef = useRef(false);
@@ -388,6 +389,9 @@ export function TransportComposerScreen() {
     stepDirRef.current = nextIdx >= prevStepIndexRef.current ? 1 : -1;
     prevStepIndexRef.current = nextIdx;
     hasTransitionedStepRef.current = true;
+    if (nextStep === 'containers') {
+      setPreselectedEntry(false);
+    }
     setStep(nextStep);
   }, []);
   const [groupMode, setGroupMode] = useState<GroupMode>('default');
@@ -593,6 +597,8 @@ export function TransportComposerScreen() {
         ]),
       ),
     );
+    prevStepIndexRef.current = 1;
+    setPreselectedEntry(true);
     setStep('places');
   }, [data, workflow, routeKey, kind, allContainers, places]);
 
@@ -764,12 +770,17 @@ export function TransportComposerScreen() {
   const placesReady = selectedItems.length > 0 && readyTripsCount === selectedItems.length;
 
   const back = () => {
+    if (pending) return;
     if (receipt) {
       goBack();
       return;
     }
     if (step === 'review') changeStep('places');
     else if (step === 'places') {
+      if (preselectedEntry) {
+        goBack();
+        return;
+      }
       setPlaceSelectMode(false);
       setPlaceSelectedIds([]);
       changeStep('containers');
@@ -778,13 +789,15 @@ export function TransportComposerScreen() {
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    if (receipt || step === 'containers') return;
+    if (receipt) return;
+    if (!pending && (step === 'containers' || (step === 'places' && preselectedEntry))) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (pending) return true;
       if (step === 'review') {
         changeStep('places');
         return true;
       }
-      if (step === 'places') {
+      if (step === 'places' && !preselectedEntry) {
         setPlaceSelectMode(false);
         setPlaceSelectedIds([]);
         changeStep('containers');
@@ -793,7 +806,7 @@ export function TransportComposerScreen() {
       return false;
     });
     return () => listener.remove();
-  }, [receipt, step, changeStep]);
+  }, [pending, receipt, step, preselectedEntry, changeStep]);
 
   const uniqueSources = [
     ...new Set(
@@ -1075,11 +1088,16 @@ export function TransportComposerScreen() {
             ))}
           </View>
           <View style={styles.stepLabelsRow}>
-            {(['Containers', 'Route', 'Review'] as const).map((label, index) => {
+            {([
+              { key: 'containers', label: 'Containers' },
+              { key: 'places', label: 'Route' },
+              { key: 'review', label: 'Review' },
+            ] as const).map((entry, index) => {
               const isDone = index < stepIndex;
               const isActive = index === stepIndex;
-              return (
-                <View key={label} style={styles.stepLabelItem}>
+              const canJumpBack = isDone && !pending;
+              const content = (
+                <>
                   {isDone ? (
                     <Check size={11} color={colors.successText} strokeWidth={2.8} />
                   ) : (
@@ -1097,8 +1115,34 @@ export function TransportComposerScreen() {
                     numberOfLines={1}
                     style={[styles.stepLabelText, isActive && styles.stepLabelTextActive]}
                   >
-                    {label}
+                    {entry.label}
                   </Text>
+                </>
+              );
+              if (canJumpBack) {
+                return (
+                  <Pressable
+                    key={entry.key}
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      if (entry.key === 'containers') {
+                        setPlaceSelectMode(false);
+                        setPlaceSelectedIds([]);
+                      }
+                      changeStep(entry.key);
+                    }}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={t(entry.label)}
+                    style={({ pressed }) => [styles.stepLabelItem, pressed && { opacity: 0.65 }]}
+                  >
+                    {content}
+                  </Pressable>
+                );
+              }
+              return (
+                <View key={entry.key} style={styles.stepLabelItem}>
+                  {content}
                 </View>
               );
             })}

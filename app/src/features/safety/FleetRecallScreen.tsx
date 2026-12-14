@@ -358,7 +358,10 @@ export function FleetRecallScreen() {
       <SubScreenHeader
         label="Safety & Fleet Controls"
         title="Fleet Emergency Stop"
-        onBack={goBack}
+        onBack={() => {
+          if (isRecallingAll || anyRobotStopping) return;
+          goBack();
+        }}
         rightAction={
           <Pressable
             onPress={() => {

@@ -510,7 +510,19 @@ export function StockVoucherDetailScreen() {
         title={data ? (inbound ? 'Inbound Voucher' : 'Outbound Voucher') : 'Voucher Details'}
         subtitle={data?.code}
         canGoBack
-        onBack={goBack}
+        onBack={() => {
+          if (acting) return;
+          if (closingShort) {
+            setClosingShort(false);
+            setCloseReason('');
+            return;
+          }
+          if (confirmingCancel) {
+            setConfirmingCancel(false);
+            return;
+          }
+          goBack();
+        }}
         rightAction={data ? <StatusPill status={data.status} /> : undefined}
       />
 

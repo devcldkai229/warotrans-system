@@ -369,7 +369,13 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
   if (!isForced) {
     return (
       <View style={styles.screen}>
-        <SubScreenHeader title="Change Password" onBack={goBack} />
+        <SubScreenHeader
+          title="Change Password"
+          onBack={() => {
+            if (busy) return;
+            goBack();
+          }}
+        />
         <KeyboardAvoidingView
           style={styles.scroll}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}

@@ -85,7 +85,7 @@ import { createJobRefresh } from './jobRefresh';
 
 export function JobDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, goBack, params } = useNavigation();
+  const { navigate, replace, goBack, params } = useNavigation();
   const queryClient = useQueryClient();
   const topInset = useTopInset();
   const insets = useSafeAreaInsets();
@@ -150,14 +150,27 @@ export function JobDetailScreen() {
     }), [jobId, session?.id, jobReader]);
 
   useEffect(() => {
+    if (!isInitialVerify && !isInitialIssue) return;
+    if (isInitialVerify) {
+      setIsVerifyOpen(true);
+      setIsMismatch(isInitialMismatch);
+    }
+    if (isInitialIssue) {
+      setIsIssueOpen(true);
+      setIssueModalCategory(initialCategoryParam);
+      setIssueModalContainerId(initialContainerParam);
+    }
+    // Consume one-shot modal params so returning from child screens (e.g. Live Map) does not reopen the modal.
+    if (jobId) {
+      replace('job_detail', { jobId });
+    }
+  }, [jobId, isInitialVerify, isInitialMismatch, isInitialIssue, initialCategoryParam, initialContainerParam, replace]);
+
+  useEffect(() => {
     let isMounted = true;
     setIsLoadingJob(true); setJobError(null); setJobRefreshError(null); setJob(EMPTY_JOB);
     setShowFullJobNo(false); setVerificationStepId(null);
     setPauseSheetOpen(false); setPauseNotice(null);
-    setIsVerifyOpen(isInitialVerify); setIsMismatch(isInitialMismatch);
-    setIsIssueOpen(isInitialIssue);
-    setIssueModalCategory(initialCategoryParam);
-    setIssueModalContainerId(initialContainerParam);
     setInspecting(null); setShowMenu(false); setShowOtherContainers(false);
     if (!jobId) { setJobError('No job was selected.'); setIsLoadingJob(false); return; }
     const initialRequestVersion = jobReader.version + 1;
@@ -170,7 +183,7 @@ export function JobDetailScreen() {
     .finally(() => { if (isMounted) setIsLoadingJob(false); });
     const poll = setInterval(() => { void refreshJob().catch(() => {}); }, 5000);
     return () => { isMounted = false; clearInterval(poll); jobReader.invalidate(); };
-  }, [jobId, refreshJob, isInitialVerify, isInitialMismatch, isInitialIssue, initialCategoryParam, initialContainerParam]);
+  }, [jobId, refreshJob]);
 
   const canOperate = sessionIs(session, ROLES.adminOrStaff);
   const canReadIssues = sessionIs(session, ROLES.everyone);

@@ -362,7 +362,10 @@ export function CreateContainerScreen() {
           (operating.isPending ? 'Loading Warehouse…' : undefined)
         }
         canGoBack
-        onBack={goBack}
+        onBack={() => {
+          if (pending || printing) return;
+          goBack();
+        }}
       />
       <KeyboardAvoidingView
         style={styles.flexOne}
