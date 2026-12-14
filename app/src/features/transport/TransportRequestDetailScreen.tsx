@@ -15,9 +15,11 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import {
   AlertTriangle,
   ArrowRight,
+  Bot,
   CheckCircle2,
   CircleAlert,
   Clock,
+  Layers,
   Truck,
   XCircle,
 } from 'lucide-react-native';
@@ -49,7 +51,6 @@ import {
   EmptyState,
   ProgressMeter,
   ReasonSheet,
-  ReceiptSeam,
   ScreenHeader,
   StatusPill,
   Text,
@@ -73,7 +74,7 @@ import {
   warehouseSyncTone,
 } from './transportRequestData';
 
-function DispatchStampBadge({
+function MissionBadge({
   status,
   label,
   colors,
@@ -84,14 +85,14 @@ function DispatchStampBadge({
 }) {
   const reducedMotion = useReducedMotionPreference();
   const isCompleted = status === 'COMPLETED';
-  const scale = useSharedValue(isCompleted && !reducedMotion ? 0.82 : 1);
+  const scale = useSharedValue(isCompleted && !reducedMotion ? 0.86 : 1);
 
   useEffect(() => {
     if (!isCompleted || reducedMotion) {
       scale.value = 1;
       return;
     }
-    scale.value = 0.82;
+    scale.value = 0.86;
     scale.value = withSpring(1, SPRING_POP);
   }, [isCompleted, reducedMotion, scale]);
 
@@ -102,50 +103,49 @@ function DispatchStampBadge({
 
   const tone =
     status === 'COMPLETED'
-      ? { bg: colors.successBg, border: colors.successBorder, fg: colors.successText, Icon: CheckCircle2 }
+      ? { bg: colors.successBg, border: colors.successBorder, fg: colors.successText, dot: colors.success, Icon: CheckCircle2 }
       : status === 'PARTIALLY_COMPLETED' || status === 'CANCELLING'
-        ? { bg: colors.warningBg, border: colors.warningBorder, fg: colors.warningText, Icon: CircleAlert }
+        ? { bg: colors.warningBg, border: colors.warningBorder, fg: colors.warningText, dot: colors.warning, Icon: CircleAlert }
         : status === 'CANCELLED' || status === 'FAILED' || status === 'REJECTED'
-          ? { bg: colors.dangerBg, border: colors.dangerBorder, fg: colors.dangerText, Icon: XCircle }
+          ? { bg: colors.dangerBg, border: colors.dangerBorder, fg: colors.dangerText, dot: colors.danger, Icon: XCircle }
           : status === 'IN_PROGRESS'
-            ? { bg: colors.primaryLight, border: colors.primaryBorder, fg: colors.primaryText, Icon: Truck }
-            : { bg: colors.surfaceSubtle, border: colors.borderStrong, fg: colors.textSecondary, Icon: Clock };
+            ? { bg: colors.primaryLight, border: colors.primaryBorder, fg: colors.primaryText, dot: colors.primary, Icon: Truck }
+            : { bg: colors.surfaceSubtle, border: colors.border, fg: colors.textSecondary, dot: colors.textMuted, Icon: Clock };
 
   const IconCmp = tone.Icon;
 
   return (
     <Animated.View
       style={[
-        dispatchStampStyles.badge,
+        missionBadgeStyles.pill,
         { backgroundColor: tone.bg, borderColor: tone.border },
         animStyle,
       ]}
     >
-      <IconCmp size={12.5} color={tone.fg} strokeWidth={2.4} />
-      <Text variant="caption" style={[dispatchStampStyles.label, { color: tone.fg }]}>
+      <IconCmp size={13} color={tone.fg} strokeWidth={2.3} />
+      <Text variant="caption" style={[missionBadgeStyles.label, { color: tone.fg }]}>
         {label}
       </Text>
     </Animated.View>
   );
 }
 
-const dispatchStampStyles = StyleSheet.create({
-  badge: {
+const missionBadgeStyles = StyleSheet.create({
+  pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: radii.sm,
-    borderCurve: 'continuous',
-    borderWidth: 1.25,
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+    borderRadius: radii.pill,
+    borderWidth: 1,
     flexShrink: 0,
   },
   label: {
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: '700',
-    letterSpacing: 0.65,
+    letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
 });
@@ -445,16 +445,9 @@ export function TransportRequestDetailScreen() {
             ? colors.primary
             : colors.borderStrong;
 
-  const slipTypeLabel =
-    data?.status === 'COMPLETED'
-      ? 'Dispatch Completion Slip'
-      : isTerminalDisplay
-        ? 'Dispatch Summary Slip'
-        : 'Active Dispatch Slip';
-
   const durationDisplay = data
-    ? formatJobDuration(data.submittedAt, data.completedAt ?? data.rejectedAt ?? undefined, language) ?? '—'
-    : '—';
+    ? formatJobDuration(data.submittedAt, data.completedAt ?? data.rejectedAt ?? undefined, language)
+    : null;
 
   const distinctRobots = useMemo(() => {
     const set = new Set<string>();
@@ -465,13 +458,39 @@ export function TransportRequestDetailScreen() {
     return [...set];
   }, [jobs.data?.items, robotById]);
 
-  const robotKpiValue =
+  const routeCorridor = useMemo(() => {
+    if (!sortedDetails.length) return null;
+    const origins: string[] = [];
+    const destinations: string[] = [];
+    for (const detail of sortedDetails) {
+      const src = formatPlaceDisplayName(
+        places,
+        detail.sourceEndpointCode || detail.sourceEndpointName || detail.sourceEndpointId,
+        t('Pick-up'),
+      );
+      const dst = formatPlaceDisplayName(
+        places,
+        detail.destinationEndpointCode || detail.destinationEndpointName || detail.destinationEndpointId,
+        t('Drop-off'),
+      );
+      if (src && !origins.includes(src)) origins.push(src);
+      if (dst && !destinations.includes(dst)) destinations.push(dst);
+    }
+    if (!origins.length && !destinations.length) return null;
+    return {
+      origin: origins[0] || t('Pick-up'),
+      extraOrigins: Math.max(0, origins.length - 1),
+      destination: destinations[0] || t('Drop-off'),
+      extraDestinations: Math.max(0, destinations.length - 1),
+    };
+  }, [sortedDetails, places]);
+
+  const robotChipText =
     distinctRobots.length === 1
       ? distinctRobots[0]
       : distinctRobots.length > 1
         ? t('{count} robots', { count: distinctRobots.length })
-        : String(jobs.data?.total ?? 0);
-  const robotKpiLabel = distinctRobots.length > 0 ? 'Robot' : 'Jobs';
+        : null;
 
   return (
     <View style={styles.screen}>
@@ -594,149 +613,213 @@ export function TransportRequestDetailScreen() {
             onChanged={afterAction}
           />
 
-          {/* Block 1: Electronic Dispatch Slip (Progress / Completion Summary & Metadata Ledger) */}
+          {/* Block 1: AMR Fleet Mission Telemetry Report */}
           <View style={styles.groupedSurface}>
-            <View style={[styles.slipAccentBar, { backgroundColor: slipAccentColor }]} />
+            <View style={[styles.missionAccentBar, { backgroundColor: slipAccentColor }]} />
 
             <View style={styles.heroBody}>
-              {/* 2-Tier Electronic Slip Masthead */}
-              <View style={styles.slipMasthead}>
-                <View style={styles.slipTopRow}>
-                  <View style={styles.slipTypeCluster}>
-                    <View
-                      style={[
-                        styles.slipDirIcon,
-                        data.status === 'COMPLETED'
-                          ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
-                          : data.status === 'PARTIALLY_COMPLETED' || data.status === 'CANCELLING'
-                            ? { backgroundColor: colors.warningBg, borderColor: colors.warningBorder }
-                            : data.status === 'CANCELLED' || data.status === 'FAILED' || data.status === 'REJECTED'
-                              ? { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder }
-                              : { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-                      ]}
-                    >
-                      {data.status === 'COMPLETED' ? (
-                        <CheckCircle2 size={15} color={colors.successText} strokeWidth={2.3} />
-                      ) : data.status === 'PARTIALLY_COMPLETED' || data.status === 'CANCELLING' ? (
-                        <CircleAlert size={15} color={colors.warningText} strokeWidth={2.3} />
-                      ) : data.status === 'CANCELLED' || data.status === 'FAILED' || data.status === 'REJECTED' ? (
-                        <XCircle size={15} color={colors.dangerText} strokeWidth={2.3} />
-                      ) : (
-                        <Truck size={15} color={colors.primaryText} strokeWidth={2.2} />
-                      )}
-                    </View>
-                    <Text variant="caption" color="textMuted" numberOfLines={1} style={styles.slipTypeEyebrow}>
-                      {slipTypeLabel}
-                    </Text>
-                  </View>
-                  <DispatchStampBadge
-                    status={data.status}
-                    label={requestStatusLabel(data.status)}
-                    colors={colors}
-                  />
-                </View>
-
-                <View style={styles.slipCodeBlock}>
-                  <Text
-                    display="bold"
-                    selectable
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.82}
-                    style={[styles.slipCodeDisplay, styles.tabularNums]}
-                  >
-                    {data.requestCode}
-                  </Text>
-                  {workflowTitle ? (
-                    <Text variant="caption" color="textSecondary" numberOfLines={1}>
+              {/* Top Mission Bar: Status Pill + Workflow Tag */}
+              <View style={styles.missionTopRow}>
+                <MissionBadge
+                  status={data.status}
+                  label={
+                    data.status === 'COMPLETED'
+                      ? 'Mission Complete'
+                      : requestStatusLabel(data.status)
+                  }
+                  colors={colors}
+                />
+                {workflowTitle ? (
+                  <View style={styles.workflowPill}>
+                    <Text variant="caption" fontWeight="600" color="textSecondary" numberOfLines={1}>
                       {workflowTitle}
                     </Text>
-                  ) : null}
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Mission Request Code + Completion Percentage */}
+              <View style={styles.missionCodeRow}>
+                <Text
+                  display="bold"
+                  selectable
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                  style={[styles.missionCodeDisplay, styles.tabularNums]}
+                >
+                  {data.requestCode}
+                </Text>
+                <View
+                  style={[
+                    styles.percentPill,
+                    data.status === 'COMPLETED' && styles.percentPillSuccess,
+                  ]}
+                >
+                  <Text
+                    mono
+                    color={data.status === 'COMPLETED' ? 'successText' : 'textSecondary'}
+                    style={[styles.percentPillText, styles.tabularNums]}
+                  >
+                    {progress.percent}%
+                  </Text>
                 </View>
               </View>
 
-              {isTerminalDisplay ? (
-                <>
-                  {/* 3-Column Completion / Summary KPI Ledger */}
-                  <View style={styles.kpiStrip}>
-                    <View style={styles.kpiCell}>
-                      <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
-                        Movements
+              {/* Signature Centerpiece: Visual Route Corridor (FROM ── 🤖 2/2 ──▶ TO) */}
+              {routeCorridor ? (
+                <View style={styles.corridorWell}>
+                  <View style={styles.corridorStop}>
+                    <Text variant="caption" color="textMuted" style={styles.corridorMicroLabel}>
+                      From
+                    </Text>
+                    <Text variant="bodyMedium" display="bold" numberOfLines={2} style={styles.corridorPlace}>
+                      {routeCorridor.origin}
+                    </Text>
+                    {routeCorridor.extraOrigins > 0 ? (
+                      <Text variant="caption" color="textMuted" style={styles.tabularNums}>
+                        {t('+{count} more', { count: routeCorridor.extraOrigins })}
                       </Text>
-                      <Text variant="bodyMedium" display="bold" style={styles.tabularNums}>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.corridorCenter}>
+                    <View
+                      style={[
+                        styles.corridorLine,
+                        {
+                          backgroundColor:
+                            data.status === 'COMPLETED'
+                              ? colors.success
+                              : data.status === 'IN_PROGRESS'
+                                ? colors.primary
+                                : colors.borderStrong,
+                        },
+                      ]}
+                    />
+                    <View
+                      style={[
+                        styles.corridorEmblem,
+                        data.status === 'COMPLETED'
+                          ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+                          : data.status === 'IN_PROGRESS'
+                            ? { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }
+                            : { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+                      ]}
+                    >
+                      <Bot
+                        size={12.5}
+                        color={
+                          data.status === 'COMPLETED'
+                            ? colors.successText
+                            : data.status === 'IN_PROGRESS'
+                              ? colors.primaryText
+                              : colors.textSecondary
+                        }
+                        strokeWidth={2.2}
+                      />
+                      <Text
+                        mono
+                        color={
+                          data.status === 'COMPLETED'
+                            ? 'successText'
+                            : data.status === 'IN_PROGRESS'
+                              ? 'primaryText'
+                              : 'textPrimary'
+                        }
+                        style={[styles.corridorEmblemText, styles.tabularNums]}
+                      >
                         {`${progress.completed}/${progress.total}`}
                       </Text>
                     </View>
-                    <View style={styles.kpiDivider} />
-                    <View style={styles.kpiCell}>
-                      <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
-                        Duration
+                    <ArrowRight
+                      size={13}
+                      color={
+                        data.status === 'COMPLETED'
+                          ? colors.success
+                          : data.status === 'IN_PROGRESS'
+                            ? colors.primary
+                            : colors.textMuted
+                      }
+                      style={styles.corridorHead}
+                    />
+                  </View>
+
+                  <View style={[styles.corridorStop, styles.corridorStopRight]}>
+                    <Text variant="caption" color="textMuted" style={styles.corridorMicroLabel}>
+                      To
+                    </Text>
+                    <Text
+                      variant="bodyMedium"
+                      display="bold"
+                      numberOfLines={2}
+                      textAlign="right"
+                      style={styles.corridorPlace}
+                    >
+                      {routeCorridor.destination}
+                    </Text>
+                    {routeCorridor.extraDestinations > 0 ? (
+                      <Text variant="caption" color="textMuted" style={styles.tabularNums}>
+                        {t('+{count} more', { count: routeCorridor.extraDestinations })}
                       </Text>
-                      <Text variant="bodyMedium" display="bold" numberOfLines={1} style={styles.tabularNums}>
+                    ) : null}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Hardware Telemetry Chip Strip */}
+              {(robotChipText || durationDisplay || jobs.data || (hasAnySyncEntries && syncSummary.retrying === 0 && syncSummary.pending === 0)) ? (
+                <View style={styles.telemetryChipRow}>
+                  {robotChipText ? (
+                    <View style={styles.telemetryChip}>
+                      <Bot size={13} color={colors.textSecondary} strokeWidth={2} />
+                      <Text
+                        variant={distinctRobots.length === 1 ? 'code' : 'caption'}
+                        fontWeight="700"
+                        color="textPrimary"
+                        style={styles.tabularNums}
+                      >
+                        {robotChipText}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {isTerminalDisplay && durationDisplay ? (
+                    <View style={styles.telemetryChip}>
+                      <Clock size={12.5} color={colors.textSecondary} strokeWidth={2} />
+                      <Text variant="caption" fontWeight="600" color="textPrimary" style={styles.tabularNums}>
                         {durationDisplay}
                       </Text>
                     </View>
-                    <View style={styles.kpiDivider} />
-                    <View style={styles.kpiCell}>
-                      <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
-                        {robotKpiLabel}
+                  ) : null}
+                  {jobs.data ? (
+                    <View style={styles.telemetryChip}>
+                      <Layers size={12.5} color={colors.textSecondary} strokeWidth={2} />
+                      <Text variant="caption" fontWeight="600" color="textPrimary" style={styles.tabularNums}>
+                        {jobs.data.total === 1
+                          ? t('1 trip')
+                          : t('{count} trips', { count: jobs.data.total })}
                       </Text>
-                      <Text
-                        variant={distinctRobots.length === 1 ? 'code' : 'bodyMedium'}
-                        display={distinctRobots.length === 1 ? undefined : 'bold'}
-                        fontWeight="700"
-                        numberOfLines={1}
-                        style={styles.tabularNums}
-                      >
-                        {robotKpiValue}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {data.status === 'COMPLETED' ? (
-                    <View style={styles.completedRibbon}>
-                      <CheckCircle2 size={15} color={colors.successText} strokeWidth={2.2} />
-                      <Text variant="caption" fontWeight="600" color="successText" style={styles.flexOne}>
-                        {progress.total === 1
-                          ? t('1 movement completed')
-                          : t('All {count} movements completed', { count: progress.completed })}
-                      </Text>
-                      {hasAnySyncEntries && syncSummary.retrying === 0 && syncSummary.pending === 0 ? (
-                        <Text variant="caption" fontWeight="600" color="successText">
-                          {t('Synced')}
-                        </Text>
-                      ) : null}
                     </View>
                   ) : null}
-                </>
-              ) : (
-                <>
-                  <View style={styles.heroProgressRow}>
-                    <View style={styles.heroCountWrap}>
-                      <Text variant="title" fontWeight="700" style={styles.tabularNums}>
-                        {progress.completed} / {progress.total}
-                      </Text>
-                      <Text variant="body" color="textSecondary">
-                        {t('completed')}
+                  {hasAnySyncEntries && syncSummary.retrying === 0 && syncSummary.pending === 0 ? (
+                    <View style={[styles.telemetryChip, styles.telemetryChipSuccess]}>
+                      <CheckCircle2 size={12.5} color={colors.successText} strokeWidth={2.3} />
+                      <Text variant="caption" fontWeight="600" color="successText">
+                        Stock synced
                       </Text>
                     </View>
-                    <View style={styles.percentPill}>
-                      <Text mono color="textSecondary" style={[styles.percentPillText, styles.tabularNums]}>
-                        {progress.percent}%
-                      </Text>
-                    </View>
-                  </View>
-
-                  {progress.total > 0 ? (
-                    <ProgressMeter
-                      value={progress.percent}
-                      tone={meterTone}
-                      height={5}
-                      accessibilityLabel="Transport request movement completion"
-                    />
                   ) : null}
-                </>
-              )}
+                </View>
+              ) : null}
+
+              {!isTerminalDisplay && progress.total > 0 ? (
+                <ProgressMeter
+                  value={progress.percent}
+                  tone={meterTone}
+                  height={5}
+                  accessibilityLabel="Transport request movement completion"
+                />
+              ) : null}
 
               {canQueue ? (
                 <Button
@@ -839,7 +922,7 @@ export function TransportRequestDetailScreen() {
 
             {metaRows.length > 0 ? (
               <>
-                <ReceiptSeam />
+                <View style={styles.fullDivider} />
                 <View style={styles.metaList}>
                   {metaRows.map((row, index) => (
                     <React.Fragment key={row.key}>
@@ -1066,32 +1149,60 @@ export function TransportRequestDetailScreen() {
                             accessibilityLabel={`View job ${job.jobNo}`}
                             style={({ pressed }) => [styles.jobRow, pressed && styles.rowPressed]}
                           >
-                            <View style={styles.rowTop}>
-                              <Text
-                                variant="code"
-                                fontWeight="700"
-                                color="textPrimary"
-                                numberOfLines={1}
-                                style={[styles.codeText, styles.tabularNums]}
-                              >
-                                {job.jobNo}
-                              </Text>
-                              <StatusPill status={job.status} size="sm" />
-                              <CurvedChevronRight size={15} color={colors.textSecondary} />
-                            </View>
-                            <Text
-                              variant="caption"
-                              color="textSecondary"
-                              numberOfLines={1}
-                              style={styles.tabularNums}
+                            <View
+                              style={[
+                                styles.jobBotWell,
+                                job.status === 'COMPLETED'
+                                  ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+                                  : job.status === 'RUNNING'
+                                    ? { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }
+                                    : job.status === 'FAILED'
+                                      ? { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder }
+                                      : { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                              ]}
                             >
-                              {`${robotLabel} · ${containerText} · ${stepsText}`}
-                            </Text>
-                            {jobFailureText ? (
-                              <Text variant="caption" color="dangerText" numberOfLines={1}>
-                                {t(jobFailureText)}
+                              <Bot
+                                size={16}
+                                color={
+                                  job.status === 'COMPLETED'
+                                    ? colors.successText
+                                    : job.status === 'RUNNING'
+                                      ? colors.primaryText
+                                      : job.status === 'FAILED'
+                                        ? colors.dangerText
+                                        : colors.textSecondary
+                                }
+                                strokeWidth={2}
+                              />
+                            </View>
+                            <View style={styles.jobRowBody}>
+                              <View style={styles.rowTop}>
+                                <Text
+                                  variant="code"
+                                  fontWeight="700"
+                                  color="textPrimary"
+                                  numberOfLines={1}
+                                  style={[styles.codeText, styles.tabularNums]}
+                                >
+                                  {job.jobNo}
+                                </Text>
+                                <StatusPill status={job.status} size="sm" />
+                              </View>
+                              <Text
+                                variant="caption"
+                                color="textSecondary"
+                                numberOfLines={1}
+                                style={styles.tabularNums}
+                              >
+                                {`${robotLabel} · ${containerText} · ${stepsText}`}
                               </Text>
-                            ) : null}
+                              {jobFailureText ? (
+                                <Text variant="caption" color="dangerText" numberOfLines={1}>
+                                  {t(jobFailureText)}
+                                </Text>
+                              ) : null}
+                            </View>
+                            <CurvedChevronRight size={15} color={colors.textSecondary} />
                           </Pressable>
                         </React.Fragment>
                       );
@@ -1243,18 +1354,23 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       fontWeight: '700',
     },
     percentPill: {
-      minWidth: 40,
-      height: 24,
-      paddingHorizontal: 8,
+      minWidth: 44,
+      height: 26,
+      paddingHorizontal: 9,
       borderRadius: radii.pill,
       backgroundColor: colors.surfaceSubtle,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
       alignItems: 'center',
       justifyContent: 'center',
+      flexShrink: 0,
+    },
+    percentPillSuccess: {
+      backgroundColor: colors.successBg,
+      borderColor: colors.successBorder,
     },
     percentPillText: {
-      fontSize: 11.5,
+      fontSize: 12,
       lineHeight: 15,
       fontWeight: '700',
     },
@@ -1270,108 +1386,133 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       overflow: 'hidden',
       ...shadows.sm,
     },
-    slipAccentBar: {
+    missionAccentBar: {
       height: 3,
       width: '100%',
     },
     heroBody: {
       paddingHorizontal: 16,
       paddingTop: 14,
-      paddingBottom: 12,
+      paddingBottom: 14,
       gap: 12,
     },
-    slipMasthead: {
-      gap: 10,
-    },
-    slipTopRow: {
+    missionTopRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 10,
     },
-    slipTypeCluster: {
+    workflowPill: {
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      flexShrink: 1,
+    },
+    missionCodeRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    missionCodeDisplay: {
+      fontSize: 23,
+      lineHeight: 28,
+      letterSpacing: -0.45,
+      flexShrink: 1,
+    },
+    corridorWell: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 13,
+      paddingVertical: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    corridorStop: {
       flex: 1,
       minWidth: 0,
+      gap: 2,
     },
-    slipDirIcon: {
-      width: 28,
-      height: 28,
-      borderRadius: radii.sm,
-      borderCurve: 'continuous',
-      borderWidth: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0,
+    corridorStopRight: {
+      alignItems: 'flex-end',
     },
-    slipTypeEyebrow: {
-      fontSize: 10.5,
-      lineHeight: 14,
+    corridorMicroLabel: {
+      fontSize: 10,
+      lineHeight: 13,
       fontWeight: '700',
       letterSpacing: 0.75,
       textTransform: 'uppercase',
-      flexShrink: 1,
     },
-    slipCodeBlock: {
-      gap: 2,
+    corridorPlace: {
+      fontSize: 14.5,
+      lineHeight: 19,
+      letterSpacing: -0.15,
     },
-    slipCodeDisplay: {
-      fontSize: 21,
-      lineHeight: 26,
-      letterSpacing: -0.35,
-    },
-    kpiStrip: {
+    corridorCenter: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.surfaceSubtle,
-      borderRadius: radii.md,
-      borderCurve: 'continuous',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
-      paddingVertical: 10,
+      justifyContent: 'center',
+      position: 'relative',
+      minWidth: 74,
+      flexShrink: 0,
     },
-    kpiCell: {
-      flex: 1,
+    corridorLine: {
+      position: 'absolute',
+      left: 0,
+      right: 11,
+      height: 1.5,
+      opacity: 0.55,
+    },
+    corridorEmblem: {
+      flexDirection: 'row',
       alignItems: 'center',
-      gap: 3,
-      paddingHorizontal: 6,
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3.5,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      marginRight: 8,
     },
-    kpiDivider: {
-      width: StyleSheet.hairlineWidth,
-      height: 26,
-      backgroundColor: colors.rowSeparator,
-    },
-    kpiLabel: {
-      fontSize: 10.5,
+    corridorEmblemText: {
+      fontSize: 11,
       lineHeight: 14,
       fontWeight: '700',
-      letterSpacing: 0.6,
-      textTransform: 'uppercase',
     },
-    completedRibbon: {
+    corridorHead: {
+      position: 'absolute',
+      right: 0,
+    },
+    telemetryChipRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 7,
+    },
+    telemetryChip: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: radii.md,
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: radii.sm,
       borderCurve: 'continuous',
-      backgroundColor: colors.successBg,
+      backgroundColor: colors.surfaceSubtle,
       borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    telemetryChipSuccess: {
+      backgroundColor: colors.successBg,
       borderColor: colors.successBorder,
     },
-    heroProgressRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 12,
-    },
-    heroCountWrap: {
-      flexDirection: 'row',
-      alignItems: 'baseline',
-      gap: 6,
+    fullDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.border,
     },
     metaList: {
       paddingBottom: 4,
@@ -1413,10 +1554,27 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       gap: 6,
     },
     jobRow: {
-      paddingHorizontal: 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 11,
+      paddingHorizontal: 14,
       paddingVertical: 13,
-      gap: 4,
       backgroundColor: colors.surface,
+    },
+    jobBotWell: {
+      width: 34,
+      height: 34,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    jobRowBody: {
+      flex: 1,
+      minWidth: 0,
+      gap: 3,
     },
     rowTop: {
       flexDirection: 'row',

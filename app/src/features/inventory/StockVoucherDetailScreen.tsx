@@ -102,66 +102,79 @@ function SlipStampBadge({
 }) {
   const reducedMotion = useReducedMotionPreference();
   const isCompleted = status === 'COMPLETED';
-  const scale = useSharedValue(isCompleted && !reducedMotion ? 0.82 : 1);
+  const isStamped = status === 'COMPLETED' || status === 'CANCELLED';
+  const scale = useSharedValue(isCompleted && !reducedMotion ? 1.18 : 1);
 
   useEffect(() => {
     if (!isCompleted || reducedMotion) {
       scale.value = 1;
       return;
     }
-    scale.value = 0.82;
+    scale.value = 1.18;
     scale.value = withSpring(1, SPRING_POP);
   }, [isCompleted, reducedMotion, scale]);
 
   const animStyle = useAnimatedStyle(
-    () => ({ transform: [{ scale: scale.value }] }),
-    Platform.OS === 'web' ? [scale] : undefined,
+    () => ({
+      transform: [
+        { rotate: isStamped ? '-2.5deg' : '0deg' },
+        { scale: scale.value },
+      ],
+    }),
+    Platform.OS === 'web' ? [scale, isStamped] : undefined,
   );
 
   const tone =
     status === 'COMPLETED'
-      ? { bg: colors.successBg, border: colors.successBorder, fg: colors.successText, label: 'Completed', Icon: CheckCircle2 }
+      ? { bg: colors.successBg, border: colors.success, fg: colors.successText, label: 'Completed', Icon: CheckCircle2 }
       : status === 'CONFIRMED'
         ? { bg: colors.primaryLight, border: colors.primaryBorder, fg: colors.primaryText, label: 'Confirmed', Icon: CheckCircle2 }
         : status === 'CANCELLED'
-          ? { bg: colors.dangerBg, border: colors.dangerBorder, fg: colors.dangerText, label: 'Cancelled', Icon: XCircle }
-          : { bg: colors.surfaceSubtle, border: colors.borderStrong, fg: colors.textSecondary, label: 'Draft', Icon: Clock };
+          ? { bg: colors.dangerBg, border: colors.danger, fg: colors.dangerText, label: 'Cancelled', Icon: XCircle }
+          : { bg: colors.surface, border: colors.borderStrong, fg: colors.textSecondary, label: 'Draft', Icon: Clock };
 
   const IconCmp = tone.Icon;
 
   return (
     <Animated.View
       style={[
-        stampStyles.badge,
+        stampStyles.outer,
         { backgroundColor: tone.bg, borderColor: tone.border },
         animStyle,
       ]}
     >
-      <IconCmp size={12.5} color={tone.fg} strokeWidth={2.4} />
-      <Text variant="caption" style={[stampStyles.label, { color: tone.fg }]}>
-        {tone.label}
-      </Text>
+      <View style={[stampStyles.inner, { borderColor: tone.border }]}>
+        <IconCmp size={12} color={tone.fg} strokeWidth={2.5} />
+        <Text variant="caption" style={[stampStyles.label, { color: tone.fg }]}>
+          {tone.label}
+        </Text>
+      </View>
     </Animated.View>
   );
 }
 
 const stampStyles = StyleSheet.create({
-  badge: {
+  outer: {
+    padding: 2,
+    borderRadius: 6,
+    borderCurve: 'continuous',
+    borderWidth: 1.5,
+    flexShrink: 0,
+  },
+  inner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: radii.sm,
-    borderCurve: 'continuous',
-    borderWidth: 1.25,
-    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 4,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   label: {
     fontSize: 10.5,
     lineHeight: 13,
     fontWeight: '700',
-    letterSpacing: 0.65,
+    letterSpacing: 0.75,
     textTransform: 'uppercase',
   },
 });
@@ -686,82 +699,121 @@ export function StockVoucherDetailScreen() {
               </View>
             ) : null}
 
-            {/* Block 1: Electronic Warehouse Voucher Slip */}
+            {/* Block 1: Official Electronic Warehouse Voucher Document */}
             <View style={styles.heroCard}>
               <View style={[styles.slipAccentBar, { backgroundColor: slipAccentColor }]} />
 
+              {/* Tinted Slip Classification Band + Architectural Stamp */}
+              <View style={styles.slipMastheadBand}>
+                <View style={styles.slipTypeCluster}>
+                  <View
+                    style={[
+                      styles.slipDirIcon,
+                      inbound
+                        ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+                        : { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
+                    ]}
+                  >
+                    {inbound ? (
+                      <ArrowDownLeft size={15} color={colors.successText} strokeWidth={2.3} />
+                    ) : (
+                      <ArrowUpRight size={15} color={colors.primaryText} strokeWidth={2.3} />
+                    )}
+                  </View>
+                  <View style={styles.flexCol}>
+                    <Text mono color="textMuted" numberOfLines={1} style={styles.slipBrandMicro}>
+                      WAROTRANS WMS
+                    </Text>
+                    <Text variant="caption" color="textPrimary" numberOfLines={1} style={styles.slipTypeEyebrow}>
+                      {inbound ? 'Electronic Inbound Slip' : 'Electronic Outbound Slip'}
+                    </Text>
+                  </View>
+                </View>
+                <SlipStampBadge status={data.status} colors={colors} />
+              </View>
+
               <View style={styles.heroTop}>
-                {/* Document Masthead: Classification + Stamp on top, Full-Width Slip Code below */}
-                <View style={styles.slipMasthead}>
-                  <View style={styles.slipTopRow}>
-                    <View style={styles.slipTypeCluster}>
-                      <View
-                        style={[
-                          styles.slipDirIcon,
-                          inbound
-                            ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
-                            : { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-                        ]}
-                      >
-                        {inbound ? (
-                          <ArrowDownLeft size={15} color={colors.successText} strokeWidth={2.3} />
-                        ) : (
-                          <ArrowUpRight size={15} color={colors.primaryText} strokeWidth={2.3} />
-                        )}
-                      </View>
-                      <Text variant="caption" color="textMuted" numberOfLines={1} style={styles.slipTypeEyebrow}>
-                        {inbound ? 'Electronic Inbound Slip' : 'Electronic Outbound Slip'}
+                {/* Full-Width Document Number & Warehouse */}
+                <View style={styles.slipCodeBlock}>
+                  <Text
+                    display="bold"
+                    selectable
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}
+                    style={[styles.slipCodeDisplay, styles.tabular]}
+                  >
+                    {data.code}
+                  </Text>
+                  <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                    {data.warehouseName || data.warehouseCode || t('Warehouse not reported')}
+                  </Text>
+                </View>
+
+                {/* Integrated Scannable Code 128 Strip (tap to expand full QR & Print) */}
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    if (Platform.OS !== 'web') {
+                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    }
+                    setShowCode(value => !value);
+                  }}
+                  style={({ pressed }) => [styles.inlineBarcodeStrip, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showCode }}
+                  accessibilityLabel={t(showCode ? 'Hide Voucher Code' : 'Show Voucher Code')}
+                >
+                  <View style={styles.inlineBarcodeWrap}>
+                    <Code128View value={data.code} width={186} height={28} />
+                  </View>
+                  <View style={styles.qrTogglePill}>
+                    <QrCode size={14} color="#111827" strokeWidth={2} />
+                    <Text variant="caption" fontWeight="600" style={styles.qrToggleLabel}>
+                      {showCode ? t('Hide') : 'QR'}
+                    </Text>
+                    {showCode ? (
+                      <CurvedChevronUp size={13} color="#475569" />
+                    ) : (
+                      <CurvedChevronDown size={13} color="#475569" />
+                    )}
+                  </View>
+                </Pressable>
+
+                {showCode ? (
+                  <View style={styles.codeExpandedInline}>
+                    <View style={styles.codeTicket}>
+                      <Text variant="caption" style={styles.ticketHeaderBrand}>
+                        {inbound ? 'WAROTRANS · INBOUND SLIP' : 'WAROTRANS · OUTBOUND SLIP'}
+                      </Text>
+                      <QrCodeView value={qrPayload('VOUCHER', data.code)} size={164} />
+                      <Text variant="code" selectable style={styles.ticketCode}>
+                        {data.code}
                       </Text>
                     </View>
-                    <SlipStampBadge status={data.status} colors={colors} />
+                    <Button
+                      title="Print Voucher Code"
+                      icon={Printer}
+                      variant="secondary"
+                      fullWidth
+                      onPress={() => {
+                        void printLabels(
+                          [
+                            {
+                              code: data.code,
+                              qr: qrPayload('VOUCHER', data.code),
+                              title: inbound ? t('Inbound voucher') : t('Outbound voucher'),
+                              subtitle: voucherDate(data.createdAt),
+                            },
+                          ],
+                          data.code,
+                        ).catch(() => {
+                          toast.error(t('Could not open the print dialog.'));
+                        });
+                      }}
+                    />
                   </View>
-
-                  <View style={styles.slipCodeBlock}>
-                    <Text
-                      display="bold"
-                      selectable
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.82}
-                      style={[styles.slipCodeDisplay, styles.tabular]}
-                    >
-                      {data.code}
-                    </Text>
-                    <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                      {data.warehouseName || data.warehouseCode || t('Warehouse not reported')}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* 3-Column Electronic Ledger KPI Strip */}
-                <View style={styles.kpiStrip}>
-                  <View style={styles.kpiCell}>
-                    <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
-                      Containers
-                    </Text>
-                    <Text variant="bodyMedium" display="bold" style={styles.tabular}>
-                      {data.status === 'CONFIRMED' ? `${data.doneCount}/${data.containerCount}` : data.containerCount}
-                    </Text>
-                  </View>
-                  <View style={styles.kpiDivider} />
-                  <View style={styles.kpiCell}>
-                    <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
-                      Total units
-                    </Text>
-                    <Text variant="bodyMedium" display="bold" style={styles.tabular}>
-                      {slipSummary.totalUnitsLabel}
-                    </Text>
-                  </View>
-                  <View style={styles.kpiDivider} />
-                  <View style={styles.kpiCell}>
-                    <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
-                      Products
-                    </Text>
-                    <Text variant="bodyMedium" display="bold" style={styles.tabular}>
-                      {slipSummary.products}
-                    </Text>
-                  </View>
-                </View>
+                ) : null}
 
                 {/* Status-Specific Execution Band */}
                 {data.status === 'CONFIRMED' ? (
@@ -867,74 +919,6 @@ export function StockVoucherDetailScreen() {
               </View>
             </View>
 
-            {/* Block 2: Compact Expandable Voucher Code & QR Card */}
-            <View style={styles.groupedCard}>
-              <Pressable
-                onPress={() => {
-                  triggerHaptic('tap');
-                  if (Platform.OS !== 'web') {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                  }
-                  setShowCode(value => !value);
-                }}
-                style={({ pressed }) => [styles.accordionRow, pressed && styles.rowPressed]}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showCode }}
-                accessibilityLabel={t(showCode ? 'Hide Voucher Code' : 'Show Voucher Code')}
-              >
-                <QrCode size={18} color={colors.textSecondary} strokeWidth={1.9} />
-                <View style={styles.flexCol}>
-                  <Text variant="bodyMedium" fontWeight="600">
-                    Voucher Code & QR
-                  </Text>
-                  <Text variant="caption" color="textSecondary">
-                    {showCode ? t('Tap to hide') : t('QR & Code 128 barcode')}
-                  </Text>
-                </View>
-                {showCode ? (
-                  <CurvedChevronUp size={16} color={colors.textPrimary} />
-                ) : (
-                  <CurvedChevronDown size={16} color={colors.textPrimary} />
-                )}
-              </Pressable>
-
-              {showCode ? (
-                <View style={styles.codeExpanded}>
-                  <View style={styles.codeTicket}>
-                    <Text variant="caption" style={styles.ticketHeaderBrand}>
-                      {inbound ? 'WAROTRANS · INBOUND SLIP' : 'WAROTRANS · OUTBOUND SLIP'}
-                    </Text>
-                    <QrCodeView value={qrPayload('VOUCHER', data.code)} size={160} />
-                    <Code128View value={data.code} width={232} height={46} />
-                    <Text variant="code" selectable style={styles.ticketCode}>
-                      {data.code}
-                    </Text>
-                  </View>
-                  <Button
-                    title="Print Voucher Code"
-                    icon={Printer}
-                    variant="secondary"
-                    fullWidth
-                    onPress={() => {
-                      void printLabels(
-                        [
-                          {
-                            code: data.code,
-                            qr: qrPayload('VOUCHER', data.code),
-                            title: inbound ? t('Inbound voucher') : t('Outbound voucher'),
-                            subtitle: voucherDate(data.createdAt),
-                          },
-                        ],
-                        data.code,
-                      ).catch(() => {
-                        toast.error(t('Could not open the print dialog.'));
-                      });
-                    }}
-                  />
-                </View>
-              ) : null}
-            </View>
-
             {params?.preparationCopyFailed ? (
               <View style={styles.errorCard}>
                 <Text variant="body" color="dangerText">
@@ -997,6 +981,19 @@ export function StockVoucherDetailScreen() {
                 </View>
 
                 <View style={styles.groupedCard}>
+                  {/* Packing-Slip Column Header */}
+                  <View style={styles.ledgerTableHeader}>
+                    <Text mono color="textMuted" style={styles.ledgerColIndex}>
+                      #
+                    </Text>
+                    <Text variant="caption" color="textMuted" style={[styles.ledgerColLabel, styles.flexText]}>
+                      Item / Container
+                    </Text>
+                    <Text variant="caption" color="textMuted" style={styles.ledgerColQty}>
+                      Qty
+                    </Text>
+                  </View>
+
                   {data.lines.map((line, index) => {
                     const isChecked = checked.includes(line.containerBarcode);
                     const locationText = voucherLineLocation(line, endpointLabelById, locationLabelByCode);
@@ -1079,6 +1076,31 @@ export function StockVoucherDetailScreen() {
                       </React.Fragment>
                     );
                   })}
+
+                  {/* Accounting-Style Ledger Totals Footer */}
+                  <View style={styles.ledgerTotalsFooter}>
+                    <View style={styles.flexCol}>
+                      <Text variant="caption" color="textMuted" style={styles.ledgerTotalEyebrow}>
+                        Voucher Total
+                      </Text>
+                      <Text variant="caption" color="textSecondary" style={styles.tabular}>
+                        {t('{containers} containers · {products} products', {
+                          containers: data.lines.length,
+                          products: slipSummary.products,
+                        })}
+                      </Text>
+                    </View>
+                    <View style={styles.ledgerTotalRight}>
+                      <Text variant="headline" display="bold" style={styles.tabular}>
+                        {slipSummary.totalUnitsLabel}
+                      </Text>
+                      {slipSummary.totalUnitsLabel !== '—' ? (
+                        <Text variant="caption" color="textMuted">
+                          units
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
                 </View>
               </View>
             ) : null}
@@ -1439,31 +1461,33 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       height: 3,
       width: '100%',
     },
+    slipMastheadBand: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      backgroundColor: colors.surfaceSubtle,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
     heroTop: {
       paddingHorizontal: 16,
       paddingTop: 14,
       paddingBottom: 12,
       gap: 12,
     },
-    slipMasthead: {
-      gap: 10,
-    },
-    slipTopRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 10,
-    },
     slipTypeCluster: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
+      gap: 9,
       flex: 1,
       minWidth: 0,
     },
     slipDirIcon: {
-      width: 28,
-      height: 28,
+      width: 30,
+      height: 30,
       borderRadius: radii.sm,
       borderCurve: 'continuous',
       borderWidth: 1,
@@ -1471,49 +1495,69 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       justifyContent: 'center',
       flexShrink: 0,
     },
-    slipTypeEyebrow: {
-      fontSize: 10.5,
-      lineHeight: 14,
+    slipBrandMicro: {
+      fontSize: 9.5,
+      lineHeight: 12,
       fontWeight: '700',
-      letterSpacing: 0.75,
+      letterSpacing: 1.05,
+    },
+    slipTypeEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.65,
       textTransform: 'uppercase',
-      flexShrink: 1,
     },
     slipCodeBlock: {
       gap: 2,
     },
     slipCodeDisplay: {
-      fontSize: 21,
-      lineHeight: 26,
-      letterSpacing: -0.35,
+      fontSize: 22,
+      lineHeight: 27,
+      letterSpacing: -0.4,
     },
-    kpiStrip: {
+    inlineBarcodeStrip: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.surfaceSubtle,
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
       borderRadius: radii.md,
       borderCurve: 'continuous',
+      backgroundColor: '#ffffff',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.border,
+    },
+    inlineBarcodeWrap: {
+      flex: 1,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    qrTogglePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: radii.pill,
+      backgroundColor: '#f1f5f9',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(15, 23, 42, 0.12)',
+      flexShrink: 0,
+    },
+    qrToggleLabel: {
+      color: '#111827',
+    },
+    codeExpandedInline: {
+      gap: 10,
+      padding: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : colors.surfaceSubtle,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.border,
-      paddingVertical: 10,
-    },
-    kpiCell: {
-      flex: 1,
-      alignItems: 'center',
-      gap: 3,
-      paddingHorizontal: 6,
-    },
-    kpiDivider: {
-      width: StyleSheet.hairlineWidth,
-      height: 26,
-      backgroundColor: colors.rowSeparator,
-    },
-    kpiLabel: {
-      fontSize: 10.5,
-      lineHeight: 14,
-      fontWeight: '700',
-      letterSpacing: 0.6,
-      textTransform: 'uppercase',
     },
     progressBand: {
       gap: 7,
@@ -1665,6 +1709,60 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     scanCheckChipDone: {
       backgroundColor: colors.successBg,
       borderColor: colors.successBorder,
+    },
+    ledgerTableHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      backgroundColor: colors.surfaceSubtle,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    ledgerColIndex: {
+      width: 22,
+      textAlign: 'center',
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    ledgerColLabel: {
+      fontSize: 10,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+    },
+    ledgerColQty: {
+      fontSize: 10,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+      marginRight: 25,
+    },
+    ledgerTotalsFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      backgroundColor: colors.surfaceSubtle,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderStrong,
+    },
+    ledgerTotalEyebrow: {
+      fontSize: 10,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
+    },
+    ledgerTotalRight: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 4,
     },
     containerDivider: {
       height: StyleSheet.hairlineWidth,
