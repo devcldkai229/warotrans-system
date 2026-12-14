@@ -36,7 +36,7 @@ import {
 } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
-import { t } from '../../shared/i18n';
+import { localizeServerMessage, t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -857,7 +857,7 @@ export function TransportRequestDetailScreen() {
                       Rejected
                     </Text>
                     <Text variant="caption" color="dangerText">
-                      {data.rejectReason}
+                      {localizeServerMessage(null, data.rejectReason)}
                     </Text>
                   </View>
                 </View>

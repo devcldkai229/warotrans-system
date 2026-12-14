@@ -42,7 +42,11 @@ export function HomeMapPanel({ active: isTabActive = true, bottomInset, onOpenJo
   });
   const active = operating.data?.map;
   const warehouseId = operating.data?.warehouse.id;
-  const detail = useQuery({ queryKey: ['home-map-detail', active?.id], queryFn: () => getMapVersionDetail(active!.id), enabled: !!active?.id });
+  const detail = useQuery({
+    queryKey: ['home-map-detail', active?.id],
+    queryFn: ({ signal }) => getMapVersionDetail(active!.id, signal),
+    enabled: !!active?.id,
+  });
   const invalidMap = detail.data && (!hasMapCalibration(detail.data) || detail.data.status !== 'PUBLISHED');
   const error = (invalidMap ? new Error('The published map calibration is unavailable. Ask your admin to check this map.') : null)
     || operating.error || detail.isEnabled && detail.error;

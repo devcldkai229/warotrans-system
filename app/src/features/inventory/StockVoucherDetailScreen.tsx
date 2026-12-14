@@ -43,7 +43,7 @@ import {
   setContainerContents,
 } from '../../shared/api/warehouseApi';
 import { toast } from '../../shared/context/ToastContext';
-import { t } from '../../shared/i18n';
+import { localizeServerMessage, t } from '../../shared/i18n';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { Code128View, QrCodeView } from '../../shared/scan/CodeViews';
 import { printLabels } from '../../shared/scan/printLabels';
@@ -851,7 +851,7 @@ export function StockVoucherDetailScreen() {
                   <View style={styles.flexCol}>
                     <Text variant="caption" fontWeight="600" color="warningText">
                       {data.closedShortReason
-                        ? `${t('Closed short')}: ${data.closedShortReason}`
+                        ? `${t('Closed short')}: ${localizeServerMessage(null, data.closedShortReason)}`
                         : t('Closed short')}
                     </Text>
                     <Text variant="caption" color="textSecondary" style={styles.tabular}>

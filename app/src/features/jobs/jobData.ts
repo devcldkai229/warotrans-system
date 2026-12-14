@@ -36,6 +36,32 @@ export interface AppJobTaskItem extends JobTaskResponse {
 export function jobStepTitle(step: JobStepResponse): string {
   return step.name || readableKey(step.workflowStepKey || step.operationCode || 'Step');
 }
+/** What a step does, in words a staff member uses, with the place by name. Pure & cycle-free. */
+export function formatJobStepSentence(
+  step: JobStepResponse,
+  place: string,
+  container?: string,
+  translate: (text: string, params?: Record<string, string | number>) => string = (text, params) =>
+    params ? text.replace(/\{(\w+)\}/g, (_, key: string) => String(params[key] ?? `{${key}}`)) : text,
+): string {
+  const code = `${step.operationCode} ${step.workflowStepKey}`.toUpperCase();
+  if (step.stepType === 'MOVE') return translate('Robot drives to {place}', { place });
+  if (step.stepType === 'HUMAN_INTERACTION') {
+    if (code.includes('PICKUP')) {
+      return container
+        ? translate('Staff loads {container} onto the robot', { container })
+        : translate('Staff loads the container at {place}', { place });
+    }
+    if (code.includes('DROPOFF') || code.includes('DELIVER')) {
+      return container
+        ? translate('Staff unloads {container} at {place}', { container, place })
+        : translate('Staff unloads the container at {place}', { place });
+    }
+    return translate('Staff confirms at {place}', { place });
+  }
+  if (step.stepType === 'WAIT') return translate('Wait at {place}', { place });
+  return jobStepTitle(step);
+}
 function readableKey(key: string): string {
   return key.replace(/[_-]+/g, ' ').toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
 }

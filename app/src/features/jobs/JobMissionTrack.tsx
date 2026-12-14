@@ -16,9 +16,8 @@ import { t } from '../../shared/i18n';
 import { EASE_OUT, LivePulseDot, SPRING_SNAP, useReducedMotionPreference } from '../../shared/motion';
 import { SharpMinus, Text } from '../../shared/ui';
 import type { AppJobItem } from './jobData';
-import { formatPlaceDisplayName, isTerminalJobStatus } from './jobData';
+import { formatJobStepSentence, formatPlaceDisplayName, isTerminalJobStatus } from './jobData';
 import { groupStops, stopStatus } from './jobStops';
-import { stepSentence } from './JobDetailParts';
 
 type StopGroup = ReturnType<typeof groupStops>[number];
 
@@ -180,7 +179,7 @@ export function JobMissionTrack({ job, places, liveSpeed = null }: Props) {
           : undefined;
       const isStepWaiting = activeStep.status === 'WAITING';
       return {
-        label: stepSentence(activeStep, place, containerCode),
+        label: formatJobStepSentence(activeStep, place, containerCode, t),
         tone: isStepWaiting ? ('warning' as const) : ('info' as const),
         pulse: true,
       };

@@ -37,7 +37,7 @@ import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 import { useRealtimeEvents } from '../../shared/realtime';
 import { getJobDetail, localizeRobot } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
-import { formatPlaceDisplayName, mapJobDetailToAppJobItem } from '../jobs/jobData';
+import { formatPlaceDisplayName, isTerminalJobStatus, mapJobDetailToAppJobItem } from '../jobs/jobData';
 import { useAuth } from '../auth/authContext';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
 import { mapRobotState } from '../../shared/maps/mapTelemetry';
@@ -96,10 +96,19 @@ export function JobLiveMapScreen() {
   const [endpointSheetOpen, setEndpointSheetOpen] = useState(false);
   const [toastFeedback, setToastFeedback] = useState<string | null>(null);
   const jobId = params?.jobId || '';
-  const job = useQuery({ queryKey: ['live-map-job', jobId], queryFn: () => getJobDetail(jobId), enabled: !!jobId, refetchInterval: 5_000 });
+  const job = useQuery({
+    queryKey: ['live-map-job', jobId],
+    queryFn: () => getJobDetail(jobId),
+    enabled: !!jobId,
+    refetchInterval: (q) => (q.state.data && isTerminalJobStatus(q.state.data.status) ? false : 5_000),
+  });
   const fleet = useMapFleet(session?.id || '');
   const mapId = job.data?.mapVersionId;
-  const mapQuery = useQuery({ queryKey: ['live-map-detail', mapId], queryFn: () => getMapVersionDetail(mapId!), enabled: !!mapId });
+  const mapQuery = useQuery({
+    queryKey: ['live-map-detail', mapId],
+    queryFn: ({ signal }) => getMapVersionDetail(mapId!, signal),
+    enabled: !!mapId,
+  });
   const activeMap = mapQuery.data && mapQuery.data.id === mapId ? mapQuery.data : null;
   const fleetRobots = fleet.robots;
   const liveJob = job.data ? mapJobDetailToAppJobItem(job.data) : null;

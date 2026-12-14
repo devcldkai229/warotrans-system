@@ -290,6 +290,7 @@ const TITLE_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [/^Job ([0-9a-f-]+) completed$/i, (m) => t('Job {id} completed', { id: m[1] })],
   [/^Job ([0-9a-f-]+) cancelled$/i, (m) => t('Job {id} cancelled', { id: m[1] })],
   [/^Job ([0-9a-f-]+) halted$/i, (m) => t('Job {id} halted', { id: m[1] })],
+  [/^Job (\S+) is overdue at a handover$/i, (m) => t('Job {id} is overdue at a handover', { id: m[1] })],
   [/^AMR (\S+) fault \(([^)]+)\)$/i, (m) => t('AMR {amr} fault ({code})', { amr: m[1], code: m[2] })],
   [
     /^Stock receipt (\S+) approved$/i,
@@ -352,6 +353,22 @@ const CONTENT_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
         approver: m[1],
         reason: localizeServerMessage(null, m[2]),
       }),
+  ],
+  [
+    /^Accept the next handover of (\S+?)\.?$/i,
+    (m) => t('Accept the next handover of {job}.', { job: m[1] }),
+  ],
+  [
+    /^Begin the handover of (\S+) before your claim expires\.?$/i,
+    (m) => t('Begin the handover of {job} before your claim expires.', { job: m[1] }),
+  ],
+  [
+    /^The robot for (\S+) is ready and Staff have not started\.?$/i,
+    (m) => t('The robot for {job} is ready and Staff have not started.', { job: m[1] }),
+  ],
+  [
+    /^The handover of (\S+) still needs confirmation\.?$/i,
+    (m) => t('The handover of {job} still needs confirmation.', { job: m[1] }),
   ],
 ];
 

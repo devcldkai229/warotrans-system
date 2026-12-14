@@ -45,10 +45,10 @@ import {
   formatJobClockTime,
   formatJobDuration,
   formatJobFailureReason,
+  formatJobStepSentence,
   formatPlaceDisplayName,
   isTerminalJobStatus,
   JOB_STATUS_PRESENTATION,
-  jobStepTitle,
 } from './jobData';
 import type { JobStatus, JobStepResponse } from '../../shared/types/contracts';
 import { containerRoutes, groupStops, stopStatus } from './jobStops';
@@ -80,15 +80,7 @@ const STEP_STATUS: Record<string, string> = {
 
 /** What a step does, in words a staff member uses, with the place by name. */
 export function stepSentence(step: JobStepResponse, place: string, container?: string): string {
-  const code = `${step.operationCode} ${step.workflowStepKey}`.toUpperCase();
-  if (step.stepType === 'MOVE') return t('Robot drives to {place}', { place });
-  if (step.stepType === 'HUMAN_INTERACTION') {
-    if (code.includes('PICKUP')) return container ? t('Staff loads {container} onto the robot', { container }) : t('Staff loads the container at {place}', { place });
-    if (code.includes('DROPOFF') || code.includes('DELIVER')) return container ? t('Staff unloads {container} at {place}', { container, place }) : t('Staff unloads the container at {place}', { place });
-    return t('Staff confirms at {place}', { place });
-  }
-  if (step.stepType === 'WAIT') return t('Wait at {place}', { place });
-  return jobStepTitle(step);
+  return formatJobStepSentence(step, place, container, t);
 }
 
 /** The task's headline: "Pick up at Shelf C 1" / "Deliver to Shelf A 2". */
@@ -784,7 +776,9 @@ export function JobStepsAccordion({
                         {showStepError ? (
                           <View style={styles.stepError}>
                             <AlertTriangle size={12} color={colors.dangerText} style={{ marginTop: 2, flexShrink: 0 }} />
-                            <Text variant="caption" color="dangerText" style={{ flex: 1 }}>{step.errorMessage}</Text>
+                            <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
+                              {formatJobFailureReason(step.errorCode, step.errorMessage) || step.errorMessage}
+                            </Text>
                           </View>
                         ) : null}
                       </View>

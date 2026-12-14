@@ -181,9 +181,15 @@ export function JobDetailScreen() {
         }
       })
     .finally(() => { if (isMounted) setIsLoadingJob(false); });
-    const poll = setInterval(() => { void refreshJob().catch(() => {}); }, 5000);
-    return () => { isMounted = false; clearInterval(poll); jobReader.invalidate(); };
+    return () => { isMounted = false; jobReader.invalidate(); };
   }, [jobId, refreshJob]);
+
+  const isTerminalPollStop = Boolean(job.id && isTerminalJobStatus(job.status));
+  useEffect(() => {
+    if (!jobId || isTerminalPollStop) return;
+    const poll = setInterval(() => { void refreshJob().catch(() => {}); }, 5000);
+    return () => clearInterval(poll);
+  }, [jobId, isTerminalPollStop, refreshJob]);
 
   const canOperate = sessionIs(session, ROLES.adminOrStaff);
   const canReadIssues = sessionIs(session, ROLES.everyone);
@@ -761,7 +767,7 @@ export function JobDetailScreen() {
               {job.operatorPause ? (
                 <View style={{ gap: 4 }}>
                   <Text variant="body" color={colors.textPrimary}>
-                    {job.operatorPause.reason || '—'}
+                    {job.operatorPause.reason ? localizeServerMessage(null, job.operatorPause.reason) : '—'}
                   </Text>
                   <Text variant="caption" color={colors.textSecondary} style={styles.tabularNums}>
                     {job.operatorPause.pausedBy === session?.id ? t('Paused by you') : t('Paused by another operator')}
