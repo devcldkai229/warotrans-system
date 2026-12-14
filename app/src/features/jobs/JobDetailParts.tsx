@@ -278,10 +278,14 @@ export function JobOverviewCard({
             tone={presentation.tone}
             size="sm"
           />
-          {job.tripNo && job.tripNo > 1 ? (
+          {job.tripNo && ((job.tripCount && job.tripCount > 1) || job.tripNo > 1) ? (
             <StatusPill
               status="TRIP"
-              label={t('Trip {no}', { no: job.tripNo })}
+              label={
+                job.tripCount && job.tripCount > 1
+                  ? t('Trip {no}/{total}', { no: job.tripNo, total: job.tripCount })
+                  : t('Trip {no}', { no: job.tripNo })
+              }
               tone="neutral"
               size="sm"
             />
@@ -772,7 +776,11 @@ export function JobStepsAccordion({
                         <Text variant="bodyMedium" fontWeight={step.id === activeStepId ? '700' : '500'}>
                           {stepSentence(step, place, containerCode)}
                         </Text>
-                        <Text variant="caption" color={stepColors.fg}>{t(STEP_STATUS[step.status] ?? step.status)}</Text>
+                        <Text variant="caption" color={stepColors.fg}>
+                          {step.status === 'COMPLETED' && step.confirmedByName?.trim()
+                            ? `${t(STEP_STATUS[step.status] ?? step.status)} · ${step.confirmedByName.trim()}`
+                            : t(STEP_STATUS[step.status] ?? step.status)}
+                        </Text>
                         {showStepError ? (
                           <View style={styles.stepError}>
                             <AlertTriangle size={12} color={colors.dangerText} style={{ marginTop: 2, flexShrink: 0 }} />

@@ -530,6 +530,7 @@ export interface JobStepResponse {
   claimedByName?: string | null;
   claimExpiresAt?: UtcDateTime | null;
   deadlineAt?: UtcDateTime | null;
+  confirmedByName?: string | null;
 }
 
 export interface JobTaskContextValues {
@@ -581,6 +582,7 @@ export interface JobDetailResponse {
   failureMessage?: string | null;
   blockingReason?: string | null;
   tripNo?: number | null;
+  tripCount?: number | null;
   containers: JobContainerResponse[];
   tasks: JobTaskResponse[];
   availableActions?: ActionAvailability[];

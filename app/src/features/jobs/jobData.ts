@@ -21,6 +21,7 @@ export interface AppJobItem extends JobSummary {
   failureMessage?: string | null;
   blockingReason?: string | null;
   tripNo?: number | null;
+  tripCount?: number | null;
   activeTaskId?: string; assignedStaffId?: string; activeStepId?: string; activeStepOperation?: string;
   hasWaitingHandover?: boolean; assignedRobotId?: string; target: string; route: string; robot: string; isMine: boolean;
   sourceName?: string; destinationName?: string; startedAt?: string;
@@ -608,6 +609,9 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     : typeof context.batchSequenceNo === 'number'
       ? context.batchSequenceNo
       : null;
+  const tripCount = typeof detail.tripCount === 'number' && detail.tripCount > 0
+    ? detail.tripCount
+    : null;
   const routeDisplay = source && destination ? `${source} ➔ ${destination}` : '';
   return {
     ...EMPTY_JOB, id: detail.id, mapVersionId: detail.mapVersionId, jobNo: detail.jobNo, workflowCode: String(context.workflowCode || '') as WorkflowCode,
@@ -619,6 +623,7 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     failureMessage: detail.failureMessage ?? null,
     blockingReason: detail.blockingReason ?? null,
     tripNo,
+    tripCount,
     activeTaskId: typeof context.activeTaskId === 'string' ? context.activeTaskId : undefined, assignedStaffId,
     activeStepId: typeof context.activeStepId === 'string' ? context.activeStepId : undefined,
     activeStepOperation: typeof context.activeStepOperation === 'string' ? context.activeStepOperation : undefined,

@@ -243,3 +243,44 @@ test('mapJobDetailToAppJobItem preserves FAILED and CANCELLED container actions 
     ],
   );
 });
+
+test('mapJobDetailToAppJobItem preserves tripNo, tripCount, and step confirmedByName', () => {
+  const mapped = mapJobDetailToAppJobItem({
+    id: 'job-trip-1',
+    jobNo: 'J141226009',
+    mapVersionId: 'map-1',
+    workflowId: 'wf-1',
+    status: 'RUNNING',
+    tripNo: 1,
+    tripCount: 3,
+    createdAt: '2026-12-14T10:00:00Z',
+    tasks: [
+      {
+        id: 't-1',
+        jobId: 'job-trip-1',
+        workflowTaskId: 'wt-1',
+        sequenceNo: 1,
+        status: 'COMPLETED',
+        contextValues: { stopAction: 'PICKUP', stopEndpointCode: 'INBOUND' },
+        steps: [
+          {
+            id: 's-1',
+            jobTaskId: 't-1',
+            workflowStepId: 'ws-1',
+            workflowStepKey: 'pickup_confirm',
+            operationCode: 'PICKUP_CONFIRM',
+            stepType: 'HUMAN_INTERACTION',
+            sequenceNo: 1,
+            status: 'COMPLETED',
+            confirmedByName: 'Warehouse Staff',
+          },
+        ],
+      },
+    ],
+    containers: [],
+    contextValues: {},
+  });
+  assert.equal(mapped.tripNo, 1);
+  assert.equal(mapped.tripCount, 3);
+  assert.equal(mapped.tasks[0].steps[0].confirmedByName, 'Warehouse Staff');
+});

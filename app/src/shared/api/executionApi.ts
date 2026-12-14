@@ -167,6 +167,7 @@ export interface JobListItem {
   robotCode?: string | null;
   blockingReason?: string | null;
   tripNo?: number | null;
+  tripCount?: number | null;
   transportRequestIds: string[];
   containerCount: number;
   completedSteps: number;

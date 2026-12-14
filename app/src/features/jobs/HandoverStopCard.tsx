@@ -639,27 +639,58 @@ export function HandoverStopCard({
               <Text variant="label" color="textMuted" style={styles.scanHeaderEyebrow}>
                 Scan Manifest
               </Text>
-              <View
-                style={[
-                  styles.scanCountPill,
-                  progress.complete ? styles.scanCountPillDone : styles.scanCountPillActive,
-                ]}
-              >
-                <Text
-                  mono
-                  color={progress.complete ? 'successText' : 'primaryText'}
-                  style={styles.scanCountText}
+              <View style={styles.scanHeaderRight}>
+                {progress.complete ? (
+                  <Text variant="caption" fontWeight="600" color="successText">
+                    {t('Ready to confirm')}
+                  </Text>
+                ) : null}
+                <View
+                  style={[
+                    styles.scanCountPill,
+                    progress.complete ? styles.scanCountPillDone : styles.scanCountPillActive,
+                  ]}
                 >
-                  {progress.scanned}/{progress.total}
-                </Text>
+                  <Text
+                    mono
+                    color={progress.complete ? 'successText' : 'primaryText'}
+                    style={styles.scanCountText}
+                  >
+                    {progress.scanned}/{progress.total}
+                  </Text>
+                </View>
               </View>
             </View>
-            <ProgressMeter
-              value={progress.total > 0 ? Math.round((progress.scanned / progress.total) * 100) : 0}
-              tone={progress.complete ? 'success' : 'primary'}
-              height={4}
-              accessibilityLabel={`Handover scan progress ${progress.scanned} of ${progress.total}`}
-            />
+            {progress.total > 0 && progress.total <= 12 ? (
+              <View
+                style={styles.segmentTrack}
+                accessible
+                accessibilityLabel={t('Handover scan progress {scanned} of {total}', {
+                  scanned: progress.scanned,
+                  total: progress.total,
+                })}
+              >
+                {Array.from({ length: progress.total }, (_, idx) => (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.segmentCell,
+                      idx < progress.scanned ? styles.segmentCellVerified : styles.segmentCellPending,
+                    ]}
+                  />
+                ))}
+              </View>
+            ) : (
+              <ProgressMeter
+                value={progress.total > 0 ? Math.round((progress.scanned / progress.total) * 100) : 0}
+                tone={progress.complete ? 'success' : 'primary'}
+                height={4}
+                accessibilityLabel={t('Handover scan progress {scanned} of {total}', {
+                  scanned: progress.scanned,
+                  total: progress.total,
+                })}
+              />
+            )}
           </View>
 
           {confirmAction?.reason === 'handover_issue_blocking' ? (
@@ -1023,6 +1054,27 @@ const createStyles = (colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
+    },
+    scanHeaderRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    segmentTrack: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    segmentCell: {
+      flex: 1,
+      height: 5,
+      borderRadius: 3,
+    },
+    segmentCellVerified: {
+      backgroundColor: colors.success,
+    },
+    segmentCellPending: {
+      backgroundColor: colors.surfaceMuted,
     },
     scanHeaderEyebrow: {
       fontSize: 11,

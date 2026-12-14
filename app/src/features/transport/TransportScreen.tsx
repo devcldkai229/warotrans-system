@@ -32,7 +32,7 @@ import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
-import { Card, CurvedChevronRight, EmptyState, SharpPlus, StatusPill, Text } from '../../shared/ui';
+import { Card, CurvedChevronRight, EmptyState, ProgressMeter, SharpPlus, StatusPill, Text } from '../../shared/ui';
 import { SkeletonPulse } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
@@ -410,7 +410,12 @@ export function TransportScreen() {
                 />
               ) : (
                 <View style={styles.recentCardsCol}>
-                  {dispatches.map((dispatch) => (
+                  {dispatches.map((dispatch) => {
+                    const isInProgress = dispatch.status === 'IN_PROGRESS';
+                    const progressPercent = dispatch.containerCount > 0
+                      ? Math.round((dispatch.completedCount / dispatch.containerCount) * 100)
+                      : 0;
+                    return (
                     <Card
                       key={dispatch.requestId || dispatch.id}
                       padding="md"
@@ -446,6 +451,8 @@ export function TransportScreen() {
                           status={dispatch.status}
                           label={dispatch.statusLabel}
                           size="sm"
+                          dot={isInProgress}
+                          pulse={isInProgress}
                         />
                       </View>
 
@@ -513,9 +520,22 @@ export function TransportScreen() {
                                 : t('{count} Containers', { count: dispatch.containerCount })}
                           </Text>
                         </View>
+
+                        {isInProgress && dispatch.containerCount > 0 ? (
+                          <ProgressMeter
+                            value={progressPercent}
+                            tone="primary"
+                            height={3}
+                            accessibilityLabel={t('{completed}/{total} done', {
+                              completed: dispatch.completedCount,
+                              total: dispatch.containerCount,
+                            })}
+                          />
+                        ) : null}
                       </View>
                     </Card>
-                  ))}
+                    );
+                  })}
                 </View>
               )}
             </>

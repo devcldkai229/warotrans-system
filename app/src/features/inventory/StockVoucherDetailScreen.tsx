@@ -850,9 +850,20 @@ export function StockVoucherDetailScreen() {
                   <AlertTriangle size={15} color={colors.warningText} />
                   <View style={styles.flexCol}>
                     <Text variant="caption" fontWeight="600" color="warningText">
-                      {data.closedShortReason
-                        ? `${t('Closed short')}: ${localizeServerMessage(null, data.closedShortReason)}`
-                        : t('Closed short')}
+                      {(() => {
+                        const shortCount = data.closedShortCount ?? 0;
+                        const prefix = shortCount > 0
+                          ? t(
+                            shortCount === 1
+                              ? 'Closed short ({count} container)'
+                              : 'Closed short ({count} containers)',
+                            { count: shortCount },
+                          )
+                          : t('Closed short');
+                        return data.closedShortReason
+                          ? `${prefix}: ${localizeServerMessage(null, data.closedShortReason)}`
+                          : prefix;
+                      })()}
                     </Text>
                     <Text variant="caption" color="textSecondary" style={styles.tabular}>
                       {voucherDate(data.closedShortAt)}

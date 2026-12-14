@@ -38,7 +38,7 @@ import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { toast } from '../../shared/context/ToastContext';
 import { localizeServerMessage, t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
-import { SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
+import { LivePulseDot, SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useRealtimeEvents } from '../../shared/realtime';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -122,7 +122,11 @@ function MissionBadge({
         animStyle,
       ]}
     >
-      <IconCmp size={13} color={tone.fg} strokeWidth={2.3} />
+      {status === 'IN_PROGRESS' ? (
+        <LivePulseDot color={tone.dot} pulse size={6} />
+      ) : (
+        <IconCmp size={13} color={tone.fg} strokeWidth={2.3} />
+      )}
       <Text variant="caption" style={[missionBadgeStyles.label, { color: tone.fg }]}>
         {label}
       </Text>
@@ -707,6 +711,9 @@ export function TransportRequestDetailScreen() {
                             : { backgroundColor: colors.surface, borderColor: colors.borderStrong },
                       ]}
                     >
+                      {data.status === 'IN_PROGRESS' ? (
+                        <LivePulseDot color={colors.primary} pulse size={5.5} />
+                      ) : null}
                       <Bot
                         size={12.5}
                         color={

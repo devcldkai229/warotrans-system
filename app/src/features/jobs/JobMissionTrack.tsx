@@ -168,8 +168,12 @@ export function JobMissionTrack({ job, places, liveSpeed = null }: Props) {
         pulse: false,
       };
     }
-    const activeTask = job.tasks.find((task) => task.steps.some((step) => step.id === job.activeStepId));
-    const activeStep = activeTask?.steps.find((step) => step.id === job.activeStepId);
+    const activeTask =
+      job.tasks.find((task) => task.steps.some((step) => step.id === job.activeStepId))
+      ?? job.tasks.find((task) => task.steps.some((step) => step.status === 'WAITING' || step.status === 'EXECUTING'));
+    const activeStep =
+      activeTask?.steps.find((step) => step.id === job.activeStepId)
+      ?? activeTask?.steps.find((step) => step.status === 'WAITING' || step.status === 'EXECUTING');
     if (activeStep && activeTask) {
       const place = formatPlaceDisplayName(places, activeTask.endpointCode, t('the stop'));
       const rawContainerId = activeStep.resolvedInputs?.containerId || activeTask.contextValues?.containerId;

@@ -3316,4 +3316,12 @@ export const vi: Record<string, string> = {
   'Begin the handover of {job} before your claim expires.': 'Bắt đầu bàn giao {job} trước khi hết thời gian giữ lượt.',
   'The robot for {job} is ready and Staff have not started.': 'Robot cho {job} đã sẵn sàng nhưng chưa có nhân viên bắt đầu.',
   'The handover of {job} still needs confirmation.': 'Lượt bàn giao của {job} vẫn cần được xác nhận.',
+  'Trip {no}/{total}': 'Chuyến {no}/{total}',
+  'Closed short ({count} container)': 'Đã đóng thiếu ({count} thùng)',
+  'Closed short ({count} containers)': 'Đã đóng thiếu ({count} thùng)',
+  'Job completed': 'Công việc đã hoàn tất',
+  'Job progress {percent}%': 'Tiến độ công việc {percent}%',
+  'Robot at stop · Open Handover': 'Robot đã đến điểm · Mở bàn giao',
+  'Ready to confirm': 'Sẵn sàng xác nhận',
+  'Handover scan progress {scanned} of {total}': 'Tiến độ quét bàn giao {scanned} trên {total}',
 };
