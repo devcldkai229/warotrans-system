@@ -3,15 +3,25 @@ import { getMapVersionDetail } from '../../shared/api';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   View,
+  type ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusPill, Text } from '../../shared/ui';
-import { RefreshCw } from 'lucide-react-native';
+import { Bot, RefreshCw } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { t } from '../../shared/i18n';
+import { SPRING_SHEET, TIMING_FAST, useReducedMotionPreference } from '../../shared/motion';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import { robotStatusLabel } from '../../shared/maps/robotLabels';
@@ -21,7 +31,6 @@ import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 
@@ -37,9 +46,42 @@ const SHEET_GAP = 8;
 const DOCK_ZONE_GAP = 12;
 const SHEET_FALLBACK_HEIGHT = 124;
 
+const WEB_GLASS_STYLE: ViewStyle | null =
+  Platform.OS === 'web'
+    ? ({
+        backdropFilter: 'blur(24px) saturate(180%)',
+        WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+      } as unknown as ViewStyle)
+    : null;
+
 export function JobLiveMapScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   useScreenKeepAwake('job-live-map', true);
+  const sheetEnterY = useSharedValue(reducedMotion ? 0 : 18);
+  const sheetEnterOpacity = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      sheetEnterY.value = 0;
+      sheetEnterOpacity.value = 1;
+      return;
+    }
+    sheetEnterY.value = withSpring(0, SPRING_SHEET);
+    sheetEnterOpacity.value = withTiming(1, TIMING_FAST);
+    return () => {
+      cancelAnimation(sheetEnterY);
+      cancelAnimation(sheetEnterOpacity);
+    };
+  }, [reducedMotion, sheetEnterY, sheetEnterOpacity]);
+
+  const sheetMotionStyle = useAnimatedStyle(
+    () => ({
+      opacity: sheetEnterOpacity.value,
+      transform: [{ translateY: sheetEnterY.value }],
+    }),
+    Platform.OS === 'web' ? [sheetEnterOpacity, sheetEnterY] : undefined,
+  );
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const { params, dockHeight, goBack, navigate } = useNavigation();
@@ -169,13 +211,23 @@ export function JobLiveMapScreen() {
 
         {/* Telemetry Bottom Sheet */}
         {!endpointSheetOpen ? (
-        <View
-          style={[styles.telemetrySheet, { bottom: sheetBottom }]}
+        <Animated.View
+          style={[styles.telemetrySheet, WEB_GLASS_STYLE, { bottom: sheetBottom }, sheetMotionStyle]}
           onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
         >
           <View style={styles.sheetTop}>
+            <View
+              style={[
+                styles.sheetRobotIconWell,
+                telemetry?.isOnline
+                  ? { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }
+                  : { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+              ]}
+            >
+              <Bot size={18} color={telemetry?.isOnline ? colors.primaryText : colors.textMuted} />
+            </View>
             <View style={styles.sheetTitleCol}>
-              <Text variant="headline" style={styles.sheetRobotId} numberOfLines={1}>
+              <Text variant="headline" display="bold" style={styles.sheetRobotId} numberOfLines={1}>
                 {selectedRobot || t('No robot assigned')}
               </Text>
               <Text variant="caption" color="textSecondary" style={styles.sheetRoute} numberOfLines={1}>
@@ -185,16 +237,25 @@ export function JobLiveMapScreen() {
             {telemetry ? <OnlineBadge online={!!telemetry.isOnline} /> : <OnlineBadge online={false} label="No robot" />}
           </View>
 
-          {/* Metric Columns */}
+          {/* Instrument Telemetry Strip */}
           <View style={styles.metricRow}>
             <View style={styles.metricCol}>
               <BatteryIndicator percent={telemetry && Number.isFinite(Number(telemetry.batteryPercent)) ? Number(telemetry.batteryPercent) : null} charging={telemetry?.status === 'CHARGING'} />
               <Text variant="caption" color="textMuted" style={styles.metricLabel}>Battery</Text>
             </View>
             <View style={styles.metricCol}>
-              <Text variant="bodyMedium" fontWeight="700" style={styles.metricVal} numberOfLines={1}>
-                {telemetry && Number.isFinite(Number(telemetry.linearVelocity)) ? `${Math.abs(Number(telemetry.linearVelocity)).toFixed(2)} m/s` : '—'}
-              </Text>
+              {telemetry && Number.isFinite(Number(telemetry.linearVelocity)) ? (
+                <View style={styles.speedRow}>
+                  <Text display="bold" color="textPrimary" style={styles.speedNumber} numberOfLines={1}>
+                    {Math.abs(Number(telemetry.linearVelocity)).toFixed(2)}
+                  </Text>
+                  <Text mono color="textMuted" style={styles.speedUnit}>
+                    m/s
+                  </Text>
+                </View>
+              ) : (
+                <Text display="bold" color="textMuted" style={styles.speedNumber}>—</Text>
+              )}
               <Text variant="caption" color="textMuted" style={styles.metricLabel}>Speed</Text>
             </View>
             <View style={[styles.metricCol, { borderRightWidth: 0 }]}>
@@ -209,7 +270,7 @@ export function JobLiveMapScreen() {
               <Text variant="caption" color="textMuted" style={styles.metricLabel}>Status</Text>
             </View>
           </View>
-        </View>
+        </Animated.View>
         ) : null}
       </View>
     </View>
@@ -261,11 +322,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     position: 'absolute',
     left: 14,
     right: 14,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    backgroundColor: isDark ? 'rgba(21, 23, 28, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.09)',
+    padding: 15,
     ...shadows.float,
   },
   sheetTop: {
@@ -274,14 +335,25 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     justifyContent: 'space-between',
     gap: 10,
   },
+  sheetRobotIconWell: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   sheetTitleCol: {
     flex: 1,
     minWidth: 0,
     gap: 2,
   },
   sheetRobotId: {
-    fontFamily: typography.fontMono,
-    fontWeight: '700',
+    fontSize: 16.5,
+    lineHeight: 20,
+    letterSpacing: -0.35,
+    fontVariant: ['tabular-nums'],
   },
   sheetRoute: {
     marginTop: 0,
@@ -291,7 +363,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
     marginTop: 12,
-    paddingTop: 12,
+    paddingTop: 11,
   },
   metricCol: {
     flex: 1,
@@ -306,11 +378,28 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
   statusPillCentered: {
     alignSelf: 'center',
   },
-  metricVal: {
-    fontFamily: typography.fontMono,
+  speedRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 3,
+  },
+  speedNumber: {
+    fontSize: 17,
+    lineHeight: 20,
+    letterSpacing: -0.3,
     fontVariant: ['tabular-nums'],
   },
+  speedUnit: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '600',
+  },
   metricLabel: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '700',
+    letterSpacing: 0.75,
+    textTransform: 'uppercase',
     marginTop: 0,
   },
 });

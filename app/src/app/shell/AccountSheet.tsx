@@ -271,15 +271,15 @@ export function AccountSheet({
           {/* Operator Profile Header */}
           <View style={styles.profileRow}>
             <View style={styles.avatar}>
-              <Text variant="caption" color="#ffffff" style={styles.avatarText}>
+              <Text display="bold" color={isDark ? colors.textPrimary : colors.darkActionText} style={styles.avatarText}>
                 {initials}
               </Text>
             </View>
             <View style={styles.profileText}>
-              <Text variant="bodyMedium" numberOfLines={1} style={styles.operatorName}>
+              <Text variant="bodyMedium" display="semibold" numberOfLines={1} style={styles.operatorName}>
                 {operatorName}
               </Text>
-              <Text variant="caption" color={colors.textMuted} numberOfLines={1} style={styles.operatorMeta}>
+              <Text variant="caption" mono color={colors.textMuted} numberOfLines={1} style={styles.operatorMeta}>
                 {operatorUsername ? `@${operatorUsername} · ${roleText}` : roleText}
               </Text>
             </View>
@@ -390,10 +390,12 @@ export function AccountSheet({
               accessibilityLabel={t('Report Hazard')}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
             >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.warningBg, borderColor: colors.warningBorder }]}>
+                <AlertTriangle size={14} color={colors.warningText} strokeWidth={2.1} />
+              </View>
               <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
                 Report Hazard
               </Text>
-              <AlertTriangle size={16} color={colors.warningText} strokeWidth={1.9} />
             </Pressable>
           ) : null}
 
@@ -410,10 +412,12 @@ export function AccountSheet({
               accessibilityLabel={t('Manual Drive')}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
             >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }]}>
+                <SlidersHorizontal size={14} color={colors.primaryText} strokeWidth={2.1} />
+              </View>
               <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
                 Manual Drive
               </Text>
-              <SlidersHorizontal size={16} color={colors.textPrimary} strokeWidth={1.85} />
             </Pressable>
           ) : null}
 
@@ -430,10 +434,12 @@ export function AccountSheet({
               accessibilityLabel={t('Change Password')}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
             >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                <KeyRound size={14} color={colors.textPrimary} strokeWidth={2} />
+              </View>
               <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
                 Change Password
               </Text>
-              <KeyRound size={16} color={colors.textPrimary} strokeWidth={1.85} />
             </Pressable>
           ) : null}
 
@@ -446,10 +452,12 @@ export function AccountSheet({
               accessibilityLabel={t('Sign out of shift')}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowDestructivePressed]}
             >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder }]}>
+                <LogOut size={14} color={destructiveColor} strokeWidth={2.1} />
+              </View>
               <Text variant="bodyMedium" color={destructiveColor} style={styles.menuRowLabel}>
                 Sign Out
               </Text>
-              <LogOut size={16} color={destructiveColor} strokeWidth={1.85} />
             </Pressable>
           ) : null}
         </Animated.View>
@@ -498,14 +506,13 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       borderRadius: 17,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? '#3a3a3c' : '#1c1c1e',
-      borderWidth: isDark ? 1 : 0,
-      borderColor: 'rgba(255, 255, 255, 0.16)',
+      backgroundColor: isDark ? colors.surfaceMuted : colors.darkAction,
+      borderWidth: 1,
+      borderColor: isDark ? colors.borderStrong : colors.darkActionBorder,
     },
     avatarText: {
       fontSize: 12,
-      fontWeight: '700',
-      color: '#ffffff',
+      letterSpacing: 0.3,
     },
     profileText: {
       flex: 1,
@@ -513,14 +520,13 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       gap: 1,
     },
     operatorName: {
-      fontSize: 14.5,
+      fontSize: 15,
       lineHeight: 19,
-      fontWeight: '600',
-      letterSpacing: -0.2,
+      letterSpacing: -0.3,
     },
     operatorMeta: {
-      fontSize: 12,
-      lineHeight: 15,
+      fontSize: 11,
+      lineHeight: 14,
     },
     controlsSection: {
       paddingHorizontal: 14,
@@ -528,13 +534,14 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       gap: 11,
     },
     controlGroup: {
-      gap: 5,
+      gap: 6,
     },
     controlLabel: {
-      fontSize: 11.5,
-      lineHeight: 14,
-      fontWeight: '500',
-      letterSpacing: 0.1,
+      fontSize: 10.5,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
       paddingHorizontal: 2,
     },
     segmentedTrack: {
@@ -589,9 +596,18 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     menuRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      minHeight: 44,
+      gap: 10,
+      minHeight: 46,
       paddingHorizontal: 14,
+    },
+    menuIconWell: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
     },
     menuRowPressed: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
@@ -600,6 +616,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       backgroundColor: isDark ? 'rgba(255, 69, 58, 0.14)' : 'rgba(220, 38, 38, 0.08)',
     },
     menuRowLabel: {
+      flex: 1,
       fontSize: 14,
       lineHeight: 19,
       fontWeight: '500',

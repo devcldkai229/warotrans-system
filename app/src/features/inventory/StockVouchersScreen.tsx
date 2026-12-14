@@ -335,7 +335,7 @@ export function StockVouchersScreen() {
                 };
               }}
             >
-              <Text variant="caption" color="textSecondary" style={styles.tabular}>
+              <Text variant="caption" color="textMuted" style={[styles.countLabel, styles.tabular]}>
                 {pages.length
                   ? pages[0].total === 1
                     ? t('1 voucher')
@@ -532,7 +532,7 @@ export function StockVouchersScreen() {
                   >
                     <View style={[styles.directionBadge, !isInbound && styles.directionBadgeOutbound]}>
                       {isInbound ? (
-                        <ArrowDownLeft size={18} color={colors.primaryText} strokeWidth={2.1} />
+                        <ArrowDownLeft size={18} color={colors.successText} strokeWidth={2.1} />
                       ) : (
                         <ArrowUpRight size={18} color={colors.warningText} strokeWidth={2.1} />
                       )}
@@ -541,10 +541,10 @@ export function StockVouchersScreen() {
                     <View style={styles.rowBody}>
                       <View style={styles.rowTop}>
                         <Text
-                          variant="code"
-                          fontWeight="700"
+                          variant="bodyMedium"
+                          display="bold"
                           numberOfLines={1}
-                          style={styles.voucherCode}
+                          style={[styles.voucherCode, styles.tabular]}
                         >
                           {item.code}
                         </Text>
@@ -570,7 +570,7 @@ export function StockVouchersScreen() {
                       ) : null}
                     </View>
 
-                    <CurvedChevronRight size={15} color={colors.textPrimary} />
+                    <CurvedChevronRight size={15} color={colors.textMuted} />
                   </Pressable>
                 </View>
               );
@@ -754,17 +754,27 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       backgroundColor: colors.surfaceSubtle,
     },
     directionBadge: {
-      width: 34,
-      height: 34,
-      borderRadius: radii.control,
+      width: 36,
+      height: 36,
+      borderRadius: 10,
       borderCurve: 'continuous',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.successBorder,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.primaryLight,
+      backgroundColor: colors.successBg,
       flexShrink: 0,
     },
     directionBadgeOutbound: {
       backgroundColor: colors.warningBg,
+      borderColor: colors.warningBorder,
+    },
+    countLabel: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
     },
     rowBody: {
       flex: 1,
@@ -779,9 +789,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     voucherCode: {
       flex: 1,
-      fontSize: 13.5,
-      lineHeight: 18,
-      letterSpacing: -0.25,
+      fontSize: 14.5,
+      lineHeight: 19,
+      letterSpacing: -0.3,
       fontVariant: ['tabular-nums'],
     },
     rowBottom: {

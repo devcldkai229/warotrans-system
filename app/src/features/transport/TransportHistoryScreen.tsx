@@ -362,7 +362,7 @@ export function TransportHistoryScreen() {
           setMenuAnchorTop(y + height + 4);
         }}
       >
-        <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
+        <Text variant="caption" color="textMuted" style={[styles.countLabel, styles.tabularNums]}>
           {filteredOrders.length === 1
             ? t('1 request')
             : t('{count} requests', { count: filteredOrders.length })}
@@ -533,8 +533,8 @@ export function TransportHistoryScreen() {
                 {/* Tier 1: Code + Status + Chevron */}
                 <View style={styles.rowTop}>
                   <Text
-                    variant="code"
-                    fontWeight="700"
+                    variant="bodyMedium"
+                    display="bold"
                     color="textPrimary"
                     numberOfLines={1}
                     style={[styles.codeText, styles.tabularNums]}
@@ -554,9 +554,11 @@ export function TransportHistoryScreen() {
                       status={order.rawStatus}
                       label={order.statusText}
                       size="sm"
+                      dot={order.rawStatus === 'IN_PROGRESS'}
+                      pulse={order.rawStatus === 'IN_PROGRESS'}
                     />
                   </View>
-                  <CurvedChevronRight size={15} color={colors.textSecondary} />
+                  <CurvedChevronRight size={15} color={colors.textMuted} />
                 </View>
 
                 {/* Tier 2: Humanized Route */}
@@ -909,6 +911,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     tabularNums: {
       fontVariant: ['tabular-nums'],
+    },
+    countLabel: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
     },
     errorBanner: {
       flexDirection: 'row',

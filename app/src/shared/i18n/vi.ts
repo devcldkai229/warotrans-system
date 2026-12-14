@@ -148,6 +148,8 @@ export const vi: Record<string, string> = {
   'Inbound & outbound receipts': 'Phiếu nhập & xuất kho',
   'Scan Manifest': 'Danh sách quét',
   'Movements': 'Lượt vận chuyển',
+  'Quantity': 'Số lượng',
+  'Voucher': 'Phiếu kho',
   'Operator': 'Người vận hành',
   'Optional': 'Tùy chọn',
   'Other': 'Khác',

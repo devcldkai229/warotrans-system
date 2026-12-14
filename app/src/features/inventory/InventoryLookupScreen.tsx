@@ -886,7 +886,7 @@ export function InventoryLookupScreen() {
                   >
                     <View style={styles.containerRowTop}>
                       <View style={styles.containerRowIdentity}>
-                        <Text variant="code" fontWeight="700" numberOfLines={1} style={styles.tabularValue}>
+                        <Text variant="bodyMedium" display="bold" numberOfLines={1} style={[styles.containerBarcodeTitle, styles.tabularValue]}>
                           {c.barcode}
                         </Text>
                         <StatusPill status={c.status || 'UNKNOWN'} size="sm" />
@@ -974,28 +974,28 @@ export function InventoryLookupScreen() {
             stockSummary ? (
               <View style={styles.stockSummaryCard}>
                 <View style={styles.stockMetric}>
-                  <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
+                  <Text display="bold" style={[styles.stockMetricValue, styles.tabularValue]}>
                     {stockSummary.totalContainers}
                   </Text>
-                  <Text variant="caption" color="textSecondary">
+                  <Text variant="caption" color="textMuted" style={styles.stockMetricLabel}>
                     Total Stock
                   </Text>
                 </View>
                 <View style={styles.stockMetricDivider} />
                 <View style={styles.stockMetric}>
-                  <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
+                  <Text display="bold" style={[styles.stockMetricValue, styles.tabularValue]}>
                     {stockSummary.allocatedContainers}
                   </Text>
-                  <Text variant="caption" color="textSecondary">
+                  <Text variant="caption" color="textMuted" style={styles.stockMetricLabel}>
                     Allocated
                   </Text>
                 </View>
                 <View style={styles.stockMetricDivider} />
                 <View style={styles.stockMetric}>
-                  <Text variant="headline" fontWeight="700" style={styles.tabularValue}>
+                  <Text display="bold" style={[styles.stockMetricValue, styles.tabularValue]}>
                     {stockSummary.unallocatedContainers}
                   </Text>
-                  <Text variant="caption" color="textSecondary">
+                  <Text variant="caption" color="textMuted" style={styles.stockMetricLabel}>
                     Unallocated
                   </Text>
                 </View>
@@ -1360,7 +1360,25 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
   stockMetric: {
     flex: 1,
     alignItems: 'center',
-    gap: 2,
+    gap: 3,
+  },
+  stockMetricValue: {
+    fontSize: 20,
+    lineHeight: 24,
+    letterSpacing: -0.45,
+    color: colors.textPrimary,
+  },
+  stockMetricLabel: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '700',
+    letterSpacing: 0.65,
+    textTransform: 'uppercase',
+  },
+  containerBarcodeTitle: {
+    fontSize: 14.5,
+    lineHeight: 19,
+    letterSpacing: -0.3,
   },
   stockMetricDivider: {
     width: StyleSheet.hairlineWidth,

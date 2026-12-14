@@ -328,12 +328,12 @@ export function NotificationSheet({
           {/* Structured Popover Header */}
           <View style={styles.headerRow}>
             <View style={styles.headerLeft}>
-              <Text variant="bodyMedium" color={colors.textPrimary} style={styles.headerTitle}>
+              <Text variant="bodyMedium" display="semibold" color={colors.textPrimary} style={styles.headerTitle}>
                 Notifications
               </Text>
               {unreadCount > 0 && (
                 <View style={styles.countChip}>
-                  <Text variant="caption" color={colors.textPrimary} style={styles.countChipText}>
+                  <Text mono color="dangerText" style={styles.countChipText}>
                     {unreadCount}
                   </Text>
                 </View>
@@ -460,7 +460,11 @@ export function NotificationSheet({
                       accessibilityRole="button"
                       accessibilityLabel={`${localized.title}, ${localizedTime}, ${translateText(item.isRead ? 'read' : 'unread')}`}
                       accessibilityState={{ disabled: isSavingNotification }}
-                      style={({ pressed }) => [styles.item, pressed && styles.itemPressed]}
+                      style={({ pressed }) => [
+                        styles.item,
+                        !item.isRead && styles.itemUnread,
+                        pressed && styles.itemPressed,
+                      ]}
                     >
                       {renderNotificationIcon(item)}
 
@@ -553,24 +557,25 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       minWidth: 0,
     },
     headerTitle: {
-      fontSize: 13,
-      lineHeight: 16,
-      fontWeight: '600',
-      letterSpacing: -0.2,
+      fontSize: 15,
+      lineHeight: 19,
+      letterSpacing: -0.3,
     },
     countChip: {
-      height: 17,
-      minWidth: 18,
-      paddingHorizontal: 5,
+      height: 18,
+      minWidth: 20,
+      paddingHorizontal: 6,
       borderRadius: 999,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.dangerBorder,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.07)',
+      backgroundColor: colors.dangerBg,
     },
     countChipText: {
       fontSize: 10.5,
       lineHeight: 13,
-      fontWeight: '600',
+      fontWeight: '700',
       fontVariant: ['tabular-nums'],
     },
     headerActionBtn: {
@@ -608,6 +613,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     listContent: {
       paddingVertical: 3,
+    },
+    itemUnread: {
+      backgroundColor: isDark ? 'rgba(59, 130, 246, 0.06)' : 'rgba(50, 121, 249, 0.035)',
     },
     state: {
       marginHorizontal: 12,

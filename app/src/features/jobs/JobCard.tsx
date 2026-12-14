@@ -117,6 +117,17 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
     ? formatJobFailureReason(job.failureCode, job.failureMessage)
     : null;
   const workflowLabel = t(workflowTag(job.workflowName, job.workflowCode));
+  const accentColor = job.hasWaitingHandover
+    ? colors.warning
+    : effectiveStatus === 'RUNNING'
+      ? colors.primary
+      : effectiveStatus === 'RECOVERY_REQUIRED' || effectiveStatus === 'FAILED'
+        ? colors.danger
+        : null;
+  const shouldPulse =
+    effectiveStatus === 'RUNNING' ||
+    Boolean(job.hasWaitingHandover) ||
+    effectiveStatus === 'RECOVERY_REQUIRED';
 
   if (variant === 'history') {
     const timeLabel = formatJobClockTime(job.completedAt ?? job.createdAtUtc);
@@ -130,7 +141,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
       >
         <View style={styles.header}>
           <View style={styles.headerText}>
-            <Text variant="bodyMedium" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
+            <Text variant="bodyMedium" display="bold" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
               {job.jobNo || job.id}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
@@ -177,9 +188,11 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
                   {primaryCode}
                 </Text>
                 {extraCount > 0 ? (
-                  <Text variant="code" color={colors.textSecondary} style={styles.extraBadge}>
-                    {`(+${extraCount})`}
-                  </Text>
+                  <View style={styles.extraCountChip}>
+                    <Text mono color="textSecondary" style={styles.extraCountText}>
+                      +{extraCount}
+                    </Text>
+                  </View>
                 ) : null}
               </View>
             ) : <View style={styles.metaItemLeft} />}
@@ -201,7 +214,14 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
     <Card
       padding="md"
       gap={12}
+      contentStyle={accentColor ? styles.cardContentWithAccent : undefined}
     >
+      {accentColor ? (
+        <View
+          pointerEvents="none"
+          style={[styles.priorityAccentBar, { backgroundColor: accentColor }]}
+        />
+      ) : null}
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
@@ -210,7 +230,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
       >
         <View style={styles.header}>
           <View style={styles.headerText}>
-            <Text variant="bodyMedium" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
+            <Text variant="bodyMedium" display="bold" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
               {job.jobNo || job.id}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
@@ -223,6 +243,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
             tone={job.hasWaitingHandover ? 'warning' : status.tone}
             size="sm"
             dot
+            pulse={shouldPulse}
           />
         </View>
 
@@ -252,9 +273,11 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
                       {primaryCode}
                     </Text>
                     {extraCount > 0 ? (
-                      <Text variant="code" color={colors.textSecondary} style={styles.extraBadge}>
-                        {`(+${extraCount})`}
-                      </Text>
+                      <View style={styles.extraCountChip}>
+                        <Text mono color="textSecondary" style={styles.extraCountText}>
+                          +{extraCount}
+                        </Text>
+                      </View>
                     ) : null}
                   </View>
                 ) : <View style={styles.metaItemLeft} />}
@@ -316,6 +339,17 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   cardDetails: { gap: 12, minHeight: 44 },
+  cardContentWithAccent: {
+    position: 'relative',
+    paddingLeft: 18,
+  },
+  priorityAccentBar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -328,7 +362,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 2,
   },
   jobId: {
-    fontWeight: '700',
+    fontSize: 15.5,
+    lineHeight: 20,
+    letterSpacing: -0.3,
   },
   tabularNums: {
     fontVariant: ['tabular-nums'],
@@ -371,10 +407,17 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontWeight: '600',
     fontFamily: typography.fontMono,
   },
-  extraBadge: {
+  extraCountChip: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    backgroundColor: colors.surfaceMuted,
     flexShrink: 0,
-    fontWeight: '600',
-    fontFamily: typography.fontMono,
+  },
+  extraCountText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
   },
   robotTag: {
     flexShrink: 0,

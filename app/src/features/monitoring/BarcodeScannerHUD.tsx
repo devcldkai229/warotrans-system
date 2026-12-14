@@ -46,6 +46,67 @@ import { useTopInset } from '../../shared/theme/layout';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 
+function ViewfinderSweepLine({
+  active,
+  travelHeight,
+  reducedMotion,
+}: {
+  active: boolean;
+  travelHeight: number;
+  reducedMotion: boolean;
+}) {
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(progress);
+    if (!active || reducedMotion || travelHeight <= 0) {
+      progress.value = 0;
+      return;
+    }
+    progress.value = 0;
+    progress.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1850, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 1850, easing: Easing.inOut(Easing.sin) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(progress);
+  }, [active, reducedMotion, travelHeight, progress]);
+
+  const sweepStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateY: progress.value * travelHeight }],
+    }),
+    Platform.OS === 'web' ? [progress, travelHeight] : undefined,
+  );
+
+  if (!active || reducedMotion || travelHeight <= 0) return null;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          left: 16,
+          right: 16,
+          top: 18,
+          height: 2,
+          borderRadius: 1,
+          backgroundColor: 'rgba(96, 165, 250, 0.92)',
+          shadowColor: '#3b82f6',
+          shadowOffset: { width: 0, height: 0 },
+          shadowOpacity: 0.9,
+          shadowRadius: 8,
+        },
+        sweepStyle,
+      ]}
+    />
+  );
+}
+
 /** What the screen says back about one scan in continuous mode (shown in the scanned list). */
 export interface ScanFeedback { ok: boolean; message: string }
 
@@ -560,7 +621,7 @@ export function BarcodeScannerHUD({
           />
         </Svg>
 
-        {/* 3. Precision Viewfinder Frame (no laser) */}
+        {/* 3. Precision Viewfinder Frame with calm 60fps optical sweep */}
         <Animated.View
           pointerEvents={!hasCamera && (canPromptCamera || cameraPermanentlyDenied) ? 'box-none' : 'none'}
           style={[
@@ -574,6 +635,11 @@ export function BarcodeScannerHUD({
             viewfinderAnimStyle,
           ]}
         >
+          <ViewfinderSweepLine
+            active={hasCamera && cornerFlash === 'idle' && !manualOpen && !externalBusy && !readingImage}
+            travelHeight={Math.max(0, cutSize - 38)}
+            reducedMotion={reducedMotion}
+          />
           {cornerFlash !== 'idle' ? (
             <Animated.View
               pointerEvents="none"
@@ -1038,11 +1104,10 @@ const createStyles = (_colors: ThemeColors) =>
       paddingTop: 4,
     },
     title: {
-      fontSize: 20,
-      fontWeight: '700',
+      fontSize: 21,
       color: '#ffffff',
-      fontFamily: typography.fontSans,
-      letterSpacing: -0.35,
+      ...typography.displayBold,
+      letterSpacing: -0.45,
       textShadowColor: 'rgba(0, 0, 0, 0.5)',
       textShadowOffset: { width: 0, height: 1 },
       textShadowRadius: 4,

@@ -370,7 +370,18 @@ export function EndpointFloatingSheet({
           </Pressable>
         ) : null}
 
-        <View style={styles.iconWell}>
+        <View
+          style={[
+            styles.iconWell,
+            model.visualKind === 'INBOUND' || model.visualKind === 'CHARGER'
+              ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+              : model.visualKind === 'OUTBOUND'
+                ? { backgroundColor: colors.warningBg, borderColor: colors.warningBorder }
+                : model.visualKind === 'SHELF'
+                  ? { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }
+                  : { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+          ]}
+        >
           <EndpointIcon
             type={endpoint.endpointType}
             code={endpoint.code}
@@ -463,7 +474,7 @@ export function EndpointFloatingSheet({
       {model.shelfSummary ? (
         <View style={styles.insetCard}>
           <View style={styles.insetTopRow}>
-            <Text variant="caption" fontWeight="600" color="textSecondary">
+            <Text variant="caption" color="textMuted" style={styles.insetMicroHeader}>
               {model.shelfSummary.occupied > 0
                 ? t('{occupied}/{total} slots occupied', {
                     occupied: model.shelfSummary.occupied,
@@ -471,6 +482,11 @@ export function EndpointFloatingSheet({
                   })
                 : t('All {total} slots empty', { total: model.shelfSummary.total })}
             </Text>
+            <View style={styles.occupancyPill}>
+              <Text mono color="textSecondary" style={styles.occupancyPillText}>
+                {`${model.shelfSummary.occupied}/${model.shelfSummary.total}`}
+              </Text>
+            </View>
           </View>
           <View style={styles.slotList}>
             {model.shelfSummary.slots.map((slot, idx) => {
@@ -686,10 +702,32 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       height: 36,
       borderRadius: 11,
       borderCurve: 'continuous',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.055)',
+      borderWidth: StyleSheet.hairlineWidth,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
+    },
+    insetMicroHeader: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+    },
+    occupancyPill: {
+      minWidth: 34,
+      height: 20,
+      paddingHorizontal: 7,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    occupancyPillText: {
+      fontSize: 10.5,
+      lineHeight: 13,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
     },
     titleGroup: {
       flex: 1,

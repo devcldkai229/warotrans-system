@@ -180,7 +180,15 @@ export function RobotFloatingSheet({
 
   const isTechnicalRole = session?.role === 'ADMIN' || session?.role === 'TECHNICIAN';
   const statusAccent = ROBOT_COLOR[robot.status] ?? colors.textMuted;
-  const iconColor = robot.isOnline ? colors.textPrimary : colors.textMuted;
+  const wellTone = !robot.isOnline
+    ? { bg: colors.surfaceMuted, border: colors.border, icon: colors.textMuted }
+    : robot.status === 'EXECUTING'
+      ? { bg: colors.primaryLight, border: colors.primaryBorder, icon: colors.primaryText }
+      : robot.status === 'CHARGING'
+        ? { bg: colors.warningBg, border: colors.warningBorder, icon: colors.warningText }
+        : robot.status === 'ERROR'
+          ? { bg: colors.dangerBg, border: colors.dangerBorder, icon: colors.dangerText }
+          : { bg: colors.successBg, border: colors.successBorder, icon: colors.successText };
 
   const subtitleText = !robot.isOnline
     ? t('Offline')
@@ -230,17 +238,30 @@ export function RobotFloatingSheet({
           </Pressable>
         ) : null}
 
-        <View style={styles.iconWell}>
-          <Bot size={18} color={iconColor} />
+        <View
+          style={[
+            styles.iconWell,
+            { backgroundColor: wellTone.bg, borderColor: wellTone.border },
+          ]}
+        >
+          <Bot size={18} color={wellTone.icon} />
         </View>
 
         <View style={styles.titleGroup}>
-          <Text variant="title" mono numberOfLines={1} style={styles.title}>
+          <Text variant="title" display="bold" numberOfLines={1} style={styles.title}>
             {robot.code}
           </Text>
-          <Text variant="caption" color="textSecondary" numberOfLines={1}>
-            {subtitleText}
-          </Text>
+          <View style={styles.subtitleRow}>
+            <View
+              style={[
+                styles.liveDot,
+                { backgroundColor: robot.isOnline ? colors.success : colors.textMuted },
+              ]}
+            />
+            <Text variant="caption" color="textSecondary" numberOfLines={1}>
+              {subtitleText}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.headerActions}>
@@ -341,9 +362,14 @@ export function RobotFloatingSheet({
                 <Text variant="caption" color="textMuted" style={styles.statLabel}>
                   Speed
                 </Text>
-                <Text variant="bodyMedium" mono fontWeight="600" numberOfLines={1} style={styles.statValue}>
-                  {`${Math.abs(Number(robot.linearVelocity)).toFixed(2)} m/s`}
-                </Text>
+                <View style={styles.speedRow}>
+                  <Text display="bold" color="textPrimary" numberOfLines={1} style={styles.speedNum}>
+                    {Math.abs(Number(robot.linearVelocity)).toFixed(2)}
+                  </Text>
+                  <Text mono color="textMuted" style={styles.speedUnit}>
+                    m/s
+                  </Text>
+                </View>
               </View>
             </>
           ) : null}
@@ -475,7 +501,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       height: 36,
       borderRadius: 11,
       borderCurve: 'continuous',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.055)',
+      borderWidth: StyleSheet.hairlineWidth,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
@@ -483,13 +509,24 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     titleGroup: {
       flex: 1,
       minWidth: 0,
-      gap: 1,
+      gap: 2,
+    },
+    subtitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    liveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      flexShrink: 0,
     },
     title: {
-      fontSize: 17,
+      fontSize: 17.5,
       lineHeight: 22,
-      fontWeight: '700',
-      letterSpacing: -0.3,
+      letterSpacing: -0.35,
+      fontVariant: ['tabular-nums'],
     },
     headerActions: {
       flexDirection: 'row',
@@ -556,9 +593,11 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       marginHorizontal: 10,
     },
     statLabel: {
-      fontSize: 11,
-      lineHeight: 14,
-      fontWeight: '500',
+      fontSize: 10,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
     },
     statusRow: {
       flexDirection: 'row',
@@ -569,6 +608,22 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       fontSize: 13,
       lineHeight: 17,
       flexShrink: 1,
+    },
+    speedRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 3,
+    },
+    speedNum: {
+      fontSize: 15.5,
+      lineHeight: 19,
+      letterSpacing: -0.25,
+      fontVariant: ['tabular-nums'],
+    },
+    speedUnit: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '600',
     },
     dot: {
       width: 6.5,

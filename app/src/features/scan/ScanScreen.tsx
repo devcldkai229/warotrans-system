@@ -207,19 +207,40 @@ function ContainerCard({ visible = true, container, tasks, canOperate = true, on
       <View style={styles.head}>
         <View style={styles.headIcon}><Box size={22} color={colors.primaryText} /></View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="title" style={{ fontFamily: 'monospace' }} numberOfLines={1}>{container.barcode}</Text>
+          <Text variant="title" display="bold" numberOfLines={1} style={styles.headCode}>{container.barcode}</Text>
           <Text variant="caption" color="textSecondary" numberOfLines={1}>{container.productName} · {container.productSku}</Text>
         </View>
         <StatusPill status={container.status} size="sm" />
       </View>
-      <View style={styles.infoRow}><MapPin size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{location.primary}</Text></View>
-      {container.contentsQuantity != null ? (
+      <View style={styles.infoGroup}>
         <View style={styles.infoRow}>
-          <Package size={16} color={colors.textSecondary} />
-          <Text variant="bodyMedium" style={{ flex: 1 }}>{t('Qty {quantity}', { quantity: container.contentsQuantity })}</Text>
+          <MapPin size={15} color={colors.textMuted} />
+          <Text variant="caption" color="textMuted" style={styles.infoLabel}>Location</Text>
+          <Text variant="bodyMedium" fontWeight="600" numberOfLines={1} style={styles.infoValue}>{location.primary}</Text>
         </View>
-      ) : null}
-      {container.voucher ? <View style={styles.infoRow}><FileText size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{container.voucher.code}</Text></View> : null}
+        {container.contentsQuantity != null ? (
+          <>
+            <View style={styles.infoDivider} />
+            <View style={styles.infoRow}>
+              <Package size={15} color={colors.textMuted} />
+              <Text variant="caption" color="textMuted" style={styles.infoLabel}>Quantity</Text>
+              <Text variant="bodyMedium" mono fontWeight="600" numberOfLines={1} style={styles.infoValue}>
+                {t('Qty {quantity}', { quantity: container.contentsQuantity })}
+              </Text>
+            </View>
+          </>
+        ) : null}
+        {container.voucher ? (
+          <>
+            <View style={styles.infoDivider} />
+            <View style={styles.infoRow}>
+              <FileText size={15} color={colors.textMuted} />
+              <Text variant="caption" color="textMuted" style={styles.infoLabel}>Voucher</Text>
+              <Text variant="bodyMedium" mono fontWeight="600" numberOfLines={1} style={styles.infoValue}>{container.voucher.code}</Text>
+            </View>
+          </>
+        ) : null}
+      </View>
 
       <View style={styles.detailActionRow}>
         <Button title="View Details" icon={Maximize2} variant="secondary" size="sm" onPress={onViewDetails} />
@@ -438,9 +459,47 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   resolving: { position: 'absolute', alignSelf: 'center', top: '45%', flexDirection: 'row', gap: 10, padding: 14, borderRadius: 14, backgroundColor: 'rgba(15,23,42,0.85)', zIndex: 20 },
   sheet: { paddingHorizontal: 20, paddingBottom: 16, gap: 14 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  headIcon: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
+  headIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryLight,
+  },
+  headCode: { fontSize: 18, lineHeight: 23, letterSpacing: -0.35, fontVariant: ['tabular-nums'] },
   detailActionRow: { flexDirection: 'row', alignItems: 'center' },
-  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  infoGroup: {
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
+  infoDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.rowSeparator,
+    marginLeft: 36,
+  },
+  infoLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    flexShrink: 0,
+  },
+  infoValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   inspectHeader: {
     paddingHorizontal: 20,
     paddingTop: 2,

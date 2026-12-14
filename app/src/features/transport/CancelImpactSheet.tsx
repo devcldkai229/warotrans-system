@@ -200,10 +200,12 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                     <React.Fragment key={job.jobId}>
                       {idx > 0 ? <View style={styles.insetDivider} /> : null}
                       <View style={styles.jobRow}>
-                        <Text variant="bodyMedium" fontWeight="600" numberOfLines={1} style={styles.flexOne}>
-                          {job.robotCode ?? t('No Robot Yet')}
-                        </Text>
-                        <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
+                        <View style={styles.robotPill}>
+                          <Text mono color="textPrimary" numberOfLines={1} style={styles.robotPillText}>
+                            {job.robotCode ?? t('No Robot Yet')}
+                          </Text>
+                        </View>
+                        <Text variant="caption" color="textSecondary" style={[styles.tabularNums, styles.jobRowMeta]}>
                           {job.onRobot > 0
                             ? t('Carrying {onRobot} of {total}', { onRobot: job.onRobot, total: job.total })
                             : job.delivered > 0
@@ -307,7 +309,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
               {data.canCancel ? (
                 <>
                   <View style={styles.sectionBlock}>
-                    <Text variant="label" color="textSecondary">
+                    <Text variant="label" color="textMuted" style={styles.reasonLabel}>
                       {t('Reason')}
                     </Text>
                     <View style={styles.chips}>
@@ -414,10 +416,10 @@ function MetricCell({
 }) {
   return (
     <View style={[styles.metricCell, warn && styles.metricCellWarn]}>
-      <Text variant="headline" fontWeight="700" color={warn ? 'warningText' : 'textPrimary'} style={styles.tabularNums}>
+      <Text display="bold" color={warn ? 'warningText' : 'textPrimary'} style={[styles.metricValue, styles.tabularNums]}>
         {value}
       </Text>
-      <Text variant="caption" color={warn ? 'warningText' : 'textSecondary'} numberOfLines={1}>
+      <Text variant="caption" color={warn ? 'warningText' : 'textMuted'} numberOfLines={1} style={styles.metricLabel}>
         {label}
       </Text>
     </View>
@@ -469,7 +471,19 @@ const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
       paddingVertical: 11,
       paddingHorizontal: 4,
-      gap: 2,
+      gap: 3,
+    },
+    metricValue: {
+      fontSize: 20,
+      lineHeight: 24,
+      letterSpacing: -0.45,
+    },
+    metricLabel: {
+      fontSize: 9.5,
+      lineHeight: 12,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
     },
     metricCellWarn: { backgroundColor: colors.warningBg },
     metricDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
@@ -490,6 +504,31 @@ const createStyles = (colors: ThemeColors) =>
       minHeight: 46,
       paddingHorizontal: 14,
       paddingVertical: 10,
+    },
+    robotPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 7,
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      flexShrink: 1,
+    },
+    robotPillText: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '700',
+    },
+    jobRowMeta: {
+      flexShrink: 1,
+      textAlign: 'right',
+    },
+    reasonLabel: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
     },
     warnCallout: {
       flexDirection: 'row',
