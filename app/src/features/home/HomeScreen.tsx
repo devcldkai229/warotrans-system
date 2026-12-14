@@ -25,7 +25,7 @@ import {
   ShieldAlert,
 } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
-import { EASE_OUT, SPRING_SNAP, useReducedMotionPreference } from '../../shared/motion';
+import { EASE_OUT, LivePulseDot, SPRING_SNAP, useReducedMotionPreference } from '../../shared/motion';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -394,7 +394,11 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           <View style={styles.collapsedRow}>
             <View style={styles.collapsedInfo}>
               <View style={styles.collapsedTopLine}>
-                <View style={[styles.collapsedStatusDot, { backgroundColor: emptyStatusDotColor }]} />
+                <LivePulseDot
+                  color={emptyStatusDotColor}
+                  pulse={!jobsQuery.isError && onlineFleet.length > 0}
+                  size={7}
+                />
                 <Text variant="headline" color={colors.textPrimary} numberOfLines={1} style={styles.collapsedJobCode}>
                   {emptyHeadline}
                 </Text>
@@ -459,7 +463,15 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
               accessibilityLabel={`Job ${activeJob.jobNo || activeJob.id}, ${activeStatusLabel}. Tap to view details.`}
             >
               <View style={styles.collapsedTopLine}>
-                <View style={[styles.collapsedStatusDot, { backgroundColor: collapsedStatusDotColor }]} />
+                <LivePulseDot
+                  color={collapsedStatusDotColor}
+                  pulse={
+                    activeJob.status === 'RUNNING' ||
+                    activeJob.status === 'ASSIGNED' ||
+                    activeJob.steps.some((step) => step.status === 'WAITING')
+                  }
+                  size={7}
+                />
                 <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.collapsedJobCode}>
                   {activeJob.jobNo || activeJob.id}
                 </Text>

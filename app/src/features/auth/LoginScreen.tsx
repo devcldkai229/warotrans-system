@@ -23,7 +23,7 @@ import {
   User,
 } from 'lucide-react-native';
 import { BrandMark } from '../../shared/components/BrandMark';
-import { Button } from '../../shared/components/Button';
+import { Button } from '../../shared/ui';
 import { Input } from '../../shared/components/Input';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { ThemeColors } from '../../shared/theme/colors';
@@ -240,11 +240,12 @@ export function LoginScreen() {
             )}
 
             <Button
-              label={t(isSubmitting ? 'Signing In...' : 'Sign In')}
-              icon={<LogIn size={18} color={colors.darkActionText} strokeWidth={2.4} />}
+              title={isSubmitting ? 'Signing In...' : 'Sign In'}
+              icon={LogIn}
               onPress={handleLogin}
               size="lg"
               variant="primary"
+              fullWidth
               loading={isSubmitting}
               disabled={isSubmitting}
               style={styles.submitButton}

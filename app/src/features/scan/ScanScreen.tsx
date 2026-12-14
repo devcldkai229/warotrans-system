@@ -13,6 +13,7 @@ import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import {
   EASE_OUT,
+  LivePulseDot,
   SPRING_POP,
   SPRING_PRESS,
   useReducedMotionPreference,
@@ -35,6 +36,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { problemsFor } from '../../shared/containerProblems';
 import { ProblemCodeChips } from '../../shared/components/ProblemCodeChips';
 import { formatContainerLocation } from '../inventory/containerDetailData';
+import { ContainerLifecycleRail } from '../inventory/ContainerLifecycleRail';
 
 const api = createScanApi();
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -212,6 +214,25 @@ function ContainerCard({ visible = true, container, tasks, canOperate = true, on
         </View>
         <StatusPill status={container.status} size="sm" />
       </View>
+
+      <ContainerLifecycleRail
+        compact
+        status={container.status}
+        inActiveTransport={container.inActiveTransport}
+        hasLocation={location.isOnShelf || Boolean(container.currentEndpointId)}
+        voucherType={container.voucher?.type ?? null}
+      />
+
+      {container.inActiveTransport ? (
+        <View style={styles.transitBadge}>
+          <LivePulseDot color={colors.info} size={7} />
+          <Truck size={14} color={colors.infoText} />
+          <Text variant="caption" fontWeight="600" color="infoText">
+            In Active Transport
+          </Text>
+        </View>
+      ) : null}
+
       <View style={styles.infoGroup}>
         <View style={styles.infoRow}>
           <MapPin size={15} color={colors.textMuted} />
@@ -242,10 +263,6 @@ function ContainerCard({ visible = true, container, tasks, canOperate = true, on
         ) : null}
       </View>
 
-      <View style={styles.detailActionRow}>
-        <Button title="View Details" icon={Maximize2} variant="secondary" size="sm" onPress={onViewDetails} />
-      </View>
-
       {tasks.map(task => task.operation === 'INSPECTION_CONFIRM'
         ? <Button key={task.stepId} title={t('Inspect ({job})', { job: task.jobNo })} icon={ClipboardCheck} fullWidth onPress={() => onInspect(task)} />
         : <Button key={task.stepId} title={task.operation === 'PICKUP_CONFIRM' ? t('Confirm loading ({job})', { job: task.jobNo }) : t('Confirm unloading ({job})', { job: task.jobNo })}
@@ -255,6 +272,7 @@ function ContainerCard({ visible = true, container, tasks, canOperate = true, on
           {canOperate ? 'No job is waiting for this container right now.' : 'View details to inspect this container.'}
         </Text>
       ) : null}
+      <Button title="View Details" icon={Maximize2} variant="secondary" fullWidth onPress={onViewDetails} />
       <Button title="Scan Another Code" icon={ScanLine} variant="ghost" fullWidth onPress={onScanAgain} />
     </ScrollView>
   </BottomSheet>;
@@ -470,7 +488,17 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     backgroundColor: colors.primaryLight,
   },
   headCode: { fontSize: 18, lineHeight: 23, letterSpacing: -0.35, fontVariant: ['tabular-nums'] },
-  detailActionRow: { flexDirection: 'row', alignItems: 'center' },
+  transitBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: radii.md,
+    backgroundColor: colors.infoBg,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+  },
   infoGroup: {
     borderRadius: radii.md,
     backgroundColor: colors.surfaceSubtle,

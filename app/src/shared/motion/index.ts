@@ -16,3 +16,5 @@ export { RotatingChevron } from './RotatingChevron';
 export type { RotatingChevronProps } from './RotatingChevron';
 export { AnimatedCheckbox } from './AnimatedCheckbox';
 export type { AnimatedCheckboxProps } from './AnimatedCheckbox';
+export { LivePulseDot } from './LivePulseDot';
+export type { LivePulseDotProps } from './LivePulseDot';

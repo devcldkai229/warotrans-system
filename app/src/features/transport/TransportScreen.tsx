@@ -33,6 +33,7 @@ import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { Card, CurvedChevronRight, EmptyState, SharpPlus, StatusPill, Text } from '../../shared/ui';
+import { SkeletonPulse } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   formatDispatchContainerSummary,
@@ -359,7 +360,7 @@ export function TransportScreen() {
           </View>
 
           {isInitialLoading ? (
-            <View style={styles.recentCardsCol}>
+            <SkeletonPulse style={styles.recentCardsCol}>
               {[0, 1].map((slot) => (
                 <Card key={slot} padding="md" gap={10}>
                   <View style={styles.skeletonHeader}>
@@ -375,7 +376,7 @@ export function TransportScreen() {
                   </View>
                 </Card>
               ))}
-            </View>
+            </SkeletonPulse>
           ) : recent.data === undefined ? (
             <EmptyState
               compact

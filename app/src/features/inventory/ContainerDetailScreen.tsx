@@ -52,14 +52,13 @@ import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import {
   Button,
-  CurvedChevronDown,
   CurvedChevronRight,
-  CurvedChevronUp,
   EmptyState,
   ScreenHeader,
   StatusPill,
   Text,
 } from '../../shared/ui';
+import { LivePulseDot, RotatingChevron } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { InspectionSheet } from '../scan/ScanScreen';
 import {
@@ -68,10 +67,11 @@ import {
   formatContainerLocation,
   matchesRecordedShelf,
 } from './containerDetailData';
+import { ContainerLifecycleRail } from './ContainerLifecycleRail';
 import { voucherDate } from './stockVoucherData';
 
 export function ContainerDetailScreen() {
-  const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
   const { params, goBack, navigate, replace } = useNavigation();
   const insets = useSafeAreaInsets();
@@ -309,7 +309,7 @@ export function ContainerDetailScreen() {
           {canOperate && tasks.length > 0 ? (
             <View style={styles.priorityCard}>
               <View style={styles.priorityHeader}>
-                <View style={styles.priorityDot} />
+                <LivePulseDot color={colors.primary} size={7} />
                 <Text variant="caption" fontWeight="700" color="primaryText">
                   Action Required
                 </Text>
@@ -414,11 +414,42 @@ export function ContainerDetailScreen() {
             </View>
           ) : null}
 
-          {/* Block 1: Hero Summary (Product + Qty + Location + Metadata) */}
+          {/* Block 1: Asset Digital Twin Passport Card */}
           <View style={styles.heroCard}>
+            <View
+              style={[
+                styles.passportAccentBar,
+                {
+                  backgroundColor:
+                    container.status === 'STORED' || container.status === 'ISSUED'
+                      ? colors.success
+                      : container.status === 'IN_TRANSIT' || container.status === 'RESERVED' || container.inActiveTransport
+                        ? colors.primary
+                        : container.status === 'HOLD'
+                          ? colors.warning
+                          : container.status === 'OUT_OF_SERVICE'
+                            ? colors.danger
+                            : colors.borderStrong,
+                },
+              ]}
+            />
+
             <View style={styles.heroTop}>
               <View style={styles.flexCol}>
-                <Text variant="title" numberOfLines={2} style={styles.productTitle}>
+                <Text variant="caption" color="textMuted" style={styles.passportEyebrow}>
+                  Container Passport
+                </Text>
+                <Text
+                  display="bold"
+                  selectable
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                  style={[styles.passportCode, styles.tabular]}
+                >
+                  {container.barcode}
+                </Text>
+                <Text variant="bodyMedium" fontWeight="600" numberOfLines={2} style={styles.productTitle}>
                   {container.productName}
                 </Text>
                 <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.skuText}>
@@ -429,91 +460,150 @@ export function ContainerDetailScreen() {
                 <Text variant="caption" color="textMuted" style={styles.qtyLabel}>
                   QTY
                 </Text>
-                <Text variant="headline" fontWeight="700" style={styles.qtyValue}>
+                <Text variant="headline" display="bold" style={styles.qtyValue}>
                   {container.contentsQuantity != null ? String(container.contentsQuantity) : '—'}
                 </Text>
               </View>
             </View>
 
-            {container.inActiveTransport ? (
-              <View style={styles.transportStrip}>
-                <Truck size={15} color={colors.infoText} />
-                <Text variant="caption" fontWeight="600" color="infoText" style={styles.flexText}>
-                  In Active Transport
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.locationWell}>
-              <MapPin
-                size={16}
-                color={hasRecordedLocation ? colors.textPrimary : colors.textMuted}
-                strokeWidth={2}
+            <View style={styles.passportBody}>
+              <ContainerLifecycleRail
+                status={container.status}
+                inActiveTransport={container.inActiveTransport}
+                hasLocation={hasRecordedLocation}
+                voucherType={container.voucher?.type ?? null}
               />
-              <View style={styles.flexCol}>
-                <Text
-                  variant="bodyMedium"
-                  fontWeight={hasRecordedLocation ? '600' : '500'}
-                  color={hasRecordedLocation ? 'textPrimary' : 'textMuted'}
-                  numberOfLines={1}
-                >
-                  {locationInfo?.primary}
-                </Text>
-                {(locationInfo?.shelfCode && locationInfo.shelfCode !== locationInfo.primary) ||
-                locationInfo?.areas.length ? (
-                  <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                    {[
-                      locationInfo?.shelfCode && locationInfo.shelfCode !== locationInfo.primary
-                        ? locationInfo.shelfCode
-                        : null,
-                      locationInfo?.areas.length
-                        ? locationInfo.areas.map(area => area.name).join(' · ')
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+
+              {container.inActiveTransport ? (
+                <View style={styles.transportStrip}>
+                  <LivePulseDot color={colors.info} size={7} />
+                  <Truck size={15} color={colors.infoText} />
+                  <Text variant="caption" fontWeight="600" color="infoText" style={styles.flexText}>
+                    In Active Transport
                   </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.locationWell}>
+                <MapPin
+                  size={16}
+                  color={hasRecordedLocation ? colors.textPrimary : colors.textMuted}
+                  strokeWidth={2}
+                />
+                <View style={styles.flexCol}>
+                  <Text
+                    variant="bodyMedium"
+                    fontWeight={hasRecordedLocation ? '600' : '500'}
+                    color={hasRecordedLocation ? 'textPrimary' : 'textMuted'}
+                    numberOfLines={1}
+                  >
+                    {locationInfo?.primary}
+                  </Text>
+                  {(locationInfo?.shelfCode && locationInfo.shelfCode !== locationInfo.primary) ||
+                  locationInfo?.areas.length ? (
+                    <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                      {[
+                        locationInfo?.shelfCode && locationInfo.shelfCode !== locationInfo.primary
+                          ? locationInfo.shelfCode
+                          : null,
+                        locationInfo?.areas.length
+                          ? locationInfo.areas.map(area => area.name).join(' · ')
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  ) : null}
+                </View>
+                {locationInfo?.isOnShelf ? (
+                  <Pressable
+                    onPress={() => {
+                      triggerHaptic('tap');
+                      setShelfCheck(null);
+                      setShelfScan(true);
+                    }}
+                    style={({ pressed }) => [styles.checkShelfChip, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Check shelf"
+                  >
+                    <ScanLine size={13} color={colors.primaryText} strokeWidth={2.1} />
+                    <Text variant="caption" fontWeight="600" color="primaryText">
+                      Check shelf
+                    </Text>
+                  </Pressable>
                 ) : null}
               </View>
-              {locationInfo?.isOnShelf ? (
-                <Pressable
-                  onPress={() => {
-                    triggerHaptic('tap');
-                    setShelfCheck(null);
-                    setShelfScan(true);
-                  }}
-                  style={({ pressed }) => [styles.checkShelfChip, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel="Check shelf"
-                >
-                  <ScanLine size={13} color={colors.primaryText} strokeWidth={2.1} />
-                  <Text variant="caption" fontWeight="600" color="primaryText">
-                    Check shelf
+
+              {shelfCheck ? (
+                <View style={[styles.checkBanner, shelfCheck.ok ? styles.checkOk : styles.checkBad]}>
+                  {shelfCheck.ok
+                    ? <CheckCircle2 size={15} color={colors.successText} />
+                    : <AlertTriangle size={15} color={colors.dangerText} />}
+                  <Text
+                    variant="caption"
+                    fontWeight="600"
+                    color={shelfCheck.ok ? 'successText' : 'dangerText'}
+                    style={styles.flexText}
+                  >
+                    {shelfCheck.ok
+                      ? t('Matches {shelf}', { shelf: shelfCheck.scanned })
+                      : t('Scanned {scanned}, recorded {recorded}', {
+                          scanned: shelfCheck.scanned,
+                          recorded: container.currentStorageLocationCode || t('Not on a shelf'),
+                        })}
                   </Text>
-                </Pressable>
+                </View>
+              ) : null}
+
+              {/* Integrated Scannable Code 128 Strip (tap to expand full QR & Print) */}
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('tap');
+                  if (Platform.OS !== 'web') {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  }
+                  setShowCode(value => !value);
+                }}
+                style={({ pressed }) => [styles.inlineBarcodeStrip, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showCode }}
+                accessibilityLabel={t(showCode ? 'Hide label code' : 'Show label code')}
+              >
+                <View style={styles.inlineBarcodeWrap}>
+                  <Code128View value={container.barcode} width={186} height={28} />
+                </View>
+                <View style={styles.qrTogglePill}>
+                  <QrCode size={14} color="#111827" strokeWidth={2} />
+                  <Text variant="caption" fontWeight="600" style={styles.qrToggleLabel}>
+                    {showCode ? t('Hide') : 'QR'}
+                  </Text>
+                  <RotatingChevron expanded={showCode} size={13} color="#475569" />
+                </View>
+              </Pressable>
+
+              {showCode ? (
+                <View style={styles.codeExpandedInline}>
+                  <View style={styles.codeTicket}>
+                    <Text variant="caption" style={styles.ticketHeaderBrand}>
+                      WAROTRANS · CONTAINER LABEL
+                    </Text>
+                    <QrCodeView value={qrPayload('CONTAINER', container.barcode)} size={160} />
+                    <Text variant="code" selectable style={styles.ticketCode}>
+                      {container.barcode}
+                    </Text>
+                  </View>
+                  <Button
+                    title="Print Label"
+                    icon={Printer}
+                    variant="secondary"
+                    fullWidth
+                    onPress={() => {
+                      void handlePrint();
+                    }}
+                  />
+                </View>
               ) : null}
             </View>
-
-            {shelfCheck ? (
-              <View style={[styles.checkBanner, shelfCheck.ok ? styles.checkOk : styles.checkBad]}>
-                {shelfCheck.ok
-                  ? <CheckCircle2 size={15} color={colors.successText} />
-                  : <AlertTriangle size={15} color={colors.dangerText} />}
-                <Text
-                  variant="caption"
-                  fontWeight="600"
-                  color={shelfCheck.ok ? 'successText' : 'dangerText'}
-                  style={styles.flexText}
-                >
-                  {shelfCheck.ok
-                    ? t('Matches {shelf}', { shelf: shelfCheck.scanned })
-                    : t('Scanned {scanned}, recorded {recorded}', {
-                        scanned: shelfCheck.scanned,
-                        recorded: container.currentStorageLocationCode || t('Not on a shelf'),
-                      })}
-                </Text>
-              </View>
-            ) : null}
 
             <View style={styles.metaSection}>
               <View style={styles.metaRow}>
@@ -553,98 +643,42 @@ export function ContainerDetailScreen() {
             </View>
           </View>
 
-          {/* Block 2: Unified Linked & Label Inset-Grouped Card */}
-          <View style={styles.section}>
-            <Text variant="label" color="textSecondary" style={styles.sectionLabel}>
-              Details
-            </Text>
-            <View style={styles.groupedCard}>
-              {container.voucher ? (
-                <>
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      navigate('stock_voucher_detail', { voucherId: container.voucher!.id });
-                    }}
-                    style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open voucher ${container.voucher.code}`}
-                  >
-                    <FileText size={18} color={colors.textSecondary} strokeWidth={1.9} />
-                    <View style={styles.flexCol}>
-                      <View style={styles.voucherCodeRow}>
-                        <Text variant="code" fontWeight="700" numberOfLines={1} style={styles.voucherCode}>
-                          {container.voucher.code}
-                        </Text>
-                        <StatusPill status={container.voucher.status} size="sm" />
-                      </View>
-                      <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabular}>
-                        {container.voucher.type === 'INBOUND' ? t('Inbound Voucher') : t('Outbound Voucher')}
-                        {` · ${voucherDate(container.voucher.createdAt)}`}
+          {/* Block 2: Linked Stock Voucher (shown only when attached) */}
+          {container.voucher ? (
+            <View style={styles.section}>
+              <Text variant="caption" color="textMuted" style={styles.sectionEyebrow}>
+                Linked Voucher
+              </Text>
+              <View style={styles.groupedCard}>
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    navigate('stock_voucher_detail', { voucherId: container.voucher!.id });
+                  }}
+                  style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open voucher ${container.voucher.code}`}
+                >
+                  <View style={styles.voucherIconWell}>
+                    <FileText size={17} color={colors.textSecondary} strokeWidth={1.9} />
+                  </View>
+                  <View style={styles.flexCol}>
+                    <View style={styles.voucherCodeRow}>
+                      <Text variant="code" fontWeight="700" numberOfLines={1} style={styles.voucherCode}>
+                        {container.voucher.code}
                       </Text>
+                      <StatusPill status={container.voucher.status} size="sm" />
                     </View>
-                    <CurvedChevronRight size={16} color={colors.textPrimary} />
-                  </Pressable>
-                  <View style={styles.insetDivider} />
-                </>
-              ) : null}
-
-              <Pressable
-                onPress={() => {
-                  triggerHaptic('tap');
-                  if (Platform.OS !== 'web') {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                  }
-                  setShowCode(value => !value);
-                }}
-                style={({ pressed }) => [styles.groupRow, pressed && styles.rowPressed]}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showCode }}
-                accessibilityLabel={t(showCode ? 'Hide label code' : 'Show label code')}
-              >
-                <QrCode size={18} color={colors.textSecondary} strokeWidth={1.9} />
-                <View style={styles.flexCol}>
-                  <Text variant="bodyMedium" fontWeight="600">
-                    Label & QR Code
-                  </Text>
-                  <Text variant="caption" color="textSecondary">
-                    {showCode ? t('Tap to hide') : t('QR & Code 128 barcode')}
-                  </Text>
-                </View>
-                {showCode ? (
-                  <CurvedChevronUp size={16} color={colors.textPrimary} />
-                ) : (
-                  <CurvedChevronDown size={16} color={colors.textPrimary} />
-                )}
-              </Pressable>
-
-              {showCode ? (
-                <View style={styles.codeExpanded}>
-                  <View style={styles.codeTicket}>
-                    <QrCodeView value={qrPayload('CONTAINER', container.barcode)} size={160} />
-                    <Code128View value={container.barcode} width={232} height={46} />
-                    <Text variant="code" selectable style={styles.ticketCode}>
-                      {container.barcode}
+                    <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabular}>
+                      {container.voucher.type === 'INBOUND' ? t('Inbound Voucher') : t('Outbound Voucher')}
+                      {` · ${voucherDate(container.voucher.createdAt)}`}
                     </Text>
                   </View>
-                  <Pressable
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      void handlePrint();
-                    }}
-                    style={({ pressed }) => [styles.printBtn, pressed && styles.rowPressed]}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('Print Label')}
-                  >
-                    <Printer size={16} color={colors.textPrimary} strokeWidth={2} />
-                    <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
-                      Print Label
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
+                  <CurvedChevronRight size={15} color={colors.textSecondary} />
+                </Pressable>
+              </View>
             </View>
-          </View>
+          ) : null}
 
           {/* Block 3: Clean Bottom Actions */}
           <View style={styles.bottomActions}>
@@ -664,23 +698,16 @@ export function ContainerDetailScreen() {
               />
             ) : null}
 
-            <Pressable
+            <Button
+              title="Scan Another Code"
+              icon={ScanLine}
+              variant="secondary"
+              fullWidth
               onPress={() => {
                 triggerHaptic('tap');
                 replace('scanner');
               }}
-              style={({ pressed }) => [
-                styles.scanAnotherBtn,
-                pressed && (isDark ? styles.rowPressedDark : styles.rowPressed),
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={t('Scan Another Code')}
-            >
-              <ScanLine size={17} color={colors.textPrimary} strokeWidth={2} />
-              <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
-                Scan Another Code
-              </Text>
-            </Pressable>
+            />
           </View>
         </ScrollView>
       )}
@@ -839,28 +866,47 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       overflow: 'hidden',
       ...shadows.sm,
     },
+    passportAccentBar: {
+      height: 3,
+      width: '100%',
+    },
     heroTop: {
       flexDirection: 'row',
       alignItems: 'flex-start',
       justifyContent: 'space-between',
       gap: 12,
       paddingHorizontal: 16,
-      paddingTop: 16,
-      paddingBottom: 14,
+      paddingTop: 14,
+      paddingBottom: 12,
+    },
+    passportEyebrow: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
+    },
+    passportCode: {
+      fontSize: 21,
+      lineHeight: 26,
+      letterSpacing: -0.35,
+      marginTop: 1,
     },
     productTitle: {
-      fontSize: 18,
-      lineHeight: 23,
-      fontWeight: '700',
-      letterSpacing: -0.2,
+      marginTop: 4,
     },
     skuText: {
-      marginTop: 2,
+      marginTop: 1,
+    },
+    passportBody: {
+      paddingHorizontal: 16,
+      paddingBottom: 14,
+      gap: 10,
     },
     qtyBadge: {
-      minWidth: 52,
+      minWidth: 54,
       paddingHorizontal: 11,
-      paddingVertical: 6,
+      paddingVertical: 7,
       borderRadius: radii.md,
       borderCurve: 'continuous',
       backgroundColor: colors.surfaceSubtle,
@@ -884,9 +930,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     transportStrip: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      marginHorizontal: 16,
-      marginBottom: 10,
+      gap: 7,
       paddingHorizontal: 12,
       paddingVertical: 9,
       borderRadius: radii.md,
@@ -899,8 +943,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      marginHorizontal: 16,
-      marginBottom: 14,
       paddingHorizontal: 12,
       paddingVertical: 11,
       borderRadius: radii.md,
@@ -922,13 +964,62 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      marginHorizontal: 16,
-      marginBottom: 14,
       paddingHorizontal: 12,
       paddingVertical: 9,
       borderRadius: radii.md,
       borderCurve: 'continuous',
       borderWidth: 1,
+    },
+    inlineBarcodeStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: '#ffffff',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.border,
+    },
+    inlineBarcodeWrap: {
+      flex: 1,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    qrTogglePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: radii.pill,
+      backgroundColor: '#f1f5f9',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(15, 23, 42, 0.12)',
+      flexShrink: 0,
+    },
+    qrToggleLabel: {
+      color: '#111827',
+    },
+    codeExpandedInline: {
+      gap: 10,
+      padding: 12,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+    },
+    ticketHeaderBrand: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 1.1,
+      textTransform: 'uppercase',
+      color: '#6b7280',
     },
     checkOk: {
       backgroundColor: colors.successBg,
@@ -962,8 +1053,25 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     section: {
       gap: 8,
     },
-    sectionLabel: {
+    sectionEyebrow: {
       paddingHorizontal: 4,
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+    },
+    voucherIconWell: {
+      width: 36,
+      height: 36,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
     },
     groupedCard: {
       backgroundColor: colors.surface,

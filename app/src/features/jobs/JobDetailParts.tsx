@@ -3,6 +3,8 @@ import { LayoutAnimation, Platform, Pressable, StyleSheet, View } from 'react-na
 import Animated, {
   cancelAnimation,
   Easing,
+  interpolate,
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -13,8 +15,7 @@ import {
   ArrowRight,
   Bot,
   Check,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Circle,
   Clock,
   Gauge,
@@ -22,6 +23,7 @@ import {
   Map as MapIcon,
   MapPin,
   Package,
+  Pause,
   PauseCircle,
   Route,
   X,
@@ -35,7 +37,7 @@ import type { MeterTone } from '../../shared/ui';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import type { PlaceDirectory } from '../../shared/places/placeDirectory';
 import { t } from '../../shared/i18n';
-import { useReducedMotionPreference } from '../../shared/motion';
+import { RotatingChevron, useReducedMotionPreference } from '../../shared/motion';
 import type { AppJobItem, AppJobTaskItem, JobContainerItem } from './jobData';
 import {
   formatHistoryDateHeader,
@@ -112,6 +114,121 @@ interface OverviewProps {
 }
 
 /** Status, the trip by place name, progress/execution summary, and the robot context. */
+function TelemetryRouteConnector({
+  status,
+  colors,
+}: {
+  status: JobStatus;
+  colors: ThemeColors;
+}) {
+  const reducedMotion = useReducedMotionPreference();
+  const isRunning = status === 'RUNNING' || status === 'ASSIGNED';
+  const flow = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(flow);
+    if (!isRunning || reducedMotion) {
+      flow.value = 0;
+      return;
+    }
+    flow.value = 0;
+    flow.value = withRepeat(
+      withTiming(1, {
+        duration: 1350,
+        easing: Easing.linear,
+        reduceMotion: ReduceMotion.System,
+      }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(flow);
+  }, [isRunning, reducedMotion, flow]);
+
+  const c0Style = useAnimatedStyle(() => ({
+    opacity: isRunning && !reducedMotion
+      ? interpolate(flow.value, [0, 0.25, 0.55, 1], [0.28, 1, 0.28, 0.28])
+      : 0.75,
+  }), [flow, isRunning, reducedMotion]);
+
+  const c1Style = useAnimatedStyle(() => ({
+    opacity: isRunning && !reducedMotion
+      ? interpolate(flow.value, [0, 0.2, 0.5, 0.8, 1], [0.28, 0.28, 1, 0.28, 0.28])
+      : 0.88,
+  }), [flow, isRunning, reducedMotion]);
+
+  const c2Style = useAnimatedStyle(() => ({
+    opacity: isRunning && !reducedMotion
+      ? interpolate(flow.value, [0, 0.45, 0.75, 1], [0.28, 0.28, 1, 0.28])
+      : 1,
+  }), [flow, isRunning, reducedMotion]);
+
+  if (status === 'COMPLETED') {
+    return (
+      <View
+        style={[
+          routeConnectorStyles.badge,
+          { backgroundColor: colors.successBg, borderColor: colors.successBorder },
+        ]}
+      >
+        <Check size={13} color={colors.successText} strokeWidth={2.6} />
+      </View>
+    );
+  }
+
+  if (status === 'PAUSED') {
+    return (
+      <View
+        style={[
+          routeConnectorStyles.badge,
+          { backgroundColor: colors.warningBg, borderColor: colors.warningBorder },
+        ]}
+      >
+        <Pause size={11} color={colors.warningText} strokeWidth={2.5} />
+      </View>
+    );
+  }
+
+  if (isRunning) {
+    return (
+      <View style={routeConnectorStyles.flowRow} accessibilityElementsHidden>
+        <Animated.View style={[routeConnectorStyles.chevronOverlap, c0Style]}>
+          <ChevronRight size={13} color={colors.primary} strokeWidth={2.4} />
+        </Animated.View>
+        <Animated.View style={[routeConnectorStyles.chevronOverlap, c1Style]}>
+          <ChevronRight size={13} color={colors.primary} strokeWidth={2.4} />
+        </Animated.View>
+        <Animated.View style={c2Style}>
+          <ChevronRight size={13} color={colors.primary} strokeWidth={2.4} />
+        </Animated.View>
+      </View>
+    );
+  }
+
+  return <ArrowRight size={16} color={colors.textMuted} />;
+}
+
+const routeConnectorStyles = StyleSheet.create({
+  badge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  flowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    paddingHorizontal: 1,
+  },
+  chevronOverlap: {
+    marginRight: -6,
+  },
+});
+
 export function JobOverviewCard({
   job,
   places,
@@ -187,7 +304,7 @@ export function JobOverviewCard({
             <Text variant="caption" color="textMuted" style={styles.microLabel}>From</Text>
             <Text variant="headline" display="semibold" numberOfLines={2} style={styles.routePlaceTitle}>{from}</Text>
           </View>
-          <ArrowRight size={16} color={colors.textMuted} />
+          <TelemetryRouteConnector status={job.status} colors={colors} />
           <View style={styles.routeEnd}>
             <Text variant="caption" color="textMuted" style={styles.microLabel}>To</Text>
             <Text variant="headline" display="semibold" numberOfLines={2} style={styles.routePlaceTitle}>{to}</Text>
@@ -545,7 +662,7 @@ export function JobStepsAccordion({
                   {t(STEP_STATUS[status] ?? status)} · {t('{done}/{total} steps', { done: stepsDone, total: stop.steps.length })}
                 </Text>
               </View>
-              {expanded ? <ChevronUp size={18} color={colors.foregroundStrong} /> : <ChevronDown size={18} color={colors.foregroundStrong} />}
+              <RotatingChevron expanded={expanded} size={16} color={colors.foregroundStrong} />
             </Pressable>
             {expanded ? (
               <View style={styles.stepList}>

@@ -3294,4 +3294,7 @@ export const vi: Record<string, string> = {
   '1 trip': '1 chuyến',
   '{count} trips': '{count} chuyến',
   'Stock synced': 'Đã đồng bộ kho',
+  'Container Passport': 'Hồ sơ container',
+  'WAROTRANS · CONTAINER LABEL': 'WAROTRANS · TEM CONTAINER',
+  'Linked Voucher': 'Phiếu kho liên kết',
 };

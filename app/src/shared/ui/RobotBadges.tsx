@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { Battery, BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning } from 'lucide-react-native';
 import { formatBattery } from '../formatBattery';
+import { LivePulseDot } from '../motion';
 import { useTheme, useThemeColors } from '../theme/ThemeContext';
 import { Text } from './Text';
 
@@ -53,22 +54,16 @@ export function BatteryIndicator({ percent, charging = false, size = 'sm', bar =
 /** Clean bare live LED indicator for robot connectivity. */
 export function OnlineBadge({ online, label }: { online: boolean; label?: string }) {
   const { colors, isDark } = useTheme();
+  const dotColor = online ? (isDark ? '#30D158' : '#34C759') : colors.textMuted;
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 5,
+        gap: 4,
       }}
     >
-      <View
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: 3,
-          backgroundColor: online ? (isDark ? '#30D158' : '#34C759') : colors.textMuted,
-        }}
-      />
+      <LivePulseDot color={dotColor} pulse={online} size={6} />
       <Text variant="caption" fontWeight="600" color={online ? 'textPrimary' : 'textMuted'}>
         {label ?? (online ? 'Online' : 'Offline')}
       </Text>
