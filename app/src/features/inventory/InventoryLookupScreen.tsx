@@ -174,9 +174,12 @@ export function InventoryLookupScreen() {
 
   const filterSheetRef = useRef(filterSheet);
   filterSheetRef.current = filterSheet;
+  const renderedFilterSheetRef = useRef(renderedFilterSheet);
+  renderedFilterSheetRef.current = renderedFilterSheet;
 
   const finishFilterClose = useCallback(() => {
     if (!filterSheetRef.current) {
+      renderedFilterSheetRef.current = null;
       setRenderedFilterSheet(null);
     }
   }, []);
@@ -184,12 +187,13 @@ export function InventoryLookupScreen() {
   useEffect(() => {
     cancelAnimation(menuProgress);
     if (filterSheet) {
+      renderedFilterSheetRef.current = filterSheet;
       setRenderedFilterSheet(filterSheet);
       menuProgress.value = withTiming(1, {
         duration: reducedMotion ? 100 : 160,
         easing: EASE_OUT,
       });
-    } else if (renderedFilterSheet) {
+    } else if (renderedFilterSheetRef.current) {
       menuProgress.value = withTiming(
         0,
         {
@@ -203,7 +207,7 @@ export function InventoryLookupScreen() {
         },
       );
     }
-  }, [filterSheet, renderedFilterSheet, reducedMotion, menuProgress, finishFilterClose]);
+  }, [filterSheet, reducedMotion, menuProgress, finishFilterClose]);
 
   const filterMenuAnimStyle = useAnimatedStyle(
     () => {

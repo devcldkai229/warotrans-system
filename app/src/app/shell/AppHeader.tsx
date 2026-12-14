@@ -115,7 +115,7 @@ function initialsOf(name: string): string {
  */
 export function AppHeader({
   title,
-  operatorName = 'Alex Tran',
+  operatorName = 'Operator',
   operatorRole = 'Staff',
   initials,
   onLogout,

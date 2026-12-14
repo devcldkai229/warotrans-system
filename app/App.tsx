@@ -1,7 +1,17 @@
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
+import * as SystemUI from 'expo-system-ui';
+import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, LogBox, Platform, StyleSheet, Text, View } from 'react-native';
+import { BrandMark } from './src/shared/components/BrandMark';
 import { t } from './src/shared/i18n';
+
+if (Platform.OS !== 'web') {
+  try {
+    SplashScreen.setOptions({ duration: 220, fade: true });
+  } catch {}
+  void SplashScreen.preventAutoHideAsync().catch(() => {});
+}
 
 if (__DEV__) {
   LogBox.ignoreLogs([
@@ -49,12 +59,45 @@ function NavigatorErrorBoundary({ children }: { children: React.ReactNode }) {
 function AuthenticatedShell() {
   const { colors } = useTheme();
   const { session, isLoading, connectionError, retrySession, logout } = useAuth();
+  const splashHiddenRef = useRef(false);
+
+  const hideNativeSplash = () => {
+    if (Platform.OS === 'web' || splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    void SplashScreen.hideAsync().catch(() => {});
+  };
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    if (!isLoading) {
+      hideNativeSplash();
+      return;
+    }
+    // Cap splash hold at 1.8s so slow network verification transitions smoothly into the branded connecting state.
+    const timer = setTimeout(hideNativeSplash, 1800);
+    return () => clearTimeout(timer);
+  }, [isLoading]);
+
   if (connectionError) return <AuthConnectionScreen message={connectionError} loading={isLoading} onRetry={retrySession} onSignOut={logout} />;
-  // Checking the saved session: say so instead of a blank screen (a slow or unreachable server is visible).
-  if (isLoading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: colors.background }}>
-    <ActivityIndicator size="large" color={colors.primary} />
-    <Text style={{ fontSize: 15, color: colors.textSecondary }}>{t('Connecting to the server…')}</Text>
-  </View>;
+  // Checking the saved session: branded calm fallback instead of a bare spinner if server check exceeds splash hold.
+  if (isLoading) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.background }}>
+        <BrandMark size={64} />
+        <View style={{ alignItems: 'center', gap: 8 }}>
+          <Text style={{ fontSize: 18, fontWeight: '700', letterSpacing: -0.3, color: colors.textPrimary, fontFamily: typography.fontSans }}>
+            WaroTrans
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <ActivityIndicator size="small" color={colors.textSecondary} />
+            <Text style={{ fontSize: 13.5, color: colors.textSecondary, fontFamily: typography.fontSans }}>
+              {t('Connecting to the server…')}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
   const hardwareBackEnabled = Boolean(session && !session.mustChangePassword);
   return (
     <NavigationProvider key={session?.id || 'signed-out'} hardwareBackEnabled={hardwareBackEnabled}>
@@ -80,6 +123,11 @@ export default function App() {
 function ThemedAppShell() {
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    void SystemUI.setBackgroundColorAsync(colors.background).catch(() => {});
+  }, [colors.background]);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {

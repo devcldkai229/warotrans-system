@@ -194,9 +194,12 @@ class RealtimeClient {
           accessTokenFactory: async () => (await getFreshAccessToken()) ?? '',
           transport: HttpTransportType.WebSockets | HttpTransportType.LongPolling,
         })
-        .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
+        .withAutomaticReconnect([0, 1500, 3000, 6000, 12000, 20000])
         .configureLogging(LogLevel.None)
         .build();
+      // Keep-alive tuned for HTTPS reverse proxies (Cloudflare/nginx) on mobile Wi-Fi/cellular.
+      conn.keepAliveIntervalInMilliseconds = 15_000;
+      conn.serverTimeoutInMilliseconds = 45_000;
       this.connection = conn;
 
       conn.on('robotConnectivityChanged', (data: RobotConnectivityEvent) => {

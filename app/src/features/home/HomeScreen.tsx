@@ -43,6 +43,7 @@ import {
 } from '../../shared/ui';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 import { useRealtimeEvents } from '../../shared/realtime';
 import { getOperatingContext } from '../../shared/api/operatingContextApi';
 import { homeFleetOnMap } from './homeFleet';
@@ -111,6 +112,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { navigate, dockHeight } = useNavigation();
   const { styles, colors, isDark } = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotionPreference();
+  useScreenKeepAwake('home-live-map', isFocused);
   const [peekSheetHeight, setPeekSheetHeight] = useState(86);
   const fleetQuery = useMapFleet(session?.id || '', isFocused);
   // robot.localize: tell a robot where it stands after power-on; the snapshot refresh shows LOCALIZED when it converged.

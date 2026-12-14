@@ -145,12 +145,15 @@ export function AccountSheet({
 
   const reducedMotion = useReducedMotionPreference();
   const [rendered, setRendered] = useState(visible);
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const progress = useSharedValue(visible ? 1 : 0);
 
   const finishClose = useCallback(() => {
     if (!visibleRef.current) {
+      renderedRef.current = false;
       setRendered(false);
     }
   }, []);
@@ -158,12 +161,13 @@ export function AccountSheet({
   useEffect(() => {
     cancelAnimation(progress);
     if (visible) {
+      renderedRef.current = true;
       setRendered(true);
       progress.value = withTiming(1, {
         duration: reducedMotion ? 110 : 180,
         easing: EASE_OUT,
       });
-    } else if (rendered) {
+    } else if (renderedRef.current) {
       progress.value = withTiming(
         0,
         {
@@ -177,7 +181,7 @@ export function AccountSheet({
         },
       );
     }
-  }, [visible, rendered, reducedMotion, progress, finishClose]);
+  }, [visible, reducedMotion, progress, finishClose]);
 
   const handleSignOut = () => {
     triggerHaptic('warning');

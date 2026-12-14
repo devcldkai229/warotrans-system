@@ -94,6 +94,8 @@ export function StockVouchersScreen() {
   const screenLayoutRef = useRef({ width: 390, height: 844 });
   const statusBarLayoutRef = useRef({ y: 224, height: 38 });
   const [renderedDropdown, setRenderedDropdown] = useState(false);
+  const renderedDropdownRef = useRef(renderedDropdown);
+  renderedDropdownRef.current = renderedDropdown;
   const dropdownOpenRef = useRef(dropdownOpen);
   dropdownOpenRef.current = dropdownOpen;
   const menuProgress = useSharedValue(0);
@@ -101,6 +103,7 @@ export function StockVouchersScreen() {
 
   const finishDropdownClose = useCallback(() => {
     if (!dropdownOpenRef.current) {
+      renderedDropdownRef.current = false;
       setRenderedDropdown(false);
     }
   }, []);
@@ -108,12 +111,13 @@ export function StockVouchersScreen() {
   useEffect(() => {
     cancelAnimation(menuProgress);
     if (dropdownOpen) {
+      renderedDropdownRef.current = true;
       setRenderedDropdown(true);
       menuProgress.value = withTiming(1, {
         duration: reducedMotion ? 100 : 160,
         easing: EASE_OUT,
       });
-    } else if (renderedDropdown) {
+    } else if (renderedDropdownRef.current) {
       menuProgress.value = withTiming(
         0,
         {
@@ -127,7 +131,7 @@ export function StockVouchersScreen() {
         },
       );
     }
-  }, [dropdownOpen, renderedDropdown, reducedMotion, menuProgress, finishDropdownClose]);
+  }, [dropdownOpen, reducedMotion, menuProgress, finishDropdownClose]);
 
   const menuCardAnimStyle = useAnimatedStyle(
     () => {

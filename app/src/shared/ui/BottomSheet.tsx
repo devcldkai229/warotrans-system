@@ -98,9 +98,15 @@ export function BottomSheet({
   onDismissRef.current = onDismiss;
   const dismissibleRef = useRef(dismissible);
   dismissibleRef.current = dismissible;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
   const androidKeyboardInset = useAndroidKeyboardInset(visible);
 
   const finishClose = useCallback(() => {
+    if (visibleRef.current) return;
+    renderedRef.current = false;
     setRendered(false);
     if (Platform.OS !== 'ios') {
       onDismissRef.current?.();
@@ -111,6 +117,7 @@ export function BottomSheet({
     if (visible) {
       closingRef.current = false;
       setExpanded(false);
+      renderedRef.current = true;
       setRendered(true);
       if (Platform.OS === 'ios') setIosKeepMounted(true);
       cancelAnimation(openSV);
@@ -118,7 +125,7 @@ export function BottomSheet({
       dragYSV.value = 0;
       openSV.value = 0;
       openSV.value = reducedMotion ? withTiming(1, TIMING_FAST) : withSpring(1, SPRING_SHEET);
-    } else if (rendered) {
+    } else if (renderedRef.current) {
       cancelAnimation(openSV);
       openSV.value = withTiming(0, TIMING_EXIT, (finished) => {
         if (finished) {
@@ -126,7 +133,7 @@ export function BottomSheet({
         }
       });
     }
-  }, [visible, reducedMotion, openSV, dragYSV, rendered, finishClose]);
+  }, [visible, reducedMotion, openSV, dragYSV, finishClose]);
 
   useEffect(() => {
     return () => {

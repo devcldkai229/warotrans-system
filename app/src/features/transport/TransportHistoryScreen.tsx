@@ -151,12 +151,15 @@ export function TransportHistoryScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [queueingId, setQueueingId] = useState<string | null>(null);
   const [renderedMenu, setRenderedMenu] = useState(false);
+  const renderedMenuRef = useRef(renderedMenu);
+  renderedMenuRef.current = renderedMenu;
   const menuOpenRef = useRef(typeMenuOpen);
   menuOpenRef.current = typeMenuOpen;
   const menuProgress = useSharedValue(0);
 
   const finishMenuClose = useCallback(() => {
     if (!menuOpenRef.current) {
+      renderedMenuRef.current = false;
       setRenderedMenu(false);
     }
   }, []);
@@ -164,12 +167,13 @@ export function TransportHistoryScreen() {
   useEffect(() => {
     cancelAnimation(menuProgress);
     if (typeMenuOpen) {
+      renderedMenuRef.current = true;
       setRenderedMenu(true);
       menuProgress.value = withTiming(1, {
         duration: reducedMotion ? 100 : 160,
         easing: EASE_OUT,
       });
-    } else if (renderedMenu) {
+    } else if (renderedMenuRef.current) {
       menuProgress.value = withTiming(
         0,
         {
@@ -183,7 +187,7 @@ export function TransportHistoryScreen() {
         },
       );
     }
-  }, [typeMenuOpen, renderedMenu, reducedMotion, menuProgress, finishMenuClose]);
+  }, [typeMenuOpen, reducedMotion, menuProgress, finishMenuClose]);
 
   const menuAnimStyle = useAnimatedStyle(
     () => {

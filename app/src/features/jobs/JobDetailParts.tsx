@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutAnimation, Pressable, StyleSheet, View } from 'react-native';
+import { LayoutAnimation, Platform, Pressable, StyleSheet, View } from 'react-native';
 import {
   AlertTriangle,
   ArrowRight,
@@ -27,6 +27,7 @@ import type { MeterTone } from '../../shared/ui';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import type { PlaceDirectory } from '../../shared/places/placeDirectory';
 import { t } from '../../shared/i18n';
+import { useReducedMotionPreference } from '../../shared/motion';
 import type { AppJobItem, AppJobTaskItem, JobContainerItem } from './jobData';
 import {
   formatHistoryDateHeader,
@@ -400,6 +401,7 @@ export function JobStepsAccordion({
   suppressedErrorMessage?: string | null;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const stops = groupStops(tasks);
   const current = stops.find(stop => stop.steps.some(item => item.step.id === activeStepId))
     ?? stops.find(stop => stopStatus(stop) !== 'COMPLETED');
@@ -449,7 +451,9 @@ export function JobStepsAccordion({
           >
             <Pressable
               onPress={() => {
-                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                if (Platform.OS !== 'web' && !reducedMotion) {
+                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                }
                 setOpen(previous => ({ ...previous, [stop.key]: !expanded }));
               }}
               style={styles.taskHeader}

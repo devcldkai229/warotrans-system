@@ -33,6 +33,7 @@ import { typography } from '../../shared/theme/typography';
 import type { ManualLeaseResponse, RobotResponse } from '../../shared/types/contracts';
 import { Button, Card, EmptyState, ReasonSheet, SegmentedControl, StatusPill, Text, ToggleSwitch } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 import { ManualJoystickPad } from './ManualJoystickPad';
 import {
   createSequencedLeaseTracker,
@@ -65,6 +66,7 @@ export function ManualDriveScreen() {
   const [appActive, setAppActive] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
   );
+  useScreenKeepAwake('manual-drive', appActive);
   const [selectedRobotKey, setSelectedRobotKey] = useState<string>(
     typeof params?.robotId === 'string' ? params.robotId : '',
   );

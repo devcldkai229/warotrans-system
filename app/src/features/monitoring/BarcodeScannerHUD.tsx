@@ -44,6 +44,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { useTopInset } from '../../shared/theme/layout';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 
 /** What the screen says back about one scan in continuous mode (shown in the scanned list). */
 export interface ScanFeedback { ok: boolean; message: string }
@@ -134,6 +135,7 @@ export function BarcodeScannerHUD({
 }: BarcodeScannerHUDProps) {
   const { styles } = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotionPreference();
+  useScreenKeepAwake('barcode-scanner', visible);
   const topInset = useTopInset();
   const insets = useSafeAreaInsets();
   const androidKeyboardInset = useAndroidKeyboardInset(visible);

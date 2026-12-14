@@ -68,6 +68,10 @@ export function RealtimeProvider({
   const [appActive, setAppActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
   const appActiveRef = useRef(appActive);
   appActiveRef.current = appActive;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  const hadConnectedOnceRef = useRef(false);
+  const wasConnectedRef = useRef(false);
   const telemetryVersions = useRef<Record<string, number>>({});
   const pendingTelemetryRef = useRef<Record<string, RobotTelemetryEvent>>({});
   const telemetryFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -114,7 +118,20 @@ export function RealtimeProvider({
 
   useEffect(() => {
     const unsubConnState = realtimeClient.onConnectionStateChange((connected) => {
+      const wasConnected = wasConnectedRef.current;
+      wasConnectedRef.current = connected;
       setIsConnected(connected);
+      if (connected) {
+        if (hadConnectedOnceRef.current && !wasConnected) {
+          // Recovered from a live drop over HTTPS: immediately reconcile active operational queries.
+          void client.invalidateQueries({ queryKey: ['jobs'] });
+          void client.invalidateQueries({ queryKey: ['handover-stops'] });
+          void client.invalidateQueries({ queryKey: ['handover-stops-mine'] });
+          void client.invalidateQueries({ queryKey: ['transport-history'] });
+          void client.invalidateQueries({ queryKey: ['map-fleet'] });
+        }
+        hadConnectedOnceRef.current = true;
+      }
     });
 
     const flushPendingTelemetry = () => {
@@ -187,8 +204,10 @@ export function RealtimeProvider({
       setLastHandoverStopsChange(null);
       setLastTrafficUpdate(null);
       // Only reset live state and reconnect on an actual sign-in / sign-out / account switch,
-      // not on silent in-session JWT rotation.
-      if (token && appActiveRef.current) {
+      // not on silent in-session JWT rotation or while gated behind a forced password change.
+      hadConnectedOnceRef.current = false;
+      wasConnectedRef.current = false;
+      if (enabledRef.current && token && appActiveRef.current) {
         realtimeClient.restart().catch(() => {});
       } else {
         realtimeClient.stop().catch(() => {});

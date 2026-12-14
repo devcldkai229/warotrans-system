@@ -23,6 +23,7 @@ import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 
 import { useRealtimeEvents } from '../../shared/realtime';
 import { getJobDetail, localizeRobot } from '../../shared/api';
@@ -38,6 +39,7 @@ const SHEET_FALLBACK_HEIGHT = 124;
 
 export function JobLiveMapScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  useScreenKeepAwake('job-live-map', true);
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const { params, dockHeight, goBack, navigate } = useNavigation();
