@@ -669,7 +669,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     content: {
       paddingHorizontal: 16,
       paddingTop: 4,
-      gap: 12,
       flexGrow: 1,
     },
     tabular: {

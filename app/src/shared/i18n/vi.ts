@@ -3297,4 +3297,6 @@ export const vi: Record<string, string> = {
   'Container Passport': 'Hồ sơ container',
   'WAROTRANS · CONTAINER LABEL': 'WAROTRANS · TEM CONTAINER',
   'Linked Voucher': 'Phiếu kho liên kết',
+  'product': 'sản phẩm',
+  'products': 'sản phẩm',
 };

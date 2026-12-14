@@ -2,6 +2,7 @@ import { LucideIcon } from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -112,7 +113,7 @@ export function Button({
         transform: [{ scale }],
       };
     },
-    [pressSV, reducedMotion, showDisabledLook, isFilledVariant],
+    Platform.OS === 'web' ? [pressSV, reducedMotion, showDisabledLook, isFilledVariant] : undefined,
   );
 
   const iconNode = loading ? (

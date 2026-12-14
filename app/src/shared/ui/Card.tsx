@@ -114,7 +114,7 @@ function TactilePressableCard({
       opacity: disabled ? 0.55 : interpolate(pressSV.value, [0, 1], [1, 0.94]),
       transform: [{ scale: reducedMotion ? 1 : interpolate(pressSV.value, [0, 1], [1, 0.988]) }],
     }),
-    [pressSV, reducedMotion, disabled],
+    Platform.OS === 'web' ? [pressSV, reducedMotion, disabled] : undefined,
   );
 
   return (

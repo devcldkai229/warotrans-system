@@ -322,7 +322,12 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     position: 'absolute',
     left: 14,
     right: 14,
-    backgroundColor: isDark ? 'rgba(21, 23, 28, 0.94)' : 'rgba(255, 255, 255, 0.96)',
+    backgroundColor:
+      Platform.OS === 'web'
+        ? isDark
+          ? 'rgba(21, 23, 28, 0.94)'
+          : 'rgba(255, 255, 255, 0.96)'
+        : colors.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.09)',

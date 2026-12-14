@@ -144,23 +144,32 @@ function TelemetryRouteConnector({
     return () => cancelAnimation(flow);
   }, [isRunning, reducedMotion, flow]);
 
-  const c0Style = useAnimatedStyle(() => ({
-    opacity: isRunning && !reducedMotion
-      ? interpolate(flow.value, [0, 0.25, 0.55, 1], [0.28, 1, 0.28, 0.28])
-      : 0.75,
-  }), [flow, isRunning, reducedMotion]);
+  const c0Style = useAnimatedStyle(
+    () => ({
+      opacity: isRunning && !reducedMotion
+        ? interpolate(flow.value, [0, 0.25, 0.55, 1], [0.28, 1, 0.28, 0.28])
+        : 0.75,
+    }),
+    Platform.OS === 'web' ? [flow, isRunning, reducedMotion] : undefined,
+  );
 
-  const c1Style = useAnimatedStyle(() => ({
-    opacity: isRunning && !reducedMotion
-      ? interpolate(flow.value, [0, 0.2, 0.5, 0.8, 1], [0.28, 0.28, 1, 0.28, 0.28])
-      : 0.88,
-  }), [flow, isRunning, reducedMotion]);
+  const c1Style = useAnimatedStyle(
+    () => ({
+      opacity: isRunning && !reducedMotion
+        ? interpolate(flow.value, [0, 0.2, 0.5, 0.8, 1], [0.28, 0.28, 1, 0.28, 0.28])
+        : 0.88,
+    }),
+    Platform.OS === 'web' ? [flow, isRunning, reducedMotion] : undefined,
+  );
 
-  const c2Style = useAnimatedStyle(() => ({
-    opacity: isRunning && !reducedMotion
-      ? interpolate(flow.value, [0, 0.45, 0.75, 1], [0.28, 0.28, 1, 0.28])
-      : 1,
-  }), [flow, isRunning, reducedMotion]);
+  const c2Style = useAnimatedStyle(
+    () => ({
+      opacity: isRunning && !reducedMotion
+        ? interpolate(flow.value, [0, 0.45, 0.75, 1], [0.28, 0.28, 1, 0.28])
+        : 1,
+    }),
+    Platform.OS === 'web' ? [flow, isRunning, reducedMotion] : undefined,
+  );
 
   if (status === 'COMPLETED') {
     return (

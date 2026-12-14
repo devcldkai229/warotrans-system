@@ -163,7 +163,7 @@ function AnimatedTabLayer({
       opacity: opacity.value,
       transform: [{ translateX: translateX.value }],
     }),
-    [opacity, translateX],
+    Platform.OS === 'web' ? [opacity, translateX] : undefined,
   );
 
   return (
@@ -232,7 +232,7 @@ function AnimatedSubScreen({
       opacity: opacity.value,
       transform: [{ translateX: translateX.value }, { translateY: translateY.value }],
     }),
-    [opacity, translateX, translateY],
+    Platform.OS === 'web' ? [opacity, translateX, translateY] : undefined,
   );
 
   return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;

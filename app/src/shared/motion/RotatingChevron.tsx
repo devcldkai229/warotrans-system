@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { Platform } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -31,7 +32,7 @@ export function RotatingChevron({ expanded, size = 15, color }: RotatingChevronP
 
   const animStyle = useAnimatedStyle(
     () => ({ transform: [{ rotate: `${rot.value}deg` }] }),
-    [rot],
+    Platform.OS === 'web' ? [rot] : undefined,
   );
 
   return (

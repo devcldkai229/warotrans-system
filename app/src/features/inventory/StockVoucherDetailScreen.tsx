@@ -1078,10 +1078,7 @@ export function StockVoucherDetailScreen() {
                         Voucher Total
                       </Text>
                       <Text variant="caption" color="textSecondary" style={styles.tabular}>
-                        {t('{containers} containers · {products} products', {
-                          containers: data.lines.length,
-                          products: slipSummary.products,
-                        })}
+                        {`${data.lines.length} ${t(data.lines.length === 1 ? 'container' : 'containers')} · ${slipSummary.products} ${t(slipSummary.products === 1 ? 'product' : 'products')}`}
                       </Text>
                     </View>
                     <View style={styles.ledgerTotalRight}>

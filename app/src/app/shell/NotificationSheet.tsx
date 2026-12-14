@@ -292,7 +292,7 @@ export function NotificationSheet({
         ],
       };
     },
-    [progress, reducedMotion],
+    Platform.OS === 'web' ? [progress, reducedMotion] : undefined,
   );
 
   if (!rendered) return null;
@@ -528,7 +528,12 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       maxWidth: '84%',
       maxHeight: 312,
       zIndex: 1000,
-      backgroundColor: isDark ? 'rgba(21, 23, 28, 0.94)' : 'rgba(255, 255, 255, 0.94)',
+      backgroundColor:
+        Platform.OS === 'web'
+          ? isDark
+            ? 'rgba(21, 23, 28, 0.94)'
+            : 'rgba(255, 255, 255, 0.94)'
+          : colors.surface,
       borderRadius: 16,
       borderCurve: 'continuous',
       overflow: 'hidden',

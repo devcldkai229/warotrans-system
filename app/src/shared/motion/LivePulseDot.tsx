@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -59,7 +59,7 @@ export function LivePulseDot({
       opacity: active ? interpolate(phase.value, [0, 0.2, 1], [0.42, 0.34, 0]) : 0,
       transform: [{ scale: active ? interpolate(phase.value, [0, 1], [1, 2.35]) : 1 }],
     }),
-    [active, phase],
+    Platform.OS === 'web' ? [active, phase] : undefined,
   );
 
   const boxSize = Math.max(size + 6, 12);

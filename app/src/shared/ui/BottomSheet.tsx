@@ -216,7 +216,7 @@ export function BottomSheet({
         opacity: Math.max(0, Math.min(1, openSV.value * dragDim)),
       };
     },
-    [openSV, dragYSV, sheetHeightSV],
+    Platform.OS === 'web' ? [openSV, dragYSV, sheetHeightSV] : undefined,
   );
 
   const sheetAnimStyle = useAnimatedStyle(
@@ -243,7 +243,7 @@ export function BottomSheet({
         transform: [{ translateY: enterY + dragYSV.value }],
       };
     },
-    [openSV, dragYSV, sheetHeightSV, floating, reducedMotion],
+    Platform.OS === 'web' ? [openSV, dragYSV, sheetHeightSV, floating, reducedMotion] : undefined,
   );
 
   const floatingBottom = Math.max(insets.bottom, 14);
@@ -393,7 +393,12 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       borderRadius: 24,
       borderWidth: 1,
       borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.10)',
-      backgroundColor: isDark ? 'rgba(21, 23, 28, 0.94)' : 'rgba(255, 255, 255, 0.95)',
+      backgroundColor:
+        Platform.OS === 'web'
+          ? isDark
+            ? 'rgba(21, 23, 28, 0.94)'
+            : 'rgba(255, 255, 255, 0.95)'
+          : colors.surface,
       shadowOffset: { width: 0, height: 12 },
       shadowOpacity: isDark ? 0.55 : 0.18,
       shadowRadius: 28,

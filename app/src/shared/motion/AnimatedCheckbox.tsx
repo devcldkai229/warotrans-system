@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -38,7 +38,7 @@ export function AnimatedCheckbox({ checked, size = 22 }: AnimatedCheckboxProps) 
 
   const animStyle = useAnimatedStyle(
     () => ({ transform: [{ scale: scale.value }] }),
-    [scale],
+    Platform.OS === 'web' ? [scale] : undefined,
   );
 
   return (

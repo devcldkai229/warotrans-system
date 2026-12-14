@@ -228,7 +228,7 @@ export function AccountSheet({
         ],
       };
     },
-    [progress, reducedMotion],
+    Platform.OS === 'web' ? [progress, reducedMotion] : undefined,
   );
 
   const activeThemeIdx = Math.max(
@@ -478,7 +478,12 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       right: 16,
       width: 268,
       maxWidth: '90%',
-      backgroundColor: isDark ? 'rgba(21, 23, 28, 0.94)' : 'rgba(255, 255, 255, 0.94)',
+      backgroundColor:
+        Platform.OS === 'web'
+          ? isDark
+            ? 'rgba(21, 23, 28, 0.94)'
+            : 'rgba(255, 255, 255, 0.94)'
+          : colors.surface,
       borderRadius: 16,
       borderCurve: 'continuous',
       overflow: 'hidden',
