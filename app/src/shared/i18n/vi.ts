@@ -146,6 +146,8 @@ export const vi: Record<string, string> = {
   'Look up shelves & containers': 'Tra cứu kệ & thùng hàng',
   'Register & print barcode labels': 'Tạo mới & in tem mã vạch',
   'Inbound & outbound receipts': 'Phiếu nhập & xuất kho',
+  'Scan Manifest': 'Danh sách quét',
+  'Movements': 'Lượt vận chuyển',
   'Operator': 'Người vận hành',
   'Optional': 'Tùy chọn',
   'Other': 'Khác',

@@ -28,7 +28,7 @@ import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import type { HandoverStopResponse, JobDetailResponse } from '../../shared/types/contracts';
-import { BarcodeScanField, Button, Card, CurvedChevronRight, StatusPill, Text } from '../../shared/ui';
+import { BarcodeScanField, Button, Card, CurvedChevronRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   handoverStopOwnerState, recordStopScan, stopScanProgress,
@@ -634,6 +634,34 @@ export function HandoverStopCard({
 
       {isScanningPhase ? (
         <View style={styles.confirmSection}>
+          <View style={styles.scanHeaderBlock}>
+            <View style={styles.scanHeaderRow}>
+              <Text variant="label" color="textMuted" style={styles.scanHeaderEyebrow}>
+                Scan Manifest
+              </Text>
+              <View
+                style={[
+                  styles.scanCountPill,
+                  progress.complete ? styles.scanCountPillDone : styles.scanCountPillActive,
+                ]}
+              >
+                <Text
+                  mono
+                  color={progress.complete ? 'successText' : 'primaryText'}
+                  style={styles.scanCountText}
+                >
+                  {progress.scanned}/{progress.total}
+                </Text>
+              </View>
+            </View>
+            <ProgressMeter
+              value={progress.total > 0 ? Math.round((progress.scanned / progress.total) * 100) : 0}
+              tone={progress.complete ? 'success' : 'primary'}
+              height={4}
+              accessibilityLabel={`Handover scan progress ${progress.scanned} of ${progress.total}`}
+            />
+          </View>
+
           {confirmAction?.reason === 'handover_issue_blocking' ? (
             <View style={styles.blockingNotice}>
               <Text variant="caption" color="dangerText">
@@ -689,7 +717,7 @@ export function HandoverStopCard({
             <ConfirmReadyEmphasis key="confirm-ready" reducedMotion={reducedMotion}>
               <Button
                 title={t('Confirm Handover ({done}/{total})', { done: progress.scanned, total: progress.total })}
-                variant="primary"
+                variant="success"
                 size="md"
                 fullWidth
                 icon={Check}
@@ -983,9 +1011,48 @@ const createStyles = (colors: ThemeColors) =>
     },
     confirmSection: {
       gap: 10,
-      paddingTop: 8,
+      paddingTop: 10,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
+    },
+    scanHeaderBlock: {
+      gap: 6,
+    },
+    scanHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    scanHeaderEyebrow: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
+    },
+    scanCountPill: {
+      minWidth: 38,
+      height: 20,
+      paddingHorizontal: 7,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    scanCountPillActive: {
+      backgroundColor: colors.primaryLight,
+      borderColor: colors.primaryBorder,
+    },
+    scanCountPillDone: {
+      backgroundColor: colors.successBg,
+      borderColor: colors.successBorder,
+    },
+    scanCountText: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
     },
     blockingNotice: {
       padding: 10,

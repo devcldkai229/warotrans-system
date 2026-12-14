@@ -49,9 +49,10 @@ import { getOperatingContext } from '../../shared/api/operatingContextApi';
 import { homeFleetOnMap } from './homeFleet';
 import { listJobs, localizeRobot } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
-import { AppJobItem, JOB_STATUS_PRESENTATION, mapJobDetailToAppJobItem, EMPTY_JOB } from '../jobs/jobData';
+import { AppJobItem, formatPlaceDisplayName, JOB_STATUS_PRESENTATION, mapJobDetailToAppJobItem, EMPTY_JOB } from '../jobs/jobData';
 import { HomeMapPanel } from './HomeMapPanel';
 import { dockReservedSpace } from '../../shared/theme/layout';
+import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
 
 
@@ -111,6 +112,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { session } = useAuth();
   const { navigate, dockHeight } = useNavigation();
   const { styles, colors, isDark } = useThemedStyles(createStyles);
+  const places = usePlaceDirectory();
   const reducedMotion = useReducedMotionPreference();
   useScreenKeepAwake('home-live-map', isFocused);
   const [peekSheetHeight, setPeekSheetHeight] = useState(86);
@@ -174,6 +176,12 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const isWaitingHandover = Boolean(activeJob.hasWaitingHandover);
   const isQueuedOrCreated = activeJob.status === 'CREATED' || activeJob.status === 'QUEUED';
   const activeStatusLabel = isWaitingHandover ? 'Awaiting Handover' : JOB_STATUS_PRESENTATION[activeJob.status]?.label || activeJob.status;
+  const collapsedStatusLabel = isWaitingHandover ? 'At Stop' : JOB_STATUS_PRESENTATION[activeJob.status]?.label || activeJob.status;
+  const activeTargetLabel = formatPlaceDisplayName(
+    places,
+    activeJob.destinationEndpointCode || activeJob.target,
+    t('Unknown Destination'),
+  );
   const activePositionLabel = isWaitingHandover ? 'At Stop' : isQueuedOrCreated ? 'Queued' : activeJob.status === 'RUNNING' ? 'En Route' : activeJob.status;
   const collapsedBtnTitle = isWaitingHandover ? 'Verify' : isQueuedOrCreated ? 'Start' : 'Open';
   const expandedBtnTitle = isWaitingHandover ? 'Verify Handover' : isQueuedOrCreated ? 'Open & Start Job' : 'View Job Detail';
@@ -451,15 +459,15 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
             >
               <View style={styles.collapsedTopLine}>
                 <View style={[styles.collapsedStatusDot, { backgroundColor: collapsedStatusDotColor }]} />
-                <Text variant="headline" color={colors.textPrimary} numberOfLines={1} style={styles.collapsedJobCode}>
+                <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.collapsedJobCode}>
                   {activeJob.jobNo || activeJob.id}
                 </Text>
               </View>
               <Text variant="caption" color={colors.textSecondary} numberOfLines={1} style={styles.collapsedTarget}>
-                {activeStatusLabel}
+                {collapsedStatusLabel}
                 {' · '}
-                {activeJob.target || 'Unknown Destination'}
-                {activeJob.robot ? (
+                {activeTargetLabel}
+                {activeJob.robot && activeJob.robot !== 'Unassigned' ? (
                   <>
                     {' · '}
                     <Text style={styles.collapsedRobotMono}>{activeJob.robot}</Text>
@@ -527,7 +535,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
             </View>
 
             {/* Second row: Job ID with full breathing room */}
-            <Text variant="headline" color={colors.textPrimary} numberOfLines={1} style={styles.jobCode}>
+            <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.jobCode}>
               {activeJob.jobNo || activeJob.id}
             </Text>
 
@@ -536,7 +544,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
               <View style={styles.detailRow}>
                 <Text variant="caption" color={colors.textSecondary} style={styles.detailLabel}>Target</Text>
                 <Text variant="bodyMedium" color={colors.textPrimary} style={[styles.detailValue, styles.targetValue]}>
-                  {activeJob.target || 'Destination Unavailable'}
+                  {activeTargetLabel}
                 </Text>
               </View>
 
@@ -756,10 +764,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     flexShrink: 0,
   },
   collapsedJobCode: {
-    fontSize: 14.5,
+    fontSize: 15,
     lineHeight: 19,
-    fontWeight: '700',
-    letterSpacing: -0.25,
+    letterSpacing: -0.35,
     flexShrink: 1,
     fontVariant: ['tabular-nums'],
   },
@@ -801,10 +808,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     justifyContent: 'space-between',
   },
   jobCode: {
-    fontSize: 16,
-    lineHeight: 21,
-    letterSpacing: -0.3,
-    fontWeight: '700',
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.35,
     fontVariant: ['tabular-nums'],
     flexShrink: 0,
   },

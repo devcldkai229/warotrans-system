@@ -312,9 +312,10 @@ export function TransportRequestDetailScreen() {
             : typeof rawValue === 'object'
               ? JSON.stringify(rawValue)
               : String(rawValue);
+        const spacedKey = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2');
         rows.push({
           key: `input:${key}`,
-          label: humanizeProblemCode(key),
+          label: humanizeProblemCode(spacedKey),
           value: formattedValue,
         });
       });
@@ -471,9 +472,11 @@ export function TransportRequestDetailScreen() {
                     {t('completed')}
                   </Text>
                 </View>
-                <Text variant="caption" fontWeight="600" color="textSecondary" style={styles.tabularNums}>
-                  {progress.percent}%
-                </Text>
+                <View style={styles.percentPill}>
+                  <Text mono color="textSecondary" style={[styles.percentPillText, styles.tabularNums]}>
+                    {progress.percent}%
+                  </Text>
+                </View>
               </View>
 
               {progress.total > 0 ? (
@@ -611,9 +614,16 @@ export function TransportRequestDetailScreen() {
 
           {/* Block 2: Movements (Flat Inset-Grouped List, Humanized Routes) */}
           <View style={styles.sectionBlock}>
-            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
-              {t('Movements ({count})', { count: sortedDetails.length })}
-            </Text>
+            <View style={styles.sectionHeaderRow}>
+              <Text variant="label" color="textMuted" style={styles.sectionEyebrow}>
+                Movements
+              </Text>
+              <View style={styles.sectionCountPill}>
+                <Text mono color="textSecondary" style={[styles.sectionCountText, styles.tabularNums]}>
+                  {sortedDetails.length}
+                </Text>
+              </View>
+            </View>
 
             {!sortedDetails.length ? (
               <View style={styles.groupedSurface}>
@@ -721,9 +731,18 @@ export function TransportRequestDetailScreen() {
 
           {/* Block 3: Jobs (Clean Inset-Grouped Tappable Rows) */}
           <View style={styles.sectionBlock}>
-            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
-              {jobs.data ? t('Jobs ({count})', { count: jobs.data.total }) : t('Jobs')}
-            </Text>
+            <View style={styles.sectionHeaderRow}>
+              <Text variant="label" color="textMuted" style={styles.sectionEyebrow}>
+                Jobs
+              </Text>
+              {jobs.data ? (
+                <View style={styles.sectionCountPill}>
+                  <Text mono color="textSecondary" style={[styles.sectionCountText, styles.tabularNums]}>
+                    {jobs.data.total}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
 
             {jobs.isPending ? (
               <View style={styles.loadingWrap}>
@@ -941,8 +960,48 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     sectionBlock: {
       gap: 8,
     },
-    sectionEyebrow: {
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
       paddingLeft: 4,
+    },
+    sectionEyebrow: {
+      fontSize: 11.5,
+      lineHeight: 16,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
+    },
+    sectionCountPill: {
+      minWidth: 22,
+      height: 20,
+      paddingHorizontal: 6,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sectionCountText: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+    },
+    percentPill: {
+      minWidth: 40,
+      height: 24,
+      paddingHorizontal: 8,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    percentPillText: {
+      fontSize: 11.5,
+      lineHeight: 15,
+      fontWeight: '700',
     },
     sectionNote: {
       paddingLeft: 4,
@@ -962,7 +1021,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     heroProgressRow: {
       flexDirection: 'row',
-      alignItems: 'baseline',
+      alignItems: 'center',
       justifyContent: 'space-between',
       gap: 12,
     },

@@ -120,6 +120,7 @@ import {
   WORKFLOW_KIND_TITLE,
   WorkflowPickerSheet,
   workflowKindIcon,
+  workflowKindTone,
 } from './WorkflowPickerSheet';
 
 type Step = 'containers' | 'places' | 'review';
@@ -1061,7 +1062,7 @@ export function TransportComposerScreen() {
         />
       ) : (
         <>
-          {/* Flush monochrome 3-segment GPU sweeping progress bar beneath the header */}
+          {/* Flush monochrome 3-segment GPU sweeping progress bar + micro-caps step labels */}
           <View style={styles.progressTrack}>
             {[0, 1, 2].map((index) => (
               <AnimatedProgressSegment
@@ -1073,6 +1074,35 @@ export function TransportComposerScreen() {
               />
             ))}
           </View>
+          <View style={styles.stepLabelsRow}>
+            {(['Containers', 'Route', 'Review'] as const).map((label, index) => {
+              const isDone = index < stepIndex;
+              const isActive = index === stepIndex;
+              return (
+                <View key={label} style={styles.stepLabelItem}>
+                  {isDone ? (
+                    <Check size={11} color={colors.successText} strokeWidth={2.8} />
+                  ) : (
+                    <Text
+                      mono
+                      color={isActive ? 'textPrimary' : 'textMuted'}
+                      style={styles.stepLabelNum}
+                    >
+                      {index + 1}
+                    </Text>
+                  )}
+                  <Text
+                    variant="caption"
+                    color={isActive ? 'textPrimary' : 'textMuted'}
+                    numberOfLines={1}
+                    style={[styles.stepLabelText, isActive && styles.stepLabelTextActive]}
+                  >
+                    {label}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
 
           {step === 'containers' ? (
             <AnimatedStepBody
@@ -1083,29 +1113,41 @@ export function TransportComposerScreen() {
               style={styles.stepBody}
             >
               <View style={styles.toolbar}>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.workflowSwitcher,
-                    pressed && styles.surfacePressed,
-                  ]}
-                  onPress={() => {
-                    triggerHaptic('tap');
-                    setWorkflowSheet(true);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Change workflow"
-                >
-                  <WorkflowIcon size={18} color={colors.textPrimary} strokeWidth={2} />
-                  <Text
-                    variant="bodyMedium"
-                    color={colors.textPrimary}
-                    numberOfLines={1}
-                    style={styles.workflowSwitcherTitle}
-                  >
-                    {workflow ? t(WORKFLOW_KIND_TITLE[kind]) : t('Choose what to do')}
-                  </Text>
-                  <CurvedChevronDown size={15} color={colors.textPrimary} />
-                </Pressable>
+                {(() => {
+                  const switcherTone = workflowKindTone(kind, colors);
+                  return (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.workflowSwitcher,
+                        pressed && styles.surfacePressed,
+                      ]}
+                      onPress={() => {
+                        triggerHaptic('tap');
+                        setWorkflowSheet(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Change workflow"
+                    >
+                      <View
+                        style={[
+                          styles.workflowSwitcherIconWell,
+                          { backgroundColor: switcherTone.bg, borderColor: switcherTone.border },
+                        ]}
+                      >
+                        <WorkflowIcon size={15} color={switcherTone.icon} strokeWidth={2.1} />
+                      </View>
+                      <Text
+                        variant="bodyMedium"
+                        color={colors.textPrimary}
+                        numberOfLines={1}
+                        style={styles.workflowSwitcherTitle}
+                      >
+                        {workflow ? t(WORKFLOW_KIND_TITLE[kind]) : t('Choose what to do')}
+                      </Text>
+                      <CurvedChevronDown size={15} color={colors.textMuted} />
+                    </Pressable>
+                  );
+                })()}
 
                 {workflow ? (
                   <SegmentedControl
@@ -2698,10 +2740,10 @@ function ReceiptView({
               )}
             </Animated.View>
           </View>
-          <Text variant="caption" color="textSecondary" fontWeight="600">
+          <Text variant="caption" color="textMuted" style={styles.receiptEyebrow}>
             {headline}
           </Text>
-          <Text style={[styles.receiptCodeDisplay, styles.tabularNums]}>
+          <Text display="bold" style={[styles.receiptCodeDisplay, styles.tabularNums]}>
             {receipt.created.requestCode}
           </Text>
           <Text variant="body" color="textSecondary" textAlign="center">
@@ -2786,9 +2828,18 @@ function ReceiptView({
         {/* Card 2: Generated Jobs */}
         {jobs.length > 0 ? (
           <StaggeredReceiptBlock delayMs={100} reducedMotion={reducedMotion} style={styles.sectionBlock}>
-            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
-              {jobs.length > 1 ? t('Jobs ({count})', { count: jobs.length }) : t('Job')}
-            </Text>
+            <View style={styles.receiptSectionHeader}>
+              <Text variant="label" color="textMuted" style={styles.receiptSectionTitle}>
+                {jobs.length > 1 ? 'Jobs' : 'Job'}
+              </Text>
+              {jobs.length > 1 ? (
+                <View style={styles.receiptCountPill}>
+                  <Text mono color="textSecondary" style={styles.receiptCountText}>
+                    {jobs.length}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
             <View style={styles.groupedSurface}>
               {jobs.map((job, index) => {
                 const start = receipt.started.find((item) => item.jobId === job.jobId);
@@ -2931,6 +2982,40 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       height: '100%',
       backgroundColor: colors.textPrimary,
     },
+    stepLabelsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      gap: 4,
+    },
+    stepLabelItem: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      minWidth: 0,
+    },
+    stepLabelNum: {
+      fontSize: 10.5,
+      lineHeight: 13,
+      fontWeight: '700',
+    },
+    stepLabelText: {
+      fontSize: 10.5,
+      lineHeight: 13,
+      fontWeight: '600',
+      letterSpacing: 0.65,
+      textTransform: 'uppercase',
+      flexShrink: 1,
+    },
+    stepLabelTextActive: {
+      fontWeight: '700',
+    },
     toolbar: {
       paddingHorizontal: 16,
       paddingTop: 12,
@@ -2941,14 +3026,23 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      minHeight: 44,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+      minHeight: 46,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
       borderRadius: radii.md,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
       ...shadows.sm,
+    },
+    workflowSwitcherIconWell: {
+      width: 30,
+      height: 30,
+      borderRadius: 9,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
     },
     workflowSwitcherTitle: {
       flex: 1,
@@ -3434,13 +3528,46 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     receiptBadgeWarning: {
       backgroundColor: colors.warningBg,
     },
-    receiptCodeDisplay: {
-      fontSize: 22,
-      lineHeight: 28,
+    receiptEyebrow: {
+      fontSize: 11,
+      lineHeight: 14,
       fontWeight: '700',
-      letterSpacing: -0.4,
+      letterSpacing: 0.9,
+      textTransform: 'uppercase',
+    },
+    receiptCodeDisplay: {
+      fontSize: 26,
+      lineHeight: 32,
+      letterSpacing: -0.6,
       color: colors.textPrimary,
-      fontFamily: typography.fontMono,
+    },
+    receiptSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingLeft: 4,
+    },
+    receiptSectionTitle: {
+      fontSize: 11.5,
+      lineHeight: 16,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
+    },
+    receiptCountPill: {
+      minWidth: 22,
+      height: 20,
+      paddingHorizontal: 6,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    receiptCountText: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
     },
     slipRow: {
       flexDirection: 'row',

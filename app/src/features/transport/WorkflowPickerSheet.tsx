@@ -41,6 +41,19 @@ export function workflowKindIcon(kind: WorkflowKind): LucideIcon {
   }
 }
 
+export function workflowKindTone(kind: WorkflowKind, colors: ThemeColors) {
+  switch (kind) {
+    case 'INBOUND':
+      return { bg: colors.successBg, border: colors.successBorder, icon: colors.successText };
+    case 'INTERNAL':
+      return { bg: colors.primaryLight, border: colors.primaryBorder, icon: colors.primaryText };
+    case 'OUTBOUND':
+      return { bg: colors.warningBg, border: colors.warningBorder, icon: colors.warningText };
+    default:
+      return { bg: colors.surfaceSubtle, border: colors.border, icon: colors.textPrimary };
+  }
+}
+
 export interface WorkflowPickerSheetProps {
   workflows: ReadonlyArray<Pick<WorkflowListItem, 'id' | 'code' | 'name'>>;
   selectedWorkflowId?: string;
@@ -119,13 +132,15 @@ export function WorkflowPickerSheet({
             {workflows.map((item, index) => {
               const itemKind = workflowKindOf(item.code);
               const Icon = workflowKindIcon(itemKind);
+              const tone = workflowKindTone(itemKind, colors);
               const isSelected = item.id === selectedWorkflowId;
               const workflowLabel = t(formatWorkflowDisplayName(item.name, item.code));
               const hasReadyCount =
                 readyCounts !== undefined &&
                 Object.prototype.hasOwnProperty.call(readyCounts, item.id);
+              const readyCount = hasReadyCount ? readyCounts[item.id] : null;
               const secondaryLabel = hasReadyCount
-                ? `${workflowLabel} · ${t('{count} ready', { count: readyCounts[item.id] })}`
+                ? `${workflowLabel} · ${t('{count} ready', { count: readyCount! })}`
                 : workflowLabel;
 
               return (
@@ -145,11 +160,18 @@ export function WorkflowPickerSheet({
                       pressed && styles.rowPressed,
                     ]}
                   >
-                    <Icon
-                      size={20}
-                      strokeWidth={1.9}
-                      color={colors.textPrimary}
-                    />
+                    <View
+                      style={[
+                        styles.iconWell,
+                        { backgroundColor: tone.bg, borderColor: tone.border },
+                      ]}
+                    >
+                      <Icon
+                        size={18}
+                        strokeWidth={2}
+                        color={tone.icon}
+                      />
+                    </View>
                     <View style={styles.rowTextCol}>
                       <Text
                         variant="bodyMedium"
@@ -161,17 +183,24 @@ export function WorkflowPickerSheet({
                       </Text>
                       <Text
                         variant="caption"
-                        color="textSecondary"
+                        color="textMuted"
                         numberOfLines={1}
                         style={styles.tabularNums}
                       >
-                        {secondaryLabel}
+                        {workflowLabel}
                       </Text>
                     </View>
+                    {readyCount !== null ? (
+                      <View style={styles.readyBadge}>
+                        <Text mono color="textSecondary" style={styles.readyBadgeText}>
+                          {readyCount}
+                        </Text>
+                      </View>
+                    ) : null}
                     {isSelected ? (
-                      <Check size={18} color={colors.textPrimary} strokeWidth={2.3} />
+                      <Check size={17} color={colors.textPrimary} strokeWidth={2.4} />
                     ) : (
-                      <CurvedChevronRight size={16} color={colors.textPrimary} />
+                      <CurvedChevronRight size={15} color={colors.textMuted} />
                     )}
                   </Pressable>
                 </React.Fragment>
@@ -225,9 +254,18 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      minHeight: 58,
-      paddingHorizontal: 16,
-      paddingVertical: 12,
+      minHeight: 62,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+    },
+    iconWell: {
+      width: 38,
+      height: 38,
+      borderRadius: 11,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
     },
     rowSelected: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.07)' : colors.surfaceSubtle,
@@ -238,12 +276,30 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     rowDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.rowSeparator,
-      marginLeft: 48,
+      marginLeft: 64,
     },
     rowTextCol: {
       flex: 1,
       minWidth: 0,
       gap: 2,
+    },
+    readyBadge: {
+      minWidth: 24,
+      height: 22,
+      paddingHorizontal: 7,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    readyBadgeText: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
     },
     tabularNums: {
       fontVariant: ['tabular-nums'],
@@ -252,14 +308,14 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      minHeight: 58,
-      paddingHorizontal: 16,
-      paddingVertical: 12,
+      minHeight: 62,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
     },
     skeletonIcon: {
-      width: 20,
-      height: 20,
-      borderRadius: radii.sm,
+      width: 38,
+      height: 38,
+      borderRadius: 11,
       backgroundColor: colors.surfaceMuted,
     },
     skeletonTextCol: {

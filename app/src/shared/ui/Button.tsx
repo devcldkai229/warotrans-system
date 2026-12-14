@@ -27,7 +27,7 @@ import { Text, TextColor } from './Text';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'success';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 export type ButtonIconComponent =
   | LucideIcon
@@ -114,7 +114,7 @@ export function Button({
     <IconCmp size={iconSize} color={tone.text} strokeWidth={2.2} />
   ) : null;
 
-  const isFilledVariant = variant === 'primary' || variant === 'danger';
+  const isFilledVariant = variant === 'primary' || variant === 'danger' || variant === 'success';
   const labelColor = disabled && !isFilledVariant ? colors.textMuted : tone.text;
 
   return (
@@ -183,6 +183,10 @@ function getTone(colors: ThemeColors): Record<ButtonVariant, { container: ViewSt
     danger: {
       container: { backgroundColor: colors.danger, borderColor: colors.danger },
       text: '#ffffff',
+    },
+    success: {
+      container: { backgroundColor: colors.success, borderColor: colors.success },
+      text: colors.textInverse,
     },
   };
 }

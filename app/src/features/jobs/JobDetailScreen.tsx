@@ -595,7 +595,7 @@ export function JobDetailScreen() {
             accessibilityState={{ expanded: showFullJobNo }}
             style={styles.headerTitleTarget}
           >
-            <Text variant="headline" style={styles.jobIdText} numberOfLines={showFullJobNo ? undefined : 1} ellipsizeMode="middle">
+            <Text variant="headline" display="bold" style={styles.jobIdText} numberOfLines={showFullJobNo ? undefined : 1} ellipsizeMode="middle">
               {job.jobNo || job.id}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
@@ -1346,7 +1346,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     gap: 2,
   },
   jobIdText: {
-    fontWeight: '700',
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.35,
     fontVariant: ['tabular-nums'],
     flexShrink: 1,
   },

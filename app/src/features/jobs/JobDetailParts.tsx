@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { LayoutAnimation, Platform, Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   AlertTriangle,
   ArrowRight,
@@ -176,13 +184,13 @@ export function JobOverviewCard({
       {hasRoute ? (
         <View style={styles.route}>
           <View style={styles.routeEnd}>
-            <Text variant="caption" color="textSecondary">From</Text>
-            <Text variant="headline" numberOfLines={2}>{from}</Text>
+            <Text variant="caption" color="textMuted" style={styles.microLabel}>From</Text>
+            <Text variant="headline" display="semibold" numberOfLines={2} style={styles.routePlaceTitle}>{from}</Text>
           </View>
           <ArrowRight size={16} color={colors.textMuted} />
           <View style={styles.routeEnd}>
-            <Text variant="caption" color="textSecondary">To</Text>
-            <Text variant="headline" numberOfLines={2}>{to}</Text>
+            <Text variant="caption" color="textMuted" style={styles.microLabel}>To</Text>
+            <Text variant="headline" display="semibold" numberOfLines={2} style={styles.routePlaceTitle}>{to}</Text>
           </View>
         </View>
       ) : null}
@@ -232,8 +240,8 @@ export function JobOverviewCard({
         <>
           <View style={{ gap: 6 }}>
             <View style={styles.rowBetween}>
-              <Text variant="caption" color="textSecondary">Progress</Text>
-              <Text variant="caption" fontWeight="700" style={styles.tabularNums}>{progress}%</Text>
+              <Text variant="caption" color="textMuted" style={styles.microLabel}>Progress</Text>
+              <Text variant="bodyMedium" display="bold" style={[styles.progressPercentText, styles.tabularNums]}>{progress}%</Text>
             </View>
             <ProgressMeter
               value={progress}
@@ -252,7 +260,16 @@ export function JobOverviewCard({
           ) : null}
 
           <View style={styles.robotBox}>
-            <Bot size={20} color={assigned ? colors.textPrimary : colors.textMuted} />
+            <View
+              style={[
+                styles.robotIconWell,
+                assigned
+                  ? { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }
+                  : { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+              ]}
+            >
+              <Bot size={18} color={assigned ? colors.primaryText : colors.textMuted} />
+            </View>
             {assigned ? (
               <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <View style={styles.rowBetween}>
@@ -318,9 +335,11 @@ export function JobContainersCard({
   return (
     <View style={styles.card}>
       <View style={styles.sectionHeader}>
-        <Package size={18} color={colors.textSecondary} />
+        <View style={styles.sectionIconWell}>
+          <Package size={16} color={colors.textSecondary} />
+        </View>
         <View style={{ flex: 1 }}>
-          <Text variant="headline">Containers</Text>
+          <Text variant="headline" display="semibold" style={styles.sectionHeading}>Containers</Text>
           <Text variant="caption" color="textSecondary">{countLabel}</Text>
         </View>
       </View>
@@ -377,6 +396,57 @@ export function JobContainersCard({
   );
 }
 
+function ActiveStepPulseRing({
+  color,
+  reducedMotion,
+}: {
+  color: string;
+  reducedMotion: boolean;
+}) {
+  const pulse = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(pulse);
+    if (reducedMotion) {
+      pulse.value = 0;
+      return;
+    }
+    pulse.value = 0;
+    pulse.value = withRepeat(
+      withTiming(1, { duration: 1450, easing: Easing.out(Easing.cubic) }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(pulse);
+  }, [reducedMotion, pulse]);
+
+  const ringStyle = useAnimatedStyle(
+    () => ({
+      opacity: (1 - pulse.value) * 0.42,
+      transform: [{ scale: 1 + pulse.value * 0.58 }],
+    }),
+    Platform.OS === 'web' ? [pulse] : undefined,
+  );
+
+  if (reducedMotion) return null;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          width: 26,
+          height: 26,
+          borderRadius: 13,
+          backgroundColor: color,
+        },
+        ringStyle,
+      ]}
+    />
+  );
+}
+
 function StepIcon({ status, type, color, mutedColor, inverseColor }: { status: string; type: string; color: string; mutedColor: string; inverseColor: string }) {
   if (status === 'COMPLETED') return <Check size={14} color={inverseColor} strokeWidth={3} />;
   if (status === 'FAILED') return <X size={14} color={inverseColor} strokeWidth={3} />;
@@ -419,9 +489,11 @@ export function JobStepsAccordion({
   return (
     <View style={styles.card}>
       <View style={styles.sectionHeader}>
-        <Route size={18} color={colors.textSecondary} />
+        <View style={styles.sectionIconWell}>
+          <Route size={16} color={colors.textSecondary} />
+        </View>
         <View style={{ flex: 1 }}>
-          <Text variant="headline">Workflow Tasks</Text>
+          <Text variant="headline" display="semibold" style={styles.sectionHeading}>Workflow Tasks</Text>
           <Text variant="caption" color="textSecondary">{subtitleText}</Text>
         </View>
       </View>
@@ -490,27 +562,39 @@ export function JobStepsAccordion({
                     (!suppressedErrorMessage || step.errorMessage.trim() !== suppressedErrorMessage.trim()),
                   );
 
+                  const isActivePulseStep =
+                    step.status === 'EXECUTING' ||
+                    step.status === 'WAITING';
+
                   return (
                     <View key={step.id} style={styles.stepRow}>
                       <View style={styles.stepRail}>
-                        <View
-                          style={[
-                            styles.stepDot,
-                            {
-                              backgroundColor: isOutlinedNode ? colors.surface : stepColors.solid,
-                              borderColor: step.status === 'CANCELLED' || step.status === 'SKIPPED'
-                                ? colors.borderStrong
-                                : stepColors.solid,
-                            },
-                          ]}
-                        >
-                          <StepIcon
-                            status={step.status}
-                            type={step.stepType}
-                            color={stepColors.solid}
-                            mutedColor={colors.textMuted}
-                            inverseColor={colors.textInverse}
-                          />
+                        <View style={styles.stepDotWrap}>
+                          {isActivePulseStep ? (
+                            <ActiveStepPulseRing
+                              color={stepColors.solid}
+                              reducedMotion={reducedMotion}
+                            />
+                          ) : null}
+                          <View
+                            style={[
+                              styles.stepDot,
+                              {
+                                backgroundColor: isOutlinedNode ? colors.surface : stepColors.solid,
+                                borderColor: step.status === 'CANCELLED' || step.status === 'SKIPPED'
+                                  ? colors.borderStrong
+                                  : stepColors.solid,
+                              },
+                            ]}
+                          >
+                            <StepIcon
+                              status={step.status}
+                              type={step.stepType}
+                              color={stepColors.solid}
+                              mutedColor={colors.textMuted}
+                              inverseColor={colors.textInverse}
+                            />
+                          </View>
                         </View>
                         {!last ? (
                           <View
@@ -584,7 +668,24 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   linkButton: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.primaryLight },
   route: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  routeEnd: { flex: 1, minWidth: 0, gap: 2, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  routeEnd: { flex: 1, minWidth: 0, gap: 3, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  microLabel: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  routePlaceTitle: {
+    fontSize: 16.5,
+    lineHeight: 21,
+    letterSpacing: -0.3,
+  },
+  progressPercentText: {
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.25,
+  },
   terminalSummary: {
     gap: 10,
     padding: 12,
@@ -608,10 +709,35 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   robotBox: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  robotIconWell: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   robotCodeTitle: { fontSize: 14, fontFamily: typography.fontMono, flexShrink: 1 },
   robotStats: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   robotStat: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sectionIconWell: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  sectionHeading: {
+    fontSize: 16.5,
+    lineHeight: 21,
+    letterSpacing: -0.3,
+  },
   containerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
   inlineRoute: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   taskBlock: { borderRadius: radii.md, borderWidth: 1, overflow: 'hidden' },
@@ -620,6 +746,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   stepList: { paddingHorizontal: 14, paddingBottom: 14, paddingTop: 2 },
   stepRow: { flexDirection: 'row', gap: 12 },
   stepRail: { alignItems: 'center', width: 26 },
+  stepDotWrap: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', position: 'relative' },
   stepDot: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   stepLine: { width: 2, flex: 1, minHeight: 12 },
   stepError: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, marginTop: 2 },
