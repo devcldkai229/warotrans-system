@@ -9,7 +9,8 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, CurvedChevronDown, CurvedChevronUp, EmptyState, SegmentedControl, Text, TextField } from '../../shared/ui';
+import { Button, CurvedChevronDown, CurvedChevronUp, EmptyState, Text, TextField } from '../../shared/ui';
+import { SkeletonPulse } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { formatPlaceLabel } from '../transport/dispatchData';
@@ -45,6 +46,7 @@ export function OutboundVoucherSelection({
   const [groupMode, setGroupMode] = useState<'shelf' | 'product'>('shelf');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [scanner, setScanner] = useState(false);
+  const [notFound, setNotFound] = useState<string | null>(null);
 
   const query = useQuery({
     queryKey: ['outbound-voucher-preview', accountId, warehouseId],
@@ -94,14 +96,29 @@ export function OutboundVoucherSelection({
     });
   };
 
-  const toggleItem = (item: ContainerListItem) => {
+  const toggleItem = (item: ContainerListItem, force?: boolean) => {
     triggerHaptic('tap');
     update(previous => {
       const next = { ...previous.selected };
-      if (next[item.id]) delete next[item.id];
+      const shouldSelect = force ?? !next[item.id];
+      if (!shouldSelect) delete next[item.id];
       else next[item.id] = { id: item.id, barcode: item.barcode, productName: item.productName, productSku: item.productSku, endpointId: item.currentEndpointId! };
       return { ...previous, selected: next };
     });
+  };
+
+  const onScanned = (code: string) => {
+    setScanner(false);
+    const trimmed = code.trim();
+    if (!trimmed) return;
+    const match = candidates.find(item => item.barcode.toLocaleLowerCase() === trimmed.toLocaleLowerCase());
+    if (match) {
+      toggleItem(match, true);
+      setNotFound(null);
+      setSearch('');
+    } else {
+      setNotFound(t('{code} is not on a shelf ready for outbound.', { code: trimmed }));
+    }
   };
 
   const toggleGroup = (items: ContainerListItem[], selectAll: boolean) => {
@@ -148,23 +165,55 @@ export function OutboundVoucherSelection({
         </Pressable>
       </View>
 
+      {notFound ? (
+        <Text variant="caption" color="dangerText" accessibilityRole="alert">
+          {notFound}
+        </Text>
+      ) : null}
+
       {usable && candidates.length > 0 ? (
-        <SegmentedControl
-          value={groupMode}
-          onChange={(mode) => {
-            triggerHaptic('tap');
-            setGroupMode(mode);
-          }}
-          accessibilityLabel={t('Group containers by')}
-          options={[
-            { label: t('By Shelf'), value: 'shelf' },
-            { label: t('By Product'), value: 'product' },
-          ]}
-        />
+        <View style={styles.groupFilterRow}>
+          <Text variant="caption" color="textMuted" style={styles.groupFilterEyebrow}>
+            Group by
+          </Text>
+          <View style={styles.groupFilterPills}>
+            {([
+              { label: 'By Shelf', value: 'shelf' as const },
+              { label: 'By Product', value: 'product' as const },
+            ]).map((option) => {
+              const active = groupMode === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() => {
+                    if (active) return;
+                    triggerHaptic('tap');
+                    setGroupMode(option.value);
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                  style={({ pressed }) => [
+                    styles.groupPill,
+                    active && styles.groupPillActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    variant="caption"
+                    fontWeight={active ? '700' : '600'}
+                    style={active ? { color: onAccentInk } : { color: colors.textSecondary }}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
       ) : null}
 
       {query.isPending || query.isFetching ? (
-        <View style={styles.groupedSurface}>
+        <SkeletonPulse style={styles.groupedSurface}>
           {[0, 1, 2].map((slot) => (
             <React.Fragment key={slot}>
               {slot > 0 ? <View style={styles.containerDivider} /> : null}
@@ -177,7 +226,7 @@ export function OutboundVoucherSelection({
               </View>
             </React.Fragment>
           ))}
-        </View>
+        </SkeletonPulse>
       ) : query.isError ? (
         <EmptyState
           compact
@@ -328,11 +377,12 @@ export function OutboundVoucherSelection({
       {scanner ? (
         <BarcodeScannerHUD
           visible
+          expect={['CONTAINER']}
+          title="Scan container barcode"
+          manualLabel="Container code"
+          placeholder="Scan or type a container code"
           onClose={() => setScanner(false)}
-          onScanResult={barcode => {
-            setScanner(false);
-            setSearch(barcode);
-          }}
+          onScanResult={onScanned}
         />
       ) : null}
     </View>
@@ -347,6 +397,40 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
   tabularNums: { fontVariant: ['tabular-nums'] },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   searchField: { flex: 1 },
+  groupFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 2,
+  },
+  groupFilterEyebrow: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+  },
+  groupFilterPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  groupPill: {
+    minHeight: 30,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groupPillActive: {
+    backgroundColor: colors.darkAction,
+    borderColor: colors.darkAction,
+  },
   scanButton: {
     width: 48,
     height: 48,

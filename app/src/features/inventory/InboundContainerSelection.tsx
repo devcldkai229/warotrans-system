@@ -10,6 +10,7 @@ import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { Button, CurvedChevronDown, CurvedChevronUp, EmptyState, SharpPlus, Text, TextField } from '../../shared/ui';
+import { SkeletonPulse } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { contentsQuantity, type VoucherPreparation } from './voucherPreparation';
@@ -188,8 +189,8 @@ export function InboundContainerSelection({
       ) : null}
 
       {query.isPending ? (
-        <View style={styles.groupedSurface}>
-          {[0, 1].map((slot) => (
+        <SkeletonPulse style={styles.groupedSurface}>
+          {[0, 1, 2].map((slot) => (
             <React.Fragment key={slot}>
               {slot > 0 ? <View style={styles.containerDivider} /> : null}
               <View style={styles.skeletonRow}>
@@ -201,7 +202,7 @@ export function InboundContainerSelection({
               </View>
             </React.Fragment>
           ))}
-        </View>
+        </SkeletonPulse>
       ) : query.isError ? (
         <EmptyState
           compact
@@ -397,7 +398,17 @@ export function InboundContainerSelection({
         </View>
       ) : null}
 
-      {scanner ? <BarcodeScannerHUD visible onClose={() => setScanner(false)} onScanResult={onScanned} /> : null}
+      {scanner ? (
+        <BarcodeScannerHUD
+          visible
+          expect={['CONTAINER']}
+          title="Scan container barcode"
+          manualLabel="Container code"
+          placeholder="Scan or type a container code"
+          onClose={() => setScanner(false)}
+          onScanResult={onScanned}
+        />
+      ) : null}
     </View>
   );
 }

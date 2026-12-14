@@ -14,7 +14,8 @@ import {
 } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CheckCircle2, Package, Printer, ScanLine, Tag } from 'lucide-react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { CheckCircle2, Package, Printer, ScanLine } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
@@ -24,12 +25,14 @@ import {
   CurvedChevronRight,
   CurvedChevronUp,
   EmptyState,
+  ReceiptSeam,
   ScreenHeader,
   SegmentedControl,
   SharpMinus,
   SharpPlus,
   Text,
 } from '../../shared/ui';
+import { EASE_OUT, SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
@@ -57,6 +60,68 @@ type Scan = 'product' | 'package' | null;
 const webNoOutline: TextStyle | undefined =
   Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as unknown as TextStyle) : undefined;
 
+function CreatedHeroBadge({ colors }: { colors: ThemeColors }) {
+  const reducedMotion = useReducedMotionPreference();
+  const badgeScale = useSharedValue(reducedMotion ? 1 : 0.72);
+  const haloScale = useSharedValue(1);
+  const haloOpacity = useSharedValue(reducedMotion ? 0 : 0.32);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      badgeScale.value = 1;
+      haloOpacity.value = 0;
+      return;
+    }
+    badgeScale.value = withSpring(1, SPRING_POP);
+    haloScale.value = withTiming(1.75, { duration: 640, easing: EASE_OUT });
+    haloOpacity.value = withTiming(0, { duration: 640, easing: EASE_OUT });
+  }, [reducedMotion, badgeScale, haloScale, haloOpacity]);
+
+  const badgeStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: badgeScale.value }] }),
+    Platform.OS === 'web' ? [badgeScale] : undefined,
+  );
+  const haloStyle = useAnimatedStyle(
+    () => ({ opacity: haloOpacity.value, transform: [{ scale: haloScale.value }] }),
+    Platform.OS === 'web' ? [haloOpacity, haloScale] : undefined,
+  );
+
+  return (
+    <View style={badgeLayout.slot}>
+      <Animated.View
+        pointerEvents="none"
+        style={[badgeLayout.halo, { borderColor: colors.success }, haloStyle]}
+      />
+      <Animated.View
+        style={[
+          badgeLayout.circle,
+          { backgroundColor: colors.successBg, borderColor: colors.successBorder },
+          badgeStyle,
+        ]}
+      >
+        <CheckCircle2 size={24} color={colors.successText} strokeWidth={2.2} />
+      </Animated.View>
+    </View>
+  );
+}
+
+const badgeLayout = StyleSheet.create({
+  slot: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  halo: { position: 'absolute', width: 50, height: 50, borderRadius: 25, borderWidth: 1.5 },
+  circle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
+
+function formatCompactQty(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)));
+}
+
 /**
  * Create containers and put a product in them: scan (or type) the product barcode or pick it from the catalog, scan the
  * supplier's package barcode when there is one, choose how many containers, create. The system gives each container its
@@ -79,7 +144,12 @@ export function CreateContainerScreen() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [perBox, setPerBox] = useState('');
-  const [created, setCreated] = useState<{ codes: string[]; ids: string[]; product: ProductItem } | null>(null);
+  const [created, setCreated] = useState<{
+    codes: string[];
+    ids: string[];
+    product: ProductItem;
+    quantityPerBox: number;
+  } | null>(null);
   const [mode, setMode] = useState<'new' | 'labels'>('new');
   const [labelScanner, setLabelScanner] = useState(false);
   const [claimed, setClaimed] = useState<{ code: string; id: string }[]>([]);
@@ -100,7 +170,6 @@ export function CreateContainerScreen() {
   const setNumber = (next: number) => setCount(String(Math.max(1, Math.min(200, next))));
   const blankNumber = Math.max(1, Math.min(200, Number.parseInt(blankCount, 10) || 0));
   const quantity = contentsQuantity(perBox);
-  const onAccentInk = colors.darkActionText;
 
   useEffect(() => {
     aliveRef.current = true;
@@ -176,7 +245,12 @@ export function CreateContainerScreen() {
       triggerHaptic('success');
       void client.invalidateQueries({ queryKey: ['inventory-containers'] });
       void client.invalidateQueries({ queryKey: ['inbound-awaiting-containers'] });
-      setCreated({ codes: result.items.map(item => item.barcode), ids: result.items.map(item => item.id), product });
+      setCreated({
+        codes: result.items.map(item => item.barcode),
+        ids: result.items.map(item => item.id),
+        product,
+        quantityPerBox: quantity,
+      });
     } catch (failure) {
       if (!aliveRef.current) return;
       setError(getUserErrorMessage(failure, 'The containers could not be created.'));
@@ -264,6 +338,7 @@ export function CreateContainerScreen() {
   }
 
   if (created) {
+    const totalGoods = created.codes.length * created.quantityPerBox;
     return (
       <View style={styles.screen}>
         <ScreenHeader
@@ -276,24 +351,70 @@ export function CreateContainerScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 24) }]}
         >
-          <View style={styles.doneHero}>
-            <View style={styles.doneBadge}>
-              <CheckCircle2 size={26} color={colors.success} />
-            </View>
-            <Text variant="title" style={styles.tabularNums}>
-              {t('{count} containers created', { count: created.codes.length })}
-            </Text>
-            <Text variant="bodyMedium" color="textSecondary" numberOfLines={1}>
-              {created.product.name} · {created.product.sku}
-            </Text>
-          </View>
+          {/* Electronic Container Issue Receipt */}
+          <View style={styles.receiptCard}>
+            <View style={[styles.receiptAccentBar, { backgroundColor: colors.success }]} />
 
-          <View style={styles.groupedSurface}>
+            <View style={styles.doneHero}>
+              <CreatedHeroBadge colors={colors} />
+              <Text variant="caption" color="successText" style={styles.receiptEyebrow}>
+                Containers Issued
+              </Text>
+              <Text display="bold" style={[styles.doneCountDisplay, styles.tabularNums]}>
+                {t('{count} containers created', { count: created.codes.length })}
+              </Text>
+              <Text variant="bodyMedium" color="textSecondary" numberOfLines={2} textAlign="center">
+                {created.product.name} · {created.product.sku}
+              </Text>
+
+              <View style={styles.kpiStrip}>
+                <View style={styles.kpiCell}>
+                  <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                    Containers
+                  </Text>
+                  <Text variant="bodyMedium" display="bold" style={styles.tabularNums}>
+                    {created.codes.length}
+                  </Text>
+                </View>
+                <View style={styles.kpiDivider} />
+                <View style={styles.kpiCell}>
+                  <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                    Per box
+                  </Text>
+                  <Text variant="bodyMedium" display="bold" style={styles.tabularNums}>
+                    {formatCompactQty(created.quantityPerBox)}
+                  </Text>
+                </View>
+                <View style={styles.kpiDivider} />
+                <View style={styles.kpiCell}>
+                  <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                    Total units
+                  </Text>
+                  <Text variant="bodyMedium" display="bold" style={styles.tabularNums}>
+                    {formatCompactQty(totalGoods)}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            <ReceiptSeam />
+
+            <View style={styles.receiptManifestHeader}>
+              <Text variant="caption" color="textMuted" style={styles.sectionEyebrow}>
+                Issued Codes
+              </Text>
+              <Text mono color="textSecondary" style={[styles.manifestCount, styles.tabularNums]}>
+                {created.codes.length}
+              </Text>
+            </View>
+
             {created.codes.map((code, index) => (
               <React.Fragment key={code}>
                 {index > 0 ? <View style={styles.insetDivider} /> : null}
                 <View style={styles.codeRow}>
-                  <Tag size={16} color={colors.textSecondary} />
+                  <Text mono color="textMuted" style={[styles.indexCol, styles.tabularNums]}>
+                    {String(index + 1).padStart(2, '0')}
+                  </Text>
                   <Text variant="code" fontWeight="700" selectable style={[styles.codeText, styles.tabularNums]}>
                     {code}
                   </Text>
@@ -323,12 +444,12 @@ export function CreateContainerScreen() {
               fullWidth
               onPress={() => replace('stock_voucher_create', { voucherType: 'INBOUND', containerIds: created.ids })}
             />
-            <Pressable
-              style={({ pressed }) => [styles.secondaryActionBtn, pressed && styles.rowPressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Print All Labels"
+            <Button
+              title="Print All Labels"
+              icon={Printer}
+              variant="secondary"
+              fullWidth
               onPress={() => {
-                triggerHaptic('tap');
                 void printLabels(
                   containerLabels(created.codes, created.product.name, created.product.sku),
                   created.product.name,
@@ -336,12 +457,7 @@ export function CreateContainerScreen() {
                   toast.error(t('Could not open the print dialog.'));
                 });
               }}
-            >
-              <Printer size={17} color={colors.textPrimary} strokeWidth={2} />
-              <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
-                Print All Labels
-              </Text>
-            </Pressable>
+            />
             <Button title="Create More" icon={SharpPlus} variant="ghost" fullWidth onPress={reset} />
           </View>
         </ScrollView>
@@ -352,6 +468,17 @@ export function CreateContainerScreen() {
   const canCreateNew = Boolean(product && number >= 1 && quantity !== null && operating.data && !pending);
   const labelScanReady = Boolean(product && quantity !== null && operating.data);
   const supplierExpanded = showSupplierField || Boolean(packageBarcode);
+  const footerHint = !operating.data
+    ? null
+    : !product && quantity === null
+      ? 'Select a product and enter units per container.'
+      : !product
+        ? 'Select a product to continue.'
+        : quantity === null
+          ? 'Enter units per container to continue.'
+          : mode === 'new' && number < 1
+            ? 'Enter at least 1 container.'
+            : null;
 
   return (
     <View style={styles.screen}>
@@ -416,7 +543,7 @@ export function CreateContainerScreen() {
 
           {/* Block 1: Unified Product Selector (Catalog row + Quick Scan trigger) */}
           <View style={styles.sectionBlock}>
-            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+            <Text variant="caption" color="textMuted" style={styles.sectionEyebrow}>
               Product
             </Text>
             <View style={styles.productSurface}>
@@ -429,8 +556,8 @@ export function CreateContainerScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={product ? 'Change product' : 'Choose from catalog'}
               >
-                <View style={styles.productIcon}>
-                  <Package size={18} color={product ? colors.textPrimary : colors.textSecondary} strokeWidth={2} />
+                <View style={[styles.productIcon, product && styles.productIconSelected]}>
+                  <Package size={18} color={product ? colors.primaryText : colors.textSecondary} strokeWidth={2} />
                 </View>
                 <View style={styles.productMeta}>
                   {product ? (
@@ -475,7 +602,7 @@ export function CreateContainerScreen() {
 
           {/* Block 2: Compact iOS-Style Inline Details Card */}
           <View style={styles.sectionBlock}>
-            <Text variant="label" color="textSecondary" style={styles.sectionEyebrow}>
+            <Text variant="caption" color="textMuted" style={styles.sectionEyebrow}>
               Details
             </Text>
             <View style={styles.groupedSurface}>
@@ -646,7 +773,7 @@ export function CreateContainerScreen() {
           {/* Block 3a: Scanned Containers List in Pre-printed Labels Mode */}
           {mode === 'labels' && claimed.length > 0 ? (
             <View style={styles.sectionBlock}>
-              <Text variant="label" color="textSecondary" style={[styles.sectionEyebrow, styles.tabularNums]}>
+              <Text variant="caption" color="textMuted" style={[styles.sectionEyebrow, styles.tabularNums]}>
                 {t('Scanned ({count})', { count: claimed.length })}
               </Text>
               <View style={styles.groupedSurface}>
@@ -768,13 +895,17 @@ export function CreateContainerScreen() {
 
         {/* Symmetrical Sticky Primary Footer for BOTH Modes */}
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          {footerHint && !pending ? (
+            <Text variant="caption" color="textMuted" textAlign="center" style={styles.footerHint}>
+              {footerHint}
+            </Text>
+          ) : null}
           {mode === 'new' ? (
             <Button
               title={number > 1 ? t('Create {count} Containers', { count: number }) : 'Create Container'}
               fullWidth
               loading={pending}
               disabled={!canCreateNew}
-              textStyle={{ color: !canCreateNew ? undefined : onAccentInk }}
               onPress={() => {
                 void create();
               }}
@@ -785,7 +916,6 @@ export function CreateContainerScreen() {
               icon={ScanLine}
               fullWidth
               disabled={!labelScanReady}
-              textStyle={{ color: !labelScanReady ? undefined : onAccentInk }}
               onPress={() => {
                 triggerHaptic('tap');
                 setLabelScanner(true);
@@ -859,6 +989,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     sectionEyebrow: {
       paddingLeft: 4,
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
     },
     productSurface: {
       flexDirection: 'row',
@@ -888,7 +1023,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
       flexShrink: 0,
+    },
+    productIconSelected: {
+      backgroundColor: colors.primaryLight,
+      borderColor: colors.primaryBorder,
     },
     productMeta: {
       flex: 1,
@@ -962,7 +1103,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     compactStepper: {
       flexDirection: 'row',
       alignItems: 'center',
-      height: 36,
+      height: 40,
       padding: 3,
       borderRadius: radii.control,
       borderCurve: 'continuous',
@@ -971,8 +1112,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       borderColor: colors.border,
     },
     stepperBtn: {
-      width: 34,
-      height: 34,
+      width: 32,
+      height: 32,
       borderRadius: 7,
       alignItems: 'center',
       justifyContent: 'center',
@@ -1089,30 +1230,93 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     footer: {
       paddingHorizontal: 16,
       paddingTop: 12,
+      gap: 8,
       backgroundColor: colors.surface,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
     },
-    doneHero: {
-      alignItems: 'center',
-      gap: 6,
-      paddingVertical: 20,
-      paddingHorizontal: 16,
+    footerHint: {
+      paddingHorizontal: 4,
+    },
+    receiptCard: {
       borderRadius: radii.lg,
       borderCurve: 'continuous',
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
+      overflow: 'hidden',
       ...shadows.sm,
     },
-    doneBadge: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
+    receiptAccentBar: {
+      height: 3,
+      width: '100%',
+    },
+    receiptEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.85,
+      textTransform: 'uppercase',
+    },
+    doneCountDisplay: {
+      fontSize: 22,
+      lineHeight: 27,
+      letterSpacing: -0.4,
+      textAlign: 'center',
+    },
+    doneHero: {
       alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.successBg,
-      marginBottom: 4,
+      gap: 6,
+      paddingTop: 22,
+      paddingBottom: 14,
+      paddingHorizontal: 16,
+    },
+    kpiStrip: {
+      marginTop: 12,
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surfaceSubtle,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      paddingVertical: 10,
+    },
+    kpiCell: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 6,
+    },
+    kpiDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 26,
+      backgroundColor: colors.rowSeparator,
+    },
+    kpiLabel: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
+    },
+    receiptManifestHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingTop: 6,
+      paddingBottom: 8,
+    },
+    manifestCount: {
+      fontSize: 11.5,
+      fontWeight: '700',
+    },
+    indexCol: {
+      width: 24,
+      fontSize: 12,
+      fontWeight: '600',
     },
     doneActions: {
       gap: 10,

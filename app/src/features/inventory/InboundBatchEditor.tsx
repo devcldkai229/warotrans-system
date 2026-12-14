@@ -39,7 +39,7 @@ export function InboundBatchEditor({ requestedCount, groups, editable, onChange 
   return (
     <View style={styles.section}>
       <View style={styles.between}>
-        <Text variant="label" color="textSecondary" style={styles.eyebrow}>
+        <Text variant="caption" color="textMuted" style={styles.eyebrow}>
           Products
         </Text>
         <View style={[styles.progressPill, matched && styles.progressMatched]}>
@@ -63,8 +63,12 @@ export function InboundBatchEditor({ requestedCount, groups, editable, onChange 
                 setPicker(group.key);
               }}
             >
-              <View style={styles.productIcon}>
-                <Box size={18} strokeWidth={1.85} color={group.product ? colors.textPrimary : colors.textSecondary} />
+              <View style={[styles.productIcon, group.product && styles.productIconSelected]}>
+                <Box
+                  size={18}
+                  strokeWidth={1.85}
+                  color={group.product ? colors.primaryText : colors.textSecondary}
+                />
               </View>
               <View style={styles.flex}>
                 <Text
@@ -230,7 +234,14 @@ function CompactStepper({
 const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
   StyleSheet.create({
     section: { gap: 10 },
-    eyebrow: { paddingLeft: 4 },
+    eyebrow: {
+      paddingLeft: 4,
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+    },
     between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     progressPill: {
       flexDirection: 'row',
@@ -271,9 +282,15 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       backgroundColor: colors.surfaceSubtle,
       borderRadius: radii.md,
       borderCurve: 'continuous',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
+    },
+    productIconSelected: {
+      backgroundColor: colors.primaryLight,
+      borderColor: colors.primaryBorder,
     },
     deleteBtn: {
       width: 46,
@@ -299,7 +316,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     compactStepper: {
       flexDirection: 'row',
       alignItems: 'center',
-      height: 36,
+      height: 40,
       padding: 3,
       borderRadius: radii.control,
       borderCurve: 'continuous',
@@ -308,8 +325,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       borderColor: colors.border,
     },
     stepperBtn: {
-      width: 34,
-      height: 34,
+      width: 32,
+      height: 32,
       borderRadius: 7,
       alignItems: 'center',
       justifyContent: 'center',

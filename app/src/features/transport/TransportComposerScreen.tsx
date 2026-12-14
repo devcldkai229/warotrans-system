@@ -46,6 +46,7 @@ import {
   CurvedChevronRight,
   CurvedChevronUp,
   EmptyState,
+  ReceiptSeam,
   ScreenHeader,
   SegmentedControl,
   StatusPill,
@@ -2815,8 +2816,29 @@ function ReceiptView({
           ) : null}
         </StaggeredReceiptBlock>
 
-        {/* Card 1: Dispatch Summary Slip */}
+        {/* Card 1: Electronic Dispatch Receipt Slip */}
         <StaggeredReceiptBlock delayMs={50} reducedMotion={reducedMotion} style={styles.groupedSurface}>
+          <View
+            style={[
+              styles.receiptSlipAccentBar,
+              {
+                backgroundColor: dispatched
+                  ? colors.success
+                  : receipt.queued
+                    ? colors.primary
+                    : colors.warning,
+              },
+            ]}
+          />
+          <View style={styles.receiptSlipHeader}>
+            <Text variant="caption" color="textMuted" style={styles.receiptSlipEyebrow}>
+              Dispatch Receipt
+            </Text>
+            <Text variant="code" fontWeight="700" color="textPrimary" style={styles.tabularNums}>
+              {receipt.created.requestCode}
+            </Text>
+          </View>
+          <ReceiptSeam />
           <View style={styles.slipRow}>
             <Text variant="caption" color="textSecondary" style={styles.slipLabel}>
               Type
@@ -3612,6 +3634,26 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       lineHeight: 14,
       fontWeight: '700',
       fontVariant: ['tabular-nums'],
+    },
+    receiptSlipAccentBar: {
+      height: 3,
+      width: '100%',
+    },
+    receiptSlipHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 6,
+      gap: 10,
+    },
+    receiptSlipEyebrow: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
     },
     slipRow: {
       flexDirection: 'row',

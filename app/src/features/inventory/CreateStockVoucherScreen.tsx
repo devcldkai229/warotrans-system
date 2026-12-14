@@ -14,17 +14,25 @@ import {
 } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowDownLeft, ArrowUpRight, MapPin } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { getUserErrorMessage } from '../../shared/api/client';
-import { createStockVoucher, setContainerContents, type ListContainersResponse } from '../../shared/api/warehouseApi';
+import {
+  createStockVoucher,
+  setContainerContents,
+  type ContainerListItem,
+  type ListContainersResponse,
+} from '../../shared/api/warehouseApi';
 import { t } from '../../shared/i18n';
+import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { StockVoucherType } from '../../shared/types/contracts';
-import { Button, CurvedArrowRight, EmptyState, ScreenHeader, SegmentedControl, Text } from '../../shared/ui';
+import { Button, CurvedArrowRight, EmptyState, ReceiptSeam, ScreenHeader, SegmentedControl, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { formatPlaceLabel } from '../transport/dispatchData';
 import { canCreateVoucher, draftValidation, uncertainDraftWrite, voucherType } from './stockVoucherData';
 import { useVoucherWarehouse } from './useVoucherWarehouse';
 import { useVoucherPreparation } from './useVoucherPreparation';
@@ -53,6 +61,7 @@ export function CreateStockVoucherScreen() {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const client = useQueryClient();
   const insets = useSafeAreaInsets();
+  const places = usePlaceDirectory();
   const inbound = type === 'INBOUND';
   const writable = canCreateVoucher(session) && !!warehouse && !query.isError && !selectionError;
   const editable = writable && !saving && !uncertain;
@@ -76,6 +85,21 @@ export function CreateStockVoucherScreen() {
   // Boxes this inbound voucher can take, as the selection last loaded them (their current quantity).
   const awaiting = (): ListContainersResponse['items'] =>
     client.getQueryData<ListContainersResponse>(['inbound-awaiting-containers', session?.id || '', warehouse?.id || ''])?.items ?? [];
+  const outboundPreview = (): ContainerListItem[] =>
+    client.getQueryData<{ items: ContainerListItem[] }>(['outbound-voucher-preview', session?.id || '', warehouse?.id || ''])?.items ?? [];
+
+  const outboundShelfLabel = (box: ContainerListItem | undefined) => {
+    if (!box) return null;
+    const raw =
+      (box.currentStorageLocationCode &&
+        (places.locations.find(loc => loc.code === box.currentStorageLocationCode)?.name ?? box.currentStorageLocationCode)) ||
+      (box.currentEndpointCode &&
+        (places.endpoints.find(ep => ep.code === box.currentEndpointCode)?.name ?? box.currentEndpointCode)) ||
+      '';
+    if (!raw) return null;
+    const place = formatPlaceLabel(raw, t('Not on a shelf'));
+    return box.currentLevelNo != null ? `${place} · ${t('Level {level}', { level: box.currentLevelNo })}` : place;
+  };
 
   useEffect(() => {
     if (!review && !saving) return;
@@ -300,54 +324,175 @@ export function CreateStockVoucherScreen() {
                       />
                     ) : null}
 
-                    {review ? (
-                      <View style={styles.sectionBlock}>
-                        <View style={styles.sectionHeaderRow}>
-                          <Text variant="label" color="textSecondary" style={styles.tabularNums}>
-                            {t('Containers ({count})', { count: selected.length })}
-                          </Text>
-                          <Pressable
-                            disabled={!editable}
-                            onPress={() => {
-                              triggerHaptic('tap');
-                              animateLayout();
-                              setReview(false);
-                            }}
-                            hitSlop={8}
-                            accessibilityRole="button"
-                            accessibilityLabel={t('Edit selection')}
-                            style={({ pressed }) => [styles.editLink, !editable && styles.disabled, pressed && { opacity: 0.65 }]}
-                          >
-                            <Text variant="caption" color="textPrimary" fontWeight="600">
-                              Edit
-                            </Text>
-                          </Pressable>
-                        </View>
+                    {review ? (() => {
+                      const awaitingById = new Map(awaiting().map(box => [box.id, box]));
+                      const outboundById = new Map(outboundPreview().map(box => [box.id, box]));
+                      const distinctProducts = new Set(selected.map(item => item.productSku || item.productName)).size;
+                      let totalUnits = 0;
+                      let hasAnyQty = false;
+                      selected.forEach(item => {
+                        if (inbound) {
+                          const qtyStr = inboundQuantityOf(preparation.value, awaitingById.get(item.id) ?? item);
+                          const parsed = contentsQuantity(qtyStr);
+                          if (parsed != null) {
+                            totalUnits += parsed;
+                            hasAnyQty = true;
+                          }
+                        } else {
+                          const qty = outboundById.get(item.id)?.contentsQuantity;
+                          if (qty != null) {
+                            totalUnits += qty;
+                            hasAnyQty = true;
+                          }
+                        }
+                      });
+                      const formattedUnits = hasAnyQty
+                        ? Number.isInteger(totalUnits)
+                          ? String(totalUnits)
+                          : String(Number(totalUnits.toFixed(3)))
+                        : '—';
 
-                        <View style={styles.groupedSurface}>
-                          {selected.map((item, index) => (
-                            <React.Fragment key={item.id}>
-                              {index > 0 ? <View style={styles.insetDivider} /> : null}
-                              <View style={styles.reviewRow}>
-                                <View style={styles.reviewInfo}>
-                                  <Text variant="code" fontWeight="700" selectable style={styles.tabularNums}>
-                                    {item.barcode}
+                      return (
+                        <>
+                          {/* Electronic Voucher Draft Preview Slip */}
+                          <View style={styles.slipPreviewCard}>
+                            <View
+                              style={[
+                                styles.slipAccentBar,
+                                { backgroundColor: inbound ? colors.success : colors.primary },
+                              ]}
+                            />
+                            <View style={styles.slipHeader}>
+                              <View
+                                style={[
+                                  styles.slipDirectionIcon,
+                                  inbound
+                                    ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+                                    : { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
+                                ]}
+                              >
+                                {inbound ? (
+                                  <ArrowDownLeft size={19} color={colors.successText} strokeWidth={2.2} />
+                                ) : (
+                                  <ArrowUpRight size={19} color={colors.primaryText} strokeWidth={2.2} />
+                                )}
+                              </View>
+                              <View style={styles.reviewInfo}>
+                                <Text variant="caption" color="textMuted" style={styles.sectionEyebrow}>
+                                  {inbound ? 'Inbound Voucher Preview' : 'Outbound Voucher Preview'}
+                                </Text>
+                                <Text variant="headline" display="bold" numberOfLines={1}>
+                                  {warehouse.name}
+                                </Text>
+                              </View>
+                              <Pressable
+                                disabled={!editable}
+                                onPress={() => {
+                                  triggerHaptic('tap');
+                                  animateLayout();
+                                  setReview(false);
+                                }}
+                                hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityLabel={t('Edit selection')}
+                                style={({ pressed }) => [styles.editPillBtn, !editable && styles.disabled, pressed && { opacity: 0.7 }]}
+                              >
+                                <Text variant="caption" color="textPrimary" fontWeight="600">
+                                  Edit
+                                </Text>
+                              </Pressable>
+                            </View>
+
+                            <ReceiptSeam />
+
+                            <View style={styles.kpiStripWrap}>
+                              <View style={styles.kpiStrip}>
+                                <View style={styles.kpiCell}>
+                                  <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                                    Containers
                                   </Text>
-                                  <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                                    {item.productName} · {item.productSku}
+                                  <Text variant="bodyMedium" display="bold" style={styles.tabularNums}>
+                                    {selected.length}
                                   </Text>
                                 </View>
-                                {inbound ? (
-                                  <Text variant="bodyMedium" fontWeight="600" style={styles.tabularNums}>
-                                    {t('Qty {quantity}', { quantity: inboundQuantityOf(preparation.value, awaiting().find(box => box.id === item.id) ?? item) })}
+                                <View style={styles.kpiDivider} />
+                                <View style={styles.kpiCell}>
+                                  <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                                    Products
                                   </Text>
-                                ) : null}
+                                  <Text variant="bodyMedium" display="bold" style={styles.tabularNums}>
+                                    {distinctProducts}
+                                  </Text>
+                                </View>
+                                <View style={styles.kpiDivider} />
+                                <View style={styles.kpiCell}>
+                                  <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                                    Total units
+                                  </Text>
+                                  <Text variant="bodyMedium" display="bold" style={styles.tabularNums}>
+                                    {formattedUnits}
+                                  </Text>
+                                </View>
                               </View>
-                            </React.Fragment>
-                          ))}
-                        </View>
-                      </View>
-                    ) : null}
+                            </View>
+                          </View>
+
+                          <View style={styles.sectionBlock}>
+                            <View style={styles.sectionHeaderRow}>
+                              <Text variant="caption" color="textMuted" style={[styles.sectionEyebrow, styles.tabularNums]}>
+                                {t('Containers ({count})', { count: selected.length })}
+                              </Text>
+                            </View>
+
+                            <View style={styles.groupedSurface}>
+                              {selected.map((item, index) => {
+                                const outboundBox = !inbound ? outboundById.get(item.id) : undefined;
+                                const shelfText = !inbound ? outboundShelfLabel(outboundBox) : null;
+                                const rowQty = inbound
+                                  ? inboundQuantityOf(preparation.value, awaitingById.get(item.id) ?? item)
+                                  : outboundBox?.contentsQuantity != null
+                                    ? String(outboundBox.contentsQuantity)
+                                    : null;
+
+                                return (
+                                  <React.Fragment key={item.id}>
+                                    {index > 0 ? <View style={styles.insetDivider} /> : null}
+                                    <View style={styles.reviewRow}>
+                                      <Text mono color="textMuted" style={[styles.indexCol, styles.tabularNums]}>
+                                        {String(index + 1).padStart(2, '0')}
+                                      </Text>
+                                      <View style={styles.reviewInfo}>
+                                        <Text variant="code" fontWeight="700" selectable style={styles.tabularNums}>
+                                          {item.barcode}
+                                        </Text>
+                                        <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                                          {item.productName} · {item.productSku}
+                                        </Text>
+                                        {shelfText ? (
+                                          <View style={styles.shelfMetaRow}>
+                                            <MapPin size={12} color={colors.textMuted} />
+                                            <Text variant="caption" color="textSecondary" numberOfLines={1} style={styles.tabularNums}>
+                                              {shelfText}
+                                            </Text>
+                                          </View>
+                                        ) : null}
+                                      </View>
+                                      {rowQty ? (
+                                        <View style={styles.qtyBadge}>
+                                          <Text variant="caption" fontWeight="700" color="textPrimary" style={styles.tabularNums}>
+                                            {t('Qty {quantity}', { quantity: rowQty })}
+                                          </Text>
+                                        </View>
+                                      ) : null}
+                                    </View>
+                                  </React.Fragment>
+                                );
+                              })}
+                            </View>
+                          </View>
+                        </>
+                      );
+                    })() : null}
                   </>
                 ) : !preparation.error ? (
                   <View style={styles.loadingState}>
@@ -396,24 +541,25 @@ export function CreateStockVoucherScreen() {
             ) : null}
 
             {review ? (
-              <View style={styles.footerActionsRow}>
-                <Button
-                  title="Save As Draft"
-                  variant="secondary"
-                  style={styles.flex}
-                  onPress={() => {
-                    void create(false);
-                  }}
-                  loading={saving === 'draft'}
-                  disabled={!editable || !preparation.ready}
-                />
+              <View style={styles.footerActionsStack}>
                 <Button
                   title="Create And Confirm"
-                  style={styles.flex}
+                  fullWidth
                   onPress={() => {
                     void create(true);
                   }}
                   loading={saving === 'confirm'}
+                  disabled={!editable || !preparation.ready}
+                />
+                <Button
+                  title="Save As Draft"
+                  variant="secondary"
+                  size="sm"
+                  fullWidth
+                  onPress={() => {
+                    void create(false);
+                  }}
+                  loading={saving === 'draft'}
                   disabled={!editable || !preparation.ready}
                 />
               </View>
@@ -454,13 +600,108 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 32,
+    minHeight: 24,
     paddingHorizontal: 4,
   },
-  editLink: {
-    minHeight: 32,
+  sectionEyebrow: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
+  },
+  slipPreviewCard: {
+    borderRadius: radii.lg,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    ...shadows.sm,
+  },
+  slipAccentBar: {
+    height: 3,
+    width: '100%',
+  },
+  slipHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 10,
+  },
+  slipDirectionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4,
+    flexShrink: 0,
+  },
+  editPillBtn: {
+    minHeight: 30,
+    paddingHorizontal: 12,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiStripWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 4,
+    paddingBottom: 14,
+  },
+  kpiStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingVertical: 10,
+  },
+  kpiCell: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+  },
+  kpiDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 26,
+    backgroundColor: colors.rowSeparator,
+  },
+  kpiLabel: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  indexCol: {
+    width: 24,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  shelfMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  qtyBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   groupedSurface: {
     borderRadius: radii.lg,
@@ -512,9 +753,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     justifyContent: 'space-between',
     gap: 12,
   },
-  footerActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  footerActionsStack: {
+    gap: 8,
   },
 });

@@ -43,6 +43,9 @@ export type { ToggleSwitchProps } from './ToggleSwitch';
 export { BarcodeScanField } from './BarcodeScanField';
 export type { BarcodeScanFieldProps } from './BarcodeScanField';
 
+export { ReceiptSeam } from './ReceiptSeam';
+export type { ReceiptSeamProps } from './ReceiptSeam';
+
 export {
   CurvedArrowDown,
   CurvedArrowLeft,

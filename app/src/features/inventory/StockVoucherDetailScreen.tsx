@@ -13,15 +13,20 @@ import {
 } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import {
   AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
   CheckCircle2,
+  Clock,
   FileText,
   MapPin,
   Printer,
   QrCode,
   ScanLine,
   Truck,
+  XCircle,
 } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
@@ -55,11 +60,13 @@ import {
   CurvedChevronUp,
   EmptyState,
   ProgressMeter,
+  ReceiptSeam,
   ScreenHeader,
   StatusPill,
   Text,
   TextField,
 } from '../../shared/ui';
+import { SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   clearPendingBatch,
@@ -81,6 +88,83 @@ import {
 import { useVoucherPreparation } from './useVoucherPreparation';
 import { emptyPreparation } from './voucherPreparation';
 import { VoucherDraftWorkspace } from './VoucherDraftWorkspace';
+
+function formatSlipQuantity(value: number): string {
+  return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3)));
+}
+
+function SlipStampBadge({
+  status,
+  colors,
+}: {
+  status: string;
+  colors: ThemeColors;
+}) {
+  const reducedMotion = useReducedMotionPreference();
+  const isCompleted = status === 'COMPLETED';
+  const scale = useSharedValue(isCompleted && !reducedMotion ? 0.82 : 1);
+
+  useEffect(() => {
+    if (!isCompleted || reducedMotion) {
+      scale.value = 1;
+      return;
+    }
+    scale.value = 0.82;
+    scale.value = withSpring(1, SPRING_POP);
+  }, [isCompleted, reducedMotion, scale]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: scale.value }] }),
+    Platform.OS === 'web' ? [scale] : undefined,
+  );
+
+  const tone =
+    status === 'COMPLETED'
+      ? { bg: colors.successBg, border: colors.successBorder, fg: colors.successText, label: 'Completed', Icon: CheckCircle2 }
+      : status === 'CONFIRMED'
+        ? { bg: colors.primaryLight, border: colors.primaryBorder, fg: colors.primaryText, label: 'Confirmed', Icon: CheckCircle2 }
+        : status === 'CANCELLED'
+          ? { bg: colors.dangerBg, border: colors.dangerBorder, fg: colors.dangerText, label: 'Cancelled', Icon: XCircle }
+          : { bg: colors.surfaceSubtle, border: colors.borderStrong, fg: colors.textSecondary, label: 'Draft', Icon: Clock };
+
+  const IconCmp = tone.Icon;
+
+  return (
+    <Animated.View
+      style={[
+        stampStyles.badge,
+        { backgroundColor: tone.bg, borderColor: tone.border },
+        animStyle,
+      ]}
+    >
+      <IconCmp size={12.5} color={tone.fg} strokeWidth={2.4} />
+      <Text variant="caption" style={[stampStyles.label, { color: tone.fg }]}>
+        {tone.label}
+      </Text>
+    </Animated.View>
+  );
+}
+
+const stampStyles = StyleSheet.create({
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radii.sm,
+    borderCurve: 'continuous',
+    borderWidth: 1.25,
+    flexShrink: 0,
+  },
+  label: {
+    fontSize: 10.5,
+    lineHeight: 13,
+    fontWeight: '700',
+    letterSpacing: 0.65,
+    textTransform: 'uppercase',
+  },
+});
 
 export function StockVoucherDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
@@ -471,6 +555,32 @@ export function StockVoucherDetailScreen() {
   const progressPct =
     data && data.containerCount > 0 ? Math.min(100, Math.round((data.doneCount / data.containerCount) * 100)) : 0;
 
+  const slipSummary = useMemo(() => {
+    if (!data) return { products: 0, totalUnitsLabel: '—' };
+    const products = new Set(data.lines.map(line => line.productSku || line.productName).filter(Boolean)).size;
+    let total = 0;
+    let hasQty = false;
+    for (const line of data.lines) {
+      if (line.contentsQuantity != null && Number.isFinite(line.contentsQuantity)) {
+        total += line.contentsQuantity;
+        hasQty = true;
+      }
+    }
+    return {
+      products,
+      totalUnitsLabel: hasQty ? formatSlipQuantity(total) : '—',
+    };
+  }, [data]);
+
+  const slipAccentColor =
+    data?.status === 'COMPLETED'
+      ? colors.success
+      : data?.status === 'CONFIRMED'
+        ? colors.primary
+        : data?.status === 'CANCELLED'
+          ? colors.danger
+          : colors.borderStrong;
+
   const metaRows = useMemo(() => {
     if (!data) return [];
     const items: Array<{ key: string; label: string; value: string; selectable?: boolean; tabular?: boolean }> = [
@@ -576,24 +686,93 @@ export function StockVoucherDetailScreen() {
               </View>
             ) : null}
 
-            {/* Block 1: Hero Progress / Summary & Primary Dispatch Card */}
+            {/* Block 1: Electronic Warehouse Voucher Slip */}
             <View style={styles.heroCard}>
+              <View style={[styles.slipAccentBar, { backgroundColor: slipAccentColor }]} />
+
               <View style={styles.heroTop}>
-                {data.status === 'CONFIRMED' ? (
-                  <>
-                    <View style={styles.progressHeader}>
-                      <View style={styles.progressCountRow}>
-                        <Text variant="title" style={styles.progressPrimary}>
-                          {data.doneCount}
-                          <Text variant="headline" color="textSecondary" style={styles.tabular}>
-                            {` / ${data.containerCount}`}
-                          </Text>
-                        </Text>
-                        <Text variant="bodyMedium" color="textSecondary">
-                          {inbound ? t('put away') : t('shipped')}
-                        </Text>
+                {/* Document Masthead: Classification + Stamp on top, Full-Width Slip Code below */}
+                <View style={styles.slipMasthead}>
+                  <View style={styles.slipTopRow}>
+                    <View style={styles.slipTypeCluster}>
+                      <View
+                        style={[
+                          styles.slipDirIcon,
+                          inbound
+                            ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+                            : { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
+                        ]}
+                      >
+                        {inbound ? (
+                          <ArrowDownLeft size={15} color={colors.successText} strokeWidth={2.3} />
+                        ) : (
+                          <ArrowUpRight size={15} color={colors.primaryText} strokeWidth={2.3} />
+                        )}
                       </View>
-                      <Text variant="caption" fontWeight="700" color="textSecondary" style={styles.tabular}>
+                      <Text variant="caption" color="textMuted" numberOfLines={1} style={styles.slipTypeEyebrow}>
+                        {inbound ? 'Electronic Inbound Slip' : 'Electronic Outbound Slip'}
+                      </Text>
+                    </View>
+                    <SlipStampBadge status={data.status} colors={colors} />
+                  </View>
+
+                  <View style={styles.slipCodeBlock}>
+                    <Text
+                      display="bold"
+                      selectable
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.82}
+                      style={[styles.slipCodeDisplay, styles.tabular]}
+                    >
+                      {data.code}
+                    </Text>
+                    <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                      {data.warehouseName || data.warehouseCode || t('Warehouse not reported')}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* 3-Column Electronic Ledger KPI Strip */}
+                <View style={styles.kpiStrip}>
+                  <View style={styles.kpiCell}>
+                    <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                      Containers
+                    </Text>
+                    <Text variant="bodyMedium" display="bold" style={styles.tabular}>
+                      {data.status === 'CONFIRMED' ? `${data.doneCount}/${data.containerCount}` : data.containerCount}
+                    </Text>
+                  </View>
+                  <View style={styles.kpiDivider} />
+                  <View style={styles.kpiCell}>
+                    <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                      Total units
+                    </Text>
+                    <Text variant="bodyMedium" display="bold" style={styles.tabular}>
+                      {slipSummary.totalUnitsLabel}
+                    </Text>
+                  </View>
+                  <View style={styles.kpiDivider} />
+                  <View style={styles.kpiCell}>
+                    <Text variant="caption" color="textMuted" style={styles.kpiLabel}>
+                      Products
+                    </Text>
+                    <Text variant="bodyMedium" display="bold" style={styles.tabular}>
+                      {slipSummary.products}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Status-Specific Execution Band */}
+                {data.status === 'CONFIRMED' ? (
+                  <View style={styles.progressBand}>
+                    <View style={styles.progressHeader}>
+                      <Text variant="caption" fontWeight="600" color="textSecondary" style={styles.tabular}>
+                        {inbound
+                          ? t('{done} of {total} put away', { done: data.doneCount, total: data.containerCount })
+                          : t('{done} of {total} shipped', { done: data.doneCount, total: data.containerCount })}
+                      </Text>
+                      <Text mono color="textPrimary" style={[styles.progressPctText, styles.tabular]}>
                         {`${progressPct}%`}
                       </Text>
                     </View>
@@ -602,19 +781,22 @@ export function StockVoucherDetailScreen() {
                       tone={data.doneCount >= data.containerCount && data.containerCount > 0 ? 'success' : 'primary'}
                       height={5}
                     />
-                  </>
-                ) : (
-                  <View style={styles.summaryTopRow}>
-                    <View style={styles.flexCol}>
-                      <Text variant="title" style={styles.summaryCount}>
-                        {`${data.containerCount} ${data.containerCount === 1 ? t('container') : t('containers')}`}
-                      </Text>
-                      <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                        {data.warehouseName || data.warehouseCode || t('Warehouse not reported')}
-                      </Text>
-                    </View>
                   </View>
-                )}
+                ) : data.status === 'COMPLETED' && !data.closedShortAt ? (
+                  <View style={styles.completedRibbon}>
+                    <CheckCircle2 size={15} color={colors.successText} strokeWidth={2.2} />
+                    <Text variant="caption" fontWeight="600" color="successText" style={styles.flexText}>
+                      {inbound
+                        ? t('All {count} containers put away', { count: data.doneCount })
+                        : t('All {count} containers shipped', { count: data.doneCount })}
+                    </Text>
+                    {data.completedAt ? (
+                      <Text variant="caption" color="successText" style={styles.tabular}>
+                        {voucherDate(data.completedAt)}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
 
               {data.closedShortAt ? (
@@ -660,6 +842,8 @@ export function StockVoucherDetailScreen() {
                 </Text>
               ) : null}
 
+              <ReceiptSeam />
+
               <View style={styles.metaSection}>
                 {metaRows.map((row, index) => (
                   <React.Fragment key={row.key}>
@@ -671,7 +855,7 @@ export function StockVoucherDetailScreen() {
                       <Text
                         variant="caption"
                         color="textPrimary"
-                        fontWeight={row.key === 'warehouse' || row.key === 'reference' ? '600' : '400'}
+                        fontWeight={row.key === 'warehouse' || row.key === 'reference' ? '600' : '500'}
                         selectable={row.selectable}
                         style={[styles.metaValue, row.tabular && styles.tabular]}
                       >
@@ -717,15 +901,21 @@ export function StockVoucherDetailScreen() {
               {showCode ? (
                 <View style={styles.codeExpanded}>
                   <View style={styles.codeTicket}>
+                    <Text variant="caption" style={styles.ticketHeaderBrand}>
+                      {inbound ? 'WAROTRANS · INBOUND SLIP' : 'WAROTRANS · OUTBOUND SLIP'}
+                    </Text>
                     <QrCodeView value={qrPayload('VOUCHER', data.code)} size={160} />
                     <Code128View value={data.code} width={232} height={46} />
                     <Text variant="code" selectable style={styles.ticketCode}>
                       {data.code}
                     </Text>
                   </View>
-                  <Pressable
+                  <Button
+                    title="Print Voucher Code"
+                    icon={Printer}
+                    variant="secondary"
+                    fullWidth
                     onPress={() => {
-                      triggerHaptic('tap');
                       void printLabels(
                         [
                           {
@@ -740,15 +930,7 @@ export function StockVoucherDetailScreen() {
                         toast.error(t('Could not open the print dialog.'));
                       });
                     }}
-                    style={({ pressed }) => [styles.printBtn, pressed && styles.rowPressed]}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('Print Voucher Code')}
-                  >
-                    <Printer size={16} color={colors.textPrimary} strokeWidth={2} />
-                    <Text variant="bodyMedium" fontWeight="600" color="textPrimary">
-                      Print Voucher Code
-                    </Text>
-                  </Pressable>
+                  />
                 </View>
               ) : null}
             </View>
@@ -773,11 +955,11 @@ export function StockVoucherDetailScreen() {
               />
             ) : null}
 
-            {/* Block 3: Containers Section with Inline Contextual Scan Check */}
+            {/* Block 3: Itemized Container Manifest with Inline Contextual Scan Check */}
             {showContainersCard ? (
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
-                  <Text variant="label" color="textSecondary" style={styles.tabular}>
+                  <Text variant="caption" color="textMuted" style={[styles.sectionEyebrow, styles.tabular]}>
                     {t('Containers ({count})', { count: data.lines.length })}
                   </Text>
                   {data.status !== 'CANCELLED' ? (
@@ -840,9 +1022,18 @@ export function StockVoucherDetailScreen() {
                           accessibilityLabel={`Open container ${line.containerBarcode} details`}
                           style={({ pressed }) => [styles.containerRow, pressed && styles.rowPressed]}
                         >
+                          <View style={styles.lineIndexSlot}>
+                            {isChecked ? (
+                              <CheckCircle2 size={16} color={colors.success} strokeWidth={2.2} />
+                            ) : (
+                              <Text mono color="textMuted" style={[styles.lineIndexText, styles.tabular]}>
+                                {String(index + 1).padStart(2, '0')}
+                              </Text>
+                            )}
+                          </View>
+
                           <View style={styles.containerBody}>
                             <View style={styles.containerTop}>
-                              {isChecked ? <CheckCircle2 size={15} color={colors.success} /> : null}
                               <Text variant="code" fontWeight="700" numberOfLines={1} style={styles.containerCode}>
                                 {line.containerBarcode}
                               </Text>
@@ -853,9 +1044,6 @@ export function StockVoucherDetailScreen() {
                               {line.productName}
                               <Text variant="caption" color="textSecondary" style={styles.tabular}>
                                 {` · ${line.productSku}`}
-                                {line.contentsQuantity != null
-                                  ? ` · ${t('Qty {quantity}', { quantity: line.contentsQuantity })}`
-                                  : ''}
                               </Text>
                             </Text>
 
@@ -878,7 +1066,15 @@ export function StockVoucherDetailScreen() {
                             ) : null}
                           </View>
 
-                          <CurvedChevronRight size={16} color={colors.textPrimary} />
+                          {line.contentsQuantity != null ? (
+                            <View style={styles.qtyChip}>
+                              <Text variant="caption" fontWeight="700" color="textPrimary" style={styles.tabular}>
+                                {formatSlipQuantity(line.contentsQuantity)}
+                              </Text>
+                            </View>
+                          ) : null}
+
+                          <CurvedChevronRight size={15} color={colors.textSecondary} />
                         </Pressable>
                       </React.Fragment>
                     );
@@ -1239,40 +1435,110 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       overflow: 'hidden',
       ...shadows.sm,
     },
+    slipAccentBar: {
+      height: 3,
+      width: '100%',
+    },
     heroTop: {
       paddingHorizontal: 16,
-      paddingTop: 16,
-      paddingBottom: 14,
+      paddingTop: 14,
+      paddingBottom: 12,
+      gap: 12,
+    },
+    slipMasthead: {
       gap: 10,
     },
-    progressHeader: {
-      flexDirection: 'row',
-      alignItems: 'baseline',
-      justifyContent: 'space-between',
-      gap: 10,
-    },
-    progressCountRow: {
-      flexDirection: 'row',
-      alignItems: 'baseline',
-      gap: 8,
-    },
-    progressPrimary: {
-      fontSize: 22,
-      lineHeight: 26,
-      fontWeight: '700',
-      fontVariant: ['tabular-nums'],
-    },
-    summaryTopRow: {
+    slipTopRow: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 12,
+      gap: 10,
     },
-    summaryCount: {
-      fontSize: 20,
-      lineHeight: 25,
+    slipTypeCluster: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      flex: 1,
+      minWidth: 0,
+    },
+    slipDirIcon: {
+      width: 28,
+      height: 28,
+      borderRadius: radii.sm,
+      borderCurve: 'continuous',
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    slipTypeEyebrow: {
+      fontSize: 10.5,
+      lineHeight: 14,
       fontWeight: '700',
-      fontVariant: ['tabular-nums'],
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
+      flexShrink: 1,
+    },
+    slipCodeBlock: {
+      gap: 2,
+    },
+    slipCodeDisplay: {
+      fontSize: 21,
+      lineHeight: 26,
+      letterSpacing: -0.35,
+    },
+    kpiStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surfaceSubtle,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      paddingVertical: 10,
+    },
+    kpiCell: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 6,
+    },
+    kpiDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 26,
+      backgroundColor: colors.rowSeparator,
+    },
+    kpiLabel: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
+    },
+    progressBand: {
+      gap: 7,
+    },
+    progressHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    progressPctText: {
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    completedRibbon: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: radii.md,
+      borderCurve: 'continuous',
+      backgroundColor: colors.successBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.successBorder,
     },
     closedShortBanner: {
       flexDirection: 'row',
@@ -1297,8 +1563,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingBottom: 12,
     },
     metaSection: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      paddingBottom: 4,
     },
     metaRow: {
       flexDirection: 'row',
@@ -1356,26 +1621,28 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderWidth: 1,
       borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : colors.border,
     },
+    ticketHeaderBrand: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 1.1,
+      textTransform: 'uppercase',
+      color: '#6b7280',
+    },
     ticketCode: {
       color: '#111827',
       fontWeight: '700',
       letterSpacing: 0.4,
     },
-    printBtn: {
-      width: '100%',
-      minHeight: 44,
-      borderRadius: radii.md,
-      borderCurve: 'continuous',
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-    },
     section: {
       gap: 8,
+    },
+    sectionEyebrow: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
     },
     sectionHeader: {
       flexDirection: 'row',
@@ -1402,14 +1669,33 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     containerDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.rowSeparator,
-      marginLeft: 16,
+      marginLeft: 44,
     },
     containerRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      paddingHorizontal: 16,
+      paddingHorizontal: 14,
       paddingVertical: 13,
+    },
+    lineIndexSlot: {
+      width: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    lineIndexText: {
+      fontSize: 11.5,
+      fontWeight: '600',
+    },
+    qtyChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radii.sm,
+      backgroundColor: colors.surfaceSubtle,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      flexShrink: 0,
     },
     containerBody: {
       flex: 1,
