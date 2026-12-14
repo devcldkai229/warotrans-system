@@ -111,10 +111,10 @@ function TactilePressableCard({
 
   const pressStyle = useAnimatedStyle(
     () => ({
-      opacity: interpolate(pressSV.value, [0, 1], [1, 0.94]),
+      opacity: disabled ? 0.55 : interpolate(pressSV.value, [0, 1], [1, 0.94]),
       transform: [{ scale: reducedMotion ? 1 : interpolate(pressSV.value, [0, 1], [1, 0.988]) }],
     }),
-    Platform.OS === 'web' ? [pressSV, reducedMotion] : undefined,
+    [pressSV, reducedMotion, disabled],
   );
 
   return (

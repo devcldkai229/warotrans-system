@@ -2,7 +2,6 @@ import { LucideIcon } from 'lucide-react-native';
 import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -95,27 +94,40 @@ export function Button({
     return () => cancelAnimation(pressSV);
   }, [isInteractive, pressSV]);
 
+  const isFilledVariant = variant === 'primary' || variant === 'danger' || variant === 'success';
+  const showDisabledLook = disabled && !loading;
+  const labelColor: TextColor = showDisabledLook ? colors.textMuted : tone.text;
+
   const pressStyle = useAnimatedStyle(
     () => {
       const p = pressSV.value;
       const scale = reducedMotion ? 1 : interpolate(p, [0, 1], [1, 0.975]);
-      const opacity = interpolate(p, [0, 1], [1, 0.9]);
+      const opacity = showDisabledLook
+        ? isFilledVariant
+          ? 1
+          : 0.55
+        : interpolate(p, [0, 1], [1, 0.9]);
       return {
         opacity,
         transform: [{ scale }],
       };
     },
-    Platform.OS === 'web' ? [pressSV, reducedMotion] : undefined,
+    [pressSV, reducedMotion, showDisabledLook, isFilledVariant],
   );
 
   const iconNode = loading ? (
-    <ActivityIndicator size="small" color={tone.text} />
+    <ActivityIndicator size="small" color={labelColor} />
   ) : IconCmp ? (
-    <IconCmp size={iconSize} color={tone.text} strokeWidth={2.2} />
+    <IconCmp size={iconSize} color={labelColor} strokeWidth={2.2} />
   ) : null;
 
-  const isFilledVariant = variant === 'primary' || variant === 'danger' || variant === 'success';
-  const labelColor = disabled && !isFilledVariant ? colors.textMuted : tone.text;
+  const disabledFilledContainer: ViewStyle | false =
+    showDisabledLook && isFilledVariant
+      ? {
+          backgroundColor: colors.surfaceMuted,
+          borderColor: colors.border,
+        }
+      : false;
 
   return (
     <AnimatedPressable
@@ -134,9 +146,9 @@ export function Button({
       style={[
         styles.base,
         tone.container,
+        disabledFilledContainer,
         sizeStyles[size],
         fullWidth && styles.fullWidth,
-        disabled && styles.disabled,
         pressStyle,
         style,
       ]}
@@ -260,9 +272,6 @@ const styles = StyleSheet.create({
   fullWidth: {
     alignSelf: 'stretch',
     width: '100%',
-  },
-  disabled: {
-    opacity: 0.5,
   },
   /** Subtle mechanical press: 2% travel, no colour swap. */
   pressed: {
