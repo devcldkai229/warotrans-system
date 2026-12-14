@@ -632,11 +632,11 @@ export function TransportComposerScreen() {
     setWorkflowSheet(false);
   };
 
-  const toggleGroupExpanded = (groupKey: string) => {
+  const toggleGroupExpanded = (groupKey: string, currentExpanded: boolean) => {
     triggerHaptic('tap');
     setExpandedGroups((prev) => ({
       ...prev,
-      [groupKey]: !prev[groupKey],
+      [groupKey]: !currentExpanded,
     }));
   };
 
@@ -1317,9 +1317,9 @@ export function TransportComposerScreen() {
                   const all = group.items.every((item) => selectedSet.has(item.id));
                   const selectedInGroup = group.items.filter((item) => selectedSet.has(item.id)).length;
                   const isExpanded =
-                    query.trim().length > 0 ||
-                    groups.length === 1 ||
-                    Boolean(expandedGroups[group.key]);
+                    query.trim().length > 0
+                      ? true
+                      : (expandedGroups[group.key] ?? groups.length === 1);
                   const groupTitle =
                     groupMode === 'default' && kind === 'INTERNAL'
                       ? formatPlaceLabel(group.title)
@@ -1328,7 +1328,7 @@ export function TransportComposerScreen() {
                   return (
                     <View style={styles.groupedSurface}>
                       <Pressable
-                        onPress={() => toggleGroupExpanded(group.key)}
+                        onPress={() => toggleGroupExpanded(group.key, isExpanded)}
                         accessibilityRole="button"
                         accessibilityState={{ expanded: isExpanded }}
                         accessibilityLabel={`${groupTitle}, ${group.items.length}`}
