@@ -8,7 +8,7 @@ import {
   type CancellationAction, type CancellationItem,
 } from '../../shared/api';
 import { toast } from '../../shared/context/ToastContext';
-import { t } from '../../shared/i18n';
+import { localizeServerMessage, t } from '../../shared/i18n';
 import { Scanner, type ScanFeedback } from '../../shared/scan/Scanner';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { useModalSlot } from '../../shared/ui/useModalSlot';
@@ -19,9 +19,9 @@ import { radii } from '../../shared/theme/radii';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
-import { humanizeEndpointCode } from '../jobs/jobData';
+import { formatDispatchErrorMessage, humanizeEndpointCode } from '../jobs/jobData';
 import {
-  BLOCKED_ACTION_TEXT, CANCELLATION_STAGE_TEXT, CANCELLATION_STATUS_TEXT, cancellationTone, cargoStillOnRobot, isCancellationActive,
+  BLOCKED_ACTION_TEXT, CANCELLATION_STAGE_TEXT, CANCELLATION_STATUS_TEXT, cancellationTone, cargoStillOnRobot, formatDestinationNote, isCancellationActive,
   matchScannedContainer, openActions, robotNextStep,
 } from './cancellationData';
 
@@ -155,7 +155,7 @@ export function CancellationCard({
         {cancellation.lastError ? (
           <View style={styles.dangerCallout}>
             <Text variant="caption" color="dangerText" accessibilityRole="alert">
-              {cancellation.lastError}
+              {formatDispatchErrorMessage(localizeServerMessage(null, cancellation.lastError), t)}
             </Text>
           </View>
         ) : null}
@@ -179,7 +179,13 @@ export function CancellationCard({
           active &&
           onboard > 0 &&
           (actions.has(action) || (Boolean(blocked[action]) && !PERMANENTLY_HIDDEN_REASONS.has(blocked[action]!)));
-        const reasons = Array.from(new Set(Object.values(blocked).filter((why): why is string => !!why && why !== 'already_requested')));
+        const reasons = Array.from(
+          new Set(
+            Object.values(blocked).filter(
+              (why): why is string => !!why && !PERMANENTLY_HIDDEN_REASONS.has(why),
+            ),
+          ),
+        );
         return (
           <React.Fragment key={item.jobId}>
             <View style={styles.headerDivider} />
@@ -249,7 +255,9 @@ export function CancellationCard({
                 />
               ) : null}
               {canOperateJobs && active && onboard > 0 ? reasons.map(why => (
-                <Text key={why} variant="caption" color="textSecondary">{t(BLOCKED_ACTION_TEXT[why] ?? why)}</Text>
+                <Text key={why} variant="caption" color="textSecondary">
+                  {t(BLOCKED_ACTION_TEXT[why] ?? formatDestinationNote(why))}
+                </Text>
               )) : null}
               {item.handoverRequestedAt && active && onboard > 0 ? (
                 <Text variant="caption" color="textSecondary">{t('Manual unload requested for this robot.')}</Text>
@@ -423,14 +431,25 @@ function RecoveryPointSheet({ requestId, item, onClose, onSent }: {
                         color={isSelected ? colors.textPrimary : colors.textSecondary}
                       />
                       <View style={styles.flex}>
-                        <Text variant="bodyMedium" fontWeight="600" numberOfLines={1}>
-                          {point.name || humanizeEndpointCode(point.code, point.code)}
-                        </Text>
-                        {point.name && point.name !== point.code ? (
-                          <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                            {humanizeEndpointCode(point.code, point.code)}
-                          </Text>
-                        ) : null}
+                        {(() => {
+                          const displayPointName =
+                            point.name && !/^EP-/i.test(point.name.trim())
+                              ? point.name.trim()
+                              : humanizeEndpointCode(point.code, point.code);
+                          const displayPointCode = humanizeEndpointCode(point.code, point.code);
+                          return (
+                            <>
+                              <Text variant="bodyMedium" fontWeight="600" numberOfLines={1}>
+                                {displayPointName}
+                              </Text>
+                              {displayPointName !== displayPointCode ? (
+                                <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                                  {displayPointCode}
+                                </Text>
+                              ) : null}
+                            </>
+                          );
+                        })()}
                       </View>
                       <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
                         {point.free ? (point.distanceMeters != null ? `${point.distanceMeters.toFixed(1)} m` : '') : t('In use')}
@@ -508,11 +527,18 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
         containerId: match.containerId, scannedBarcode: match.barcode, storageLocationId: shelfId!, levelNo,
       });
       onScanned();
+      const doneMessage = t('{code} unloaded to {shelf} level {level}.', {
+        code: match.barcode,
+        shelf: shelf?.code ?? '',
+        level: levelNo,
+      });
       if (remaining <= 1) {
+        triggerHaptic('success');
+        toast.success(doneMessage);
         setScanning(false);
         onDone();
       }
-      return { ok: true, message: t('{code} unloaded to {shelf} level {level}.', { code: match.barcode, shelf: shelf?.code ?? '', level: levelNo }) };
+      return { ok: true, message: doneMessage };
     } catch (failure) {
       return { ok: false, message: getUserErrorMessage(failure, 'This container could not be unloaded.') };
     }

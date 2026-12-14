@@ -121,7 +121,7 @@ export function IssueReportingModal({
     const justOpened = visible && !wasVisibleRef.current;
     wasVisibleRef.current = visible;
     if (!justOpened) return;
-    setSelectedCat(initialCategory ?? 'CONTAINER_DAMAGED');
+    setSelectedCat(defaultCategory);
     setSelectedContainerId(initialContainerId ?? containers[0]?.containerId);
     setNotes('');
     setPauseJob(false);
@@ -129,7 +129,7 @@ export function IssueReportingModal({
     setSubmitError(null);
     setCreatedIssue(null);
     setPauseUncertain(false);
-  }, [visible, initialCategory, initialContainerId, containers]);
+  }, [visible, defaultCategory, initialContainerId, containers]);
 
   const handleAction = async (shouldPause: boolean) => {
     if (isSubmitting) return;
@@ -177,6 +177,7 @@ export function IssueReportingModal({
           visible={false}
           animationType="slide"
           transparent={false}
+          statusBarTranslucent
           onRequestClose={isSubmitting ? () => {} : onClose}
           onDismiss={() => {
             setIosKeepMounted(false);
@@ -191,12 +192,14 @@ export function IssueReportingModal({
   }
 
   const formLocked = Boolean(createdIssue) || Boolean(isSubmitting);
+  const displayRobot = t(robotCode);
 
   return (
     <Modal
       visible={visible}
       animationType="slide"
       transparent={false}
+      statusBarTranslucent
       onRequestClose={isSubmitting ? () => {} : onClose}
       onDismiss={() => {
         setIosKeepMounted(false);
@@ -205,7 +208,7 @@ export function IssueReportingModal({
     >
       <View style={styles.fullScreenContainer}>
         <SubScreenHeader
-          label={containerCode ? `${robotCode} · ${containerCode}` : robotCode}
+          label={containerCode ? `${displayRobot} · ${containerCode}` : displayRobot}
           title="Report Issue"
           onBack={isSubmitting ? () => {} : onClose}
         />

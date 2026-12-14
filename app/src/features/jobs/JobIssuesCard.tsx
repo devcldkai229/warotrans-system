@@ -145,14 +145,14 @@ export function JobIssuesCard({
           status: 'RESOLVED',
           expectedVersion: issue.version,
           resolution: effectiveResolution,
-          scannedBarcode: requiresBarcode ? scannedBarcode : null,
+          scannedBarcode: requiresBarcode ? scannedBarcode.trim() : null,
           containerOutcome: requiresOutcome ? containerOutcome : null,
           contentsQuantity: requiresQuantity ? parsedQuantity : null,
         });
       } else {
         await resolveOwnHandoverIssue(issue.id, {
           expectedVersion: issue.version,
-          scannedBarcode,
+          scannedBarcode: scannedBarcode.trim(),
           resolution: effectiveResolution,
         });
       }
@@ -284,7 +284,7 @@ export function JobIssuesCard({
 
             {issue.resolution ? (
               <Text variant="caption" color="successText">
-                {t('Resolution: {text}', { text: issue.resolution })}
+                {t('Resolution: {text}', { text: t(issue.resolution) })}
               </Text>
             ) : null}
 

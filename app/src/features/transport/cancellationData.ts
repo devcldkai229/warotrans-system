@@ -99,7 +99,12 @@ export function robotNextStep(item: CancellationItem): RobotNextStep {
           return { where: 'No robot assigned', next: null };
         }
         return { where: 'Robot empty', next: to ? 'Already at {code}' : 'Holding position', params: { code: to } };
-      case 'SKIPPED': return { where: 'Robot empty', next: 'Not moved: {why}', params: { why: formatDestinationNote(item.destinationNote) } };
+      case 'SKIPPED': {
+        const why = formatDestinationNote(item.destinationNote);
+        return why
+          ? { where: 'Robot empty', next: 'Not moved: {why}', params: { why } }
+          : { where: 'Robot empty', next: 'Holding position' };
+      }
       default: return { where: 'Robot empty', next: null };
     }
   }

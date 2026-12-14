@@ -88,6 +88,7 @@ export function TextField({
         {leftIcon ? <View style={styles.adornment}>{leftIcon}</View> : null}
         <TextInput
           {...props}
+          textAlignVertical={props.multiline ? (props.textAlignVertical ?? 'top') : props.textAlignVertical}
           placeholder={props.placeholder ? translateText(props.placeholder) : props.placeholder}
           value={value}
           onChangeText={onChangeText}

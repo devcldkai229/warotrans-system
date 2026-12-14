@@ -73,6 +73,7 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   OFFLINE: 'neutral',
   EMPTY: 'neutral',
   ARCHIVED: 'neutral',
+  CLOSED: 'neutral',
   SKIPPED: 'neutral',
   NOT_PICKED_UP: 'neutral',
 
@@ -83,6 +84,7 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   IN_TRANSIT: 'info',
   EN_ROUTE: 'info',
   ASSIGNED: 'info',
+  ACKNOWLEDGED: 'info',
   ONBOARD: 'info',
   NAVIGATING: 'info',
   MAINTENANCE: 'info',
@@ -103,10 +105,12 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   LOCALIZED: 'success',
   PUBLISHED: 'success',
   HANDED_OVER: 'success',
+  RESOLVED: 'success',
   RECOVERED_MANUALLY: 'success',
 
   // Temporarily held.
   PAUSED: 'warning',
+  OPEN: 'warning',
   WAITING: 'warning',
   WAITING_HANDOVER: 'warning',
   AWAITING_HANDOVER: 'warning',

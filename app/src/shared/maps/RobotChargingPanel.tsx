@@ -56,7 +56,14 @@ export function RobotChargingPanel({ robotId, robotCode, status, batteryPercent,
     };
   }, []);
 
-  if (!sessionIs(session, ROLES.adminOrTechnician) || status === 'MAINTENANCE') return null;
+  if (
+    !sessionIs(session, ROLES.adminOrTechnician) ||
+    status === 'MAINTENANCE' ||
+    status === 'EXECUTING' ||
+    status === 'RESERVED'
+  ) {
+    return null;
+  }
 
   const setPending = (next: boolean) => {
     busyRef.current = next;

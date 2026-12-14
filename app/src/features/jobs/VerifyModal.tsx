@@ -90,7 +90,9 @@ export function VerifyModal({
   const [barcodeInput, setBarcodeInput] = useState(initialBarcodeInput);
   const [mismatch, setMismatch] = useState(initialMismatch);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittingMode, setSubmittingMode] = useState<'confirm' | 'fail' | null>(null);
+  const isSubmitting = submittingMode !== null;
+  const [failError, setFailError] = useState<string | null>(null);
   const [failReason, setFailReason] = useState<string | null>(null);
   const [failCode, setFailCode] = useState<string[]>([]);
   // N7: at a shelf drop-off the person may scan the shelf; when the planned shelf is full, the one they used + why.
@@ -125,7 +127,8 @@ export function VerifyModal({
       setVerificationError(null);
       setBarcodeInput(initialBarcodeInput);
       setMismatch(initialMismatch);
-      setIsSubmitting(false);
+      setSubmittingMode(null);
+      setFailError(null);
       setFailReason(null);
       setFailCode([]);
       setShelfOpen(false);
@@ -140,7 +143,7 @@ export function VerifyModal({
   useEffect(() => {
     if (!status.canConfirm) {
       submissionVersion.current++; submissionPending.current = false;
-      setIsSubmitting(false); setIsScannerOpen(false); setIsShelfScannerOpen(false); setMismatch(false);
+      setSubmittingMode(null); setIsScannerOpen(false); setIsShelfScannerOpen(false); setMismatch(false);
     }
   }, [status.canConfirm]);
 
@@ -158,7 +161,8 @@ export function VerifyModal({
     if (code.toUpperCase() === targetContainer.toUpperCase() || code.toUpperCase() === targetContainerId?.toUpperCase()) {
       const attempt = ++submissionVersion.current;
       submissionPending.current = true;
-      setIsSubmitting(true);
+      setSubmittingMode('confirm');
+      setFailError(null);
       try {
         if (!jobStepId || !targetContainerId) throw new Error('No waiting handover step is available. Refresh the job.');
         const targetIsUuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(targetContainerId || '');
@@ -195,7 +199,7 @@ export function VerifyModal({
           try { await onRefreshJob(); } catch { /* Keep the original confirmation error visible. */ }
         }
       } finally {
-        if (attempt === submissionVersion.current) { submissionPending.current = false; setIsSubmitting(false); }
+        if (attempt === submissionVersion.current) { submissionPending.current = false; setSubmittingMode(null); }
       }
     } else {
       triggerHaptic('error');
@@ -377,11 +381,11 @@ export function VerifyModal({
           {/* Primary Action */}
           {status.canConfirm ? (
             <Button
-              title={isSubmitting ? 'Confirming...' : 'Confirm Handover'}
+              title={submittingMode === 'confirm' ? 'Confirming…' : 'Confirm Handover'}
               variant="primary"
               onPress={() => handleVerify()}
               disabled={!barcodeInput.trim() || isSubmitting}
-              loading={isSubmitting}
+              loading={submittingMode === 'confirm'}
               icon={Check}
               size="lg"
               fullWidth
@@ -418,7 +422,10 @@ export function VerifyModal({
               <ProblemCodeChips
                 problems={handoverProblems}
                 selected={failCode}
-                onChange={setFailCode}
+                onChange={(next) => {
+                  setFailCode(next);
+                  if (failError) setFailError(null);
+                }}
                 tone="danger"
                 disabled={isSubmitting}
               />
@@ -427,27 +434,36 @@ export function VerifyModal({
                   label="Reason"
                   placeholder="Describe the issue…"
                   value={failReason}
-                  onChangeText={setFailReason}
+                  onChangeText={(next) => {
+                    setFailReason(next);
+                    if (failError) setFailError(null);
+                  }}
                   editable={!isSubmitting}
                 />
               ) : null}
+              {failError ? (
+                <Text variant="caption" color="dangerText" accessibilityRole="alert">
+                  {failError}
+                </Text>
+              ) : null}
               <Button
-                title={isSubmitting ? 'Reporting...' : 'Confirm Container Failure'}
+                title={submittingMode === 'fail' ? 'Reporting…' : 'Confirm Container Failure'}
                 variant="danger"
                 disabled={!canFailSubmit}
-                loading={isSubmitting}
+                loading={submittingMode === 'fail'}
                 onPress={() => {
                   if (submissionPending.current || isSubmitting) return;
                   const attempt = ++submissionVersion.current;
                   submissionPending.current = true;
-                  setIsSubmitting(true);
-                  setVerificationError(null);
+                  setSubmittingMode('fail');
+                  setFailError(null);
                   failJobContainer(jobStepId, targetContainerId, effectiveFailReason, failCode[0])
                     .then((res) => {
                       if (attempt !== submissionVersion.current) return;
                       toast.success('Container reported failed. The job goes on without it.');
                       setFailReason(null);
                       setFailCode([]);
+                      setFailError(null);
                       onSuccess(
                         targetContainer ?? '',
                         res && 'status' in res && res.id ? (res as unknown as JobDetailResponse) : null,
@@ -457,7 +473,7 @@ export function VerifyModal({
                     .catch(async (err: unknown) => {
                       if (attempt !== submissionVersion.current) return;
                       const message = err instanceof Error ? err.message : 'The report failed';
-                      setVerificationError(message || 'The report failed');
+                      setFailError(message || 'The report failed');
                       if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || ['job_not_running', 'job_step_not_waiting'].includes(err.code || ''))) {
                         try { await onRefreshJob(); } catch { /* Keep the original failure error visible. */ }
                       }
@@ -465,7 +481,7 @@ export function VerifyModal({
                     .finally(() => {
                       if (attempt === submissionVersion.current) {
                         submissionPending.current = false;
-                        setIsSubmitting(false);
+                        setSubmittingMode(null);
                       }
                     });
                 }}
@@ -663,6 +679,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   comparisonCol: {
     flex: 1,
+    minWidth: 0,
     padding: 14,
     gap: 4,
   },

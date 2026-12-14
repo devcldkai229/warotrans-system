@@ -155,7 +155,7 @@ function MiniLaneSwatch({
   const bandColor = laneBandColor(isDark);
   const edgeColor = laneEdgeColor(isDark);
   const bandOp = Math.min(0.32, laneBandOpacity(isDark) + 0.08);
-  const cyan = PLAN_COLORS[0];
+  const pathColor = isDark ? PLAN_COLORS[0] : '#4d7c0f';
 
   if (kind === 'job-route') {
     const stroke = jobRouteColor(isDark);
@@ -224,22 +224,22 @@ function MiniLaneSwatch({
               y1={9}
               x2={27}
               y2={9}
-              stroke={cyan}
-              strokeOpacity={0.25}
+              stroke={pathColor}
+              strokeOpacity={isDark ? 0.25 : 0.2}
               strokeWidth={6}
               strokeLinecap="round"
             />
-            <Line x1={3} y1={9} x2={27} y2={9} stroke={cyan} strokeWidth={2.4} strokeLinecap="round" />
+            <Line x1={3} y1={9} x2={27} y2={9} stroke={pathColor} strokeWidth={2.4} strokeLinecap="round" />
             <Circle
               cx={30}
               cy={9}
               r={4}
-              fill={cyan}
+              fill={pathColor}
               fillOpacity={0.2}
-              stroke={cyan}
+              stroke={pathColor}
               strokeWidth={1.4}
             />
-            <Circle cx={30} cy={9} r={1.5} fill={cyan} />
+            <Circle cx={30} cy={9} r={1.5} fill={pathColor} />
           </>
         ) : (
           <Line
@@ -247,8 +247,8 @@ function MiniLaneSwatch({
             y1={9}
             x2={33}
             y2={9}
-            stroke={cyan}
-            strokeOpacity={0.65}
+            stroke={pathColor}
+            strokeOpacity={isDark ? 0.65 : 0.85}
             strokeWidth={2}
             strokeDasharray="4 4"
             strokeLinecap="round"
@@ -443,6 +443,9 @@ export function MapLegendContent({
                 </Text>
               </View>
             ))}
+            {stationCells.length % 2 === 1 ? (
+              <View style={[styles.gridCell, styles.gridCellRowDivider, styles.gridCellRightCol]} />
+            ) : null}
           </View>
         </View>
       </View>

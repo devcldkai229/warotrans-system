@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { X } from 'lucide-react-native';
+import { getUserErrorMessage } from '../api/client';
 import { t } from '../i18n';
 import { radii } from '../theme/radii';
 import { triggerHaptic } from '../utils/haptics';
@@ -36,13 +37,14 @@ export function ReasonSheet({
 }: ReasonSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
+  const [customMode, setCustomMode] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const hasQuickReasons = Boolean(quickReasons?.length);
-  const showTextField = !hasQuickReasons || !selectedPreset;
-  const effectiveReason = selectedPreset ?? reason.trim();
+  const showTextField = !hasQuickReasons || customMode;
+  const effectiveReason = customMode ? reason.trim() : (selectedPreset ?? reason.trim());
 
   const submit = async () => {
     if (busy || (required && !effectiveReason)) return;
@@ -51,7 +53,7 @@ export function ReasonSheet({
     try {
       await onSubmit(effectiveReason);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The action failed. Try again.');
+      setError(getUserErrorMessage(failure, 'The action failed. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -104,6 +106,7 @@ export function ReasonSheet({
                     disabled={busy}
                     onPress={() => {
                       triggerHaptic('tap');
+                      setCustomMode(false);
                       setSelectedPreset(selected ? null : item);
                       if (error) setError(null);
                     }}
@@ -130,20 +133,21 @@ export function ReasonSheet({
                 onPress={() => {
                   triggerHaptic('tap');
                   setSelectedPreset(null);
+                  setCustomMode(true);
                   if (error) setError(null);
                 }}
                 style={({ pressed }) => [
                   styles.chip,
-                  selectedPreset === null && Boolean(reason.trim()) && styles.chipSelected,
+                  customMode && styles.chipSelected,
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: selectedPreset === null }}
+                accessibilityState={{ selected: customMode }}
               >
                 <Text
                   variant="caption"
-                  fontWeight={selectedPreset === null && Boolean(reason.trim()) ? '600' : '500'}
-                  color={selectedPreset === null && Boolean(reason.trim()) ? colors.darkActionText : colors.textPrimary}
+                  fontWeight={customMode ? '600' : '500'}
+                  color={customMode ? colors.darkActionText : colors.textPrimary}
                 >
                   {t('Other')}
                 </Text>

@@ -4,6 +4,7 @@ import {
   claimJobStep, confirmHandover, confirmHandoverBatch, getUserErrorMessage, releaseJobStep, takeOverJobStep,
   type HandoverBatchResult,
 } from '../../shared/api';
+import { getLocale, localizeServerMessage, t } from '../../shared/i18n';
 import { HoldToConfirmButton } from '../../shared/components/HoldToConfirmButton';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -12,6 +13,7 @@ import type { JobDetailResponse, JobStepResponse } from '../../shared/types/cont
 import { Button, Card, ReasonSheet, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { batchHandoverCandidates, claimState } from './handoverData';
+import { humanizeProblemCode } from './jobData';
 
 const BATCH_OUTCOME_TEXT: Record<string, string> = {
   confirmed: 'Confirmed',
@@ -50,7 +52,8 @@ export function HandoverActionsCard({
   const [results, setResults] = useState<HandoverBatchResult[] | null>(null);
   const claim = claimState(step, accountId);
   const batch = batchHandoverCandidates(tasks);
-  const clock = (value?: string | null) => value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+  const clock = (value?: string | null) =>
+    value ? new Date(value).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit' }) : '—';
 
   const run = async (key: string, action: () => Promise<JobDetailResponse>) => {
     if (busy) return;
@@ -75,10 +78,15 @@ export function HandoverActionsCard({
     <Card padding="md" gap={10}>
       <Text variant="label">Who Handles This</Text>
       <Text variant="body" color={colors.textSecondary}>
-        {claim === 'mine' ? `You are handling this until ${clock(step.claimExpiresAt)}.`
-          : claim === 'other' ? `${step.claimedByName || 'Someone else'} is handling this until ${clock(step.claimExpiresAt)}.`
-            : 'Nobody is handling this yet.'}
-        {step.deadlineAt ? ` Deadline ${clock(step.deadlineAt)}.` : ''}
+        {claim === 'mine'
+          ? t('You are handling this until {time}.', { time: clock(step.claimExpiresAt) })
+          : claim === 'other'
+            ? t('{who} is handling this until {time}.', {
+                who: step.claimedByName || t('Someone else'),
+                time: clock(step.claimExpiresAt),
+              })
+            : t('Nobody is handling this yet.')}
+        {step.deadlineAt ? ` ${t('Deadline {time}.', { time: clock(step.deadlineAt) })}` : ''}
       </Text>
       <View style={styles.row}>
         {claim === 'free' ? <Button title="Take This" variant="secondary" size="md" onPress={() => run('claim', () => claimJobStep(step.id))}
@@ -93,8 +101,8 @@ export function HandoverActionsCard({
         <View style={styles.confirmBox}>
           <Text variant="caption" color={colors.textSecondary}>Confirm without scanning (the container is checked by the server)</Text>
           <HoldToConfirmButton
-            label={busy === 'confirm' ? 'Confirming…' : `Hold To Confirm ${containerCode}`}
-            confirmingLabel="Confirming…"
+            label={busy === 'confirm' ? t('Confirming…') : t('Hold To Confirm {code}', { code: containerCode })}
+            confirmingLabel={t('Keep holding…')}
             disabled={!!busy || claim === 'other'}
             onConfirm={() => { void run('confirm', () => confirmHandover({ jobStepId: step.id, containerId, note: `Confirmed from the app (${containerCode})` })); }}
           />
@@ -102,19 +110,38 @@ export function HandoverActionsCard({
       ) : null}
 
       {batch.items.length >= 2 ? (
-        <Button title={`Confirm All ${batch.type === 'PICKUP' ? 'Pickups' : 'Drop-offs'} Here (${batch.items.length})`} variant="primary" size="md"
-          onPress={confirmAll} loading={busy === 'batch'} disabled={!!busy} fullWidth />
+        <Button
+          title={
+            batch.type === 'PICKUP'
+              ? t('Confirm All Pickups Here ({count})', { count: batch.items.length })
+              : t('Confirm All Drop-offs Here ({count})', { count: batch.items.length })
+          }
+          variant="primary"
+          size="md"
+          onPress={confirmAll}
+          loading={busy === 'batch'}
+          disabled={!!busy}
+          fullWidth
+        />
       ) : null}
-      {results ? results.map(item => (
-        <Text key={item.containerId} variant="caption"
-          color={item.outcome === 'confirmed' || item.outcome === 'already_confirmed' ? colors.textSecondary : colors.dangerText}>
-          {containerLabel(item.containerId)}: {BATCH_OUTCOME_TEXT[item.outcome] || item.outcome}{item.code ? ` (${item.code})` : ''}
-        </Text>
-      )) : null}
+      {results ? results.map(item => {
+        const outcomeText = t(BATCH_OUTCOME_TEXT[item.outcome] ?? humanizeProblemCode(item.outcome));
+        const detailText = item.code ? localizeServerMessage(item.code, humanizeProblemCode(item.code)) : '';
+        return (
+          <Text
+            key={item.containerId}
+            variant="caption"
+            color={item.outcome === 'confirmed' || item.outcome === 'already_confirmed' ? colors.textSecondary : colors.dangerText}
+          >
+            {containerLabel(item.containerId)}: {outcomeText}
+            {detailText && detailText !== outcomeText ? ` — ${detailText}` : ''}
+          </Text>
+        );
+      }) : null}
       {error ? <Text variant="body" color={colors.dangerText}>{error}</Text> : null}
 
       {takeover ? <ReasonSheet title="Take Over This Handover" required confirmTitle="Take Over"
-        message={`${step.claimedByName || 'Someone else'} holds it now. Your reason is recorded.`}
+        message={t('{who} holds it now. Your reason is recorded.', { who: step.claimedByName || t('Someone else') })}
         onClose={() => setTakeover(false)}
         onSubmit={async reason => { onUpdated(await takeOverJobStep(step.id, reason)); setTakeover(false); }} /> : null}
     </Card>

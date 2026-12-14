@@ -7,7 +7,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { colors, ThemeColors } from '../theme/colors';
+import type { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
 import { useThemedStyles } from '../theme/ThemeContext';
@@ -39,7 +39,7 @@ export function Input({
   ...props
 }: InputProps) {
   const [isFocused, setIsFocused] = useState(false);
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
 
   return (
     <View style={[styles.container, containerStyle]}>

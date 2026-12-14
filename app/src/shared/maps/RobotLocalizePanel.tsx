@@ -9,7 +9,16 @@ import type { ThemeShadows } from '../theme/shadows';
 import { useThemedStyles } from '../theme/ThemeContext';
 import { typography } from '../theme/typography';
 import { Button, Text } from '../ui';
+import { humanizeEndpointCode } from '../../features/jobs/jobData';
 import { localizeEndpointOptions } from './localizeOptions';
+
+function endpointDisplayLabel(endpoint: Pick<EndpointDto, 'code' | 'name'>): string {
+  const trimmedName = endpoint.name?.trim();
+  if (trimmedName && !/^EP-/i.test(trimmedName)) {
+    return trimmedName;
+  }
+  return humanizeEndpointCode(endpoint.code, endpoint.code);
+}
 
 interface RobotLocalizePanelProps {
   robotCode: string;
@@ -67,7 +76,7 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, la
       if (!mountedRef.current) return;
       seenNonLocalizedRef.current = localizationStatus !== 'LOCALIZED';
       sentTelemetryAtRef.current = lastTelemetryAt ?? null;
-      setSentTo(chosen.code);
+      setSentTo(endpointDisplayLabel(chosen));
       setLocalizeState('pending');
       setOpen(false);
     } catch (failure) {
@@ -100,13 +109,14 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, la
               {options.map((endpoint, idx) => {
                 const isSelected = endpoint.id === selected;
                 const isLast = idx === options.length - 1;
+                const displayLabel = endpointDisplayLabel(endpoint);
                 return (
                   <View key={endpoint.id}>
                     <Pressable
                       onPress={() => setSelected(endpoint.id)}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: isSelected }}
-                      accessibilityLabel={`Endpoint ${endpoint.code}`}
+                      accessibilityLabel={`Endpoint ${displayLabel}`}
                       style={({ pressed }) => [
                         styles.option,
                         isSelected && styles.optionOn,
@@ -118,7 +128,7 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, la
                         fontWeight={isSelected ? '600' : '500'}
                         style={styles.code}
                       >
-                        {endpoint.code}
+                        {displayLabel}
                       </Text>
                       {isSelected ? <Check size={15} color={colors.textPrimary} strokeWidth={2.2} /> : null}
                     </Pressable>
@@ -135,7 +145,7 @@ export function RobotLocalizePanel({ robotCode, isOnline, localizationStatus, la
               ) : null}
             </ScrollView>
           </View>
-          <Button title={chosen ? t('Localize At {code}', { code: chosen.code }) : t('Pick A Point')} variant="primary" size="md" fullWidth
+          <Button title={chosen ? t('Localize At {code}', { code: endpointDisplayLabel(chosen) }) : t('Pick A Point')} variant="primary" size="md" fullWidth
             disabled={!chosen || !isOnline} loading={busy} onPress={send} />
           <Button title="Close" variant="secondary" size="md" fullWidth onPress={() => setOpen(false)} disabled={busy} />
         </>

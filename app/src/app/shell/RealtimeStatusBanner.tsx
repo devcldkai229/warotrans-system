@@ -1,19 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WifiOff } from 'lucide-react-native';
 import { useNavigation } from '../navigation/NavigationContext';
 import { t } from '../../shared/i18n';
 import { useRealtimeEvents } from '../../shared/realtime';
 import { ThemeColors } from '../../shared/theme/colors';
-import { useTopInset } from '../../shared/theme/layout';
-import { radii } from '../../shared/theme/radii';
-import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { CurvedChevronRight, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 
 interface RealtimeStatusBannerProps {
-  mode: 'bar' | 'floating';
+  mode: 'bar' | 'footer';
 }
 
 const RECONNECT_GRACE_MS = 2500;
@@ -22,11 +20,12 @@ const INITIAL_GRACE_MS = 5000;
 /**
  * Calm, low-noise banner shown when SignalR live updates disconnect past a short
  * grace window (so cold-start connection or brief Wi-Fi handoffs never flash).
+ * Always renders in-flow so it never overlaps map controls, headers, or CTAs.
  */
 export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
   const { isConnected } = useRealtimeEvents();
   const { navigate } = useNavigation();
-  const topInset = useTopInset();
+  const insets = useSafeAreaInsets();
   const { styles, colors } = useThemedStyles(createStyles);
   const hasConnectedRef = useRef(isConnected);
   const [visible, setVisible] = useState(false);
@@ -45,7 +44,7 @@ export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
 
   if (!visible) return null;
 
-  const content = (
+  return (
     <Pressable
       onPress={() => {
         triggerHaptic('tap');
@@ -56,7 +55,9 @@ export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
       accessibilityLabel={t('Tap to check connection status')}
       accessibilityLiveRegion="polite"
       style={({ pressed }) => [
-        mode === 'bar' ? styles.bar : styles.pill,
+        mode === 'bar'
+          ? styles.bar
+          : [styles.footerBar, { paddingBottom: Math.max(insets.bottom, 8) }],
         pressed && styles.pressed,
       ]}
     >
@@ -67,19 +68,9 @@ export function RealtimeStatusBanner({ mode }: RealtimeStatusBannerProps) {
       <CurvedChevronRight size={14} color={colors.warningText} />
     </Pressable>
   );
-
-  if (mode === 'floating') {
-    return (
-      <View pointerEvents="box-none" style={[styles.floatingWrap, { top: topInset + 60 }]}>
-        {content}
-      </View>
-    );
-  }
-
-  return content;
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) =>
+const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     bar: {
       flexDirection: 'row',
@@ -93,26 +84,17 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderBottomColor: colors.warningBorder,
       zIndex: 25,
     },
-    floatingWrap: {
-      position: 'absolute',
-      left: 16,
-      right: 16,
-      zIndex: 40,
-      alignItems: 'center',
-    },
-    pill: {
-      width: '100%',
+    footerBar: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
       minHeight: 38,
-      paddingHorizontal: 14,
-      paddingVertical: 7,
-      borderRadius: radii.full,
-      backgroundColor: isDark ? 'rgba(45, 34, 18, 0.95)' : colors.warningBg,
-      borderWidth: 1,
-      borderColor: colors.warningBorder,
-      ...shadows.md,
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      backgroundColor: colors.warningBg,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.warningBorder,
+      zIndex: 25,
     },
     label: {
       flex: 1,

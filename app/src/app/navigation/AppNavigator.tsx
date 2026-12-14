@@ -314,7 +314,10 @@ function AuthenticatedShell({
         )}
       </View>
 
-      {!isMainTab && currentScreen !== 'offline_hud' && <RealtimeStatusBanner mode="floating" />}
+      {!isMainTab &&
+        currentScreen !== 'offline_hud' &&
+        currentScreen !== 'scanner' &&
+        currentScreen !== 'scanner_hud' && <RealtimeStatusBanner mode="footer" />}
 
       {isMainTab && <BottomTabBar />}
     </View>
