@@ -12,3 +12,7 @@ export {
 } from './motion';
 export { useReducedMotionPreference } from './useReducedMotionPreference';
 export { SkeletonCardList, SkeletonPulse } from './SkeletonPulse';
+export { RotatingChevron } from './RotatingChevron';
+export type { RotatingChevronProps } from './RotatingChevron';
+export { AnimatedCheckbox } from './AnimatedCheckbox';
+export type { AnimatedCheckboxProps } from './AnimatedCheckbox';

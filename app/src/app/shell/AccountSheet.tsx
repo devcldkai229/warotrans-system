@@ -163,10 +163,9 @@ export function AccountSheet({
     if (visible) {
       renderedRef.current = true;
       setRendered(true);
-      progress.value = withTiming(1, {
-        duration: reducedMotion ? 110 : 180,
-        easing: EASE_OUT,
-      });
+      progress.value = reducedMotion
+        ? withTiming(1, { duration: 110, easing: EASE_OUT })
+        : withSpring(1, SPRING_SNAP);
     } else if (renderedRef.current) {
       progress.value = withTiming(
         0,
@@ -222,13 +221,14 @@ export function AccountSheet({
       }
       return {
         opacity: progress.value,
+        transformOrigin: 'top right',
         transform: [
-          { scale: interpolate(progress.value, [0, 1], [0.94, 1]) },
-          { translateY: interpolate(progress.value, [0, 1], [-6, 0]) },
+          { scale: interpolate(progress.value, [0, 1], [0.9, 1]) },
+          { translateY: interpolate(progress.value, [0, 1], [-8, 0]) },
         ],
       };
     },
-    Platform.OS === 'web' ? [progress, reducedMotion] : undefined,
+    [progress, reducedMotion],
   );
 
   const activeThemeIdx = Math.max(

@@ -14,6 +14,7 @@ import Animated, {
   interpolate,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -26,7 +27,7 @@ import {
   Truck,
   type LucideIcon,
 } from 'lucide-react-native';
-import { EASE_OUT, useReducedMotionPreference } from '../../shared/motion';
+import { EASE_OUT, SPRING_SNAP, useReducedMotionPreference } from '../../shared/motion';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useTopInset } from '../../shared/theme/layout';
 import { ThemeShadows } from '../../shared/theme/shadows';
@@ -196,10 +197,9 @@ export function NotificationSheet({
     if (visible) {
       renderedRef.current = true;
       setRendered(true);
-      progress.value = withTiming(1, {
-        duration: reducedMotion ? 110 : 180,
-        easing: EASE_OUT,
-      });
+      progress.value = reducedMotion
+        ? withTiming(1, { duration: 110, easing: EASE_OUT })
+        : withSpring(1, SPRING_SNAP);
     } else if (renderedRef.current) {
       progress.value = withTiming(
         0,
@@ -285,13 +285,14 @@ export function NotificationSheet({
       }
       return {
         opacity: progress.value,
+        transformOrigin: 'top right',
         transform: [
-          { scale: interpolate(progress.value, [0, 1], [0.94, 1]) },
-          { translateY: interpolate(progress.value, [0, 1], [-6, 0]) },
+          { scale: interpolate(progress.value, [0, 1], [0.9, 1]) },
+          { translateY: interpolate(progress.value, [0, 1], [-8, 0]) },
         ],
       };
     },
-    Platform.OS === 'web' ? [progress, reducedMotion] : undefined,
+    [progress, reducedMotion],
   );
 
   if (!rendered) return null;

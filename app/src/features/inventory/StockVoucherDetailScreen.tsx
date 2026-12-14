@@ -55,9 +55,7 @@ import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import {
   Button,
-  CurvedChevronDown,
   CurvedChevronRight,
-  CurvedChevronUp,
   EmptyState,
   ProgressMeter,
   ReceiptSeam,
@@ -66,7 +64,7 @@ import {
   Text,
   TextField,
 } from '../../shared/ui';
-import { SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
+import { RotatingChevron, SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import {
   clearPendingBatch,
@@ -772,11 +770,7 @@ export function StockVoucherDetailScreen() {
                     <Text variant="caption" fontWeight="600" style={styles.qrToggleLabel}>
                       {showCode ? t('Hide') : 'QR'}
                     </Text>
-                    {showCode ? (
-                      <CurvedChevronUp size={13} color="#475569" />
-                    ) : (
-                      <CurvedChevronDown size={13} color="#475569" />
-                    )}
+                    <RotatingChevron expanded={showCode} size={13} color="#475569" />
                   </View>
                 </Pressable>
 

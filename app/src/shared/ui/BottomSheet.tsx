@@ -23,8 +23,8 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  EASE_OUT,
   SPRING_SHEET,
-  TIMING_EXIT,
   TIMING_FAST,
   useReducedMotionPreference,
 } from '../motion';
@@ -91,6 +91,8 @@ export function BottomSheet({
   const [iosKeepMounted, setIosKeepMounted] = useState(visible);
   const openSV = useSharedValue(visible ? 1 : 0);
   const dragYSV = useSharedValue(0);
+  const sheetHeightSV = useSharedValue(480);
+  const swipeDismissingRef = useRef(false);
   const closingRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -116,6 +118,7 @@ export function BottomSheet({
   useEffect(() => {
     if (visible) {
       closingRef.current = false;
+      swipeDismissingRef.current = false;
       setExpanded(false);
       renderedRef.current = true;
       setRendered(true);
@@ -126,14 +129,19 @@ export function BottomSheet({
       openSV.value = 0;
       openSV.value = reducedMotion ? withTiming(1, TIMING_FAST) : withSpring(1, SPRING_SHEET);
     } else if (renderedRef.current) {
+      if (swipeDismissingRef.current) {
+        // Swipe gesture already owns the exit slide from the finger's release position.
+        return;
+      }
       cancelAnimation(openSV);
-      openSV.value = withTiming(0, TIMING_EXIT, (finished) => {
+      const exitDuration = reducedMotion ? 110 : floating ? 150 : 185;
+      openSV.value = withTiming(0, { duration: exitDuration, easing: EASE_OUT }, (finished) => {
         if (finished) {
           scheduleOnRN(finishClose);
         }
       });
     }
-  }, [visible, reducedMotion, openSV, dragYSV, finishClose]);
+  }, [visible, reducedMotion, floating, openSV, dragYSV, finishClose]);
 
   useEffect(() => {
     return () => {
@@ -142,9 +150,10 @@ export function BottomSheet({
     };
   }, [openSV, dragYSV]);
 
-  const requestClose = useCallback(() => {
+  const requestClose = useCallback((fromSwipe = false) => {
     if (!dismissibleRef.current || closingRef.current) return;
     closingRef.current = true;
+    swipeDismissingRef.current = fromSwipe;
     onCloseRef.current();
   }, []);
 
@@ -175,8 +184,16 @@ export function BottomSheet({
               dragYSV.value = withSpring(0, SPRING_SHEET);
               return;
             }
-            dragYSV.value = withTiming(Math.max(availableHeight * 0.65, 320), TIMING_EXIT);
-            scheduleOnRN(requestClose);
+            const exitTarget = Math.max(sheetHeightSV.value + 32, availableHeight * 0.65, 360);
+            const remaining = Math.max(40, exitTarget - Math.max(0, dy));
+            const speed = Math.max(vy, 1400);
+            const swipeDuration = Math.max(115, Math.min(200, Math.round((remaining / speed) * 1000)));
+            scheduleOnRN(requestClose, true);
+            dragYSV.value = withTiming(exitTarget, { duration: swipeDuration, easing: EASE_OUT }, (finished) => {
+              if (finished) {
+                scheduleOnRN(finishClose);
+              }
+            });
             return;
           }
           if (dy < -35 && !expanded) {
@@ -186,31 +203,47 @@ export function BottomSheet({
           }
           dragYSV.value = withSpring(0, SPRING_SHEET);
         }),
-    [availableHeight, dismissible, dragYSV, expanded, requestClose, toggleExpanded],
+    [availableHeight, dismissible, dragYSV, expanded, finishClose, requestClose, sheetHeightSV, toggleExpanded],
   );
 
   const backdropAnimStyle = useAnimatedStyle(
     () => {
+      const travel = Math.max(sheetHeightSV.value, 260);
       const dragDim = dragYSV.value > 0
-        ? interpolate(dragYSV.value, [0, 260], [1, 0.22])
+        ? interpolate(dragYSV.value, [0, travel], [1, 0])
         : 1;
       return {
         opacity: Math.max(0, Math.min(1, openSV.value * dragDim)),
       };
     },
-    Platform.OS === 'web' ? [openSV, dragYSV] : undefined,
+    [openSV, dragYSV, sheetHeightSV],
   );
 
   const sheetAnimStyle = useAnimatedStyle(
     () => {
-      const enterY = reducedMotion ? 0 : interpolate(openSV.value, [0, 1], [68, 0]);
-      const enterScale = reducedMotion ? 1 : interpolate(openSV.value, [0, 1], [0.985, 1]);
+      if (reducedMotion) {
+        return {
+          opacity: openSV.value,
+          transform: [{ translateY: dragYSV.value }],
+        };
+      }
+      if (floating) {
+        const enterY = interpolate(openSV.value, [0, 1], [44, 0]);
+        const enterScale = interpolate(openSV.value, [0, 1], [0.965, 1]);
+        return {
+          opacity: openSV.value,
+          transform: [{ translateY: enterY + dragYSV.value }, { scale: enterScale }],
+        };
+      }
+      // Docked bottom sheet: solid full-height push up from the bottom edge (no ghost fade/scale).
+      const travel = Math.max(sheetHeightSV.value + 24, 340);
+      const enterY = interpolate(openSV.value, [0, 1], [travel, 0]);
       return {
-        opacity: openSV.value,
-        transform: [{ translateY: enterY + dragYSV.value }, { scale: enterScale }],
+        opacity: 1,
+        transform: [{ translateY: enterY + dragYSV.value }],
       };
     },
-    Platform.OS === 'web' ? [openSV, dragYSV, reducedMotion] : undefined,
+    [openSV, dragYSV, sheetHeightSV, floating, reducedMotion],
   );
 
   const floatingBottom = Math.max(insets.bottom, 14);
@@ -255,7 +288,7 @@ export function BottomSheet({
       statusBarTranslucent
       navigationBarTranslucent
       animationType="none"
-      onRequestClose={dismissible ? requestClose : () => {}}
+      onRequestClose={dismissible ? () => requestClose(false) : () => {}}
       onDismiss={() => {
         setIosKeepMounted(false);
         onDismiss?.();
@@ -280,14 +313,18 @@ export function BottomSheet({
               <Pressable
                 style={StyleSheet.absoluteFill}
                 disabled={!dismissible}
-                onPress={dismissible ? requestClose : undefined}
+                onPress={dismissible ? () => requestClose(false) : undefined}
                 accessibilityRole="button"
                 accessibilityLabel={`Dismiss ${accessibilityLabel}`}
               />
             </Animated.View>
             <Animated.View
               accessibilityViewIsModal
-              onAccessibilityEscape={dismissible ? requestClose : undefined}
+              onAccessibilityEscape={dismissible ? () => requestClose(false) : undefined}
+              onLayout={(event) => {
+                const h = event.nativeEvent.layout.height;
+                if (h > 40) sheetHeightSV.value = h;
+              }}
               style={[
                 styles.sheet,
                 floating && styles.sheetFloating,

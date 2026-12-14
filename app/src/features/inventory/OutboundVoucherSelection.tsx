@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Package, ScanLine, Search } from 'lucide-react-native';
+import { Package, ScanLine, Search } from 'lucide-react-native';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { t } from '../../shared/i18n';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -9,8 +9,8 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { Button, CurvedChevronDown, CurvedChevronUp, EmptyState, Text, TextField } from '../../shared/ui';
-import { SkeletonPulse } from '../../shared/motion';
+import { Button, EmptyState, Text, TextField } from '../../shared/ui';
+import { AnimatedCheckbox, RotatingChevron, SkeletonPulse } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import { formatPlaceLabel } from '../transport/dispatchData';
@@ -281,7 +281,7 @@ export function OutboundVoucherSelection({
                   <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
                     {group.items.length}
                   </Text>
-                  {expanded ? <CurvedChevronUp size={15} color={colors.textPrimary} /> : <CurvedChevronDown size={15} color={colors.textPrimary} />}
+                  <RotatingChevron expanded={expanded} size={15} color={colors.textPrimary} />
                 </Pressable>
 
                 {expanded ? (
@@ -324,9 +324,7 @@ export function OutboundVoucherSelection({
                             accessibilityLabel={`${item.barcode}, ${item.productName}`}
                             onPress={() => toggleItem(item)}
                           >
-                            <View style={[styles.check, checked && styles.checkOn]}>
-                              {checked ? <Check size={14} strokeWidth={2.6} color={onAccentInk} /> : null}
-                            </View>
+                            <AnimatedCheckbox checked={checked} />
                             <View style={styles.containerInfo}>
                               <Text variant="code" fontWeight="700" numberOfLines={1} style={styles.tabularNums}>
                                 {item.barcode}

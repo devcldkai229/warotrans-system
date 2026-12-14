@@ -21,9 +21,7 @@ import { useAuth } from '../auth/authContext';
 import { BarcodeScannerHUD } from '../monitoring/BarcodeScannerHUD';
 import {
   Button,
-  CurvedChevronDown,
   CurvedChevronRight,
-  CurvedChevronUp,
   EmptyState,
   ReceiptSeam,
   ScreenHeader,
@@ -32,7 +30,7 @@ import {
   SharpPlus,
   Text,
 } from '../../shared/ui';
-import { EASE_OUT, SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
+import { EASE_OUT, RotatingChevron, SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
@@ -733,11 +731,7 @@ export function CreateContainerScreen() {
                       Optional
                     </Text>
                   )}
-                  {supplierExpanded ? (
-                    <CurvedChevronUp size={14} color={colors.textSecondary} />
-                  ) : (
-                    <CurvedChevronDown size={14} color={colors.textSecondary} />
-                  )}
+                  <RotatingChevron expanded={supplierExpanded} size={14} color={colors.textSecondary} />
                 </View>
               </Pressable>
 
@@ -832,11 +826,7 @@ export function CreateContainerScreen() {
                     Issue blank QR stickers
                   </Text>
                 </View>
-                {showBlankPrint ? (
-                  <CurvedChevronUp size={15} color={colors.textPrimary} />
-                ) : (
-                  <CurvedChevronDown size={15} color={colors.textPrimary} />
-                )}
+                <RotatingChevron expanded={showBlankPrint} size={15} color={colors.textPrimary} />
               </Pressable>
 
               {showBlankPrint ? (

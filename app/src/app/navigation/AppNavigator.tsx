@@ -4,6 +4,7 @@ import Animated, {
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -32,7 +33,7 @@ import { TransportScreen } from '../../features/transport/TransportScreen';
 import { AppHeader } from '../shell/AppHeader';
 import { RealtimeStatusBanner } from '../shell/RealtimeStatusBanner';
 import { ScanScreen } from '../../features/scan/ScanScreen';
-import { EASE_OUT, useReducedMotionPreference } from '../../shared/motion';
+import { EASE_OUT, SPRING_SHEET, useReducedMotionPreference } from '../../shared/motion';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { UserSession } from '../../shared/types/contracts';
@@ -68,8 +69,28 @@ function subScreenKey(screen: AppScreen, params: Record<string, any>): string {
   }
 }
 
+const TAB_ORDER: Record<MainTab, number> = {
+  home: 0,
+  jobs: 1,
+  transport: 2,
+};
+
+/** Creation & form tasks rise from the bottom; drill-down detail/list screens push horizontally. */
+function isVerticalTaskScreen(screen: AppScreen): boolean {
+  return (
+    screen === 'create_container' ||
+    screen === 'stock_voucher_create' ||
+    screen === 'transport_create' ||
+    screen === 'replenishment' ||
+    screen === 'point_to_point' ||
+    screen === 'block_path' ||
+    screen === 'change_password'
+  );
+}
+
 function AnimatedTabLayer({
   isVisible,
+  direction,
   reducedMotion,
   baseStyle,
   visibleStyle,
@@ -77,6 +98,7 @@ function AnimatedTabLayer({
   children,
 }: {
   isVisible: boolean;
+  direction: number;
   reducedMotion: boolean;
   baseStyle: ViewStyle;
   visibleStyle: ViewStyle;
@@ -84,9 +106,11 @@ function AnimatedTabLayer({
   children: React.ReactNode;
 }) {
   const opacity = useSharedValue(isVisible ? 1 : 0);
+  const translateX = useSharedValue(0);
   const [settledHidden, setSettledHidden] = useState(!isVisible);
   const visibleRef = useRef(isVisible);
   visibleRef.current = isVisible;
+  const didMountRef = useRef(false);
 
   const markHiddenIfInactive = useCallback(() => {
     if (!visibleRef.current) {
@@ -96,13 +120,29 @@ function AnimatedTabLayer({
 
   useEffect(() => {
     cancelAnimation(opacity);
+    cancelAnimation(translateX);
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      opacity.value = isVisible ? 1 : 0;
+      translateX.value = 0;
+      return;
+    }
     if (isVisible) {
       setSettledHidden(false);
+      if (!reducedMotion && direction !== 0) {
+        translateX.value = direction * 12;
+        translateX.value = withTiming(0, { duration: 185, easing: EASE_OUT });
+      } else {
+        translateX.value = 0;
+      }
       opacity.value = withTiming(1, {
-        duration: reducedMotion ? 90 : 150,
+        duration: reducedMotion ? 90 : 160,
         easing: EASE_OUT,
       });
     } else {
+      if (!reducedMotion && direction !== 0) {
+        translateX.value = withTiming(-direction * 8, { duration: 140, easing: EASE_OUT });
+      }
       opacity.value = withTiming(
         0,
         {
@@ -116,11 +156,14 @@ function AnimatedTabLayer({
         },
       );
     }
-  }, [isVisible, reducedMotion, opacity, markHiddenIfInactive]);
+  }, [isVisible, direction, reducedMotion, opacity, translateX, markHiddenIfInactive]);
 
   const animatedStyle = useAnimatedStyle(
-    () => ({ opacity: opacity.value }),
-    Platform.OS === 'web' ? [opacity] : undefined,
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateX: translateX.value }],
+    }),
+    [opacity, translateX],
   );
 
   return (
@@ -159,25 +202,37 @@ function AnimatedSubScreen({
     screen === 'scanner_hud' ||
     screen === 'offline_hud';
   const initialKindRef = useRef(transitionKind);
-  const initialOffset = fadeOnly ? 0 : initialKindRef.current === 'pop' ? -16 : 24;
-  const duration = fadeOnly ? 120 : initialKindRef.current === 'pop' ? 170 : 200;
+  const verticalModal = !fadeOnly && isVerticalTaskScreen(screen) && initialKindRef.current !== 'pop';
+  const initialX =
+    fadeOnly || verticalModal ? 0 : initialKindRef.current === 'pop' ? -24 : 52;
+  const initialY = verticalModal ? 44 : 0;
+  const startOpacity = fadeOnly ? 0 : verticalModal ? 0.35 : initialKindRef.current === 'pop' ? 0.65 : 0.5;
+  const slideDuration = fadeOnly ? 120 : initialKindRef.current === 'pop' ? 175 : 215;
 
-  const opacity = useSharedValue(0);
-  const translateX = useSharedValue(initialOffset);
+  const opacity = useSharedValue(startOpacity);
+  const translateX = useSharedValue(initialX);
+  const translateY = useSharedValue(initialY);
 
   useEffect(() => {
-    opacity.value = withTiming(1, { duration, easing: EASE_OUT });
-    if (initialOffset !== 0) {
-      translateX.value = withTiming(0, { duration, easing: EASE_OUT });
+    opacity.value = withTiming(1, { duration: fadeOnly ? 120 : 155, easing: EASE_OUT });
+    if (verticalModal) {
+      translateY.value = withSpring(0, SPRING_SHEET);
+    } else if (initialX !== 0) {
+      translateX.value = withTiming(0, { duration: slideDuration, easing: EASE_OUT });
     }
-  }, [duration, initialOffset, opacity, translateX]);
+    return () => {
+      cancelAnimation(opacity);
+      cancelAnimation(translateX);
+      cancelAnimation(translateY);
+    };
+  }, [fadeOnly, verticalModal, initialX, slideDuration, opacity, translateX, translateY]);
 
   const animatedStyle = useAnimatedStyle(
     () => ({
       opacity: opacity.value,
-      transform: [{ translateX: translateX.value }],
+      transform: [{ translateX: translateX.value }, { translateY: translateY.value }],
     }),
-    Platform.OS === 'web' ? [opacity, translateX] : undefined,
+    [opacity, translateX, translateY],
   );
 
   return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
@@ -209,6 +264,14 @@ function AuthenticatedShell({
   const [visitedTabs, setVisitedTabs] = useState<MainTab[]>(() =>
     isMainTabScreen(currentScreen) ? [currentScreen] : [],
   );
+  const prevTabRef = useRef<MainTab>(isMainTabScreen(currentScreen) ? currentScreen : 'home');
+  const tabDirectionRef = useRef(0);
+  if (isMainTabScreen(currentScreen) && currentScreen !== prevTabRef.current) {
+    tabDirectionRef.current = TAB_ORDER[currentScreen] > TAB_ORDER[prevTabRef.current] ? 1 : -1;
+    prevTabRef.current = currentScreen;
+  } else if (!isMainTabScreen(currentScreen)) {
+    tabDirectionRef.current = 0;
+  }
 
   useEffect(() => {
     if (!isMainTabScreen(currentScreen)) return;
@@ -291,6 +354,7 @@ function AuthenticatedShell({
             <AnimatedTabLayer
               key={tab}
               isVisible={isVisible}
+              direction={tabDirectionRef.current}
               reducedMotion={reducedMotion}
               baseStyle={styles.tabLayer}
               visibleStyle={styles.tabLayerVisible}
