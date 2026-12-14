@@ -185,7 +185,7 @@ const createStyles = (colors: ThemeColors) =>
       minWidth: 0,
       paddingVertical: 12,
       ...typography.bodyMedium,
-      fontFamily: typography.fontSans,
+      ...typography.sansMedium,
       color: colors.textPrimary,
     },
     clearBtn: {

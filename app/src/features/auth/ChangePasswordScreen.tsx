@@ -571,8 +571,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingRight: 6,
       fontSize: 15,
       lineHeight: 20,
-      fontWeight: '500',
-      fontFamily: typography.fontSans,
+      ...typography.sansMedium,
       color: colors.textPrimary,
     },
     eyeBtn: {

@@ -306,9 +306,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     themeCycleLabel: {
       fontSize: 12,
-      fontWeight: '600',
       color: colors.textSecondary,
-      fontFamily: typography.fontSans,
+      ...typography.sansSemiBold,
     },
     brandHero: {
       alignItems: 'center',
@@ -328,9 +327,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   },
   brandSubtitle: {
     fontSize: 11,
-    fontWeight: '600',
     color: colors.textMuted,
-    fontFamily: typography.fontMono,
+    ...typography.monoSemiBold,
     marginTop: 5,
     textAlign: 'center',
     letterSpacing: 1.1,
@@ -350,7 +348,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     marginBottom: 32,
   },
   identifierInput: {
-    fontFamily: typography.fontMono,
+    ...typography.monoMedium,
     letterSpacing: 0.4,
   },
   passwordToggle: {
@@ -385,9 +383,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   errorAlertText: {
     flex: 1,
     fontSize: 12,
-    fontWeight: '600',
     color: colors.dangerText,
-    fontFamily: typography.fontSans,
+    ...typography.sansSemiBold,
   },
   submitButton: {
     width: '100%',

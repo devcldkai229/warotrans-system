@@ -35,6 +35,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
+import { typography } from '../../shared/theme/typography';
 import {
   ApiError,
   createContainerBatch,
@@ -1079,11 +1080,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     inlineValueEmpty: {
       fontSize: 15,
-      fontWeight: '400',
+      ...typography.sansRegular,
     },
     inlineValueFilled: {
       fontSize: 16,
-      fontWeight: '700',
+      ...typography.sansBold,
     },
     inlineValueError: {
       color: colors.dangerText,
@@ -1113,7 +1114,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       padding: 0,
       textAlign: 'center',
       fontSize: 15,
-      fontWeight: '700',
+      ...typography.sansBold,
       color: colors.textPrimary,
     },
     optionalHeader: {
@@ -1154,6 +1155,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       backgroundColor: colors.surfaceSubtle,
       color: colors.textPrimary,
       fontSize: 15,
+      ...typography.sansRegular,
     },
     scanSmall: {
       width: 44,
@@ -1191,7 +1193,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       backgroundColor: colors.surfaceSubtle,
       color: colors.textPrimary,
       fontSize: 15,
-      fontWeight: '600',
+      ...typography.sansSemiBold,
       textAlign: 'center',
     },
     printBlankBtn: {

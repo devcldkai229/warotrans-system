@@ -7,7 +7,14 @@ import { ActivityIndicator, LogBox, Platform, StyleSheet, Text, View } from 'rea
 import { BrandMark } from './src/shared/components/BrandMark';
 import { t } from './src/shared/i18n';
 
-const DISPLAY_FONTS = {
+const APP_FONTS = {
+  'Inter-Regular': require('./assets/fonts/Inter-Regular.ttf'),
+  'Inter-Medium': require('./assets/fonts/Inter-Medium.ttf'),
+  'Inter-SemiBold': require('./assets/fonts/Inter-SemiBold.ttf'),
+  'Inter-Bold': require('./assets/fonts/Inter-Bold.ttf'),
+  'JetBrainsMono-Medium': require('./assets/fonts/JetBrainsMono-Medium.ttf'),
+  'JetBrainsMono-SemiBold': require('./assets/fonts/JetBrainsMono-SemiBold.ttf'),
+  'JetBrainsMono-Bold': require('./assets/fonts/JetBrainsMono-Bold.ttf'),
   'SpaceGrotesk-SemiBold': require('./assets/fonts/SpaceGrotesk-SemiBold.ttf'),
   'SpaceGrotesk-Bold': require('./assets/fonts/SpaceGrotesk-Bold.ttf'),
 } as const;
@@ -96,7 +103,7 @@ function AuthenticatedShell({ fontsReady }: { fontsReady: boolean }) {
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <ActivityIndicator size="small" color={colors.textSecondary} />
-            <Text style={{ fontSize: 13.5, color: colors.textSecondary, fontFamily: typography.fontSans }}>
+            <Text style={[{ fontSize: 13.5, color: colors.textSecondary }, typography.sansRegular]}>
               {t('Connecting to the server…')}
             </Text>
           </View>
@@ -129,7 +136,7 @@ export default function App() {
 function ThemedAppShell() {
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const [fontsLoaded, fontError] = useFonts(DISPLAY_FONTS);
+  const [fontsLoaded, fontError] = useFonts(APP_FONTS);
   const fontsReady = fontsLoaded || Boolean(fontError);
 
   useEffect(() => {
@@ -458,9 +465,8 @@ const createStyles = (colors: ThemeColors) =>
     },
     webStatusTime: {
       fontSize: 13,
-      fontWeight: '800',
       color: colors.textPrimary,
-      fontFamily: typography.fontSans,
+      ...typography.sansBold,
       letterSpacing: -0.2,
       paddingTop: 1,
     },

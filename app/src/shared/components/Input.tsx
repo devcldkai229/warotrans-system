@@ -115,8 +115,7 @@ const createStyles = (colors: ThemeColors) =>
     input: {
       flex: 1,
       fontSize: 15,
-      fontWeight: '500',
-      fontFamily: typography.fontSans,
+      ...typography.sansMedium,
       color: colors.textPrimary,
       paddingVertical: 12,
     },

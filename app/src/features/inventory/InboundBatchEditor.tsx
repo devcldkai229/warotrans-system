@@ -6,6 +6,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { radii } from '../../shared/theme/radii';
+import { typography } from '../../shared/theme/typography';
 import { Button, CurvedChevronRight, SharpMinus, SharpPlus, Text } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { ReceivingProductPicker } from './ReceivingProductPicker';
@@ -338,7 +339,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       padding: 0,
       textAlign: 'center',
       fontSize: 15,
-      fontWeight: '700',
+      ...typography.sansBold,
       color: colors.textPrimary,
     },
     inlineValueInput: {
@@ -349,8 +350,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       color: colors.textPrimary,
       textAlign: 'right',
     },
-    inlineValueEmpty: { fontSize: 15, fontWeight: '400' },
-    inlineValueFilled: { fontSize: 16, fontWeight: '700' },
+    inlineValueEmpty: { fontSize: 15, ...typography.sansRegular },
+    inlineValueFilled: { fontSize: 16, ...typography.sansBold },
     rowPressed: { backgroundColor: colors.surfaceSubtle },
     pressed: { opacity: 0.76 },
     disabled: { opacity: 0.45 },

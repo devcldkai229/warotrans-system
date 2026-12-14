@@ -16,6 +16,7 @@ import { Button, SharpMinus, SharpPlus, StatusPill, Text } from '../../shared/ui
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
+import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
@@ -908,7 +909,7 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
       padding: 0,
       textAlign: 'center',
       fontSize: 15,
-      fontWeight: '700',
+      ...typography.sansBold,
       color: colors.textPrimary,
     },
     stickyFooter: {

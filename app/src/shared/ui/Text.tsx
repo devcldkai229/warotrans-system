@@ -91,20 +91,37 @@ export function Text({
   mono,
   display,
   fontWeight,
+  maxFontSizeMultiplier = 1.25,
   style,
   children,
   ...rest
 }: TextProps) {
   const activeColors = useThemeColors();
   const flatStyle = style ? StyleSheet.flatten(style) : undefined;
-  const hasExplicitFontFamily = Boolean(flatStyle?.fontFamily);
-  const useMono = mono ?? variant === 'code';
+  const callerFontFamily = flatStyle?.fontFamily;
+  const isMonoFromStyle = Boolean(
+    callerFontFamily &&
+      (callerFontFamily === typography.fontMono ||
+        callerFontFamily === 'JetBrainsMono-Medium' ||
+        callerFontFamily === 'JetBrainsMono-SemiBold' ||
+        callerFontFamily === 'JetBrainsMono-Bold'),
+  );
+  const hasCustomThirdPartyFont = Boolean(
+    callerFontFamily &&
+      !isMonoFromStyle &&
+      callerFontFamily !== typography.fontSans &&
+      callerFontFamily !== typography.fontDisplaySemiBold &&
+      callerFontFamily !== typography.fontDisplayBold &&
+      !callerFontFamily.startsWith('Inter-') &&
+      !callerFontFamily.startsWith('SpaceGrotesk-'),
+  );
+  const useMono = (mono ?? variant === 'code') || isMonoFromStyle;
   const useDisplay =
     !useMono &&
     (display !== undefined
       ? Boolean(display)
-      : !hasExplicitFontFamily && (variant === 'display' || variant === 'title'));
-  const requestedWeight = fontWeight ?? flatStyle?.fontWeight;
+      : !callerFontFamily && (variant === 'display' || variant === 'title'));
+  const requestedWeight = fontWeight ?? flatStyle?.fontWeight ?? typography[variant].fontWeight;
   const isBoldWeight =
     requestedWeight === '700' ||
     requestedWeight === '800' ||
@@ -114,23 +131,24 @@ export function Text({
     display === 'bold' || (display !== 'semibold' && (variant === 'display' || isBoldWeight))
       ? typography.displayBold
       : typography.displaySemiBold;
+  const resolvedFace = useDisplay
+    ? displayFace
+    : hasCustomThirdPartyFont
+      ? null
+      : typography.resolveFontFace(useMono ? 'mono' : 'sans', requestedWeight);
 
   return (
     <RNText
       numberOfLines={numberOfLines}
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
       style={[
         typography[variant],
-        useMono
-          ? { fontFamily: typography.fontMono }
-          : useDisplay
-            ? displayFace
-            : { fontFamily: typography.fontSans },
         { color: resolveColor(color, defaultColorForVariant(variant, activeColors), activeColors) },
         textAlign ? { textAlign } : null,
-        !useDisplay && fontWeight ? { fontWeight } : null,
         style,
-        // Keep static Space Grotesk weight at '400' after caller style so Android never double-bolds or falls back to Roboto.
-        useDisplay ? displayFace : null,
+        // Applied after caller style so static Android TTF faces always pair with fontWeight '400'
+        // and never trigger synthetic double-bolding or Roboto fallback.
+        resolvedFace,
       ]}
       {...rest}
     >
@@ -143,7 +161,17 @@ export function Text({
  * Drop-in replacement for React Native's `Text` that preserves caller styles
  * verbatim while translating text children through the active i18n dictionary.
  */
-export function RawText({ children, ...rest }: RNTextProps) {
+export function RawText({ style, maxFontSizeMultiplier = 1.25, children, ...rest }: RNTextProps) {
   useThemeColors();
-  return <RNText {...rest}>{translateNode(children) as React.ReactNode}</RNText>;
+  const flatStyle = style ? StyleSheet.flatten(style) : undefined;
+  const nativeFace = typography.resolveNativeTextStyle(flatStyle);
+  return (
+    <RNText
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
+      style={nativeFace ? [style, nativeFace] : style}
+      {...rest}
+    >
+      {translateNode(children) as React.ReactNode}
+    </RNText>
+  );
 }

@@ -415,16 +415,14 @@ const createStyles = (colors: ThemeColors, _shadows: unknown, isDark: boolean) =
     },
     toastMessage: {
       fontSize: 12,
-      fontWeight: '800',
       color: colors.textPrimary,
-      fontFamily: typography.fontSans,
+      ...typography.sansBold,
     },
     toastDesc: {
       fontSize: 12,
       lineHeight: 16,
-      fontWeight: '500',
       color: colors.textSecondary,
-      fontFamily: typography.fontSans,
+      ...typography.sansMedium,
       marginTop: 2,
     },
   });

@@ -256,9 +256,8 @@ const createStyles = (colors: ThemeColors) =>
     },
     label: {
       fontSize: 14,
-      fontWeight: '600',
       color: colors.textPrimary,
-      fontFamily: typography.fontSans,
+      ...typography.sansSemiBold,
     },
     labelInverse: {
       color: colors.textInverse,

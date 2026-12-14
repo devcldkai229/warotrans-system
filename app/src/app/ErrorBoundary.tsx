@@ -5,6 +5,7 @@ import { AlertTriangle, RotateCcw } from 'lucide-react-native';
 import { t } from '../shared/i18n';
 import { type ThemeColors } from '../shared/theme/colors';
 import { useTheme } from '../shared/theme/ThemeContext';
+import { typography } from '../shared/theme/typography';
 
 interface ErrorBoundaryInnerProps {
   children: ReactNode;
@@ -148,12 +149,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 18,
-    fontWeight: '700',
+    ...typography.displayBold,
     textAlign: 'center',
   },
   message: {
     fontSize: 14,
     lineHeight: 20,
+    ...typography.sansRegular,
     textAlign: 'center',
   },
   button: {
@@ -172,6 +174,6 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     fontSize: 15,
-    fontWeight: '600',
+    ...typography.sansSemiBold,
   },
 });

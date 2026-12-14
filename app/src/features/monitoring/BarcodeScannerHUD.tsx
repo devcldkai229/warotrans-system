@@ -1308,8 +1308,7 @@ const createStyles = (_colors: ThemeColors) =>
       paddingHorizontal: 8,
       color: '#ffffff',
       fontSize: 15.5,
-      fontWeight: '600',
-      fontFamily: typography.fontSans,
+      ...typography.sansSemiBold,
     },
     submitBtn: {
       width: 44,

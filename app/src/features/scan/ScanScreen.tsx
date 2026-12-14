@@ -27,6 +27,7 @@ import { Button, StatusPill, Text, ToggleSwitch } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
+import { typography } from '../../shared/theme/typography';
 import { confirmInspection, type ContainerListItem } from '../../shared/api';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -572,5 +573,5 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
-  note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surfaceSubtle },
+  note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surfaceSubtle, ...typography.sansRegular },
 });
