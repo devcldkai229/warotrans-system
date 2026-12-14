@@ -3299,4 +3299,11 @@ export const vi: Record<string, string> = {
   'Linked Voucher': 'Phiếu kho liên kết',
   'product': 'sản phẩm',
   'products': 'sản phẩm',
+  'Mission Track': 'Tiến trình chuyến',
+  'Live Mission': 'Hành trình trực tiếp',
+  'Execution paused': 'Đã tạm dừng vận hành',
+  'Queued · Waiting for available robot': 'Đang xếp hàng · Chờ robot rảnh',
+  'Robot arrived · Waiting for staff handover': 'Robot đã đến điểm · Chờ nhân viên bàn giao',
+  'Robot in motion on warehouse floor': 'Robot đang di chuyển trong kho',
+  'Coordinating traffic route': 'Đang điều phối tuyến di chuyển',
 };

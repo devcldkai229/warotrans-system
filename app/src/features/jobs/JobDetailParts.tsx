@@ -32,12 +32,12 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
-import { CurvedChevronRight, ProgressMeter, SharpMinus, StatusPill, Text } from '../../shared/ui';
-import type { MeterTone } from '../../shared/ui';
+import { CurvedChevronRight, SharpMinus, StatusPill, Text } from '../../shared/ui';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import type { PlaceDirectory } from '../../shared/places/placeDirectory';
 import { t } from '../../shared/i18n';
-import { RotatingChevron, useReducedMotionPreference } from '../../shared/motion';
+import { LivePulseDot, RotatingChevron, useReducedMotionPreference } from '../../shared/motion';
+import { JobMissionTrack } from './JobMissionTrack';
 import type { AppJobItem, AppJobTaskItem, JobContainerItem } from './jobData';
 import {
   formatHistoryDateHeader,
@@ -259,10 +259,12 @@ export function JobOverviewCard({
     : formatPlaceDisplayName(places, drops[0] ?? job.destinationEndpointCode, t('Drop-off'));
   const assigned = !!job.assignedRobotId || (!!job.robot && job.robot !== 'Unassigned');
   const robotLabel = job.robot && job.robot !== 'Unassigned' ? job.robot : t('Assigned Robot');
-  const progress = job.progressPercent ?? 0;
   const terminal = isTerminalJobStatus(job.status);
   const showMapLink = Boolean(onOpenMap) && (!terminal || (job.status === 'COMPLETED' && assigned));
   const blockingText = job.status === 'QUEUED' ? formatJobBlockingReason(job.blockingReason, t) : null;
+  const absSpeed = speed !== null ? Math.abs(speed) : null;
+  const isRobotMoving = absSpeed !== null && absSpeed >= 0.02;
+  const isRobotHolding = absSpeed !== null && absSpeed < 0.02 && job.status === 'RUNNING';
 
   const endIso = job.completedAt ?? job.createdAtUtc;
   const endDateLabel = endIso ? formatHistoryDateHeader(endIso, new Date(), language) : null;
@@ -322,59 +324,54 @@ export function JobOverviewCard({
       ) : null}
 
       {terminal ? (
-        <View style={styles.terminalSummary}>
-          <View style={styles.rowBetweenWrap}>
-            {assigned ? (
-              <View style={styles.terminalRobot}>
-                <Bot size={16} color={colors.textSecondary} />
-                <Text variant="code" fontWeight="700" color="textPrimary">{robotLabel}</Text>
-              </View>
-            ) : (
-              <Text variant="caption" color="textSecondary">
-                {job.status === 'CANCELLED' ? 'Cancelled before dispatch' : 'No robot assigned'}
-              </Text>
-            )}
-            {endTimestamp ? (
-              <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
-                {durationLabel ? `${endTimestamp} · ${durationLabel}` : endTimestamp}
-              </Text>
-            ) : null}
-          </View>
-
-          {job.status === 'CANCELLED' && cancelReason ? (
-            <View style={styles.cancelNotice}>
-              <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
-              <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
-                {cancelReason}
-              </Text>
-            </View>
+        <>
+          {job.status === 'COMPLETED' ? (
+            <JobMissionTrack job={job} places={places} />
           ) : null}
+          <View style={styles.terminalSummary}>
+            <View style={styles.rowBetweenWrap}>
+              {assigned ? (
+                <View style={styles.terminalRobot}>
+                  <Bot size={16} color={colors.textSecondary} />
+                  <Text variant="code" fontWeight="700" color="textPrimary">{robotLabel}</Text>
+                </View>
+              ) : (
+                <Text variant="caption" color="textSecondary">
+                  {job.status === 'CANCELLED' ? 'Cancelled before dispatch' : 'No robot assigned'}
+                </Text>
+              )}
+              {endTimestamp ? (
+                <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
+                  {durationLabel ? `${endTimestamp} · ${durationLabel}` : endTimestamp}
+                </Text>
+              ) : null}
+            </View>
 
-          {job.status === 'FAILED' ? (() => {
-            const failureText = formatJobFailureReason(job.failureCode, job.failureMessage);
-            return failureText ? (
+            {job.status === 'CANCELLED' && cancelReason ? (
               <View style={styles.cancelNotice}>
                 <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
                 <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
-                  {failureText}
+                  {cancelReason}
                 </Text>
               </View>
-            ) : null;
-          })() : null}
-        </View>
+            ) : null}
+
+            {job.status === 'FAILED' ? (() => {
+              const failureText = formatJobFailureReason(job.failureCode, job.failureMessage);
+              return failureText ? (
+                <View style={styles.cancelNotice}>
+                  <AlertTriangle size={14} color={colors.dangerText} style={{ marginTop: 1, flexShrink: 0 }} />
+                  <Text variant="caption" color="dangerText" style={{ flex: 1 }}>
+                    {failureText}
+                  </Text>
+                </View>
+              ) : null;
+            })() : null}
+          </View>
+        </>
       ) : (
         <>
-          <View style={{ gap: 6 }}>
-            <View style={styles.rowBetween}>
-              <Text variant="caption" color="textMuted" style={styles.microLabel}>Progress</Text>
-              <Text variant="bodyMedium" display="bold" style={[styles.progressPercentText, styles.tabularNums]}>{progress}%</Text>
-            </View>
-            <ProgressMeter
-              value={progress}
-              tone={presentation.tone as MeterTone}
-              accessibilityLabel={`${job.jobNo || job.id} progress ${progress} percent`}
-            />
-          </View>
+          <JobMissionTrack job={job} places={places} liveSpeed={speed} />
 
           {blockingText ? (
             <View style={styles.blockingNotice}>
@@ -397,7 +394,7 @@ export function JobOverviewCard({
               <Bot size={18} color={assigned ? colors.primaryText : colors.textMuted} />
             </View>
             {assigned ? (
-              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
                 <View style={styles.rowBetween}>
                   <Text variant="code" fontWeight="700" color="textPrimary" numberOfLines={1} style={styles.robotCodeTitle}>
                     {robotLabel}
@@ -406,11 +403,27 @@ export function JobOverviewCard({
                 </View>
                 <View style={styles.robotStats}>
                   <View style={styles.robotStat}>
-                    <Gauge size={15} color={colors.textSecondary} />
-                    <Text variant="bodyMedium" fontWeight="600" style={styles.tabularNums}>
-                      {speed !== null ? `${Math.abs(speed).toFixed(2)} m/s` : '—'}
+                    {isRobotMoving ? (
+                      <LivePulseDot color={colors.primary} pulse={true} size={6} />
+                    ) : (
+                      <Gauge size={14} color={isRobotHolding ? colors.warningText : colors.textSecondary} />
+                    )}
+                    <Text
+                      variant="caption"
+                      fontWeight="600"
+                      color={isRobotMoving ? 'primaryText' : isRobotHolding ? 'warningText' : 'textPrimary'}
+                      style={styles.tabularNums}
+                    >
+                      {isRobotMoving && absSpeed !== null
+                        ? `${t('Moving')} · ${absSpeed.toFixed(2)} m/s`
+                        : isRobotHolding && absSpeed !== null
+                          ? `${t('Holding')} · ${absSpeed.toFixed(2)} m/s`
+                          : absSpeed !== null
+                            ? `${absSpeed.toFixed(2)} m/s`
+                            : '—'}
                     </Text>
                   </View>
+                  <View style={styles.statDivider} />
                   <BatteryIndicator percent={battery} charging={charging} />
                 </View>
               </View>
@@ -492,10 +505,35 @@ export function JobContainersCard({
           ? formatPlaceDisplayName(places, routes[container.code].to)
           : to;
 
+        const custodyStage =
+          effectiveAction === 'DELIVERED'
+            ? 3
+            : effectiveAction === 'KEEP ONBOARD' || effectiveAction === 'UNLOAD'
+              ? 2
+              : effectiveAction === 'PICKUP'
+                ? 1
+                : 0;
+        const custodyColor =
+          custodyStage === 3
+            ? colors.success
+            : custodyStage === 2
+              ? colors.warning
+              : colors.primary;
+
         return (
           <View key={container.containerId ?? container.code} style={styles.containerRow}>
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text variant="code" fontWeight="700" color="textPrimary">{container.code}</Text>
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <View style={styles.containerTopRow}>
+                <Text variant="code" fontWeight="700" color="textPrimary" numberOfLines={1} style={{ flexShrink: 1 }}>
+                  {container.code}
+                </Text>
+                <StatusPill
+                  status={effectiveAction}
+                  label={t(state.label)}
+                  tone={state.tone}
+                  size="sm"
+                />
+              </View>
               {container.product && container.product !== 'Unknown Product' ? (
                 <Text variant="caption" color="textSecondary" numberOfLines={1}>{container.product}</Text>
               ) : null}
@@ -505,16 +543,23 @@ export function JobContainersCard({
                 <ArrowRight size={12} color={colors.textMuted} style={{ flexShrink: 0 }} />
                 <Text variant="caption" color="textPrimary" fontWeight="600" numberOfLines={1} style={{ flexShrink: 1 }}>{toPlace}</Text>
               </View>
+              {custodyStage > 0 ? (
+                <View style={styles.custodyTrack} accessibilityElementsHidden>
+                  {[1, 2, 3].map((step) => (
+                    <View
+                      key={step}
+                      style={[
+                        styles.custodySeg,
+                        { backgroundColor: step <= custodyStage ? custodyColor : colors.border },
+                      ]}
+                    />
+                  ))}
+                </View>
+              ) : null}
               {failureNote ? (
                 <Text variant="caption" color="dangerText" numberOfLines={2}>{failureNote}</Text>
               ) : null}
             </View>
-            <StatusPill
-              status={effectiveAction}
-              label={t(state.label)}
-              tone={state.tone}
-              size="sm"
-            />
           </View>
         );
       })}
@@ -845,8 +890,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     flexShrink: 0,
   },
   robotCodeTitle: { fontSize: 14, fontFamily: typography.fontMono, flexShrink: 1 },
-  robotStats: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  robotStat: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  robotStats: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  robotStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  statDivider: { width: StyleSheet.hairlineWidth, height: 12, backgroundColor: colors.borderStrong },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sectionIconWell: {
     width: 32,
@@ -865,7 +911,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     letterSpacing: -0.3,
   },
   containerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  containerTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   inlineRoute: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  custodyTrack: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  custodySeg: { flex: 1, height: 3, borderRadius: 2 },
   taskBlock: { borderRadius: radii.md, borderWidth: 1, overflow: 'hidden' },
   taskHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   taskNumber: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

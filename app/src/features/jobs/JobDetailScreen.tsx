@@ -414,6 +414,16 @@ export function JobDetailScreen() {
     : typeof robotQuery.data?.linearVelocity === 'number' ? robotQuery.data.linearVelocity : null;
   const liveBattery = typeof live?.batteryPercent === 'number' ? live.batteryPercent : robotQuery.data?.batteryPercent ?? null;
 
+  const prevJobStatusRef = useRef<{ id: string; status: string } | null>(null);
+  useEffect(() => {
+    if (!job.id) return;
+    const prev = prevJobStatusRef.current;
+    if (prev && prev.id === job.id && !isTerminalJobStatus(prev.status as typeof job.status) && job.status === 'COMPLETED') {
+      triggerHaptic('success');
+    }
+    prevJobStatusRef.current = { id: job.id, status: job.status };
+  }, [job.id, job.status]);
+
   const handlePauseJob = async (reason: string) => {
     try {
       const updated = await pauseJob(job.id, reason);
