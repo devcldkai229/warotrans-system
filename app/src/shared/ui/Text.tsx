@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   StyleProp,
+  StyleSheet,
   Text as RNText,
   TextProps as RNTextProps,
   TextStyle,
@@ -95,12 +96,22 @@ export function Text({
   ...rest
 }: TextProps) {
   const activeColors = useThemeColors();
+  const flatStyle = style ? StyleSheet.flatten(style) : undefined;
+  const hasExplicitFontFamily = Boolean(flatStyle?.fontFamily);
   const useMono = mono ?? variant === 'code';
-  const useDisplay = !useMono && (display !== undefined ? Boolean(display) : variant === 'display' || variant === 'title');
+  const useDisplay =
+    !useMono &&
+    (display !== undefined
+      ? Boolean(display)
+      : !hasExplicitFontFamily && (variant === 'display' || variant === 'title'));
+  const requestedWeight = fontWeight ?? flatStyle?.fontWeight;
+  const isBoldWeight =
+    requestedWeight === '700' ||
+    requestedWeight === '800' ||
+    requestedWeight === '900' ||
+    requestedWeight === 'bold';
   const displayFace =
-    display === 'bold' ||
-    (display !== 'semibold' &&
-      (variant === 'display' || fontWeight === '700' || fontWeight === '800' || fontWeight === '900'))
+    display === 'bold' || (display !== 'semibold' && (variant === 'display' || isBoldWeight))
       ? typography.displayBold
       : typography.displaySemiBold;
 
@@ -118,6 +129,8 @@ export function Text({
         textAlign ? { textAlign } : null,
         !useDisplay && fontWeight ? { fontWeight } : null,
         style,
+        // Keep static Space Grotesk weight at '400' after caller style so Android never double-bolds or falls back to Roboto.
+        useDisplay ? displayFace : null,
       ]}
       {...rest}
     >

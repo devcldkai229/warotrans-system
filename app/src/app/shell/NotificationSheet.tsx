@@ -303,6 +303,7 @@ export function NotificationSheet({
       animationType="none"
       onRequestClose={onClose}
       statusBarTranslucent
+      navigationBarTranslucent
     >
       <View style={StyleSheet.absoluteFill} onAccessibilityEscape={onClose}>
         {/* Dismiss Backdrop */}

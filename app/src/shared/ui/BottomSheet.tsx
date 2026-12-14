@@ -253,6 +253,7 @@ export function BottomSheet({
       visible={rendered}
       transparent
       statusBarTranslucent
+      navigationBarTranslucent
       animationType="none"
       onRequestClose={dismissible ? requestClose : () => {}}
       onDismiss={() => {

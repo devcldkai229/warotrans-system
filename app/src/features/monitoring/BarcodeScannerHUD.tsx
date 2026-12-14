@@ -553,6 +553,7 @@ export function BarcodeScannerHUD({
       animationType="fade"
       transparent
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={onClose}
       onDismiss={() => {
         setIosKeepMounted(false);

@@ -249,6 +249,7 @@ export function AccountSheet({
       animationType="none"
       onRequestClose={onClose}
       statusBarTranslucent
+      navigationBarTranslucent
     >
       <View style={StyleSheet.absoluteFill} onAccessibilityEscape={onClose}>
         <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>

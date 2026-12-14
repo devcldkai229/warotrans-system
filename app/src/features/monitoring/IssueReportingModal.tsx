@@ -178,6 +178,7 @@ export function IssueReportingModal({
           animationType="slide"
           transparent={false}
           statusBarTranslucent
+          navigationBarTranslucent
           onRequestClose={isSubmitting ? () => {} : onClose}
           onDismiss={() => {
             setIosKeepMounted(false);
@@ -200,6 +201,7 @@ export function IssueReportingModal({
       animationType="slide"
       transparent={false}
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={isSubmitting ? () => {} : onClose}
       onDismiss={() => {
         setIosKeepMounted(false);

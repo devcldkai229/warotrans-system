@@ -310,3 +310,18 @@ test('scanApi recovers after a transient getOperatingContext failure and resets 
   const third = await api.voucher('V-1');
   assert.deepEqual({ ...third }, { id: 'v-wh-3', warehouseId: 'wh-3' });
 });
+
+test('tokenSecondsLeft decodes JWT exp cleanly even when globalThis.atob is unavailable on Hermes', () => {
+  const { client } = clientFor(async () => Response.json({}));
+  const exp = 1_900_000_000;
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ sub: 'u-1', exp })).toString('base64url');
+  const token = `${header}.${payload}.sig`;
+  const origAtob = globalThis.atob;
+  try {
+    globalThis.atob = undefined;
+    assert.equal(client.tokenSecondsLeft(token, (exp - 120) * 1000), 120);
+  } finally {
+    globalThis.atob = origAtob;
+  }
+});

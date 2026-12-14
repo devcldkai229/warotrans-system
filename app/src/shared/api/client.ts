@@ -294,13 +294,38 @@ async function parseApiError(response: Response): Promise<ApiError> {
 
 let refreshPromise: Promise<string | null> | null = null;
 
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Pure-JS ASCII base64 decoder fallback when `globalThis.atob` is unavailable on Hermes. */
+function decodeBase64Payload(padded: string): string {
+  if (typeof globalThis.atob === 'function') {
+    return globalThis.atob(padded);
+  }
+  const clean = padded.replace(/[\r\n\s]/g, '');
+  let out = '';
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = BASE64_ALPHABET.indexOf(clean[i]);
+    const b = BASE64_ALPHABET.indexOf(clean[i + 1]);
+    const c = clean[i + 2] === '=' ? -1 : BASE64_ALPHABET.indexOf(clean[i + 2]);
+    const d = clean[i + 3] === '=' ? -1 : BASE64_ALPHABET.indexOf(clean[i + 3]);
+    if (a < 0 || b < 0 || (clean[i + 2] !== '=' && c < 0) || (clean[i + 3] !== '=' && d < 0)) {
+      throw new Error('Invalid base64');
+    }
+    const triple = (a << 18) | (b << 12) | ((c < 0 ? 0 : c) << 6) | (d < 0 ? 0 : d);
+    out += String.fromCharCode((triple >> 16) & 0xff);
+    if (c >= 0) out += String.fromCharCode((triple >> 8) & 0xff);
+    if (d >= 0) out += String.fromCharCode(triple & 0xff);
+  }
+  return out;
+}
+
 /** Seconds until `token` expires (its `exp` claim), or null when it cannot be read. */
 export function tokenSecondsLeft(token: string | null, nowMs: number = Date.now()): number | null {
   if (!token) return null;
   try {
     const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const padded = part + '='.repeat((4 - (part.length % 4)) % 4);
-    const json = JSON.parse(globalThis.atob(padded)) as { exp?: number };
+    const json = JSON.parse(decodeBase64Payload(padded)) as { exp?: number };
     return typeof json.exp === 'number' ? json.exp - nowMs / 1000 : null;
   } catch {
     return null;

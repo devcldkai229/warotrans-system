@@ -54,6 +54,12 @@ export function isSameRoute(a: Entry, b: Entry): boolean {
       return true;
   }
 }
+function findLastRouteIndex(entries: Entry[], target: Entry): number {
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (isSameRoute(entries[i], target)) return i;
+  }
+  return -1;
+}
 export function pushNavigationEntry(
   currentStack: Entry[],
   screen: AppScreen,
@@ -63,7 +69,7 @@ export function pushNavigationEntry(
   if (isMainTabScreen(next.screen)) {
     return { stack: [next], historyMode: 'replace' };
   }
-  const idx = currentStack.findLastIndex(entry => isSameRoute(entry, next));
+  const idx = findLastRouteIndex(currentStack, next);
   if (idx >= 0) {
     return { stack: [...currentStack.slice(0, idx), next], historyMode: 'replace' };
   }
@@ -79,7 +85,7 @@ export function replaceNavigationEntry(
     return [next];
   }
   const base = currentStack.slice(0, -1);
-  const idx = base.findLastIndex(entry => isSameRoute(entry, next));
+  const idx = findLastRouteIndex(base, next);
   if (idx >= 0) {
     return [...base.slice(0, idx), next];
   }
