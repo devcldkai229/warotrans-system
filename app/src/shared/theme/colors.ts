@@ -122,7 +122,7 @@ export const lightColors = {
   successSoft: '#d1fae5',
   warningSoft: '#fef3c7',
   dangerSoft: '#fee2e2',
-  overlay: 'rgba(15, 23, 42, 0.45)',
+  overlay: 'rgba(15, 23, 42, 0.28)',
 } as const;
 
 export type ColorToken = keyof typeof lightColors;
@@ -219,7 +219,7 @@ export const darkColors: ThemeColors = {
   successSoft: 'rgba(48, 209, 88, 0.20)',
   warningSoft: 'rgba(255, 159, 10, 0.20)',
   dangerSoft: 'rgba(255, 69, 58, 0.20)',
-  overlay: 'rgba(0, 0, 0, 0.72)',
+  overlay: 'rgba(0, 0, 0, 0.54)',
 };
 
 /**

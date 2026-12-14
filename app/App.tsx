@@ -205,17 +205,6 @@ function ThemedAppShell() {
           button, [role="button"], a, input, select, textarea {
             -webkit-tap-highlight-color: transparent !important;
           }
-          .r-backgroundColor-1vo7fp,
-          [class*="r-backgroundColor-1vo7fp"],
-          div[style*="rgba(7, 21, 35, 0.4"],
-          div[style*="rgba(7, 21, 35, 0.5"],
-          div[style*="rgba(15, 23, 42, 0.4"],
-          div[style*="rgba(15, 23, 42, 0.5"],
-          div[style*="rgba(15, 23, 42, 0.6"] {
-            backdrop-filter: blur(8px) !important;
-            -webkit-backdrop-filter: blur(8px) !important;
-            background-color: rgba(15, 23, 42, 0.45) !important;
-          }
           @keyframes ping {
             75%, 100% {
               transform: scale(2.2);
