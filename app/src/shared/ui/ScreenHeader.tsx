@@ -86,7 +86,7 @@ export function ScreenHeader({
         ) : null}
 
         <View style={styles.titleGroup}>
-          <Text variant="headline" numberOfLines={1}>
+          <Text variant="headline" display="semibold" numberOfLines={1} style={styles.title}>
             {title}
           </Text>
           {subtitle ? (
@@ -140,6 +140,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     titleGroup: {
       flex: 1,
       minWidth: 0,
+    },
+    title: {
+      fontSize: 17,
+      lineHeight: 22,
+      letterSpacing: -0.35,
     },
     rightAction: {
       flexShrink: 0,

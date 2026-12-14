@@ -63,6 +63,8 @@ export interface TextProps extends Omit<RNTextProps, 'style'> {
   numberOfLines?: number;
   /** Force the monospace face. Defaults to true for `variant="code"`. */
   mono?: boolean;
+  /** Use geometric display face (`Space Grotesk`). Enabled automatically for `display` and `title` unless `mono` is set. */
+  display?: boolean | 'semibold' | 'bold';
   /** Weight override for the rare case a step needs more or less presence. */
   fontWeight?: TextStyle['fontWeight'];
   style?: StyleProp<TextStyle>;
@@ -86,6 +88,7 @@ export function Text({
   textAlign,
   numberOfLines,
   mono,
+  display,
   fontWeight,
   style,
   children,
@@ -93,16 +96,27 @@ export function Text({
 }: TextProps) {
   const activeColors = useThemeColors();
   const useMono = mono ?? variant === 'code';
+  const useDisplay = !useMono && (display !== undefined ? Boolean(display) : variant === 'display' || variant === 'title');
+  const displayFace =
+    display === 'bold' ||
+    (display !== 'semibold' &&
+      (variant === 'display' || fontWeight === '700' || fontWeight === '800' || fontWeight === '900'))
+      ? typography.displayBold
+      : typography.displaySemiBold;
 
   return (
     <RNText
       numberOfLines={numberOfLines}
       style={[
         typography[variant],
-        { fontFamily: useMono ? typography.fontMono : typography.fontSans },
+        useMono
+          ? { fontFamily: typography.fontMono }
+          : useDisplay
+            ? displayFace
+            : { fontFamily: typography.fontSans },
         { color: resolveColor(color, defaultColorForVariant(variant, activeColors), activeColors) },
         textAlign ? { textAlign } : null,
-        fontWeight ? { fontWeight } : null,
+        !useDisplay && fontWeight ? { fontWeight } : null,
         style,
       ]}
       {...rest}

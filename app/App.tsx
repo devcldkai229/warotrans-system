@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -5,6 +6,11 @@ import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, LogBox, Platform, StyleSheet, Text, View } from 'react-native';
 import { BrandMark } from './src/shared/components/BrandMark';
 import { t } from './src/shared/i18n';
+
+const DISPLAY_FONTS = {
+  'SpaceGrotesk-SemiBold': require('./assets/fonts/SpaceGrotesk-SemiBold.ttf'),
+  'SpaceGrotesk-Bold': require('./assets/fonts/SpaceGrotesk-Bold.ttf'),
+} as const;
 
 if (Platform.OS !== 'web') {
   try {
@@ -56,7 +62,7 @@ function NavigatorErrorBoundary({ children }: { children: React.ReactNode }) {
   );
 }
 
-function AuthenticatedShell() {
+function AuthenticatedShell({ fontsReady }: { fontsReady: boolean }) {
   const { colors } = useTheme();
   const { session, isLoading, connectionError, retrySession, logout } = useAuth();
   const splashHiddenRef = useRef(false);
@@ -69,14 +75,14 @@ function AuthenticatedShell() {
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    if (!isLoading) {
+    if (!isLoading && fontsReady) {
       hideNativeSplash();
       return;
     }
     // Cap splash hold at 1.8s so slow network verification transitions smoothly into the branded connecting state.
     const timer = setTimeout(hideNativeSplash, 1800);
     return () => clearTimeout(timer);
-  }, [isLoading]);
+  }, [isLoading, fontsReady]);
 
   if (connectionError) return <AuthConnectionScreen message={connectionError} loading={isLoading} onRetry={retrySession} onSignOut={logout} />;
   // Checking the saved session: branded calm fallback instead of a bare spinner if server check exceeds splash hold.
@@ -85,7 +91,7 @@ function AuthenticatedShell() {
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.background }}>
         <BrandMark size={64} />
         <View style={{ alignItems: 'center', gap: 8 }}>
-          <Text style={{ fontSize: 18, fontWeight: '700', letterSpacing: -0.3, color: colors.textPrimary, fontFamily: typography.fontSans }}>
+          <Text style={[{ fontSize: 20, letterSpacing: -0.5, color: colors.textPrimary }, typography.displayBold]}>
             WaroTrans
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -123,6 +129,8 @@ export default function App() {
 function ThemedAppShell() {
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const [fontsLoaded, fontError] = useFonts(DISPLAY_FONTS);
+  const fontsReady = fontsLoaded || Boolean(fontError);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -359,7 +367,7 @@ function ThemedAppShell() {
           <ToastProvider>
             <AppErrorBoundary>
               <AuthProvider>
-                <AuthenticatedShell />
+                <AuthenticatedShell fontsReady={fontsReady} />
               </AuthProvider>
             </AppErrorBoundary>
           </ToastProvider>

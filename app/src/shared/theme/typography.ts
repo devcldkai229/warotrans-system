@@ -22,6 +22,32 @@ const fontMono = Platform.select({
 });
 
 /**
+ * Geometric display face (`Space Grotesk`) reserved strictly for visual anchors:
+ * primary tab titles, screen/sheet titles, brand wordmarks, and hero counters.
+ * Static TTF weights are bundled via `expo-font` (full Vietnamese coverage), so
+ * `fontWeight: '400'` prevents synthetic double-bolding on Android and web.
+ */
+const fontDisplaySemiBold = Platform.select({
+  web: "'SpaceGrotesk-SemiBold', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+  default: 'SpaceGrotesk-SemiBold',
+});
+
+const fontDisplayBold = Platform.select({
+  web: "'SpaceGrotesk-Bold', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+  default: 'SpaceGrotesk-Bold',
+});
+
+const displaySemiBold: TextStyle = {
+  fontFamily: fontDisplaySemiBold,
+  fontWeight: '400',
+};
+
+const displayBold: TextStyle = {
+  fontFamily: fontDisplayBold,
+  fontWeight: '400',
+};
+
+/**
  * Type scale.
  *
  * RULE: nothing below 12pt. Body copy is 14pt and titles are 16pt+ because the
@@ -86,6 +112,10 @@ const typeScale = {
 export const typography = {
   fontSans,
   fontMono,
+  fontDisplaySemiBold,
+  fontDisplayBold,
+  displaySemiBold,
+  displayBold,
   ...typeScale,
 };
 

@@ -87,6 +87,7 @@ function HeaderTrigger({
 
 interface AppHeaderProps {
   title?: string;
+  eyebrow?: string;
   operatorName?: string;
   operatorRole?: string;
   initials?: string;
@@ -115,6 +116,7 @@ function initialsOf(name: string): string {
  */
 export function AppHeader({
   title,
+  eyebrow,
   operatorName = 'Operator',
   operatorRole = 'Staff',
   initials,
@@ -122,7 +124,7 @@ export function AppHeader({
   initialOpen,
 }: AppHeaderProps) {
   const topInset = useTopInset();
-  const { styles, colors } = useThemedStyles(createStyles);
+  const { styles, colors, isDark } = useThemedStyles(createStyles);
   const { unreadCount } = useRealtimeNotifications();
   const { session } = useAuth();
   const { navigate } = useNavigation();
@@ -185,14 +187,48 @@ export function AppHeader({
   return (
     <View style={[styles.header, { paddingTop: topInset + 4 }]}>
       <View style={styles.row}>
-        {/* Left: Screen Title (on secondary tabs) or Brand Mark (on Home) */}
+        {/* Left: Editorial Display Title (on secondary tabs) or Brand Wordmark (on Home) */}
         <Animated.View style={[styles.leftGroup, leftAnimatedStyle]}>
           {title ? (
-            <Text variant="display" color={colors.textPrimary} numberOfLines={1} style={styles.title}>
-              {title}
-            </Text>
+            <View style={styles.titleBlock}>
+              {eyebrow ? (
+                <Text
+                  mono
+                  color={colors.textMuted}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  style={styles.eyebrow}
+                >
+                  {eyebrow}
+                </Text>
+              ) : null}
+              <Text variant="display" color={colors.textPrimary} numberOfLines={1} style={styles.title}>
+                {title}
+              </Text>
+            </View>
           ) : (
-            <BrandMark size={40} />
+            <View style={styles.brandRow}>
+              <BrandMark size={38} />
+              <View style={styles.brandTextBlock}>
+                <Text
+                  display="bold"
+                  color={colors.textPrimary}
+                  numberOfLines={1}
+                  style={styles.brandWordmark}
+                >
+                  WaroTrans
+                </Text>
+                <Text
+                  mono
+                  color={colors.textMuted}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  style={styles.brandTagline}
+                >
+                  AMR Floor
+                </Text>
+              </View>
+            </View>
           )}
         </Animated.View>
 
@@ -238,7 +274,7 @@ export function AppHeader({
             style={styles.avatar}
             reducedMotion={reducedMotion}
           >
-            <Text variant="label" color={colors.textPrimary} style={styles.avatarText}>
+            <Text display="bold" color={isDark ? colors.textPrimary : colors.darkActionText} style={styles.avatarText}>
               {avatarInitials}
             </Text>
           </HeaderTrigger>
@@ -295,16 +331,49 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flex: 1,
       minWidth: 0,
     },
+    titleBlock: {
+      flex: 1,
+      minWidth: 0,
+      justifyContent: 'center',
+    },
+    eyebrow: {
+      fontSize: 10,
+      lineHeight: 12,
+      letterSpacing: 1.15,
+      textTransform: 'uppercase',
+      marginBottom: 1,
+    },
     title: {
-      fontSize: 22,
-      lineHeight: 28,
-      fontWeight: '700',
-      letterSpacing: -0.4,
+      fontSize: 23,
+      lineHeight: 27,
+      letterSpacing: -0.65,
+    },
+    brandRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minWidth: 0,
+    },
+    brandTextBlock: {
+      justifyContent: 'center',
+      minWidth: 0,
+    },
+    brandWordmark: {
+      fontSize: 18,
+      lineHeight: 21,
+      letterSpacing: -0.5,
+    },
+    brandTagline: {
+      fontSize: 10,
+      lineHeight: 12,
+      letterSpacing: 1.05,
+      textTransform: 'uppercase',
+      marginTop: 1,
     },
     rightGroup: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
+      gap: 6,
       marginLeft: 8,
     },
     iconBtn: {
@@ -321,17 +390,17 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     notifBadge: {
       position: 'absolute',
-      top: 2,
-      left: 21,
-      minWidth: 16,
-      height: 16,
-      borderRadius: 8,
+      top: 1,
+      right: -4,
+      minWidth: 17,
+      height: 17,
+      borderRadius: 8.5,
       backgroundColor: colors.danger,
       borderWidth: 1.5,
       borderColor: headerBg,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 3.5,
+      paddingHorizontal: 4,
     },
     notifBadgeText: {
       color: '#ffffff',
@@ -343,21 +412,21 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       width: 36,
       height: 36,
       borderRadius: 18,
-      marginLeft: 8,
+      marginLeft: 10,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.surfaceMuted,
+      backgroundColor: isDark ? colors.surfaceMuted : colors.darkAction,
       borderWidth: 1,
-      borderColor: isDark ? colors.borderStrong : colors.border,
+      borderColor: isDark ? colors.borderStrong : colors.darkActionBorder,
     },
     avatarPressed: {
       opacity: 0.85,
       transform: [{ scale: 0.95 }],
     },
     avatarText: {
-      fontWeight: '700',
-      fontSize: 13,
-      color: colors.textPrimary,
+      fontSize: 12.5,
+      letterSpacing: 0.3,
+      color: isDark ? colors.textPrimary : colors.darkActionText,
     },
   });
 };

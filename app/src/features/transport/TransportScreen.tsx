@@ -61,8 +61,10 @@ export interface RecentDispatchItem {
 interface WarehouseShortcut {
   key: string;
   label: string;
+  subtitle: string;
   accessibilityLabel: string;
   icon: LucideIcon;
+  tone: 'primary' | 'success' | 'neutral';
   onPress: () => void;
 }
 
@@ -75,7 +77,7 @@ interface WarehouseShortcut {
  *   - `Recent Dispatches` cards aligned with `JobCard` reading order and tokens.
  */
 export function TransportScreen() {
-  const { styles, colors } = useThemedStyles(createStyles);
+  const { styles, colors, isDark } = useThemedStyles(createStyles);
   const { navigate, dockHeight, currentScreen } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
@@ -128,8 +130,10 @@ export function TransportScreen() {
       {
         key: 'lookup',
         label: 'Inventory',
+        subtitle: 'Look up shelves & containers',
         accessibilityLabel: 'Inventory',
         icon: Search,
+        tone: 'primary',
         onPress: () => {
           triggerHaptic('tap');
           navigate('inventory_lookup');
@@ -141,8 +145,10 @@ export function TransportScreen() {
       items.push({
         key: 'create_container',
         label: 'Create Containers',
+        subtitle: 'Register & print barcode labels',
         accessibilityLabel: 'Create containers',
         icon: PackagePlus,
+        tone: 'success',
         onPress: () => {
           triggerHaptic('tap');
           navigate('create_container');
@@ -154,8 +160,10 @@ export function TransportScreen() {
       items.push({
         key: 'vouchers',
         label: 'Stock Vouchers',
+        subtitle: 'Inbound & outbound receipts',
         accessibilityLabel: 'Stock vouchers',
         icon: FileText,
+        tone: 'neutral',
         onPress: () => {
           triggerHaptic('tap');
           navigate('stock_vouchers');
@@ -233,29 +241,46 @@ export function TransportScreen() {
             accessibilityRole="button"
             accessibilityLabel="New transport request"
           >
-            <SharpPlus size={20} color={heroInk} strokeWidth={2.4} />
+            <View
+              style={[
+                styles.heroPlusBadge,
+                {
+                  backgroundColor: isDark ? 'rgba(11, 12, 15, 0.08)' : 'rgba(255, 255, 255, 0.13)',
+                  borderColor: isDark ? 'rgba(11, 12, 15, 0.10)' : 'rgba(255, 255, 255, 0.14)',
+                },
+              ]}
+            >
+              <SharpPlus size={16} color={heroInk} strokeWidth={2.5} />
+            </View>
             <Text
               variant="headline"
+              display="semibold"
               color={heroInk}
               numberOfLines={1}
               style={styles.heroCtaLabel}
             >
               New Transport Request
             </Text>
-            <CurvedChevronRight size={18} color={heroInk} />
+            <CurvedChevronRight size={17} color={heroInk} />
           </Pressable>
         ) : null}
 
         {/* 2. Warehouse Inset Grouped List */}
         {warehouseShortcuts.length > 0 ? (
           <View style={styles.section}>
-            <Text variant="label" color={colors.textSecondary} style={styles.sectionLabel}>
+            <Text variant="label" color={colors.textMuted} style={styles.sectionLabel}>
               Warehouse
             </Text>
 
             <View style={styles.groupedSurface}>
               {warehouseShortcuts.map((shortcut, index) => {
                 const Icon = shortcut.icon;
+                const wellColors =
+                  shortcut.tone === 'primary'
+                    ? { bg: colors.primaryLight, border: colors.primaryBorder, icon: colors.primaryText }
+                    : shortcut.tone === 'success'
+                      ? { bg: colors.successBg, border: colors.successBorder, icon: colors.successText }
+                      : { bg: colors.surfaceSubtle, border: colors.border, icon: colors.textPrimary };
                 return (
                   <React.Fragment key={shortcut.key}>
                     {index > 0 ? <View style={styles.rowDivider} /> : null}
@@ -268,16 +293,35 @@ export function TransportScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={shortcut.accessibilityLabel}
                     >
-                      <Icon size={20} color={colors.foregroundStrong} strokeWidth={1.9} />
-                      <Text
-                        variant="bodyMedium"
-                        color={colors.textPrimary}
-                        numberOfLines={1}
-                        style={styles.groupedRowLabel}
+                      <View
+                        style={[
+                          styles.shortcutIconWell,
+                          {
+                            backgroundColor: wellColors.bg,
+                            borderColor: wellColors.border,
+                          },
+                        ]}
                       >
-                        {shortcut.label}
-                      </Text>
-                      <CurvedChevronRight size={16} color={colors.foregroundStrong} />
+                        <Icon size={18} color={wellColors.icon} strokeWidth={2} />
+                      </View>
+                      <View style={styles.groupedRowText}>
+                        <Text
+                          variant="bodyMedium"
+                          color={colors.textPrimary}
+                          numberOfLines={1}
+                          style={styles.groupedRowLabel}
+                        >
+                          {shortcut.label}
+                        </Text>
+                        <Text
+                          variant="caption"
+                          color={colors.textMuted}
+                          numberOfLines={1}
+                        >
+                          {shortcut.subtitle}
+                        </Text>
+                      </View>
+                      <CurvedChevronRight size={15} color={colors.textMuted} />
                     </Pressable>
                   </React.Fragment>
                 );
@@ -289,7 +333,7 @@ export function TransportScreen() {
         {/* 3. Recent Dispatches */}
         <View style={styles.section}>
           <View style={styles.recentSectionHeader}>
-            <Text variant="label" color={colors.textSecondary} style={styles.sectionLabel}>
+            <Text variant="label" color={colors.textMuted} style={styles.sectionLabel}>
               Recent Dispatches
             </Text>
             <Pressable
@@ -518,9 +562,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      minHeight: 56,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
+      minHeight: 58,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
       borderRadius: radii.lg,
       backgroundColor: colors.darkAction,
       borderWidth: 1,
@@ -531,16 +575,30 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       backgroundColor: colors.darkActionPressed,
       transform: [{ scale: 0.985 }],
     },
+    heroPlusBadge: {
+      width: 30,
+      height: 30,
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
     heroCtaLabel: {
       flex: 1,
-      fontWeight: '600',
+      fontSize: 16,
+      letterSpacing: -0.25,
     },
     section: {
       gap: 8,
     },
     sectionLabel: {
       paddingLeft: 4,
-      fontWeight: '600',
+      fontSize: 11.5,
+      lineHeight: 16,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
     },
     groupedSurface: {
       backgroundColor: colors.surface,
@@ -554,21 +612,34 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      minHeight: 52,
-      paddingHorizontal: 16,
-      paddingVertical: 12,
+      minHeight: 60,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
     },
     groupedRowPressed: {
       backgroundColor: colors.surfaceSubtle,
     },
-    groupedRowLabel: {
+    shortcutIconWell: {
+      width: 36,
+      height: 36,
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+    },
+    groupedRowText: {
       flex: 1,
-      fontWeight: '500',
+      minWidth: 0,
+      gap: 1,
+    },
+    groupedRowLabel: {
+      fontWeight: '600',
     },
     rowDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: colors.rowSeparator,
-      marginLeft: 48,
+      marginLeft: 62,
     },
     recentSectionHeader: {
       flexDirection: 'row',

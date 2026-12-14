@@ -267,6 +267,7 @@ function AuthenticatedShell({
       {isMainTab && (
         <AppHeader
           title={currentScreen === 'jobs' ? 'Jobs' : currentScreen === 'transport' ? 'Transport' : undefined}
+          eyebrow={currentScreen === 'jobs' ? 'Operations' : currentScreen === 'transport' ? 'Dispatch Hub' : undefined}
           operatorName={session.fullName}
           operatorRole={session.role === 'ADMIN' ? 'Admin' : session.role === 'TECHNICIAN' ? 'Technician' : 'Staff'}
           initials={session.avatarInitials}

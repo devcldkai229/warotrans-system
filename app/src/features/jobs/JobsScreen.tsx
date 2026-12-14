@@ -566,11 +566,16 @@ export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
               ) : null}
               {visibleStops.length > 0 ? (
                 <View style={styles.stopsSection}>
-                  <Text variant="label" color="textSecondary" style={styles.stopsSectionTitle}>
-                    {scope === 'mine'
-                      ? t('My Handovers ({count})', { count: visibleStops.length })
-                      : t('Waiting for Handover ({count})', { count: visibleStops.length })}
-                  </Text>
+                  <View style={styles.stopsSectionHeader}>
+                    <Text variant="label" color="textMuted" style={styles.stopsSectionTitle}>
+                      {scope === 'mine' ? t('My Handovers') : t('Waiting for Handover')}
+                    </Text>
+                    <View style={styles.stopsCountPill}>
+                      <Text mono color="warningText" style={styles.stopsCountText}>
+                        {visibleStops.length}
+                      </Text>
+                    </View>
+                  </View>
                   {visibleStops.map((stop) => {
                     const stopJob = jobsById.get(stop.jobId);
                     const stopEndpointCode = stopJob?.tasks.find((task) => task.id === stop.id)?.endpointCode;
@@ -914,7 +919,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     marginTop: 16,
   },
   dateHeaderText: {
-    fontWeight: '600',
+    paddingLeft: 4,
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontWeight: '700',
+    letterSpacing: 0.75,
+    textTransform: 'uppercase',
+    color: colors.textMuted,
   },
   jobRowSpaced: {
     marginTop: 12,
@@ -926,7 +937,34 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   stopsSection: {
     gap: 10,
   },
+  stopsSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 4,
+  },
   stopsSectionTitle: {
+    fontSize: 11.5,
+    lineHeight: 16,
     fontWeight: '700',
+    letterSpacing: 0.75,
+    textTransform: 'uppercase',
+  },
+  stopsCountPill: {
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.warningBg,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stopsCountText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 });

@@ -54,6 +54,15 @@
             "image": "./assets/splash-icon-dark.png"
           }
         }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/SpaceGrotesk-SemiBold.ttf",
+            "./assets/fonts/SpaceGrotesk-Bold.ttf"
+          ]
+        }
       ]
     ],
     "scheme": "warotrans"

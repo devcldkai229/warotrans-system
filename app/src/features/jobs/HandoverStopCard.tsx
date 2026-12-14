@@ -401,9 +401,9 @@ export function HandoverStopCard({
         ? t('Claimed by {name}', { name: stop.claimedByName || t('Another Operator') })
         : null;
 
-  const containersList = stop.containers
-    .map(item => item.barcode || item.containerId)
-    .join(', ');
+  const firstContainerCode =
+    stop.containers[0]?.barcode || stop.containers[0]?.containerId || '—';
+  const extraContainerCount = Math.max(0, stop.containers.length - 1);
 
   const workCountdown = formatDeadlineCountdown(stop.workDeadline, nowMs, language);
   const workClock = formatJobClockTime(stop.workDeadline);
@@ -413,6 +413,8 @@ export function HandoverStopCard({
   const otherContainers = jobMeta?.otherContainers ?? [];
   const relativeRoute = formatRelativeRoute(jobMeta?.routeLabel, placeName);
   const isAtStop = Boolean(stop.robotReadyAt);
+  const priorityAccentColor =
+    owner === 'mine' ? colors.primary : isAtStop ? colors.warning : colors.info;
   const showStatusGroup =
     Boolean(ownerLabel) ||
     Boolean(stop.beganAt) ||
@@ -448,7 +450,7 @@ export function HandoverStopCard({
         </View>
       </View>
 
-      <Text variant="headline" color="textPrimary" numberOfLines={2}>
+      <Text variant="headline" display="semibold" color="textPrimary" numberOfLines={2} style={styles.placeTitle}>
         {placeName}
       </Text>
 
@@ -477,7 +479,12 @@ export function HandoverStopCard({
     <Card
       padding="md"
       gap={10}
+      contentStyle={styles.cardContentWithAccent}
     >
+      <View
+        pointerEvents="none"
+        style={[styles.priorityAccentBar, { backgroundColor: priorityAccentColor }]}
+      />
       {showJobLink && onOpenJob ? (
         <Pressable
           onPress={() => {
@@ -494,14 +501,28 @@ export function HandoverStopCard({
 
       {!isScanningPhase ? (
         <View style={styles.containerStrip}>
-          <Package size={14} color={colors.textMuted} style={{ marginTop: 3, flexShrink: 0 }} />
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Package size={14} color={colors.textSecondary} style={{ flexShrink: 0 }} />
+          <View style={styles.containerStripBody}>
             <View style={styles.containerStripHeader}>
-              <Text variant="body" color="textPrimary" style={[styles.monoText, { flex: 1 }]}>
-                {containersList || '—'}
-              </Text>
+              <View style={styles.containerPrimaryCluster}>
+                <Text
+                  variant="code"
+                  color="textPrimary"
+                  numberOfLines={1}
+                  style={[styles.monoText, { flexShrink: 1 }]}
+                >
+                  {firstContainerCode}
+                </Text>
+                {extraContainerCount > 0 ? (
+                  <View style={styles.extraCountChip}>
+                    <Text mono color="textSecondary" style={styles.extraCountText}>
+                      +{extraContainerCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               {stop.containers.length > 1 ? (
-                <Text variant="caption" color="textSecondary">
+                <Text variant="caption" color="textSecondary" style={styles.tabularNums}>
                   {t('{count} containers', { count: stop.containers.length })}
                 </Text>
               ) : null}
@@ -849,6 +870,22 @@ const createStyles = (colors: ThemeColors) =>
     titleBlock: {
       gap: 4,
     },
+    placeTitle: {
+      fontSize: 17,
+      lineHeight: 22,
+      letterSpacing: -0.3,
+    },
+    cardContentWithAccent: {
+      position: 'relative',
+      paddingLeft: 18,
+    },
+    priorityAccentBar: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      width: 3.5,
+    },
     jobMetaInline: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -864,18 +901,42 @@ const createStyles = (colors: ThemeColors) =>
       minWidth: 0,
     },
     containerStrip: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
-      paddingTop: 10,
+      backgroundColor: colors.surfaceSubtle,
+      borderRadius: radii.md,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       gap: 8,
+    },
+    containerStripBody: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
     },
     containerStripHeader: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
+    },
+    containerPrimaryCluster: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    extraCountChip: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 6,
+      backgroundColor: colors.surfaceMuted,
+    },
+    extraCountText: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '700',
     },
     monoText: {
       fontFamily: typography.fontMono,
