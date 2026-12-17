@@ -62,10 +62,10 @@ function MiniAmrGlyph({
   isDark: boolean;
   stale?: boolean;
 }) {
-  const chassisFill = isDark ? '#ffffff' : '#1e293b';
-  const chassisStroke = isDark ? '#0b0f17' : '#ffffff';
-  const deckFill = isDark ? '#dbe2ec' : '#334155';
-  const deckStroke = isDark ? '#94a3b8' : '#475569';
+  const chassisFill = isDark ? '#edf1f7' : '#1e293b';
+  const chassisStroke = isDark ? '#090b10' : '#ffffff';
+  const deckFill = isDark ? '#cfd8e5' : '#334155';
+  const deckStroke = isDark ? '#8a96a8' : '#475569';
 
   return (
     <Svg width={26} height={26} viewBox="-14 -16 28 32">
@@ -119,7 +119,7 @@ function MiniZoneSwatch({ type, isDark }: { type: string; isDark: boolean }) {
             x2={0}
             y2={5}
             stroke={zoneStrokeColor('KEEP_OUT', isDark)}
-            strokeOpacity={isDark ? 0.68 : 0.55}
+            strokeOpacity={isDark ? 0.82 : 0.55}
             strokeWidth={1.6}
           />
         </Pattern>
@@ -130,10 +130,10 @@ function MiniZoneSwatch({ type, isDark }: { type: string; isDark: boolean }) {
         width={29}
         height={19}
         rx={4}
-        fill={color}
+        fill={isDark ? strokeColor : color}
         fillOpacity={fillOpacity}
         stroke={strokeColor}
-        strokeOpacity={isDark ? 0.85 : 0.72}
+        strokeOpacity={isDark ? 0.90 : 0.72}
         strokeWidth={1.3}
         strokeDasharray={isKeepOut ? undefined : '4 2.5'}
       />
@@ -155,7 +155,7 @@ function MiniLaneSwatch({
   const bandColor = laneBandColor(isDark);
   const edgeColor = laneEdgeColor(isDark);
   const bandOp = Math.min(0.32, laneBandOpacity(isDark) + 0.08);
-  const cyan = PLAN_COLORS[0];
+  const pathColor = isDark ? PLAN_COLORS[0] : '#4d7c0f';
 
   if (kind === 'job-route') {
     const stroke = jobRouteColor(isDark);
@@ -224,22 +224,22 @@ function MiniLaneSwatch({
               y1={9}
               x2={27}
               y2={9}
-              stroke={cyan}
-              strokeOpacity={0.25}
+              stroke={pathColor}
+              strokeOpacity={isDark ? 0.25 : 0.2}
               strokeWidth={6}
               strokeLinecap="round"
             />
-            <Line x1={3} y1={9} x2={27} y2={9} stroke={cyan} strokeWidth={2.4} strokeLinecap="round" />
+            <Line x1={3} y1={9} x2={27} y2={9} stroke={pathColor} strokeWidth={2.4} strokeLinecap="round" />
             <Circle
               cx={30}
               cy={9}
               r={4}
-              fill={cyan}
+              fill={pathColor}
               fillOpacity={0.2}
-              stroke={cyan}
+              stroke={pathColor}
               strokeWidth={1.4}
             />
-            <Circle cx={30} cy={9} r={1.5} fill={cyan} />
+            <Circle cx={30} cy={9} r={1.5} fill={pathColor} />
           </>
         ) : (
           <Line
@@ -247,8 +247,8 @@ function MiniLaneSwatch({
             y1={9}
             x2={33}
             y2={9}
-            stroke={cyan}
-            strokeOpacity={0.65}
+            stroke={pathColor}
+            strokeOpacity={isDark ? 0.65 : 0.85}
             strokeWidth={2}
             strokeDasharray="4 4"
             strokeLinecap="round"
@@ -261,13 +261,13 @@ function MiniLaneSwatch({
   return (
     <Svg width={36} height={20} viewBox="0 0 36 20">
       <Rect x={1} y={2} width={34} height={16} rx={3} fill={bandColor} fillOpacity={bandOp} />
-      <Line x1={1} y1={2} x2={35} y2={2} stroke={edgeColor} strokeOpacity={isDark ? 0.56 : 0.45} strokeWidth={0.9} />
-      <Line x1={1} y1={18} x2={35} y2={18} stroke={edgeColor} strokeOpacity={isDark ? 0.56 : 0.45} strokeWidth={0.9} />
+      <Line x1={1} y1={2} x2={35} y2={2} stroke={edgeColor} strokeOpacity={isDark ? 0.68 : 0.45} strokeWidth={0.95} />
+      <Line x1={1} y1={18} x2={35} y2={18} stroke={edgeColor} strokeOpacity={isDark ? 0.68 : 0.45} strokeWidth={0.95} />
       {kind === 'one-way' ? (
         <>
-          <Line x1={3} y1={10} x2={33} y2={10} stroke={edgeColor} strokeOpacity={isDark ? 0.22 : 0.18} strokeWidth={0.9} />
-          <Path d="M5 9.4 L11.5 9.4 L11.5 7.4 L15.5 10 L11.5 12.6 L11.5 10.6 L5 10.6 Z" fill={arrow} fillOpacity={0.72} />
-          <Path d="M20.5 9.4 L27 9.4 L27 7.4 L31 10 L27 12.6 L27 10.6 L20.5 10.6 Z" fill={arrow} fillOpacity={0.72} />
+          <Line x1={3} y1={10} x2={33} y2={10} stroke={edgeColor} strokeOpacity={isDark ? 0.24 : 0.18} strokeWidth={0.9} />
+          <Path d="M5 9.4 L11.5 9.4 L11.5 7.4 L15.5 10 L11.5 12.6 L11.5 10.6 L5 10.6 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
+          <Path d="M20.5 9.4 L27 9.4 L27 7.4 L31 10 L27 12.6 L27 10.6 L20.5 10.6 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
         </>
       ) : (
         <>
@@ -277,58 +277,20 @@ function MiniLaneSwatch({
             x2={35}
             y2={10}
             stroke={edgeColor}
-            strokeOpacity={isDark ? 0.56 : 0.48}
+            strokeOpacity={isDark ? 0.58 : 0.48}
             strokeWidth={0.9}
             strokeDasharray="3 2.5"
           />
-          <Path d="M12 5 L18 5 L18 3.2 L23 6 L18 8.8 L18 7 L12 7 Z" fill={arrow} fillOpacity={0.72} />
-          <Path d="M24 13 L18 13 L18 11.2 L13 14 L18 16.8 L18 15 L24 15 Z" fill={arrow} fillOpacity={0.72} />
+          <Path d="M12 5 L18 5 L18 3.2 L23 6 L18 8.8 L18 7 L12 7 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
+          <Path d="M24 13 L18 13 L18 11.2 L13 14 L18 16.8 L18 15 L24 15 Z" fill={arrow} fillOpacity={isDark ? 0.92 : 0.72} />
         </>
       )}
     </Svg>
   );
 }
 
-function MiniArchitectureSwatch({
-  kind,
-  isDark,
-}: {
-  kind: 'recessed-shelf' | 'dock-bay';
-  isDark: boolean;
-}) {
-  const rackStroke = isDark ? '#a1aab8' : '#475569';
-  const rackOpening = isDark ? '#e2e8f0' : '#1e293b';
+function MiniDockBaySwatch({ isDark }: { isDark: boolean }) {
   const slate = visualKindColor('PARK', 'WAYPOINT', isDark);
-
-  if (kind === 'recessed-shelf') {
-    return (
-      <Svg width={26} height={26} viewBox="0 0 26 26">
-        <Rect
-          x={4}
-          y={4}
-          width={18}
-          height={9}
-          rx={1.5}
-          fill={isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(30, 41, 59, 0.06)'}
-          stroke={rackStroke}
-          strokeWidth={1.15}
-        />
-        <Line x1={10} y1={5} x2={10} y2={12} stroke={rackStroke} strokeOpacity={0.55} strokeWidth={0.85} />
-        <Line x1={16} y1={5} x2={16} y2={12} stroke={rackStroke} strokeOpacity={0.55} strokeWidth={0.85} />
-        <Line x1={3} y1={13} x2={23} y2={13} stroke={rackOpening} strokeWidth={1.4} strokeLinecap="round" />
-        <Line
-          x1={13}
-          y1={13}
-          x2={13}
-          y2={21}
-          stroke={rackStroke}
-          strokeOpacity={0.5}
-          strokeWidth={1}
-          strokeDasharray="2 2"
-        />
-      </Svg>
-    );
-  }
 
   return (
     <Svg width={26} height={26} viewBox="0 0 26 26">
@@ -341,7 +303,6 @@ function MiniArchitectureSwatch({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <Line x1={9} y1={5} x2={17} y2={5} stroke={rackOpening} strokeOpacity={0.78} strokeWidth={1.5} strokeLinecap="round" />
     </Svg>
   );
 }
@@ -377,7 +338,6 @@ export function MapLegendContent({
         <EndpointTile
           type={item.type}
           code={item.code}
-          headingDeg={0}
           selected={false}
           isDark={isDark}
           surface={colors.surfaceSubtle}
@@ -415,14 +375,9 @@ export function MapLegendContent({
       ),
     },
     {
-      key: 'RECESSED_SHELF',
-      label: 'Recessed Shelf',
-      glyph: <MiniArchitectureSwatch kind="recessed-shelf" isDark={isDark} />,
-    },
-    {
       key: 'DOCK_BAY',
       label: 'Docking Bay',
-      glyph: <MiniArchitectureSwatch kind="dock-bay" isDark={isDark} />,
+      glyph: <MiniDockBaySwatch isDark={isDark} />,
     },
   ];
 
@@ -488,6 +443,9 @@ export function MapLegendContent({
                 </Text>
               </View>
             ))}
+            {stationCells.length % 2 === 1 ? (
+              <View style={[styles.gridCell, styles.gridCellRowDivider, styles.gridCellRightCol]} />
+            ) : null}
           </View>
         </View>
       </View>
@@ -606,11 +564,11 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     gridCellRowDivider: {
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.border,
+      borderTopColor: colors.rowSeparator,
     },
     gridCellRightCol: {
       borderLeftWidth: StyleSheet.hairlineWidth,
-      borderLeftColor: colors.border,
+      borderLeftColor: colors.rowSeparator,
     },
     miniTileBox: {
       width: 28,
@@ -667,7 +625,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     divider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 14,
     },
   });

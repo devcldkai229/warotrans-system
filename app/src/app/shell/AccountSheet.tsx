@@ -1,10 +1,7 @@
-import { LogOut, Monitor, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
+import { AlertTriangle, KeyRound, LogOut, Monitor, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
   Modal,
   Platform,
   Pressable,
@@ -12,8 +9,18 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { toast } from '../../shared/context/ToastContext';
 import { Language, LANGUAGES, useLanguage } from '../../shared/i18n/LanguageContext';
+import { EASE_OUT, SPRING_SNAP, useReducedMotionPreference } from '../../shared/motion';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useTopInset } from '../../shared/theme/layout';
 import { ThemeShadows } from '../../shared/theme/shadows';
@@ -31,6 +38,10 @@ export interface AccountSheetProps {
   initials: string;
   /** Omitted when the shell is embedded somewhere that owns sign-out itself. */
   onLogout?: () => void;
+  /** Opens the warehouse hazard report screen. */
+  onReportHazard?: () => void;
+  /** Opens the voluntary Change Password screen. */
+  onChangePassword?: () => void;
   /** Provided when the account holds `robot.manual.drive`. */
   onOpenManualDrive?: () => void;
 }
@@ -45,7 +56,69 @@ const THEME_OPTIONS: ReadonlyArray<{
   { mode: 'dark', label: 'Dark', icon: Moon },
 ];
 
-const POPOVER_EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const SEGMENT_TRACK_PAD = 2;
+const SEGMENT_TRACK_GAP = 2;
+
+function SlidingSegmentTrack({
+  count,
+  activeIndex,
+  reducedMotion,
+  styles,
+  children,
+}: {
+  count: number;
+  activeIndex: number;
+  reducedMotion: boolean;
+  styles: ReturnType<typeof createStyles>;
+  children: React.ReactNode;
+}) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const thumbX = useSharedValue(0);
+  const initializedRef = useRef(false);
+
+  const innerWidth = Math.max(0, trackWidth - SEGMENT_TRACK_PAD * 2);
+  const itemWidth = count > 0 ? (innerWidth - SEGMENT_TRACK_GAP * (count - 1)) / count : 0;
+
+  useEffect(() => {
+    if (itemWidth <= 0 || activeIndex < 0) return;
+    const targetX = activeIndex * (itemWidth + SEGMENT_TRACK_GAP);
+    if (!initializedRef.current || reducedMotion) {
+      cancelAnimation(thumbX);
+      thumbX.value = targetX;
+      initializedRef.current = true;
+    } else {
+      thumbX.value = withSpring(targetX, SPRING_SNAP);
+    }
+  }, [activeIndex, itemWidth, reducedMotion, thumbX]);
+
+  const thumbStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateX: thumbX.value }],
+    }),
+    Platform.OS === 'web' ? [thumbX] : undefined,
+  );
+
+  return (
+    <View
+      style={styles.segmentedTrack}
+      accessibilityRole="radiogroup"
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 0 && Math.abs(w - trackWidth) > 0.5) {
+          setTrackWidth(w);
+        }
+      }}
+    >
+      {itemWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.segmentThumb, { width: itemWidth }, thumbStyle]}
+        />
+      ) : null}
+      {children}
+    </View>
+  );
+}
 
 /**
  * Anchored Apple-style Account Popover Menu.
@@ -61,6 +134,8 @@ export function AccountSheet({
   operatorRole,
   initials,
   onLogout,
+  onReportHazard,
+  onChangePassword,
   onOpenManualDrive,
 }: AccountSheetProps) {
   const topInset = useTopInset();
@@ -68,38 +143,44 @@ export function AccountSheet({
   const { language, setLanguage, t } = useLanguage();
   const styles = useThemedStyles(createStyles);
 
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const enterAnim = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotionPreference();
+  const [rendered, setRendered] = useState(visible);
+  const renderedRef = useRef(rendered);
+  renderedRef.current = rendered;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const progress = useSharedValue(visible ? 1 : 0);
 
-  useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(enabled => {
-        if (active) setReducedMotion(enabled);
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReducedMotion);
-    return () => {
-      active = false;
-      sub?.remove?.();
-    };
+  const finishClose = useCallback(() => {
+    if (!visibleRef.current) {
+      renderedRef.current = false;
+      setRendered(false);
+    }
   }, []);
 
   useEffect(() => {
-    if (!visible) {
-      enterAnim.setValue(0);
-      return;
+    cancelAnimation(progress);
+    if (visible) {
+      renderedRef.current = true;
+      setRendered(true);
+      progress.value = reducedMotion
+        ? withTiming(1, { duration: 110, easing: EASE_OUT })
+        : withSpring(1, SPRING_SNAP);
+    } else if (renderedRef.current) {
+      progress.value = withTiming(
+        0,
+        {
+          duration: reducedMotion ? 90 : 120,
+          easing: EASE_OUT,
+        },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(finishClose);
+          }
+        },
+      );
     }
-    enterAnim.setValue(0);
-    const animation = Animated.timing(enterAnim, {
-      toValue: 1,
-      duration: reducedMotion ? 120 : 180,
-      easing: POPOVER_EASE_OUT,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [visible, reducedMotion, enterAnim]);
+  }, [visible, reducedMotion, progress, finishClose]);
 
   const handleSignOut = () => {
     triggerHaptic('warning');
@@ -128,63 +209,78 @@ export function AccountSheet({
         } as unknown as ViewStyle)
       : null;
 
-  const popoverMotionStyle = reducedMotion
-    ? { opacity: enterAnim }
-    : {
-        opacity: enterAnim,
-        transformOrigin: '100% 0%',
+  const backdropAnimatedStyle = useAnimatedStyle(
+    () => ({ opacity: progress.value }),
+    Platform.OS === 'web' ? [progress] : undefined,
+  );
+
+  const popoverMotionStyle = useAnimatedStyle(
+    () => {
+      if (reducedMotion) {
+        return { opacity: progress.value };
+      }
+      return {
+        opacity: progress.value,
+        transformOrigin: 'top right',
         transform: [
-          {
-            scale: enterAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0.94, 1],
-            }),
-          },
-          {
-            translateY: enterAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [-4, 0],
-            }),
-          },
+          { scale: interpolate(progress.value, [0, 1], [0.9, 1]) },
+          { translateY: interpolate(progress.value, [0, 1], [-8, 0]) },
         ],
       };
+    },
+    Platform.OS === 'web' ? [progress, reducedMotion] : undefined,
+  );
+
+  const activeThemeIdx = Math.max(
+    0,
+    THEME_OPTIONS.findIndex((o) => o.mode === mode),
+  );
+  const activeLangIdx = Math.max(
+    0,
+    LANGUAGES.findIndex((o) => o.code === language),
+  );
+
+  if (!rendered) return null;
 
   return (
     <Modal
-      visible={visible}
+      visible={rendered}
       transparent
       animationType="none"
       onRequestClose={onClose}
       statusBarTranslucent
+      navigationBarTranslucent
     >
-      <View style={StyleSheet.absoluteFill}>
-        <Pressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel={t('Close account menu')}
-        />
+      <View style={StyleSheet.absoluteFill} onAccessibilityEscape={onClose}>
+        <Animated.View style={[styles.backdrop, backdropAnimatedStyle]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel={t('Close account menu')}
+          />
+        </Animated.View>
 
         <Animated.View
           style={[
             styles.dropdownCard,
             webGlassStyle,
-            { top: topInset + 54 },
+            { top: topInset + 54, transformOrigin: '100% 0%' },
             popoverMotionStyle,
           ]}
         >
           {/* Operator Profile Header */}
           <View style={styles.profileRow}>
             <View style={styles.avatar}>
-              <Text variant="caption" color="#ffffff" style={styles.avatarText}>
+              <Text display="bold" color={isDark ? colors.textPrimary : colors.darkActionText} style={styles.avatarText}>
                 {initials}
               </Text>
             </View>
             <View style={styles.profileText}>
-              <Text variant="bodyMedium" numberOfLines={1} style={styles.operatorName}>
+              <Text variant="bodyMedium" display="semibold" numberOfLines={1} style={styles.operatorName}>
                 {operatorName}
               </Text>
-              <Text variant="caption" color={colors.textMuted} numberOfLines={1} style={styles.operatorMeta}>
+              <Text variant="caption" mono color={colors.textMuted} numberOfLines={1} style={styles.operatorMeta}>
                 {operatorUsername ? `@${operatorUsername} · ${roleText}` : roleText}
               </Text>
             </View>
@@ -198,7 +294,12 @@ export function AccountSheet({
               <Text variant="caption" color={colors.textMuted} style={styles.controlLabel}>
                 Appearance
               </Text>
-              <View style={styles.segmentedTrack} accessibilityRole="radiogroup">
+              <SlidingSegmentTrack
+                count={THEME_OPTIONS.length}
+                activeIndex={activeThemeIdx}
+                reducedMotion={reducedMotion}
+                styles={styles}
+              >
                 {THEME_OPTIONS.map((option) => {
                   const isSelected = mode === option.mode;
                   const IconCmp = option.icon;
@@ -211,7 +312,6 @@ export function AccountSheet({
                       accessibilityLabel={`${t('Appearance')}: ${t(option.label)}`}
                       style={({ pressed }) => [
                         styles.segmentItem,
-                        isSelected && styles.segmentItemActive,
                         pressed && !isSelected && styles.segmentItemPressed,
                       ]}
                     >
@@ -233,14 +333,19 @@ export function AccountSheet({
                     </Pressable>
                   );
                 })}
-              </View>
+              </SlidingSegmentTrack>
             </View>
 
             <View style={styles.controlGroup}>
               <Text variant="caption" color={colors.textMuted} style={styles.controlLabel}>
                 Language
               </Text>
-              <View style={styles.segmentedTrack} accessibilityRole="radiogroup">
+              <SlidingSegmentTrack
+                count={LANGUAGES.length}
+                activeIndex={activeLangIdx}
+                reducedMotion={reducedMotion}
+                styles={styles}
+              >
                 {LANGUAGES.map((option) => {
                   const isSelected = language === option.code;
                   return (
@@ -252,7 +357,6 @@ export function AccountSheet({
                       accessibilityLabel={`${t('Language')}: ${option.label}`}
                       style={({ pressed }) => [
                         styles.segmentItem,
-                        isSelected && styles.segmentItemActive,
                         pressed && !isSelected && styles.segmentItemPressed,
                       ]}
                     >
@@ -269,12 +373,34 @@ export function AccountSheet({
                     </Pressable>
                   );
                 })}
-              </View>
+              </SlidingSegmentTrack>
             </View>
           </View>
 
           {/* Action Menu Rows */}
-          {(onOpenManualDrive || onLogout) ? <View style={styles.hairline} /> : null}
+          {(onReportHazard || onOpenManualDrive || onChangePassword || onLogout) ? <View style={styles.hairline} /> : null}
+
+          {onReportHazard ? (
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                onClose();
+                onReportHazard();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('Report Hazard')}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+            >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.warningBg, borderColor: colors.warningBorder }]}>
+                <AlertTriangle size={14} color={colors.warningText} strokeWidth={2.1} />
+              </View>
+              <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
+                Report Hazard
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {onReportHazard && (onOpenManualDrive || onChangePassword || onLogout) ? <View style={styles.hairline} /> : null}
 
           {onOpenManualDrive ? (
             <Pressable
@@ -287,14 +413,38 @@ export function AccountSheet({
               accessibilityLabel={t('Manual Drive')}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
             >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }]}>
+                <SlidersHorizontal size={14} color={colors.primaryText} strokeWidth={2.1} />
+              </View>
               <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
                 Manual Drive
               </Text>
-              <SlidersHorizontal size={16} color={colors.textPrimary} strokeWidth={1.85} />
             </Pressable>
           ) : null}
 
-          {onOpenManualDrive && onLogout ? <View style={styles.hairline} /> : null}
+          {onOpenManualDrive && (onChangePassword || onLogout) ? <View style={styles.hairline} /> : null}
+
+          {onChangePassword ? (
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                onClose();
+                onChangePassword();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('Change Password')}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+            >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                <KeyRound size={14} color={colors.textPrimary} strokeWidth={2} />
+              </View>
+              <Text variant="bodyMedium" color="textPrimary" style={styles.menuRowLabel}>
+                Change Password
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {onChangePassword && onLogout ? <View style={styles.hairline} /> : null}
 
           {onLogout ? (
             <Pressable
@@ -303,10 +453,12 @@ export function AccountSheet({
               accessibilityLabel={t('Sign out of shift')}
               style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowDestructivePressed]}
             >
+              <View style={[styles.menuIconWell, { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder }]}>
+                <LogOut size={14} color={destructiveColor} strokeWidth={2.1} />
+              </View>
               <Text variant="bodyMedium" color={destructiveColor} style={styles.menuRowLabel}>
                 Sign Out
               </Text>
-              <LogOut size={16} color={destructiveColor} strokeWidth={1.85} />
             </Pressable>
           ) : null}
         </Animated.View>
@@ -324,13 +476,19 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     dropdownCard: {
       position: 'absolute',
       right: 16,
-      width: 252,
-      backgroundColor: isDark ? 'rgba(28, 30, 34, 0.94)' : 'rgba(255, 255, 255, 0.94)',
+      width: 268,
+      maxWidth: '90%',
+      backgroundColor:
+        Platform.OS === 'web'
+          ? isDark
+            ? 'rgba(21, 23, 28, 0.94)'
+            : 'rgba(255, 255, 255, 0.94)'
+          : colors.surface,
       borderRadius: 16,
       borderCurve: 'continuous',
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
       shadowColor: '#000000',
       shadowOffset: { width: 0, height: 14 },
       shadowOpacity: isDark ? 0.48 : 0.14,
@@ -339,7 +497,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     hairline: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(60, 60, 67, 0.12)',
+      backgroundColor: colors.rowSeparator,
     },
     profileRow: {
       flexDirection: 'row',
@@ -354,14 +512,13 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       borderRadius: 17,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? '#3a3a3c' : '#1c1c1e',
-      borderWidth: isDark ? 1 : 0,
-      borderColor: 'rgba(255, 255, 255, 0.16)',
+      backgroundColor: isDark ? colors.surfaceMuted : colors.darkAction,
+      borderWidth: 1,
+      borderColor: isDark ? colors.borderStrong : colors.darkActionBorder,
     },
     avatarText: {
       fontSize: 12,
-      fontWeight: '700',
-      color: '#ffffff',
+      letterSpacing: 0.3,
     },
     profileText: {
       flex: 1,
@@ -369,14 +526,13 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       gap: 1,
     },
     operatorName: {
-      fontSize: 14.5,
+      fontSize: 15,
       lineHeight: 19,
-      fontWeight: '600',
-      letterSpacing: -0.2,
+      letterSpacing: -0.3,
     },
     operatorMeta: {
-      fontSize: 12,
-      lineHeight: 15,
+      fontSize: 11,
+      lineHeight: 14,
     },
     controlsSection: {
       paddingHorizontal: 14,
@@ -384,34 +540,32 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       gap: 11,
     },
     controlGroup: {
-      gap: 5,
+      gap: 6,
     },
     controlLabel: {
-      fontSize: 11.5,
-      lineHeight: 14,
-      fontWeight: '500',
-      letterSpacing: 0.1,
+      fontSize: 10.5,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
       paddingHorizontal: 2,
     },
     segmentedTrack: {
+      position: 'relative',
       flexDirection: 'row',
       backgroundColor: isDark ? 'rgba(118, 118, 128, 0.24)' : 'rgba(118, 118, 128, 0.11)',
       borderRadius: 9,
       borderCurve: 'continuous',
-      padding: 2,
-      gap: 2,
+      padding: SEGMENT_TRACK_PAD,
+      gap: SEGMENT_TRACK_GAP,
     },
-    segmentItem: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 4,
-      height: 30,
+    segmentThumb: {
+      position: 'absolute',
+      top: SEGMENT_TRACK_PAD,
+      bottom: SEGMENT_TRACK_PAD,
+      left: SEGMENT_TRACK_PAD,
       borderRadius: 7,
       borderCurve: 'continuous',
-    },
-    segmentItemActive: {
       backgroundColor: isDark ? '#3a3b40' : '#ffffff',
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.04)',
@@ -420,6 +574,19 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       shadowOpacity: isDark ? 0.28 : 0.08,
       shadowRadius: 3,
       elevation: 1,
+      zIndex: 0,
+    },
+    segmentItem: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      minHeight: 36,
+      paddingHorizontal: 4,
+      borderRadius: 7,
+      borderCurve: 'continuous',
+      zIndex: 1,
     },
     segmentItemPressed: {
       opacity: 0.65,
@@ -435,9 +602,18 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     menuRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      minHeight: 44,
+      gap: 10,
+      minHeight: 46,
       paddingHorizontal: 14,
+    },
+    menuIconWell: {
+      width: 28,
+      height: 28,
+      borderRadius: 8,
+      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
     },
     menuRowPressed: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
@@ -446,6 +622,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       backgroundColor: isDark ? 'rgba(255, 69, 58, 0.14)' : 'rgba(220, 38, 38, 0.08)',
     },
     menuRowLabel: {
+      flex: 1,
       fontSize: 14,
       lineHeight: 19,
       fontWeight: '500',

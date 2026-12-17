@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   StyleProp,
+  StyleSheet,
   Text as RNText,
   TextProps as RNTextProps,
   TextStyle,
@@ -63,6 +64,8 @@ export interface TextProps extends Omit<RNTextProps, 'style'> {
   numberOfLines?: number;
   /** Force the monospace face. Defaults to true for `variant="code"`. */
   mono?: boolean;
+  /** Use geometric display face (`Space Grotesk`). Enabled automatically for `display` and `title` unless `mono` is set. */
+  display?: boolean | 'semibold' | 'bold';
   /** Weight override for the rare case a step needs more or less presence. */
   fontWeight?: TextStyle['fontWeight'];
   style?: StyleProp<TextStyle>;
@@ -86,24 +89,66 @@ export function Text({
   textAlign,
   numberOfLines,
   mono,
+  display,
   fontWeight,
+  maxFontSizeMultiplier = 1.25,
   style,
   children,
   ...rest
 }: TextProps) {
   const activeColors = useThemeColors();
-  const useMono = mono ?? variant === 'code';
+  const flatStyle = style ? StyleSheet.flatten(style) : undefined;
+  const callerFontFamily = flatStyle?.fontFamily;
+  const isMonoFromStyle = Boolean(
+    callerFontFamily &&
+      (callerFontFamily === typography.fontMono ||
+        callerFontFamily === 'JetBrainsMono-Medium' ||
+        callerFontFamily === 'JetBrainsMono-SemiBold' ||
+        callerFontFamily === 'JetBrainsMono-Bold'),
+  );
+  const hasCustomThirdPartyFont = Boolean(
+    callerFontFamily &&
+      !isMonoFromStyle &&
+      callerFontFamily !== typography.fontSans &&
+      callerFontFamily !== typography.fontDisplaySemiBold &&
+      callerFontFamily !== typography.fontDisplayBold &&
+      !callerFontFamily.startsWith('Inter-') &&
+      !callerFontFamily.startsWith('SpaceGrotesk-'),
+  );
+  const useMono = (mono ?? variant === 'code') || isMonoFromStyle;
+  const useDisplay =
+    !useMono &&
+    (display !== undefined
+      ? Boolean(display)
+      : !callerFontFamily && (variant === 'display' || variant === 'title'));
+  const requestedWeight = fontWeight ?? flatStyle?.fontWeight ?? typography[variant].fontWeight;
+  const isBoldWeight =
+    requestedWeight === '700' ||
+    requestedWeight === '800' ||
+    requestedWeight === '900' ||
+    requestedWeight === 'bold';
+  const displayFace =
+    display === 'bold' || (display !== 'semibold' && (variant === 'display' || isBoldWeight))
+      ? typography.displayBold
+      : typography.displaySemiBold;
+  const resolvedFace = useDisplay
+    ? displayFace
+    : hasCustomThirdPartyFont
+      ? null
+      : typography.resolveFontFace(useMono ? 'mono' : 'sans', requestedWeight);
 
   return (
     <RNText
       numberOfLines={numberOfLines}
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
       style={[
         typography[variant],
-        { fontFamily: useMono ? typography.fontMono : typography.fontSans },
         { color: resolveColor(color, defaultColorForVariant(variant, activeColors), activeColors) },
         textAlign ? { textAlign } : null,
-        fontWeight ? { fontWeight } : null,
         style,
+        // Applied after caller style so static Android TTF faces always pair with fontWeight '400'
+        // and never trigger synthetic double-bolding or Roboto fallback.
+        resolvedFace,
       ]}
       {...rest}
     >
@@ -116,7 +161,17 @@ export function Text({
  * Drop-in replacement for React Native's `Text` that preserves caller styles
  * verbatim while translating text children through the active i18n dictionary.
  */
-export function RawText({ children, ...rest }: RNTextProps) {
+export function RawText({ style, maxFontSizeMultiplier = 1.25, children, ...rest }: RNTextProps) {
   useThemeColors();
-  return <RNText {...rest}>{translateNode(children) as React.ReactNode}</RNText>;
+  const flatStyle = style ? StyleSheet.flatten(style) : undefined;
+  const nativeFace = typography.resolveNativeTextStyle(flatStyle);
+  return (
+    <RNText
+      maxFontSizeMultiplier={maxFontSizeMultiplier}
+      style={nativeFace ? [style, nativeFace] : style}
+      {...rest}
+    >
+      {translateNode(children) as React.ReactNode}
+    </RNText>
+  );
 }

@@ -8,12 +8,17 @@ const {
   extractJobCancelReason,
   formatDeadlineCountdown,
   formatHistoryDateHeader,
+  formatJobBlockingReason,
+  formatDispatchErrorMessage,
   formatJobClockTime,
   formatJobDuration,
+  formatJobFailureReason,
+  formatIssueDescription,
   formatPlaceDisplayName,
   groupHistoryJobs,
   humanizeEndpointCode,
   humanizeProblemCode,
+  mapJobDetailToAppJobItem,
 } = createLoader()('src/features/jobs/jobData.ts');
 
 test('formatJobClockTime returns local 24h HH:mm and null for missing or invalid timestamps', () => {
@@ -115,7 +120,29 @@ test('humanizeEndpointCode and formatPlaceDisplayName avoid leaking raw EP-* cod
 
 test('formatJobDuration, extractJobCancelReason, formatDeadlineCountdown, and humanizeProblemCode', () => {
   assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:03:12Z', 'en'), '3m 12s');
-  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:03:12Z', 'vi'), '3p 12g');
+  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:03:12Z', 'vi'), '3p 12s');
+  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:00:35Z', 'vi'), '35s');
+  assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T12:05:00Z', 'vi'), '2g 5p');
+  assert.equal(
+    formatJobBlockingReason('waits_for_robot: RBT-001 (robot_busy)'),
+    'Waiting for RBT-001 (Running another job)',
+  );
+  assert.equal(
+    formatJobBlockingReason(
+      'no_robot_available: RBT-001 robot_not_available, robot_busy; RBT-002 robot_not_available, robot_busy',
+    ),
+    'No robot available right now: RBT-001 (Running another job); RBT-002 (Running another job)',
+  );
+  assert.equal(
+    formatJobBlockingReason('robots_taken: RBT-001 → J141226001'),
+    'Robots assigned to other work: RBT-001 → J141226001',
+  );
+  assert.equal(
+    formatDispatchErrorMessage(
+      "No robot on the Job's map version is eligible to take this Job: RBT-001 robot_not_available, robot_busy",
+    ),
+    'No robot available right now: RBT-001 (Running another job)',
+  );
   assert.equal(formatJobDuration('2026-11-27T10:00:00Z', '2026-11-27T10:00:42Z', 'en'), '42s');
   assert.equal(formatJobDuration('2026-11-27T10:05:00Z', '2026-11-27T10:00:00Z', 'en'), null);
 
@@ -150,4 +177,110 @@ test('formatJobDuration, extractJobCancelReason, formatDeadlineCountdown, and hu
   assert.equal(humanizeProblemCode('WRONG_CONTAINER'), 'Wrong Container');
   assert.equal(humanizeProblemCode('MISSING_CONTAINER'), 'Missing Container');
   assert.equal(humanizeProblemCode('CUSTOM_STOP_TIMEOUT'), 'Custom Stop Timeout');
+
+  assert.equal(
+    formatJobFailureReason(
+      'payload_resolved_manually',
+      'Every container failed: Payload recovery: taken off by hand, to be returned to storage.',
+    ),
+    'Cargo was removed from this job to return to storage.',
+  );
+  assert.equal(
+    formatJobFailureReason(
+      'payload_resolved_manually',
+      'Payload recovery: taken off by hand and quarantined.',
+    ),
+    'Cargo was removed from this job and quarantined.',
+  );
+  assert.equal(
+    formatJobFailureReason('operator_paused', 'Pallet blocking aisle'),
+    'Pallet blocking aisle',
+  );
+
+  assert.equal(
+    formatIssueDescription(
+      'Payload recovery: taken off by hand, to be returned to storage. Taken off Job J011226009 after its robot failed (RETURN_TO_STORAGE). Resolve this issue with the shelf it goes back to.',
+      'OTHER',
+    ),
+    'Cargo removed from job to return to storage.',
+  );
+  assert.equal(
+    formatIssueDescription('[CONTAINER_DAMAGED] Staff reported CONTAINER_DAMAGED on job J011226009', 'CONTAINER_DAMAGED'),
+    null,
+  );
+  assert.equal(
+    formatIssueDescription('[CONTAINER_DAMAGED] Cracked corner', 'CONTAINER_DAMAGED'),
+    'Cracked corner',
+  );
+  assert.equal(
+    formatIssueDescription('[AMR_PATH_BLOCKED] Staff reported AMR_PATH_BLOCKED on job J011226009', null),
+    'AMR Path Blocked',
+  );
+});
+
+test('mapJobDetailToAppJobItem preserves FAILED and CANCELLED container actions and failure notes', () => {
+  const mapped = mapJobDetailToAppJobItem({
+    id: 'job-1',
+    jobNo: 'J131226001',
+    mapVersionId: 'map-1',
+    workflowId: 'wf-1',
+    status: 'CANCELLED',
+    createdAt: '2026-12-13T10:00:00Z',
+    tasks: [],
+    containers: [
+      { id: 'jc-1', containerId: 'c-1', slotNo: 1, status: 'FAILED', failureCode: 'handover_failed', failureMessage: 'Damaged box' },
+      { id: 'jc-2', containerId: 'c-2', slotNo: 2, status: 'CANCELLED' },
+      { id: 'jc-3', containerId: 'c-3', slotNo: 3, status: 'DELIVERED' },
+    ],
+    contextValues: {},
+  });
+  assert.deepEqual(
+    plain(mapped.containers.map((c) => [c.containerId, c.action, c.failureCode ?? null, c.failureMessage ?? null])),
+    [
+      ['c-1', 'FAILED', 'handover_failed', 'Damaged box'],
+      ['c-2', 'CANCELLED', null, null],
+      ['c-3', 'DELIVERED', null, null],
+    ],
+  );
+});
+
+test('mapJobDetailToAppJobItem preserves tripNo, tripCount, and step confirmedByName', () => {
+  const mapped = mapJobDetailToAppJobItem({
+    id: 'job-trip-1',
+    jobNo: 'J141226009',
+    mapVersionId: 'map-1',
+    workflowId: 'wf-1',
+    status: 'RUNNING',
+    tripNo: 1,
+    tripCount: 3,
+    createdAt: '2026-12-14T10:00:00Z',
+    tasks: [
+      {
+        id: 't-1',
+        jobId: 'job-trip-1',
+        workflowTaskId: 'wt-1',
+        sequenceNo: 1,
+        status: 'COMPLETED',
+        contextValues: { stopAction: 'PICKUP', stopEndpointCode: 'INBOUND' },
+        steps: [
+          {
+            id: 's-1',
+            jobTaskId: 't-1',
+            workflowStepId: 'ws-1',
+            workflowStepKey: 'pickup_confirm',
+            operationCode: 'PICKUP_CONFIRM',
+            stepType: 'HUMAN_INTERACTION',
+            sequenceNo: 1,
+            status: 'COMPLETED',
+            confirmedByName: 'Warehouse Staff',
+          },
+        ],
+      },
+    ],
+    containers: [],
+    contextValues: {},
+  });
+  assert.equal(mapped.tripNo, 1);
+  assert.equal(mapped.tripCount, 3);
+  assert.equal(mapped.tasks[0].steps[0].confirmedByName, 'Warehouse Staff');
 });

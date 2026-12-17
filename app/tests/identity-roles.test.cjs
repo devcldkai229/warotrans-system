@@ -13,7 +13,7 @@ const load = createLoader({
   },
 }, { atob: globalThis.atob });
 const { passwordProblem } = load('src/features/auth/passwordPolicy.ts');
-const { sessionIs, ROLES } = load('src/shared/auth/roles.ts');
+const { sessionIs, canAccessRobot, ROLES } = load('src/shared/auth/roles.ts');
 const { resolveMapPreviewUri } = load('src/shared/utils/mapCoordinates.ts');
 const { tokenSecondsLeft } = load('src/shared/api/client.ts');
 
@@ -35,6 +35,16 @@ test('screens are gated by the role of the account', () => {
   assert.equal(sessionIs(technician, ROLES.admin), false);
   assert.equal(sessionIs({ role: 'ADMIN' }, ROLES.adminOrStaff), true);
   assert.equal(sessionIs(null, ROLES.everyone), false);
+  assert.equal(sessionIs(staff, ROLES.staffOrTechnician), true);
+  assert.equal(sessionIs(technician, ROLES.staffOrTechnician), true);
+  assert.equal(sessionIs({ role: 'ADMIN' }, ROLES.staffOrTechnician), false);
+
+  assert.equal(canAccessRobot({ role: 'ADMIN', robotScope: { allRobots: true, robotIds: [] } }, 'rbt-1'), true);
+  assert.equal(canAccessRobot({ role: 'TECHNICIAN', robotScope: { allRobots: false, robotIds: ['rbt-1'] } }, 'rbt-1'), true);
+  assert.equal(canAccessRobot({ role: 'TECHNICIAN', robotScope: { allRobots: false, robotIds: ['rbt-1'] } }, 'rbt-2'), false);
+  assert.equal(canAccessRobot({ role: 'TECHNICIAN' }, 'rbt-2'), true);
+  assert.equal(canAccessRobot(null, 'rbt-1'), false);
+  assert.equal(canAccessRobot({ role: 'ADMIN' }, null), false);
 });
 
 test('backend map files carry the access token, absolute URLs are left alone', () => {

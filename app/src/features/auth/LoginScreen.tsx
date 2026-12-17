@@ -1,12 +1,15 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertCircle,
   Eye,
@@ -20,7 +23,7 @@ import {
   User,
 } from 'lucide-react-native';
 import { BrandMark } from '../../shared/components/BrandMark';
-import { Button } from '../../shared/components/Button';
+import { Button } from '../../shared/ui';
 import { Input } from '../../shared/components/Input';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { ThemeColors } from '../../shared/theme/colors';
@@ -40,30 +43,37 @@ export function LoginScreen() {
   const { language, toggleLanguage, t } = useLanguage();
   const styles = useThemedStyles(createStyles);
   const topInset = useTopInset();
+  const insets = useSafeAreaInsets();
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleLogin = async () => {
+    if (isSubmitting) return;
     if (!username.trim()) {
       triggerHaptic('error');
       setPasswordError(null);
-      setError(t('Staff Username is required.'));
+      setFormError(null);
+      setUsernameError(t('Staff Username is required.'));
       return;
     }
     if (!password) {
       triggerHaptic('error');
-      setError(null);
+      setUsernameError(null);
+      setFormError(null);
       setPasswordError(t('Access Password is required.'));
       return;
     }
 
     setIsSubmitting(true);
-    setError(null);
+    setUsernameError(null);
     setPasswordError(null);
+    setFormError(null);
 
     try {
       const session = await loginAsync(username, password);
@@ -76,7 +86,7 @@ export function LoginScreen() {
     } catch (err: any) {
       triggerHaptic('error');
       const msg = err?.message || t('Authentication failed. Please verify credentials.');
-      setError(t(msg));
+      setFormError(t(msg));
     } finally {
       setIsSubmitting(false);
     }
@@ -88,11 +98,23 @@ export function LoginScreen() {
   return (
     <View style={styles.outerWrapper}>
       <LoginBackdrop isDark={isDark} />
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={[styles.container, { paddingTop: topInset }]}>
+        <View
+          style={[
+            styles.container,
+            {
+              paddingTop: topInset,
+              paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 40 : 20) + 12,
+            },
+          ]}
+        >
           {/* Top Section with high stacking context to overlay over actionSection */}
           <View style={styles.topSection}>
             <View style={styles.themeBar}>
@@ -101,6 +123,7 @@ export function LoginScreen() {
                   triggerHaptic('tap');
                   toggleLanguage();
                 }}
+                hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel={t('Language: {lang}. Tap to switch language.', { lang: langLabel })}
                 style={({ pressed }) => [styles.themeCyclePill, pressed && styles.themeCyclePillPressed]}
@@ -116,6 +139,7 @@ export function LoginScreen() {
                   triggerHaptic('tap');
                   cycleMode();
                 }}
+                hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel={t('Appearance: {mode}. Tap to switch theme.', { mode: modeLabel })}
                 style={({ pressed }) => [styles.themeCyclePill, pressed && styles.themeCyclePillPressed]}
@@ -149,28 +173,36 @@ export function LoginScreen() {
                 value={username}
                 onChangeText={(text) => {
                   setUsername(text);
-                  if (error) setError(null);
+                  if (usernameError) setUsernameError(null);
+                  if (formError) setFormError(null);
                 }}
                 placeholder={t('e.g. alex.tran')}
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
                 leftIcon={<User size={18} color={colors.textSecondary} />}
                 containerStyle={styles.fieldSpacing}
                 inputStyle={styles.identifierInput}
-                error={error ? t(error) : undefined}
+                error={usernameError ? t(usernameError) : undefined}
               />
 
               <Input
+                inputRef={passwordInputRef}
                 label={t('Access Password')}
                 value={password}
                 onChangeText={(text) => {
                   setPassword(text);
                   if (passwordError) setPasswordError(null);
+                  if (formError) setFormError(null);
                 }}
                 placeholder={t('Enter password')}
                 secureTextEntry={!showPassword}
                 returnKeyType="done"
+                onSubmitEditing={() => {
+                  void handleLogin();
+                }}
                 leftIcon={<Lock size={18} color={colors.textSecondary} />}
                 containerStyle={styles.lastFieldSpacing}
                 error={passwordError ? t(passwordError) : undefined}
@@ -187,9 +219,9 @@ export function LoginScreen() {
                     accessibilityState={{ selected: showPassword }}
                   >
                     {showPassword ? (
-                      <EyeOff size={18} color={colors.textSecondary} />
+                      <EyeOff size={18} color={colors.foregroundStrong} />
                     ) : (
-                      <Eye size={18} color={colors.textSecondary} />
+                      <Eye size={18} color={colors.foregroundStrong} />
                     )}
                   </Pressable>
                 }
@@ -200,19 +232,20 @@ export function LoginScreen() {
           {/* Action Section */}
           <View style={styles.actionSection}>
             {/* Error Banner */}
-            {error && (
+            {formError && (
               <View style={styles.errorAlert}>
                 <AlertCircle size={16} color={colors.danger} style={styles.errorAlertIcon} />
-                <Text style={styles.errorAlertText}>{t(error)}</Text>
+                <Text style={styles.errorAlertText}>{t(formError)}</Text>
               </View>
             )}
 
             <Button
-              label={t(isSubmitting ? 'Signing In...' : 'Sign In')}
-              icon={<LogIn size={18} color="#ffffff" strokeWidth={2.4} />}
+              title={isSubmitting ? 'Signing In...' : 'Sign In'}
+              icon={LogIn}
               onPress={handleLogin}
               size="lg"
               variant="primary"
+              fullWidth
               loading={isSubmitting}
               disabled={isSubmitting}
               style={styles.submitButton}
@@ -220,6 +253,7 @@ export function LoginScreen() {
           </View>
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -272,9 +306,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     themeCycleLabel: {
       fontSize: 12,
-      fontWeight: '600',
       color: colors.textSecondary,
-      fontFamily: typography.fontSans,
+      ...typography.sansSemiBold,
     },
     brandHero: {
       alignItems: 'center',
@@ -286,21 +319,20 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     marginBottom: 14,
   },
   brandTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    letterSpacing: -0.4,
+    fontSize: 25,
+    letterSpacing: -0.65,
     color: colors.textPrimary,
-    fontFamily: typography.fontSans,
+    ...typography.displayBold,
     textAlign: 'center',
   },
   brandSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    fontFamily: typography.fontSans,
-    marginTop: 4,
+    fontSize: 11,
+    color: colors.textMuted,
+    ...typography.monoSemiBold,
+    marginTop: 5,
     textAlign: 'center',
-    letterSpacing: 0.2,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
   },
   formSection: {
     marginTop: 36,
@@ -316,7 +348,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     marginBottom: 32,
   },
   identifierInput: {
-    fontFamily: typography.fontMono,
+    ...typography.monoMedium,
     letterSpacing: 0.4,
   },
   passwordToggle: {
@@ -351,9 +383,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   errorAlertText: {
     flex: 1,
     fontSize: 12,
-    fontWeight: '600',
     color: colors.dangerText,
-    fontFamily: typography.fontSans,
+    ...typography.sansSemiBold,
   },
   submitButton: {
     width: '100%',

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info, Lock, RefreshCw, ShieldAlert, Unlock } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
@@ -18,7 +18,7 @@ import {
   stopRobot,
   teleopRobot,
 } from '../../shared/api';
-import { onAccessTokenChange } from '../../shared/api/client';
+import { onSessionChange } from '../../shared/api/client';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { formatBattery } from '../../shared/formatBattery';
@@ -33,6 +33,7 @@ import { typography } from '../../shared/theme/typography';
 import type { ManualLeaseResponse, RobotResponse } from '../../shared/types/contracts';
 import { Button, Card, EmptyState, ReasonSheet, SegmentedControl, StatusPill, Text, ToggleSwitch } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 import { ManualJoystickPad } from './ManualJoystickPad';
 import {
   createSequencedLeaseTracker,
@@ -65,6 +66,7 @@ export function ManualDriveScreen() {
   const [appActive, setAppActive] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',
   );
+  useScreenKeepAwake('manual-drive', appActive);
   const [selectedRobotKey, setSelectedRobotKey] = useState<string>(
     typeof params?.robotId === 'string' ? params.robotId : '',
   );
@@ -79,6 +81,7 @@ export function ManualDriveScreen() {
   const [maxLinear, setMaxLinear] = useState<number>(0.2);
   const [targetVelocity, setTargetVelocity] = useState({ linear: 0, angular: 0 });
   const [isMoving, setIsMoving] = useState(false);
+  const [joystickDragging, setJoystickDragging] = useState(false);
   const [leaseBusy, setLeaseBusy] = useState(false);
   const [stopBusy, setStopBusy] = useState(false);
   const [takeoverOpen, setTakeoverOpen] = useState(false);
@@ -184,6 +187,9 @@ export function ManualDriveScreen() {
   leaseDesiredRef.current = leaseDesired;
   const robotIdRef = useRef(selectedRobotId);
   robotIdRef.current = selectedRobotId;
+  const appActiveRef = useRef(appActive);
+  appActiveRef.current = appActive;
+  const aliveRef = useRef(true);
 
   useEffect(() => {
     controllerRef.current?.syncCanDrive();
@@ -212,7 +218,7 @@ export function ManualDriveScreen() {
   }, []);
 
   useEffect(() => {
-    return onAccessTokenChange(() => {
+    return onSessionChange(() => {
       controllerRef.current?.interrupt({ skipZeroSend: true });
       setTargetVelocity({ linear: 0, angular: 0 });
       setLeaseDesired(false);
@@ -243,7 +249,12 @@ export function ManualDriveScreen() {
           sequenced: true,
           leaseId: leaseTrackerRef.current.leaseId ?? undefined,
         });
-        if (cancelled) return;
+        if (cancelled || !aliveRef.current || robotIdRef.current !== selectedRobotId || !appActiveRef.current) {
+          if (granted.heldByMe) {
+            void releaseManualLease(selectedRobotId, granted.leaseId).catch(() => {});
+          }
+          return;
+        }
         leaseTrackerRef.current.syncLease(granted);
         client.setQueryData(['manual-lease', session?.id, selectedRobotId], granted);
         setLeaseError(null);
@@ -273,7 +284,9 @@ export function ManualDriveScreen() {
   }, [canDrivePermission, selectedRobotId, leaseDesired, appActive, client, session?.id]);
 
   useEffect(() => {
+    aliveRef.current = true;
     return () => {
+      aliveRef.current = false;
       const activeRobot = robotIdRef.current;
       const hadLease = leaseDesiredRef.current || leaseRef.current?.heldByMe;
       const leaseIdToRelease = leaseTrackerRef.current.leaseId;
@@ -303,20 +316,35 @@ export function ManualDriveScreen() {
       void releaseManualLease(selectedRobotId, leaseIdToRelease).catch(() => {});
     }
     setSelectedRobotKey(nextRobot.id);
+    setJoystickDragging(false);
   };
 
-  const handleExit = () => {
+  const handleExit = useCallback(() => {
     triggerHaptic('tap');
+    setJoystickDragging(false);
     controllerRef.current?.interrupt();
     setTargetVelocity({ linear: 0, angular: 0 });
-    if ((leaseDesiredRef.current || lease?.heldByMe) && selectedRobotId) {
+    if ((leaseDesiredRef.current || leaseRef.current?.heldByMe) && robotIdRef.current) {
       const leaseIdToRelease = leaseTrackerRef.current.leaseId;
       setLeaseDesired(false);
       leaseTrackerRef.current.clear();
-      void releaseManualLease(selectedRobotId, leaseIdToRelease).catch(() => {});
+      void releaseManualLease(robotIdRef.current, leaseIdToRelease).catch(() => {});
     }
     goBack();
-  };
+  }, [goBack]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (takeoverOpen) {
+        setTakeoverOpen(false);
+        return true;
+      }
+      handleExit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleExit, takeoverOpen]);
 
   const handleToggleLease = async () => {
     if (!selectedRobotId || leaseBusy) return;
@@ -334,36 +362,51 @@ export function ManualDriveScreen() {
         await releaseManualLease(selectedRobotId, leaseIdToRelease);
         await leaseQuery.refetch();
       } else {
+        const targetRobotId = selectedRobotId;
         setLinkInterrupted(false);
         setInterruptedNotice(false);
-        const granted = await acquireManualLease(selectedRobotId, { sequenced: true });
+        const granted = await acquireManualLease(targetRobotId, { sequenced: true });
+        if (!aliveRef.current || robotIdRef.current !== targetRobotId || !appActiveRef.current) {
+          if (granted.heldByMe) {
+            void releaseManualLease(targetRobotId, granted.leaseId).catch(() => {});
+          }
+          return;
+        }
         leaseTrackerRef.current.syncLease(granted);
-        client.setQueryData(['manual-lease', session?.id, selectedRobotId], granted);
+        client.setQueryData(['manual-lease', session?.id, targetRobotId], granted);
         setLeaseDesired(true);
       }
     } catch (failure) {
+      if (!aliveRef.current) return;
       setLeaseDesired(false);
       leaseTrackerRef.current.clear();
       setLeaseError(getUserErrorMessage(failure, 'Could not switch manual lease state. Refresh and try again.'));
       void leaseQuery.refetch();
     } finally {
-      setLeaseBusy(false);
+      if (aliveRef.current) setLeaseBusy(false);
     }
   };
 
   const handleTakeover = async (reason: string) => {
     if (!selectedRobotId) return;
+    const targetRobotId = selectedRobotId;
     setLeaseError(null);
     setLinkInterrupted(false);
     setInterruptedNotice(false);
     leaseTrackerRef.current.clear();
-    const granted = await acquireManualLease(selectedRobotId, {
+    const granted = await acquireManualLease(targetRobotId, {
       takeover: true,
       reason,
       sequenced: true,
     });
+    if (!aliveRef.current || robotIdRef.current !== targetRobotId || !appActiveRef.current) {
+      if (granted.heldByMe) {
+        void releaseManualLease(targetRobotId, granted.leaseId).catch(() => {});
+      }
+      return;
+    }
     leaseTrackerRef.current.syncLease(granted);
-    client.setQueryData(['manual-lease', session?.id, selectedRobotId], granted);
+    client.setQueryData(['manual-lease', session?.id, targetRobotId], granted);
     setLeaseDesired(true);
     setTakeoverOpen(false);
   };
@@ -411,7 +454,9 @@ export function ManualDriveScreen() {
   const handleBeginGesture = useCallback(() => {
     setTeleopError(null);
     setInterruptedNotice(false);
-    return controllerRef.current?.beginGesture() ?? false;
+    const began = controllerRef.current?.beginGesture() ?? false;
+    if (began) setJoystickDragging(true);
+    return began;
   }, []);
 
   const handleVelocityChange = useCallback((linear: number, angular: number) => {
@@ -424,6 +469,7 @@ export function ManualDriveScreen() {
   }, []);
 
   const handleEndGesture = useCallback(() => {
+    setJoystickDragging(false);
     setTargetVelocity({ linear: 0, angular: 0 });
     controllerRef.current?.endGesture();
   }, []);
@@ -485,6 +531,7 @@ export function ManualDriveScreen() {
 
       <ScrollView
         style={styles.scroll}
+        scrollEnabled={!joystickDragging}
         contentContainerStyle={[styles.content, { paddingBottom: dockReservedSpace(dockHeight) + 24 }]}
         showsVerticalScrollIndicator={false}
       >
@@ -752,7 +799,7 @@ export function ManualDriveScreen() {
               <View style={styles.safetyFootnote}>
                 <Info size={15} color={colors.infoText} style={styles.safetyIcon} />
                 <Text variant="caption" color="infoText" style={styles.flexText}>
-                  Teleop setpoints use best-effort delivery without motor ACKs, and physical robot checks (Semantic Mode authority/mux and iPhone deadman test) are still required.
+                  Teleop setpoints use best-effort delivery without motor ACKs, and physical robot checks (Semantic Mode authority/mux and deadman release test) are still required.
                 </Text>
               </View>
             </Card>

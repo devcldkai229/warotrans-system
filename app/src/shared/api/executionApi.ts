@@ -119,19 +119,23 @@ async function hydrateJobs(rawJobs: RuntimeJob[]): Promise<JobDetailResponse[]> 
     const waitingContainerId = text(waitingStep?.resolvedInputs?.containerId || waitingTask?.contextValues?.containerId);
     const pickup = tasks.find(task => task.contextValues?.stopAction === 'PICKUP');
     const dropoff = tasks.find(task => task.contextValues?.stopAction === 'DROPOFF');
-    const source = endpointCode(pickup?.contextValues?.stopEndpointId);
-    const destination = endpointCode(dropoff?.contextValues?.stopEndpointId);
+    const source = pickup?.contextValues?.stopEndpointId ? endpointCode(pickup.contextValues.stopEndpointId) : '';
+    const destination = dropoff?.contextValues?.stopEndpointId ? endpointCode(dropoff.contextValues.stopEndpointId) : '';
     const containerMeta = raw.containers.map((allocation, index) => {
       const container = containers.find(item => item?.id === allocation.containerId);
       const isTarget = Boolean(waitingContainerId && waitingContainerId === allocation.containerId);
       return {
         containerId: allocation.containerId, status: allocation.status, code: container?.barcode || allocation.containerId,
-        slot: `Bay ${index + 1}`, action: allocation.status === 'DELIVERED' ? 'DELIVERED'
+        slot: `Bay ${index + 1}`, action: allocation.status === 'FAILED' ? 'FAILED'
+          : allocation.status === 'CANCELLED' ? 'CANCELLED'
+          : allocation.status === 'DELIVERED' ? 'DELIVERED'
           : isTarget && operation === 'DROPOFF_CONFIRM' ? 'UNLOAD'
           : isTarget && operation === 'PICKUP_CONFIRM' ? 'PICKUP'
           : allocation.status === 'ONBOARD' ? 'KEEP ONBOARD' : 'PICKUP',
         isTarget, location: container?.currentStorageLocationCode || endpointCode(container?.currentEndpointId),
         product: container?.productName || 'Unknown Product', qty: 1,
+        failureCode: allocation.failureCode ?? null,
+        failureMessage: allocation.failureMessage ?? null,
       };
     });
     return {
@@ -140,7 +144,8 @@ async function hydrateJobs(rawJobs: RuntimeJob[]): Promise<JobDetailResponse[]> 
         ...raw.contextValues, warehouseId: map?.warehouseId, workflowCode: workflow?.code || '', workflowName: workflow?.name || 'Workflow',
         assignedRobotId: raw.assignedRobotId, assignedRobotCode: robot?.code || 'Unassigned',
         batteryPercent: robot?.batteryPercent, linearVelocity: robot?.linearVelocity,
-        sourceEndpointCode: source, destinationEndpointCode: destination, routeText: `${source} ➔ ${destination}`,
+        sourceEndpointCode: source, destinationEndpointCode: destination,
+        routeText: source && destination ? `${source} ➔ ${destination}` : '',
         currentStop: waitingTask ? endpointCode(waitingTask.contextValues?.stopEndpointId)
           : currentEndpointId ? endpointCode(currentEndpointId) : '',
         transportRequestId: raw.transportRequestIds?.[0], containerMeta,
@@ -159,6 +164,10 @@ export interface JobListItem {
   workflowId: string;
   mapVersionId: string;
   assignedRobotId: string | null;
+  robotCode?: string | null;
+  blockingReason?: string | null;
+  tripNo?: number | null;
+  tripCount?: number | null;
   transportRequestIds: string[];
   containerCount: number;
   completedSteps: number;
@@ -414,6 +423,8 @@ export function reportTaskProblem(
   const mapped = known.issueType === 'ROBOT' && !context.robotId ? { ...known, issueType: 'JOB' } : known;
   const problemCode =
     mapped.problemCode && context.jobId && context.containerId ? mapped.problemCode : null;
+  const cleanNote = body.note?.trim();
+  const readableReason = body.reason.replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
   return apiFetch<{
     id: string;
     code: string;
@@ -425,7 +436,7 @@ export function reportTaskProblem(
     body: JSON.stringify({
       issueType: mapped.issueType,
       severity: mapped.severity,
-      description: `[${body.reason}] ${body.note ?? ''}`.trim(),
+      description: cleanNote || readableReason,
       jobId: context.jobId ?? null,
       jobStepId: jobStepId ?? null,
       containerId: context.containerId ?? null,

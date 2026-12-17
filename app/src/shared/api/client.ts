@@ -163,10 +163,17 @@ async function readResponse<T>(response: Response): Promise<T> {
   }
 }
 
+export interface ApiFetchInit extends RequestInit {
+  /** Set to false on latency-sensitive commands (e.g. teleop velocity) that must never refresh & replay after 401. */
+  allowRefresh?: boolean;
+}
+
 let inMemoryToken: string | null = null;
 type TokenChangeListener = (token: string | null) => void;
 const tokenListeners = new Set<TokenChangeListener>();
+const sessionListeners = new Set<TokenChangeListener>();
 let tokenVersion = 0;
+let sessionEpoch = 0;
 const expiredListeners = new Set<() => void>();
 
 export function onSessionExpired(listener: () => void): () => void {
@@ -174,9 +181,33 @@ export function onSessionExpired(listener: () => void): () => void {
   return () => expiredListeners.delete(listener);
 }
 
-function expireSession(expectedVersion: number) {
-  if (tokenVersion !== expectedVersion) return;
-  setAccessToken(null);
+/**
+ * Fires only on actual session boundaries (sign-in, sign-out, account switch, or session expiration),
+ * NOT when the access JWT is silently rotated via refresh within the same session.
+ */
+export function onSessionChange(listener: TokenChangeListener): () => void {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+}
+
+/** Advances the session boundary explicitly (e.g. switching accounts before a new token is set). */
+export function advanceSessionEpoch(): void {
+  sessionEpoch += 1;
+}
+
+function notifySessionListeners(token: string | null) {
+  sessionListeners.forEach((fn) => {
+    try {
+      fn(token);
+    } catch (err) {
+      console.warn('Error in session change listener:', err);
+    }
+  });
+}
+
+function expireSession(expectedEpoch: number) {
+  if (sessionEpoch !== expectedEpoch) return;
+  setAccessTokenInternal(null, false);
   void clearAllStoredAuth();
   expiredListeners.forEach(listener => listener());
 }
@@ -186,19 +217,33 @@ export function onAccessTokenChange(listener: TokenChangeListener): () => void {
   return () => tokenListeners.delete(listener);
 }
 
-export function setAccessToken(token: string | null) {
-  const changed = inMemoryToken !== token;
+function setAccessTokenInternal(token: string | null, sameSessionRefresh: boolean) {
+  const previous = inMemoryToken;
+  const changed = previous !== token;
   inMemoryToken = token;
-  if (changed) {
-    tokenVersion += 1;
-    tokenListeners.forEach((fn) => {
-      try {
-        fn(token);
-      } catch (err) {
-        console.warn('Error in token change listener:', err);
-      }
-    });
+  if (!changed) return;
+
+  tokenVersion += 1;
+  const crossedSessionBoundary = !sameSessionRefresh && (previous === null || token === null);
+  if (crossedSessionBoundary) {
+    sessionEpoch += 1;
   }
+
+  tokenListeners.forEach((fn) => {
+    try {
+      fn(token);
+    } catch (err) {
+      console.warn('Error in token change listener:', err);
+    }
+  });
+
+  if (crossedSessionBoundary) {
+    notifySessionListeners(token);
+  }
+}
+
+export function setAccessToken(token: string | null) {
+  setAccessTokenInternal(token, false);
 }
 
 export function getAccessToken(): string | null {
@@ -249,13 +294,38 @@ async function parseApiError(response: Response): Promise<ApiError> {
 
 let refreshPromise: Promise<string | null> | null = null;
 
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Pure-JS ASCII base64 decoder fallback when `globalThis.atob` is unavailable on Hermes. */
+function decodeBase64Payload(padded: string): string {
+  if (typeof globalThis.atob === 'function') {
+    return globalThis.atob(padded);
+  }
+  const clean = padded.replace(/[\r\n\s]/g, '');
+  let out = '';
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = BASE64_ALPHABET.indexOf(clean[i]);
+    const b = BASE64_ALPHABET.indexOf(clean[i + 1]);
+    const c = clean[i + 2] === '=' ? -1 : BASE64_ALPHABET.indexOf(clean[i + 2]);
+    const d = clean[i + 3] === '=' ? -1 : BASE64_ALPHABET.indexOf(clean[i + 3]);
+    if (a < 0 || b < 0 || (clean[i + 2] !== '=' && c < 0) || (clean[i + 3] !== '=' && d < 0)) {
+      throw new Error('Invalid base64');
+    }
+    const triple = (a << 18) | (b << 12) | ((c < 0 ? 0 : c) << 6) | (d < 0 ? 0 : d);
+    out += String.fromCharCode((triple >> 16) & 0xff);
+    if (c >= 0) out += String.fromCharCode((triple >> 8) & 0xff);
+    if (d >= 0) out += String.fromCharCode(triple & 0xff);
+  }
+  return out;
+}
+
 /** Seconds until `token` expires (its `exp` claim), or null when it cannot be read. */
 export function tokenSecondsLeft(token: string | null, nowMs: number = Date.now()): number | null {
   if (!token) return null;
   try {
     const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const padded = part + '='.repeat((4 - (part.length % 4)) % 4);
-    const json = JSON.parse(globalThis.atob(padded)) as { exp?: number };
+    const json = JSON.parse(decodeBase64Payload(padded)) as { exp?: number };
     return typeof json.exp === 'number' ? json.exp - nowMs / 1000 : null;
   } catch {
     return null;
@@ -284,11 +354,13 @@ export async function getFreshAccessToken(minSeconds = 30): Promise<string | nul
 }
 
 async function performTokenRefresh(): Promise<string | null> {
+  const epoch = sessionEpoch;
   const version = tokenVersion;
   try {
     const refreshToken = await getStoredRefreshToken();
+    if (sessionEpoch !== epoch || tokenVersion !== version) return null;
     if (!refreshToken) {
-      expireSession(version);
+      expireSession(epoch);
       return null;
     }
 
@@ -307,10 +379,10 @@ async function performTokenRefresh(): Promise<string | null> {
       }),
     });
 
-    if (version !== tokenVersion) return null;
+    if (sessionEpoch !== epoch || tokenVersion !== version) return null;
     if (!res.ok) {
       if ([400, 401, 403].includes(res.status)) {
-        expireSession(version);
+        expireSession(epoch);
         return null;
       }
       // A refresh outage is not evidence that the saved session was revoked.
@@ -319,19 +391,20 @@ async function performTokenRefresh(): Promise<string | null> {
 
     const data = await readResponse<{ accessToken?: string; refreshToken?: string | null }>(res);
     // A logout or another login must not be undone by an old refresh response.
-    if (version !== tokenVersion) return null;
+    if (sessionEpoch !== epoch || tokenVersion !== version) return null;
     if (data && typeof data.accessToken === 'string' && data.accessToken) {
       await saveStoredAccessToken(data.accessToken);
+      if (sessionEpoch !== epoch || tokenVersion !== version) return null;
       if (typeof data.refreshToken === 'string' && data.refreshToken) {
         await saveStoredRefreshToken(data.refreshToken);
       }
-      if (version !== tokenVersion) return null;
-      setAccessToken(data.accessToken);
+      if (sessionEpoch !== epoch || tokenVersion !== version) return null;
+      setAccessTokenInternal(data.accessToken, true);
       return data.accessToken;
     }
     throw new ApiError(502, 'INVALID_RESPONSE', t('The server response could not be read. Please try again.'));
   } catch (err) {
-    if (version !== tokenVersion) return null;
+    if (sessionEpoch !== epoch || tokenVersion !== version) return null;
     if (isAbortError(err) || err instanceof ApiError) throw err;
     throw networkError();
   }
@@ -339,20 +412,23 @@ async function performTokenRefresh(): Promise<string | null> {
 
 export async function apiFetch<T>(
   path: string,
-  init: RequestInit = {},
+  init: ApiFetchInit = {},
   overrideToken?: string | null,
 ): Promise<T> {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+  const { allowRefresh = true, ...fetchInit } = init;
 
-  const headers = new Headers(init.headers);
+  const headers = new Headers(fetchInit.headers);
   headers.set('Accept', 'application/json');
 
-  if (!headers.has('Content-Type') && init.body && typeof init.body === 'string') {
+  if (!headers.has('Content-Type') && fetchInit.body && typeof fetchInit.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }
 
-  const token = overrideToken !== undefined ? overrideToken : inMemoryToken;
+  const initialInMemoryToken = inMemoryToken;
+  const token = overrideToken !== undefined ? overrideToken : initialInMemoryToken;
+  const requestEpoch = sessionEpoch;
   const requestVersion = tokenVersion;
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
@@ -361,12 +437,12 @@ export async function apiFetch<T>(
   let response: Response;
   try {
     response = await fetchWithTimeout(url, {
-      ...init,
+      ...fetchInit,
       headers,
     });
   } catch (err) {
-    if (init.signal?.aborted || isAbortError(err)) throw err;
-    throw networkError(init, path);
+    if (fetchInit.signal?.aborted || isAbortError(err)) throw err;
+    throw networkError(fetchInit, path);
   }
 
   if (!response.ok) {
@@ -375,21 +451,33 @@ export async function apiFetch<T>(
       path.includes('/api/identity/refresh') ||
       path.includes('/api/identity/logout');
 
-    if (response.status === 401 && !isAuthEndpoint && overrideToken === undefined) {
-      if (tokenVersion !== requestVersion && !inMemoryToken) throw await parseApiError(response);
+    // Allow auto-refresh for requests bound to the active session (including write calls passing
+    // callerToken() === inMemoryToken), while blocking refresh on explicit foreign tokens,
+    // allowRefresh: false (teleop), or after a session boundary change (logout / account switch).
+    const boundToActiveSession =
+      overrideToken === undefined ||
+      (overrideToken !== null && overrideToken === initialInMemoryToken);
+
+    if (response.status === 401 && !isAuthEndpoint && allowRefresh && boundToActiveSession) {
+      if (sessionEpoch !== requestEpoch || !inMemoryToken) throw await parseApiError(response);
       if (!refreshPromise && tokenVersion === requestVersion) {
         refreshPromise = performTokenRefresh().finally(() => {
           refreshPromise = null;
         });
       }
 
-      const freshToken = tokenVersion !== requestVersion ? inMemoryToken : await refreshPromise;
-      if (freshToken) {
-        const retryVersion = tokenVersion;
+      const freshToken =
+        sessionEpoch !== requestEpoch
+          ? null
+          : tokenVersion !== requestVersion
+            ? inMemoryToken
+            : await refreshPromise;
+      if (freshToken && sessionEpoch === requestEpoch) {
+        const retryEpoch = sessionEpoch;
         // Retry the request once with fresh access token
-        const retryHeaders = new Headers(init.headers);
+        const retryHeaders = new Headers(fetchInit.headers);
         retryHeaders.set('Accept', 'application/json');
-        if (!retryHeaders.has('Content-Type') && init.body && typeof init.body === 'string') {
+        if (!retryHeaders.has('Content-Type') && fetchInit.body && typeof fetchInit.body === 'string') {
           retryHeaders.set('Content-Type', 'application/json');
         }
         retryHeaders.set('Authorization', `Bearer ${freshToken}`);
@@ -397,19 +485,19 @@ export async function apiFetch<T>(
         let retryResponse: Response;
         try {
           retryResponse = await fetchWithTimeout(url, {
-            ...init,
+            ...fetchInit,
             headers: retryHeaders,
           });
         } catch (err) {
-          if (init.signal?.aborted || isAbortError(err)) throw err;
-          throw networkError(init, path);
+          if (fetchInit.signal?.aborted || isAbortError(err)) throw err;
+          throw networkError(fetchInit, path);
         }
 
         if (retryResponse.ok) {
           return readResponse<T>(retryResponse);
         }
 
-        if (retryResponse.status === 401) expireSession(retryVersion);
+        if (retryResponse.status === 401) expireSession(retryEpoch);
         throw await parseApiError(retryResponse);
       }
     }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -10,7 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import {
   AlertTriangle,
@@ -32,7 +33,8 @@ import type { RobotResponse } from '../types/contracts';
 import { useAuth } from '../../features/auth/authContext';
 import { ROLES, sessionIs } from '../auth/roles';
 import { formatBattery } from '../formatBattery';
-import { t } from '../i18n';
+import { t, translateText } from '../i18n';
+import { EASE_OUT } from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
@@ -64,8 +66,8 @@ import {
   MapTopStatusPill,
 } from './MapHud';
 import { MapLegendContent } from './MapLegendSheet';
-import { detectPerimeterShelfWalls, robotFootprintPx } from './mapArchitecture';
-import { hitTestInfrastructure, polygonCentroid, type MapInspectTarget } from './mapHitTest';
+import { robotFootprintPx } from './mapArchitecture';
+import { polygonCentroid, type MapInspectTarget } from './mapHitTest';
 import {
   endpointJobRole,
   endpointPriority,
@@ -74,7 +76,7 @@ import {
   zoneShortBadge,
   type MapJobContext,
 } from './mapLabels';
-import { findMapModel, mapHeading, spacedLocations } from './mapModel';
+import { findMapModel, spacedLocations } from './mapModel';
 import { zoneColor, zoneLabel } from './mapPresentation';
 import {
   JOB_HIGHLIGHT_COLOR,
@@ -92,13 +94,13 @@ import {
   baseToWorld,
   createMapFrame,
   screenToWorld,
-  shouldRotateMap,
   worldToBase,
   type MapFrame,
   type MapPoint,
 } from './mapTransform';
 
 interface Props {
+  active?: boolean;
   map: MapVersionDetailDto;
   robots: RobotResponse[];
   selectedRobot: string;
@@ -116,6 +118,8 @@ interface Props {
   onPickEndpoint?: (endpoint: EndpointDto) => void;
   /** Given when the user may manually drive robots (robot.manual.drive). */
   onManualDrive?: (robotId: string) => void;
+  /** Opens the warehouse hazard report screen, optionally pre-selecting a tapped zone or lane. */
+  onReportHazard?: (preset?: { locationKind: 'edge' | 'zone' | 'endpoint'; locationId: string }) => void;
   /** Bottom offset for the non-modal floating endpoint inspection card. */
   floatingSheetBottom?: number;
   /** Notifies the host screen when the non-modal endpoint card opens/closes so bottom cards do not stack. */
@@ -155,6 +159,39 @@ const WEB_HUD_GLASS_STYLE: ViewStyle | null =
         WebkitBackdropFilter: 'blur(20px) saturate(170%)',
       } as unknown as ViewStyle)
     : null;
+
+function AnimatedInspectCard({
+  reducedMotion,
+  style,
+  children,
+}: {
+  reducedMotion: boolean;
+  style: ViewStyle[];
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(reducedMotion ? 0 : 12);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, {
+      duration: reducedMotion ? 100 : 180,
+      easing: EASE_OUT,
+    });
+    if (!reducedMotion) {
+      translateY.value = withTiming(0, { duration: 180, easing: EASE_OUT });
+    }
+  }, [reducedMotion, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateY: translateY.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateY] : undefined,
+  );
+
+  return <Animated.View style={[...style, animStyle]}>{children}</Animated.View>;
+}
 
 function SheetContainer({
   inline,
@@ -211,28 +248,16 @@ export function MapViewport({
   const horizontal = !fullBleed && available < 270;
   const stageHeight = fullBleed ? (bounds.height || 680) : Math.max(0, available - (horizontal ? 56 : 0));
   const stageWidth = fullBleed ? (bounds.width || 390) : Math.max(0, bounds.width - (horizontal ? 24 : 80));
-  const shelfWalls = useMemo(
-    () =>
-      detectPerimeterShelfWalls(
-        map,
-        shouldRotateMap(map.imageWidthPixels, map.imageHeightPixels, stageWidth, stageHeight),
-      ),
-    [map, stageWidth, stageHeight],
-  );
   const frameInsets = useMemo(() => {
     if (!fullBleed) return undefined;
-    // Reserve recessed 0.35 m shelf clearance only along perimeter walls that actually host wall shelves.
-    const sideShelfPad = compact
-      ? Math.max(32, Math.ceil(stageWidth * 0.084))
-      : Math.max(35, Math.ceil(stageWidth * 0.088));
     const sideEdgePad = 8;
     return {
       top: contentInsets.top + (compact ? 54 : 56),
-      right: shelfWalls.right ? sideShelfPad : sideEdgePad,
+      right: sideEdgePad,
       bottom: contentInsets.bottom + 56,
-      left: shelfWalls.left ? sideShelfPad : sideEdgePad,
+      left: sideEdgePad,
     };
-  }, [fullBleed, compact, contentInsets.top, contentInsets.bottom, stageWidth, shelfWalls]);
+  }, [fullBleed, compact, contentInsets.top, contentInsets.bottom]);
   const frame = useMemo(
     () => createMapFrame(map, stageWidth, stageHeight, frameInsets),
     [map, stageWidth, stageHeight, frameInsets],
@@ -283,6 +308,7 @@ export function MapViewport({
 }
 
 function MapCanvas({
+  active: isActiveProp = true,
   map,
   robots,
   selectedRobot,
@@ -299,6 +325,7 @@ function MapCanvas({
   onLocalizeRobot,
   onPickEndpoint,
   onManualDrive,
+  onReportHazard,
   floatingSheetBottom,
   onEndpointSheetOpenChange,
 }: Omit<Props, 'contentInsets' | 'title'> & {
@@ -312,7 +339,7 @@ function MapCanvas({
   const styles = useThemedStyles(createStyles);
   const { session } = useAuth();
   const canReadTraffic = !onPickEndpoint && sessionIs(session, ROLES.everyone);
-  const { now, active, reducedMotion } = useMapEnvironment();
+  const { now, active, reducedMotion } = useMapEnvironment(isActiveProp);
   const [following, setFollowing] = useState(false);
   const stopFollowing = useCallback(() => setFollowing(false), []);
   const identity = [
@@ -355,10 +382,15 @@ function MapCanvas({
     lastGestureAt: 0,
   });
 
+  // Must exceed `useMapCamera`'s `doubleTap.maxDelay(250)` + Android JS bridge latency so
+  // the delayed `singleTap` from a child Pressable (robot/station) never immediately dismisses
+  // the floating sheet that was just opened.
+  const ENTITY_TAP_SUPPRESS_MS = 500;
+
   const handleSingleTap = useCallback((_screenPoint: MapPoint, basePoint: MapPoint) => {
     const ctx = tapContextRef.current;
     if (ctx.sheet !== null && ctx.sheet !== 'endpoint' && ctx.sheet !== 'robot') return;
-    if (Date.now() - lastEntityPressRef.current < 240) return;
+    if (Date.now() - lastEntityPressRef.current < ENTITY_TAP_SUPPRESS_MS) return;
     if (Date.now() - ctx.lastGestureAt < 220) return;
 
     const worldPt = baseToWorld(basePoint, ctx.map, ctx.frame);
@@ -366,19 +398,9 @@ function MapCanvas({
       setTappedWorld(worldPt);
     }
 
-    const hit = hitTestInfrastructure(basePoint, ctx.map, ctx.frame, ctx.zoom, {
-      zones: ctx.zones,
-      lanes: ctx.lanes,
-    });
-    if (hit) {
-      triggerHaptic('tap');
+    setInspected(null);
+    if (ctx.sheet === 'endpoint' || ctx.sheet === 'robot') {
       setSheet(null);
-      setInspected(hit);
-    } else {
-      setInspected(null);
-      if (ctx.sheet === 'endpoint' || ctx.sheet === 'robot') {
-        setSheet(null);
-      }
     }
   }, []);
 
@@ -388,17 +410,17 @@ function MapCanvas({
   const endpointZoomStyle = useAnimatedStyle(() => {
     const s = Math.min(MAX_ENDPOINT_SCALE, Math.max(1, cameraZoom.get()));
     return { transform: [{ scale: s }] };
-  }, [cameraZoom]);
+  }, Platform.OS === 'web' ? [cameraZoom] : undefined);
 
   const labelBelowOffsetStyle = useAnimatedStyle(() => {
     const s = Math.min(MAX_ENDPOINT_SCALE, Math.max(1, cameraZoom.get()));
     return { transform: [{ translateY: (s - 1) * 19 }] };
-  }, [cameraZoom]);
+  }, Platform.OS === 'web' ? [cameraZoom] : undefined);
 
   const labelAboveOffsetStyle = useAnimatedStyle(() => {
     const s = Math.min(MAX_ENDPOINT_SCALE, Math.max(1, cameraZoom.get()));
     return { transform: [{ translateY: -(s - 1) * 19 }] };
-  }, [cameraZoom]);
+  }, Platform.OS === 'web' ? [cameraZoom] : undefined);
 
   const handlePointerMove = useCallback(
     (event: PointerEvent) => {
@@ -681,6 +703,7 @@ function MapCanvas({
 
   const selectRobot = (code: string) => {
     lastEntityPressRef.current = Date.now();
+    tapContextRef.current.sheet = 'robot';
     setInspected(null);
     triggerHaptic('tap');
     onSelectRobot(code);
@@ -697,16 +720,34 @@ function MapCanvas({
         onPickEndpoint(item);
         return;
       }
+      tapContextRef.current.sheet = 'endpoint';
       setEndpointId(item.id);
       setSheetOrigin('map');
       setSheet('endpoint');
     }
   };
 
-  const close = () => {
+  const close = useCallback(() => {
     triggerHaptic('tap');
     setSheet(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !active) return;
+    if (!sheet && !inspected) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (sheet) {
+        setSheet(null);
+        return true;
+      }
+      if (inspected) {
+        setInspected(null);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [active, sheet, inspected]);
 
   const backToLayers = () => {
     triggerHaptic('tap');
@@ -871,7 +912,9 @@ function MapCanvas({
                 scan={layers.scan}
                 grid={layers.grid}
                 zoom={camera.settledZoom}
+                sceneCamera={camera.sceneCamera}
                 uri={preview.uri}
+                headers={preview.headers}
                 imageAttempt={preview.imageAttempt}
                 onImageLoad={preview.onImageLoad}
                 onImageError={preview.onImageError}
@@ -882,7 +925,10 @@ function MapCanvas({
                 zones={layers.zones}
                 lanes={layers.lanes}
                 zoom={camera.settledZoom}
+                sceneCamera={camera.sceneCamera}
                 isDark={isDark}
+                active={active}
+                reducedMotion={reducedMotion}
                 selectedZoneId={inspected?.kind === 'zone' ? inspected.zone.id : null}
                 selectedEdgeId={inspected?.kind === 'lane' ? inspected.edge.id : null}
                 plannedPaths={plannedPaths}
@@ -897,8 +943,8 @@ function MapCanvas({
                   frame={frame}
                   endpoints={endpoints}
                   zoom={camera.settledZoom}
+                  sceneCamera={camera.sceneCamera}
                   isDark={isDark}
-                  showWallShelves={!model || layers.scan}
                 />
               ) : null}
             </Animated.View>
@@ -961,7 +1007,6 @@ function MapCanvas({
                           type={item.endpointType}
                           code={item.code}
                           name={item.name}
-                          headingDeg={mapHeading(item.yaw, map.originYaw, frame.rotated) - 90}
                           selected={endpointId === item.id}
                           isDark={isDark}
                           surface={colors.surface}
@@ -1039,15 +1084,17 @@ function MapCanvas({
                       : styles.areaWatermarkBelow
                   }
                 >
-                  <Text
-                    variant="caption"
-                    fontWeight="600"
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.15}
-                    style={styles.areaWatermarkText}
-                  >
-                    {area.label}
-                  </Text>
+                  <View style={styles.areaWatermarkPill}>
+                    <Text
+                      variant="caption"
+                      fontWeight="600"
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.15}
+                      style={styles.areaWatermarkText}
+                    >
+                      {area.label}
+                    </Text>
+                  </View>
                 </View>
               </MapAnchor>
             ))}
@@ -1060,6 +1107,8 @@ function MapCanvas({
                 camera={camera}
                 selected={selectedRobot}
                 now={now}
+                active={active}
+                reducedMotion={reducedMotion}
                 updateMode={updateMode}
                 onSelect={selectRobot}
               />
@@ -1157,10 +1206,12 @@ function MapCanvas({
 
       {/* Quick-Inspect Banner for Zones & Lanes */}
       {inspected && !sheet ? (
-        <View
+        <AnimatedInspectCard
+          key={inspected.kind === 'zone' ? `zone:${inspected.zone.id}` : `lane:${inspected.edge.id}`}
+          reducedMotion={reducedMotion}
           style={[
             styles.inspectCard,
-            WEB_HUD_GLASS_STYLE,
+            ...(WEB_HUD_GLASS_STYLE ? [WEB_HUD_GLASS_STYLE] : []),
             {
               bottom: inspectBottom,
               right: 12,
@@ -1204,6 +1255,28 @@ function MapCanvas({
                 {inspected.edge.maxSpeed != null ? ` · Max ${inspected.edge.maxSpeed} m/s` : ''}
               </Text>
             )}
+            {onReportHazard && !onPickEndpoint ? (
+              <Pressable
+                onPress={() => {
+                  triggerHaptic('tap');
+                  const preset =
+                    inspected.kind === 'zone'
+                      ? { locationKind: 'zone' as const, locationId: inspected.zone.id }
+                      : { locationKind: 'edge' as const, locationId: inspected.edge.id };
+                  setInspected(null);
+                  onReportHazard(preset);
+                }}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={t('Report Hazard')}
+                style={({ pressed }) => [styles.inspectHazardBtn, pressed && styles.btnPressed]}
+              >
+                <AlertTriangle size={13} color={colors.warningText} strokeWidth={2} />
+                <Text variant="caption" color="warningText" fontWeight="600">
+                  Report Hazard
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
           <Pressable
             onPress={() => setInspected(null)}
@@ -1212,9 +1285,9 @@ function MapCanvas({
             hitSlop={10}
             style={({ pressed }) => [styles.inspectClose, pressed && styles.btnPressed]}
           >
-            <X size={15} color={colors.textSecondary} />
+            <X size={15} color={colors.foregroundStrong} />
           </Pressable>
-        </View>
+        </AnimatedInspectCard>
       ) : null}
 
       {/* Bottom-Left: OTTO Orientation Crosshair & Metric Coordinate Readout */}
@@ -1241,7 +1314,7 @@ function MapCanvas({
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
               >
-                {`${following ? 'Following · ' : ''}${state.label} · ${sampleAgeLabel(state.ageSeconds)}`}
+                {`${following ? `${t('Following')} · ` : ''}${t(state.label)} · ${translateText(sampleAgeLabel(state.ageSeconds))}`}
               </Text>
             </View>
           ) : null}
@@ -1321,7 +1394,7 @@ function MapCanvas({
               accessibilityLabel="Close sheet"
               style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
             >
-              <X size={18} color={colors.textSecondary} />
+              <X size={18} color={colors.foregroundStrong} />
             </Pressable>
           </View>
 
@@ -1801,27 +1874,32 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     areaWatermarkBelow: {
       position: 'absolute',
-      top: 42,
+      top: 49,
       left: 0,
       right: 0,
       alignItems: 'center',
     },
     areaWatermarkAbove: {
       position: 'absolute',
-      bottom: 42,
+      bottom: 49,
       left: 0,
       right: 0,
       alignItems: 'center',
     },
+    areaWatermarkPill: {
+      paddingHorizontal: 6,
+      paddingVertical: 1.5,
+      borderRadius: 6,
+      backgroundColor: colors.mapLabelBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.mapHudBorder,
+    },
     areaWatermarkText: {
-      fontSize: 10,
-      lineHeight: 13,
+      fontSize: 9.5,
+      lineHeight: 12.5,
       fontWeight: '600',
-      letterSpacing: 0.35,
-      color: isDark ? 'rgba(226, 232, 240, 0.78)' : 'rgba(30, 41, 59, 0.74)',
-      textShadowColor: isDark ? 'rgba(5, 7, 10, 0.90)' : 'rgba(255, 255, 255, 0.92)',
-      textShadowOffset: { width: 0, height: 1 },
-      textShadowRadius: 3,
+      letterSpacing: 0.25,
+      color: isDark ? 'rgba(243, 245, 248, 0.88)' : 'rgba(18, 19, 23, 0.82)',
       textAlign: 'center',
     },
 
@@ -1837,8 +1915,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 16,
       borderCurve: 'continuous',
       borderWidth: 1,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.90)' : 'rgba(255, 255, 255, 0.92)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor:
+        Platform.OS === 'web'
+          ? isDark
+            ? 'rgba(21, 23, 28, 0.92)'
+            : 'rgba(255, 255, 255, 0.92)'
+          : colors.surface,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.md,
     },
     inspectBody: {
@@ -1879,6 +1962,19 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       justifyContent: 'center',
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.06)',
     },
+    inspectHazardBtn: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: colors.warningBg,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
+    },
 
     footer: {
       position: 'absolute',
@@ -1894,8 +1990,8 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingVertical: 5,
       borderRadius: 999,
       borderWidth: 1,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.sm,
     },
 
@@ -1907,7 +2003,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       top: 60,
       gap: 8,
       padding: 10,
-      backgroundColor: colors.warningBg,
+      backgroundColor: isDark ? 'rgba(45, 34, 18, 0.95)' : colors.warningBg,
+      borderWidth: 1,
+      borderColor: colors.warningBorder,
       borderRadius: 8,
     },
 
@@ -2005,7 +2103,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     insetDivider: {
       height: 1,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 56,
     },
 
@@ -2035,7 +2133,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     zoneDivider: {
       height: 1,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
       marginLeft: 32,
     },
     noticeBox: {

@@ -23,6 +23,7 @@ import { interactiveMapEnabled } from '../../shared/maps/mapFeatures';
 import { mapRobotState, mapUpdateLabel, type MapUpdateMode } from '../../shared/maps/mapTelemetry';
 
 interface Props {
+  active?: boolean;
   map: MapVersionDetailDto;
   fleet: RobotDto[];
   selectedRobotId: string;
@@ -32,15 +33,16 @@ interface Props {
   jobContext?: MapJobContext;
   onLocalizeRobot?: (robotId: string, endpointId: string) => Promise<void>;
   onManualDrive?: (robotId: string) => void;
+  onReportHazard?: (preset?: { locationKind: 'edge' | 'zone' | 'endpoint'; locationId: string }) => void;
   floatingSheetBottom?: number;
   onEndpointSheetOpenChange?: (open: boolean) => void;
 }
 
 /** A read-only operational view. All business geometry and robot identity come from this map version. */
 export function OperationalMap(props: Props) {
-  return interactiveMapEnabled ? <MapViewport map={props.map} robots={props.fleet} selectedRobot={props.selectedRobotId}
+  return interactiveMapEnabled ? <MapViewport active={props.active} map={props.map} robots={props.fleet} selectedRobot={props.selectedRobotId}
     onSelectRobot={props.onSelectRobot} updateMode={props.updateMode} contentInsets={{top:0,bottom:props.bottomInset}} showHeader={false} fullBleed={true}
-    jobContext={props.jobContext} onLocalizeRobot={props.onLocalizeRobot} onManualDrive={props.onManualDrive}
+    jobContext={props.jobContext} onLocalizeRobot={props.onLocalizeRobot} onManualDrive={props.onManualDrive} onReportHazard={props.onReportHazard}
     floatingSheetBottom={props.floatingSheetBottom} onEndpointSheetOpenChange={props.onEndpointSheetOpenChange}/> : <LegacyOperationalMap {...props}/>;
 }
 
@@ -94,7 +96,7 @@ function LegacyOperationalMap({ map, fleet, selectedRobotId, onSelectRobot, bott
       <Pressable style={styles.tool} accessibilityRole="button" accessibilityLabel="Map layers and locations" onPress={() => setLayersOpen(true)}><Layers size={19} color={colors.textPrimary} /></Pressable>
     </View>
     {sceneVisible && viewport.width > 0 && viewport.height > 0 ? <View style={[styles.floor, { position: 'absolute', left, top: sceneTop, width: viewport.width, height: viewport.height }]}>
-      {raster && preview.uri ? <Image key={imageKey} source={{ uri: preview.uri }} accessibilityLabel={`Published occupancy map ${map.code}`} resizeMode="stretch"
+      {raster && preview.uri ? <Image key={imageKey} source={preview.headers ? { uri: preview.uri, headers: preview.headers } : { uri: preview.uri }} accessibilityLabel={`Published occupancy map ${map.code}`} resizeMode="stretch"
         onLoad={preview.onImageLoad} onError={preview.onImageError}
         style={{ position: 'absolute', width: map.imageWidthPixels * s, height: map.imageHeightPixels * s,
           left: (viewport.width - map.imageWidthPixels * s) / 2, top: (viewport.height - map.imageHeightPixels * s) / 2,
@@ -107,11 +109,11 @@ function LegacyOperationalMap({ map, fleet, selectedRobotId, onSelectRobot, bott
             const fill = z.name === 'inbound' ? colors.successBg : z.name === 'outbound' ? colors.warningBg : colors.primaryLight;
             return <Rect key={z.name} x={a.x} y={a.y} width={b.x-a.x} height={b.y-a.y} rx={2} fill={fill} stroke={colors.borderStrong} strokeWidth={0.3} strokeDasharray="2 2" />;
           })}
-          <G transform="translate(1 2)" opacity={0.2}>{model.occupied.map(([x,y,w,h],i) => <Rect key={i} x={x} y={y} width={w} height={h} fill={colors.darkAction} />)}</G>
+          <G transform="translate(1 2)" opacity={0.2}>{model.occupied.map(([x,y,w,h],i) => <Rect key={i} x={x} y={y} width={w} height={h} fill="#000000" />)}</G>
           {model.occupied.map(([x,y,w,h],i) => <Rect key={i} x={x} y={y} width={w} height={h} fill={colors.mapRack} stroke={colors.borderStrong} strokeWidth={0.35} />)}
           {model.shelves?.map(rack => {
             const a = pixel(rack.x-rack.sx/2, rack.y+rack.sy/2), b = pixel(rack.x+rack.sx/2, rack.y-rack.sy/2);
-            return <G key={rack.code}><Rect x={a.x} y={a.y} width={b.x-a.x} height={b.y-a.y} fill={colors.darkAction} stroke={colors.textSecondary} strokeWidth={1} />
+            return <G key={rack.code}><Rect x={a.x} y={a.y} width={b.x-a.x} height={b.y-a.y} fill={colors.mapWall} stroke={colors.textSecondary} strokeWidth={1} />
               {Array.from({length: rack.levels}, (_,i) => <Rect key={i} x={a.x+1.5} y={a.y+1.5+i*(b.y-a.y)/rack.levels} width={b.x-a.x-3} height={(b.y-a.y)/rack.levels-3} rx={0.7} fill={colors.mapRack} />)}</G>;
           })}
         </G> : null}
@@ -143,7 +145,7 @@ function LegacyOperationalMap({ map, fleet, selectedRobotId, onSelectRobot, bott
       {detailsVisible && visibleLocations.map(({endpoint:e,...p}) => {
         if (!p) return null;
         return <Pressable key={e.id} style={[styles.endpoint,{left:p.x-22,top:p.y-22}]} accessibilityRole="button" accessibilityLabel={`Location ${e.name}`} onPress={() => setEndpointId(e.id)}>
-          <EndpointTile type={e.endpointType} headingDeg={mapHeading(e.yaw, map.originYaw, viewport.rotated) - 90} selected={endpointId === e.id} isDark={isDark} surface={colors.surface} />
+          <EndpointTile type={e.endpointType} selected={endpointId === e.id} isDark={isDark} surface={colors.surface} />
         </Pressable>;
       })}
       {detailsVisible && poseRobots.map(robot => {

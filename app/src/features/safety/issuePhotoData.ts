@@ -98,22 +98,28 @@ export function decodeBase64ToBytes(rawBase64: string): Uint8Array {
 
 export function encodeBytesToBase64(bytes: Uint8Array): string {
   if (!bytes || bytes.byteLength === 0) return '';
-  const chunks: string[] = [];
-  for (let i = 0; i < bytes.byteLength; i += 3) {
-    const b0 = bytes[i];
-    const hasB1 = i + 1 < bytes.byteLength;
-    const hasB2 = i + 2 < bytes.byteLength;
-    const b1 = hasB1 ? bytes[i + 1] : 0;
-    const b2 = hasB2 ? bytes[i + 2] : 0;
-    const triple = (b0 << 16) | (b1 << 8) | b2;
-    chunks.push(
-      BASE64_ALPHABET[(triple >> 18) & 0x3f]
-      + BASE64_ALPHABET[(triple >> 12) & 0x3f]
-      + (hasB1 ? BASE64_ALPHABET[(triple >> 6) & 0x3f] : '=')
-      + (hasB2 ? BASE64_ALPHABET[triple & 0x3f] : '='),
-    );
+  // Batch 24KB slices (multiple of 3 bytes) to avoid ~700k single-quartet allocations per 2 MiB photo.
+  const SLICE_BYTES = 24_576;
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.byteLength; offset += SLICE_BYTES) {
+    const end = Math.min(offset + SLICE_BYTES, bytes.byteLength);
+    let chunk = '';
+    for (let i = offset; i < end; i += 3) {
+      const b0 = bytes[i];
+      const hasB1 = i + 1 < end;
+      const hasB2 = i + 2 < end;
+      const b1 = hasB1 ? bytes[i + 1] : 0;
+      const b2 = hasB2 ? bytes[i + 2] : 0;
+      const triple = (b0 << 16) | (b1 << 8) | b2;
+      chunk +=
+        BASE64_ALPHABET[(triple >> 18) & 0x3f]
+        + BASE64_ALPHABET[(triple >> 12) & 0x3f]
+        + (hasB1 ? BASE64_ALPHABET[(triple >> 6) & 0x3f] : '=')
+        + (hasB2 ? BASE64_ALPHABET[triple & 0x3f] : '=');
+    }
+    parts.push(chunk);
   }
-  return chunks.join('');
+  return parts.join('');
 }
 
 export function isIssuePhotoPath(uri: string | null | undefined): uri is string {

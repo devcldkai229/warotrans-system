@@ -48,7 +48,11 @@ function LegacyWarehouseMapLayer({ map, robots, selectedRobot, onSelectRobot, lo
   const availableHeight = Math.max(0, bounds.height - contentInsets.top - contentInsets.bottom);
   const { width, height } = valid ? fitMapViewport(geometry, Math.max(0, bounds.width - 24), availableHeight) : { width: 0, height: 0 };
   const preview = useMapPreviewSource(map?.id, map?.previewImageUri, valid);
-  const source = preview.uri ? { uri: preview.uri } : null;
+  const source = preview.uri
+    ? preview.headers
+      ? { uri: preview.uri, headers: preview.headers }
+      : { uri: preview.uri }
+    : null;
   const imageKey = `${map?.id}:${preview.uri}:${preview.imageAttempt}`;
   const runtimeMap = map;
   const endpoints = runtimeMap?.endpoints.filter(endpoint => endpoint.mapVersionId === map?.id && endpoint.isEnabled) || [];

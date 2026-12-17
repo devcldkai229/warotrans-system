@@ -1,9 +1,10 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Globe, WifiOff } from 'lucide-react-native';
 import { Button, Card, Text } from '../../shared/ui';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
-import { colors, ThemeColors } from '../../shared/theme/colors';
+import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useTopInset } from '../../shared/theme/layout';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -18,16 +19,24 @@ interface Props {
 
 export function AuthConnectionScreen({ message, loading, onRetry, onSignOut }: Props) {
   const topInset = useTopInset();
-  const styles = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
+  const { styles, colors } = useThemedStyles(createStyles);
   const { language, toggleLanguage, t } = useLanguage();
   const langLabel = language === 'vi' ? 'Tiếng Việt' : 'English';
-  return <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: topInset + 32 }]}>
+  return <ScrollView
+    style={styles.root}
+    contentContainerStyle={[
+      styles.content,
+      { paddingTop: topInset + 32, paddingBottom: Math.max(insets.bottom, 20) + 16 },
+    ]}
+  >
     <View style={styles.topBar}>
       <Pressable
         onPress={() => {
           triggerHaptic('tap');
           toggleLanguage();
         }}
+        hitSlop={6}
         accessibilityRole="button"
         accessibilityLabel={t('Language: {lang}. Tap to switch language.', { lang: langLabel })}
         style={styles.langPill}

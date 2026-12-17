@@ -1,8 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect } from 'react';
 import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,14 +7,30 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
-import { AlertTriangle, BookOpen, Focus, Layers, LocateFixed, Minus, Plus } from 'lucide-react-native';
+import { AlertTriangle, BookOpen, Focus, Layers, LocateFixed } from 'lucide-react-native';
+import { t } from '../i18n';
+import { SPRING_PRESS, useReducedMotionPreference } from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { ThemeShadows } from '../theme/shadows';
 import { typography } from '../theme/typography';
 import { useTheme, useThemeColors, useThemedStyles } from '../theme/ThemeContext';
-import { Text } from '../ui';
+import { SharpMinus, SharpPlus, Text } from '../ui';
 import type { MapUpdateMode } from './mapTelemetry';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export function MapControl({
   label,
@@ -39,24 +52,42 @@ export function MapControl({
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
+  const pressScale = useSharedValue(1);
+
+  const pressStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: pressScale.value }] }),
+    Platform.OS === 'web' ? [pressScale] : undefined,
+  );
+
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      onPressIn={() => {
+        if (!disabled && !reducedMotion) {
+          pressScale.value = withSpring(0.93, SPRING_PRESS);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          pressScale.value = withSpring(1, SPRING_PRESS);
+        }
+      }}
+      style={[
         styles.control,
         { width, height },
         style,
         selected && styles.selected,
-        pressed && styles.pressed,
         disabled && styles.disabled,
+        pressStyle,
       ]}
     >
       {children}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -76,24 +107,42 @@ function ClusterButton({
   compact?: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
+  const pressScale = useSharedValue(1);
+
+  const pressStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: pressScale.value }] }),
+    Platform.OS === 'web' ? [pressScale] : undefined,
+  );
+
   return (
-    <Pressable
+    <AnimatedPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       onPress={onPress}
+      onPressIn={() => {
+        if (!disabled && !reducedMotion) {
+          pressScale.value = withSpring(0.91, SPRING_PRESS);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          pressScale.value = withSpring(1, SPRING_PRESS);
+        }
+      }}
       hitSlop={4}
-      style={({ pressed }) => [
+      style={[
         styles.clusterBtn,
         compact && styles.clusterBtnHorizontal,
         selected && styles.clusterBtnSelected,
-        pressed && styles.pressedScale,
         disabled && styles.disabled,
+        pressStyle,
       ]}
     >
       {children}
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -130,48 +179,34 @@ export function MapTopStatusPill({
 }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const reducedMotion = useReducedMotionPreference();
+  const pulse = useSharedValue(0);
 
   useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (active) setReducedMotion(enabled);
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener?.('reduceMotionChanged', setReducedMotion);
-    return () => {
-      active = false;
-      sub?.remove?.();
-    };
-  }, []);
-
-  useEffect(() => {
+    cancelAnimation(pulse);
     if (updateMode !== 'live' || reducedMotion) {
-      pulseAnim.setValue(0);
+      pulse.value = 0;
       return;
     }
-    pulseAnim.setValue(0);
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1800,
-          easing: PULSE_EASE_OUT,
-          useNativeDriver: true,
-        }),
-        Animated.delay(600),
-        Animated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ]),
+    pulse.value = 0;
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1800, easing: PULSE_EASE_OUT }),
+        withDelay(600, withTiming(0, { duration: 0 })),
+      ),
+      -1,
+      false,
     );
-    loop.start();
-    return () => loop.stop();
-  }, [updateMode, reducedMotion, pulseAnim]);
+    return () => cancelAnimation(pulse);
+  }, [updateMode, reducedMotion, pulse]);
+
+  const pulseRingStyle = useAnimatedStyle(
+    () => ({
+      opacity: interpolate(pulse.value, [0, 1], [0.45, 0]),
+      transform: [{ scale: interpolate(pulse.value, [0, 1], [0.55, 1.45]) }],
+    }),
+    Platform.OS === 'web' ? [pulse] : undefined,
+  );
 
   const dotColor =
     updateMode === 'live'
@@ -205,21 +240,8 @@ export function MapTopStatusPill({
               <Animated.View
                 style={[
                   styles.pulseRing,
-                  {
-                    backgroundColor: dotColor,
-                    opacity: pulseAnim.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.45, 0],
-                    }),
-                    transform: [
-                      {
-                        scale: pulseAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.55, 1.45],
-                        }),
-                      },
-                    ],
-                  },
+                  { backgroundColor: dotColor },
+                  pulseRingStyle,
                 ]}
               />
             ) : (
@@ -268,8 +290,9 @@ export function MapTopStatusPill({
         <Pressable
           onPress={onPressZonesHidden}
           disabled={!onPressZonesHidden}
+          hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel="Zones Hidden"
+          accessibilityLabel={t('Zones Hidden')}
           style={({ pressed }) => [styles.zonesWarningChip, pressed && styles.pressedScale]}
         >
           <AlertTriangle size={12} color={colors.warningText} strokeWidth={1.9} />
@@ -304,7 +327,7 @@ export function MapToolCluster({
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
   const iconSize = horizontal ? 16 : 17;
-  const selectedIconColor = isDark ? '#18191A' : '#FFFFFF';
+  const selectedIconColor = colors.darkActionText;
 
   return (
     <View style={[styles.clusterPill, WEB_HUD_GLASS_STYLE, horizontal && styles.clusterRow]}>
@@ -359,11 +382,11 @@ export function MapCameraCluster({
   return (
     <View style={[styles.clusterPill, WEB_HUD_GLASS_STYLE, horizontal && styles.clusterRow]}>
       <ClusterButton label="Zoom in" compact={horizontal} disabled={zoom >= 8} onPress={() => onZoom(2)}>
-        <Plus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
+        <SharpPlus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
       </ClusterButton>
       <View style={horizontal ? styles.dividerV : styles.dividerH} />
       <ClusterButton label="Zoom out" compact={horizontal} disabled={zoom <= 1} onPress={() => onZoom(0.5)}>
-        <Minus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
+        <SharpMinus size={iconSize} color={colors.textPrimary} strokeWidth={1.85} />
       </ClusterButton>
       <View style={horizontal ? styles.dividerV : styles.dividerH} />
       <ClusterButton label="Fit map" compact={horizontal} onPress={onFit}>
@@ -409,8 +432,8 @@ export function MapHud({
 }
 
 /**
- * OTTO Motors bottom-left orientation crosshair (`0°` up, `90°` right) paired with a live
- * tabular-monospace `(x, y)` metric coordinate readout.
+ * Compact horizontal orientation crosshair (`↑` north-up) paired with a live
+ * tabular-monospace `(x, y)` coordinate readout.
  */
 export function MapOrientationBox({
   x,
@@ -424,58 +447,46 @@ export function MapOrientationBox({
   const colors = useThemeColors();
   const styles = useThemedStyles(createStyles);
 
-  const axisSize = compact ? 30 : 34;
-  const axisH = compact ? 26 : 30;
+  const axisSize = compact ? 18 : 20;
   const cx = axisSize / 2;
-  const cy = Math.round(axisH * 0.56);
+  const cy = Math.round(axisSize * 0.54);
   const fmt = (value: number | null) =>
-    value !== null && Number.isFinite(value) ? `${value.toFixed(2)} m` : '--';
+    value !== null && Number.isFinite(value) ? `${value.toFixed(2)}m` : '--';
 
   return (
     <View style={[styles.orientBox, WEB_HUD_GLASS_STYLE, compact && styles.orientBoxCompact]}>
-      <View style={styles.reticleWrap}>
-        <Text variant="caption" maxFontSizeMultiplier={1.15} style={styles.orientDeg}>
-          0°
-        </Text>
-        <View style={styles.crossRow}>
-          <View style={styles.orientSide} />
-          <Svg width={axisSize} height={axisH} viewBox={`0 0 ${axisSize} ${axisH}`}>
-            <Line
-              x1={cx}
-              y1={2.5}
-              x2={cx}
-              y2={axisH - 1.5}
-              stroke={colors.textSecondary}
-              strokeOpacity={0.72}
-              strokeWidth={1.2}
-            />
-            <Path
-              d={`M${cx - 3.2} 6.2 L${cx} 2.2 L${cx + 3.2} 6.2`}
-              fill="none"
-              stroke={colors.textSecondary}
-              strokeOpacity={0.85}
-              strokeWidth={1.2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <Line
-              x1={1.5}
-              y1={cy}
-              x2={axisSize - 1.5}
-              y2={cy}
-              stroke={colors.textSecondary}
-              strokeOpacity={0.72}
-              strokeWidth={1.2}
-            />
-            <Circle cx={cx} cy={cy} r={2.6} fill={colors.textPrimary} />
-          </Svg>
-          <View style={styles.orientSide}>
-            <Text variant="caption" maxFontSizeMultiplier={1.15} style={styles.orientDegRight}>
-              90°
-            </Text>
-          </View>
-        </View>
-      </View>
+      <Svg width={axisSize} height={axisSize} viewBox={`0 0 ${axisSize} ${axisSize}`}>
+        <Line
+          x1={cx}
+          y1={2}
+          x2={cx}
+          y2={axisSize - 2}
+          stroke={colors.textSecondary}
+          strokeOpacity={0.75}
+          strokeWidth={1.25}
+        />
+        <Path
+          d={`M${cx - 3} 5.2 L${cx} 2 L${cx + 3} 5.2`}
+          fill="none"
+          stroke={colors.textSecondary}
+          strokeOpacity={0.9}
+          strokeWidth={1.25}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <Line
+          x1={2}
+          y1={cy}
+          x2={axisSize - 2}
+          y2={cy}
+          stroke={colors.textSecondary}
+          strokeOpacity={0.65}
+          strokeWidth={1.25}
+        />
+        <Circle cx={cx} cy={cy} r={2} fill={colors.textPrimary} />
+      </Svg>
+
+      <View style={styles.orientDivider} />
 
       <View style={styles.coordGroup}>
         <Text
@@ -484,7 +495,7 @@ export function MapOrientationBox({
           maxFontSizeMultiplier={1.15}
           style={[styles.coordText, compact && styles.coordTextCompact]}
         >
-          {`x: ${fmt(x)}`}
+          {`X ${fmt(x)}`}
         </Text>
         <Text
           variant="caption"
@@ -492,7 +503,7 @@ export function MapOrientationBox({
           maxFontSizeMultiplier={1.15}
           style={[styles.coordText, compact && styles.coordTextCompact]}
         >
-          {`y: ${fmt(y)}`}
+          {`Y ${fmt(y)}`}
         </Text>
       </View>
     </View>
@@ -507,13 +518,13 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: 12,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
     },
     selected: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(18, 19, 23, 0.08)',
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(18, 19, 23, 0.18)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(18, 19, 23, 0.18)',
     },
     pressed: { opacity: 0.78 },
     pressedScale: { opacity: 0.85, transform: [{ scale: 0.94 }] },
@@ -533,9 +544,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       paddingLeft: 11,
       paddingRight: 6,
       borderRadius: 999,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.82)' : 'rgba(255, 255, 255, 0.86)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.86)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       ...shadows.sm,
     },
     statusGroup: {
@@ -606,10 +617,11 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
+      minHeight: 32,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
       borderRadius: 999,
-      backgroundColor: colors.warningBg,
+      backgroundColor: isDark ? 'rgba(45, 34, 18, 0.95)' : colors.warningBg,
       borderWidth: 1,
       borderColor: colors.warningBorder,
       ...shadows.sm,
@@ -618,9 +630,9 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     clusterPill: {
       borderRadius: 23,
       padding: 3,
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
       alignItems: 'center',
       ...shadows.md,
     },
@@ -641,7 +653,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       borderRadius: 18,
     },
     clusterBtnSelected: {
-      backgroundColor: isDark ? '#E4E6EB' : '#1C1C1E',
+      backgroundColor: colors.darkAction,
     },
     dividerH: {
       width: 22,
@@ -657,52 +669,28 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
 
     orientBox: {
-      borderRadius: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: 19,
       borderCurve: 'continuous',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.84)' : 'rgba(255, 255, 255, 0.88)',
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      minWidth: 84,
-      gap: 4,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor: isDark ? 'rgba(18, 20, 26, 0.84)' : 'rgba(255, 255, 255, 0.88)',
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      gap: 7,
       ...shadows.sm,
     },
     orientBoxCompact: {
-      borderRadius: 12,
+      borderRadius: 17,
       paddingHorizontal: 8,
-      paddingVertical: 6,
-      minWidth: 74,
-      gap: 3,
+      paddingVertical: 4,
+      gap: 6,
     },
-    reticleWrap: {
-      alignItems: 'center',
-      gap: 1,
-    },
-    orientDeg: {
-      fontSize: 9.5,
-      lineHeight: 11,
-      color: colors.textSecondary,
-      fontWeight: '600',
-    },
-    crossRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      width: '100%',
-    },
-    orientSide: {
-      flex: 1,
-      alignItems: 'flex-start',
-      justifyContent: 'center',
-    },
-    orientDegRight: {
-      fontSize: 9.5,
-      lineHeight: 11,
-      color: colors.textSecondary,
-      fontWeight: '600',
-      paddingLeft: 2,
-      marginTop: 2,
+    orientDivider: {
+      width: 1,
+      height: 18,
+      backgroundColor: colors.mapHudBorder,
     },
     coordGroup: {
       alignItems: 'flex-start',
@@ -710,7 +698,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     coordText: {
       fontSize: 10,
-      lineHeight: 13.5,
+      lineHeight: 12,
       fontFamily: typography.fontMono,
       fontVariant: ['tabular-nums'],
       color: colors.textPrimary,
@@ -718,6 +706,6 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
     },
     coordTextCompact: {
       fontSize: 9.5,
-      lineHeight: 12.5,
+      lineHeight: 11.5,
     },
   });
