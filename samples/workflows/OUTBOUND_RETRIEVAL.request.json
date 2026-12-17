@@ -48,82 +48,10 @@
       "sequenceNo": 1,
       "steps": [
         {
-          "stepKey": "CHECK_READY",
-          "name": "Check robot is ready",
-          "stepType": "CHECK",
-          "sequenceNo": 1,
-          "operationCode": "ROBOT_READY",
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "PAUSE_FOR_OPERATOR",
-          "inputBindings": {
-            "robotId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "assignedRobotId"
-            }
-          }
-        },
-        {
-          "stepKey": "CHECK_BATTERY",
-          "name": "Check minimum battery",
-          "stepType": "CHECK",
-          "sequenceNo": 2,
-          "operationCode": "BATTERY_MIN",
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "REQUEST_REASSIGN",
-          "inputBindings": {
-            "robotId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "assignedRobotId"
-            },
-            "minimumBatteryPercent": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "minBatteryPercent"
-            }
-          }
-        },
-        {
-          "stepKey": "CHECK_REQUEST",
-          "name": "Check request is still active",
-          "stepType": "CHECK",
-          "sequenceNo": 3,
-          "operationCode": "REQUEST_ACTIVE",
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "FAIL_JOB",
-          "inputBindings": {
-            "transportRequestId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "transportRequestId"
-            }
-          }
-        },
-        {
-          "stepKey": "CHECK_SOURCE_ENDPOINT",
-          "name": "Check source rack is available",
-          "stepType": "CHECK",
-          "sequenceNo": 4,
-          "operationCode": "ENDPOINT_AVAILABLE",
-          "timeoutSeconds": 30,
-          "maxAttempts": 2,
-          "retryBackoffSeconds": 5,
-          "onFailure": "PAUSE_FOR_OPERATOR",
-          "inputBindings": {
-            "endpointId": {
-              "sourceType": "CURRENT_MOVEMENT",
-              "sourceReference": "source.endpointId"
-            }
-          }
-        },
-        {
           "stepKey": "MOVE_PICKUP",
           "name": "Move to source rack",
           "stepType": "MOVE",
-          "sequenceNo": 5,
+          "sequenceNo": 1,
           "operationCode": "PICKUP",
           "timeoutSeconds": 600,
           "maxAttempts": 1,
@@ -145,27 +73,10 @@
           }
         },
         {
-          "stepKey": "CHECK_INVENTORY",
-          "name": "Check the container is still available",
-          "stepType": "CHECK",
-          "sequenceNo": 6,
-          "operationCode": "INVENTORY_AVAILABLE",
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "PAUSE_FOR_OPERATOR",
-          "inputBindings": {
-            "containerId": {
-              "sourceType": "CURRENT_MOVEMENT",
-              "sourceReference": "containerId"
-            }
-          }
-        },
-        {
           "stepKey": "PICKUP_CONFIRM",
           "name": "Staff confirm container loaded onto robot",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 7,
+          "sequenceNo": 2,
           "operationCode": "PICKUP_CONFIRM",
           "instructionText": "Scan the container on the source rack, take it off the rack and place it on the robot, then confirm.",
           "timeoutSeconds": 900,
@@ -195,27 +106,10 @@
       "sequenceNo": 2,
       "steps": [
         {
-          "stepKey": "CHECK_DEST_ENDPOINT",
-          "name": "Check destination rack is available",
-          "stepType": "CHECK",
-          "sequenceNo": 1,
-          "operationCode": "ENDPOINT_AVAILABLE",
-          "timeoutSeconds": 30,
-          "maxAttempts": 2,
-          "retryBackoffSeconds": 5,
-          "onFailure": "PAUSE_FOR_OPERATOR",
-          "inputBindings": {
-            "endpointId": {
-              "sourceType": "CURRENT_MOVEMENT",
-              "sourceReference": "destination.endpointId"
-            }
-          }
-        },
-        {
           "stepKey": "MOVE_DROPOFF",
           "name": "Move to destination rack",
           "stepType": "MOVE",
-          "sequenceNo": 2,
+          "sequenceNo": 1,
           "operationCode": "DROPOFF",
           "timeoutSeconds": 600,
           "maxAttempts": 1,
@@ -240,7 +134,7 @@
           "stepKey": "DROPOFF_CONFIRM",
           "name": "Staff confirm container stored on destination rack",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 3,
+          "sequenceNo": 2,
           "operationCode": "DROPOFF_CONFIRM",
           "instructionText": "Take the container off the robot, store it on the destination rack, then confirm.",
           "timeoutSeconds": 900,

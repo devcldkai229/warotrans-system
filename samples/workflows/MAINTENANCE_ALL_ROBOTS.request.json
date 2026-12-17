@@ -29,31 +29,10 @@
       "sequenceNo": 1,
       "steps": [
         {
-          "stepKey": "CHECK_EMPTY",
-          "name": "Check nothing is on board",
-          "stepType": "CHECK",
-          "sequenceNo": 1,
-          "operationCode": "LOAD_STATE",
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "FAIL_JOB",
-          "inputBindings": {
-            "robotId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "assignedRobotId"
-            },
-            "expectedLoadState": {
-              "sourceType": "CONSTANT",
-              "constantValue": "EMPTY"
-            }
-          }
-        },
-        {
           "stepKey": "MOVE_BAY",
           "name": "Drive to the maintenance bay",
           "stepType": "MOVE",
-          "sequenceNo": 2,
+          "sequenceNo": 1,
           "operationCode": "TRANSIT",
           "timeoutSeconds": 600,
           "maxAttempts": 1,
@@ -78,7 +57,7 @@
           "stepKey": "MAINTENANCE_CONFIRM",
           "name": "A person confirms the maintenance",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 3,
+          "sequenceNo": 2,
           "operationCode": "MAINTENANCE_CONFIRM",
           "timeoutSeconds": 3600,
           "maxAttempts": 1,

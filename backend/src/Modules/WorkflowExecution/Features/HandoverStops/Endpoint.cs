@@ -36,6 +36,13 @@ public static class HandoverStopEndpoints
             .Audited("job.handover_stop_confirm", "JOB_TASK", "id")
             .WithName("ConfirmHandoverStop");
 
+        group.MapPost("/jobs/{jobId:guid}/handover-stops/{id:guid}/scans", async (
+                Guid jobId, Guid id, ConfirmHandoverStopRequest request, HandoverStopsHandler handler, CancellationToken cancellationToken) =>
+                Results.Ok(await handler.RecordScansAsync(jobId, id, request, cancellationToken)))
+            .RequireRoles(AppRoles.AdminOrStaff)
+            .Audited("job.handover_stop_scans", "JOB_TASK", "id")
+            .WithName("RecordHandoverStopScans");
+
         void MapChange(string path, HandoverStopAction action)
         {
             var endpoint = group.MapPost($"/jobs/{{jobId:guid}}/handover-stops/{{id:guid}}/{path}", async (

@@ -214,6 +214,20 @@ public static class WorkflowDefinitionValidator
             {
                 taskAffinity = OperationExecutionScopeCatalog.ResolveTaskAffinity(
                     task.Steps.Select(s => (s.StepType, s.OperationCode)));
+
+                // A task runs at the pickups or at the drop-offs, never both. This used to be caught only through a
+                // CHECK.ENDPOINT_AVAILABLE in the task; with CHECK retired it is a rule of its own.
+                var stopActions = task.Steps
+                    .Select(s => OperationExecutionScopeCatalog.TryGet(s.StepType, s.OperationCode ?? string.Empty, out var d) ? d.StopActionFilter : null)
+                    .OfType<JobStopAction>()
+                    .Distinct()
+                    .ToList();
+                if (stopActions.Count > 1)
+                {
+                    result.Add(
+                        $"{taskPath}.steps",
+                        $"Task '{task.TaskKey}' mixes pickup and drop-off steps: a task needs one resolvable PICKUP/DROPOFF affinity (mixed affinity tasks are invalid).");
+                }
             }
 
             for (var si = 0; si < task.Steps.Count; si++)
@@ -233,6 +247,86 @@ public static class WorkflowDefinitionValidator
         if (full && model.Tasks.Count == 0)
         {
             result.Add("tasks", "Published workflow must have at least one task.");
+        }
+
+        if (full)
+        {
+            ValidateNotifyPlacement(model, result);
+        }
+    }
+
+    /// <summary>
+    /// NOTIFY speaks a fixed sentence ("I have arrived at ...", "I have completed the job"), so it may only stand
+    /// where that sentence is true: after the robot reached that place, and the job sentence at the very end.
+    /// </summary>
+    private static void ValidateNotifyPlacement(WorkflowDefinitionModel model, WorkflowDefinitionValidationResult result)
+    {
+        // Runtime order is SequenceNo (JobRuntimeProvisioner), not list position.
+        var tasks = model.Tasks.OrderBy(t => t.SequenceNo).ToList();
+        var lastTask = tasks.Count - 1;
+        var jobCompletedCount = 0;
+
+        for (var ti = 0; ti < tasks.Count; ti++)
+        {
+            var steps = tasks[ti].Steps.OrderBy(s => s.SequenceNo).ToList();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var taskHasStopSteps = steps.Any(s =>
+                OperationExecutionScopeCatalog.TryGet(s.StepType, s.OperationCode ?? string.Empty, out var d)
+                && d.Scope is not ExecutionScope.ONCE_PER_JOB);
+
+            for (var si = 0; si < steps.Count; si++)
+            {
+                var step = steps[si];
+                if (step.StepType != StepType.NOTIFY || !NotifyPurposeCatalog.TryGet(step.OperationCode, out var purpose))
+                {
+                    continue;
+                }
+
+                var path = $"tasks[{model.Tasks.IndexOf(tasks[ti])}].steps[{tasks[ti].Steps.IndexOf(step)}].operationCode";
+                if (!seen.Add(purpose.Code))
+                {
+                    result.Add(path, $"NOTIFY.{purpose.Code} appears more than once in this task.");
+                }
+
+                var earlier = steps.Take(si).ToList();
+                switch (purpose.Code)
+                {
+                    case NotifyPurposeCatalog.Pickup:
+                    case NotifyPurposeCatalog.Dropoff:
+                        if (!earlier.Any(s => s.StepType == StepType.MOVE && s.OperationCode == purpose.Code))
+                        {
+                            result.Add(path, $"NOTIFY.{purpose.Code} must come after MOVE.{purpose.Code} in the same task.");
+                        }
+
+                        break;
+
+                    case NotifyPurposeCatalog.QualityInspection:
+                        if (taskHasStopSteps)
+                        {
+                            result.Add(path, "NOTIFY.QUALITY_INSPECTION must be in a task without pickup/dropoff steps.");
+                        }
+                        else if (!earlier.Any(s => s.StepType == StepType.MOVE))
+                        {
+                            result.Add(path, "NOTIFY.QUALITY_INSPECTION must come after the MOVE to the inspection point in the same task.");
+                        }
+
+                        break;
+
+                    case NotifyPurposeCatalog.JobCompleted:
+                        jobCompletedCount++;
+                        if (ti != lastTask || si != steps.Count - 1 || taskHasStopSteps)
+                        {
+                            result.Add(path, "NOTIFY.JOB_COMPLETED must be the last step of the last task, in a task without pickup/dropoff steps.");
+                        }
+
+                        break;
+                }
+            }
+        }
+
+        if (jobCompletedCount > 1)
+        {
+            result.Add("tasks", "NOTIFY.JOB_COMPLETED may appear only once.");
         }
     }
 
@@ -261,6 +355,14 @@ public static class WorkflowDefinitionValidator
             return;
         }
 
+        // CHECK and WAIT are retired (2026-12-17): what they checked the engine checks on every Job anyway (dispatch,
+        // every MOVE, traffic, the cancellation), so a workflow no longer carries them. Versions published before still run.
+        if (StepTypeRegistry.Retired.Contains(step.StepType))
+        {
+            result.Add($"{stepPath}.stepType", $"{step.StepType} steps are no longer used: remove this step.");
+            return;
+        }
+
         if (!Enum.IsDefined(step.OnFailure))
         {
             result.Add($"{stepPath}.onFailure", $"Unknown failure policy '{step.OnFailure}'.");
@@ -282,23 +384,6 @@ public static class WorkflowDefinitionValidator
             result.Add(
                 $"{stepPath}.operationCode",
                 $"Operation '{step.OperationCode}' is not allowed for {step.StepType}.");
-            return;
-        }
-
-        // WFX-01: only WAIT.DURATION has a runtime. EVENT / ROBOT_STATE have no event source yet, so a workflow that
-        // uses them would publish fine and then fail on the floor; refuse it here instead.
-        if (full && step.StepType == StepType.WAIT && step.OperationCode != nameof(WaitMode.DURATION))
-        {
-            result.Add(
-                $"{stepPath}.operationCode",
-                $"WAIT.{step.OperationCode} is not supported yet; only WAIT.DURATION can run.");
-            return;
-        }
-
-        // WH-05: nothing that is certain to fail on the floor may be published.
-        if (step.StepType == StepType.CHECK && !CheckOperations.Executable.Contains(step.OperationCode))
-        {
-            result.Add($"{stepPath}.operationCode", $"CHECK.{step.OperationCode} cannot be evaluated yet.");
             return;
         }
 

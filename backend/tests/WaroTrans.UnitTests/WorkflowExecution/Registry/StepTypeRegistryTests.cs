@@ -6,13 +6,14 @@ namespace WaroTrans.UnitTests.WorkflowExecution.Registry;
 public class StepTypeRegistryTests
 {
     [Fact]
-    public void All_contains_exactly_four_step_types()
+    public void All_contains_exactly_five_step_types()
     {
-        Assert.Equal(4, StepTypeRegistry.All.Count);
+        Assert.Equal(5, StepTypeRegistry.All.Count);
         Assert.Contains(StepTypeRegistry.All, x => x.StepType == StepType.CHECK);
         Assert.Contains(StepTypeRegistry.All, x => x.StepType == StepType.MOVE);
         Assert.Contains(StepTypeRegistry.All, x => x.StepType == StepType.HUMAN_INTERACTION);
         Assert.Contains(StepTypeRegistry.All, x => x.StepType == StepType.WAIT);
+        Assert.Contains(StepTypeRegistry.All, x => x.StepType == StepType.NOTIFY);
     }
 
     [Fact]

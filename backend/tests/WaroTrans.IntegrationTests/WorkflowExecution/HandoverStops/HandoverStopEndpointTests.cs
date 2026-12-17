@@ -119,6 +119,30 @@ public sealed class HandoverStopEndpointTests(WaroTransWebApplicationFactory fac
         }
     }
 
+    [Fact]
+    public async Task A_stop_with_an_arrival_announcement_still_opens_while_the_robot_drives_in()
+    {
+        var staff = await Factory.CreateAccountAsync("handover-notify", AccountRole.STAFF);
+        var client = CreateAnonymousClient();
+        var token = (await client.LoginAsync(staff.Username)).AccessToken;
+        var (job, stop, move, _, moveId) = await SeedAsync(staff.Id, withNotify: true);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkflowExecutionDbContext>();
+        var storedMove = await db.JobSteps.FindAsync(move.Id) ?? throw new InvalidOperationException("Test MOVE missing.");
+        storedMove.AcceptedMoveCommandId = moveId;
+        storedMove.MoveAcceptedAt = DateTimeOffset.UtcNow.AddSeconds(-11);
+        await db.SaveChangesAsync();
+
+        // The NOTIFY is still PENDING (it runs once the robot arrived): the stop is offered and can be claimed anyway.
+        using var open = await client.GetWithTokenAsync("/api/workflow-execution/handover-stops", token);
+        var offer = Assert.Single((await ReadAsync(open)).GetProperty("items").EnumerateArray());
+        Assert.Equal(stop.Id, offer.GetProperty("id").GetGuid());
+        using var claim = await client.SendWithTokenAsync(HttpMethod.Post,
+            $"/api/workflow-execution/jobs/{job.Id}/handover-stops/{stop.Id}/claim", token, new { moveId, version = 0 });
+        Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -194,17 +218,32 @@ public sealed class HandoverStopEndpointTests(WaroTransWebApplicationFactory fac
 
         if (robotButton)
         {
-            var armed = Assert.Single(mqtt.PublishedInteractionRequests, item => item.JobId == job.Id && item.HandoverStop is not null);
-            Assert.Equal(2, armed.HandoverStop!.ContainerIds!.Count);
-            var click = new RobotInteractionConfirmMessage
-            {
-                RobotCode = robot.Code, JobId = job.Id, JobStepId = armed.JobStepId, ContainerId = armed.ContainerId,
-                EndpointId = endpoint, InteractionType = armed.InteractionType, MessageId = Guid.NewGuid(),
-                RequestMessageId = armed.MessageId, HandoverStop = armed.HandoverStop with { ContainerIds = null }
-            };
+            // Begin alone does not arm the robot: the phone must first send a verified scan of every container.
+            Assert.DoesNotContain(mqtt.PublishedInteractionRequests, item => item.JobId == job.Id && item.HandoverStop is not null);
             settings.EnableHandoverStopButton = true;
             try
             {
+                using var partialScans = await client.SendWithTokenAsync(HttpMethod.Post, $"{path}/scans", ownerToken,
+                    new { moveId, version, scans = completeScans[..1] });
+                Assert.Equal("handover_scan_manifest_mismatch", await partialScans.ReadErrorCodeAsync());
+                using var peerScans = await client.SendWithTokenAsync(HttpMethod.Post, $"{path}/scans", peerToken, confirmation);
+                Assert.Equal("handover_stop_claim_required", await peerScans.ReadErrorCodeAsync());
+                Assert.DoesNotContain(mqtt.PublishedInteractionRequests, item => item.JobId == job.Id && item.HandoverStop is not null);
+                using var scanned = await client.SendWithTokenAsync(HttpMethod.Post, $"{path}/scans", ownerToken, confirmation);
+                var scannedStop = await ReadAsync(scanned);
+                Assert.NotEqual(JsonValueKind.Null, scannedStop.GetProperty("scannedAt").ValueKind);
+                Assert.True(scannedStop.GetProperty("robotButtonEnabled").GetBoolean());
+                Assert.Equal(version + 1, scannedStop.GetProperty("version").GetInt32());
+
+                var armed = Assert.Single(mqtt.PublishedInteractionRequests, item => item.JobId == job.Id && item.HandoverStop is not null);
+                Assert.Equal(2, armed.HandoverStop!.ContainerIds!.Count);
+                Assert.Equal(version + 1, armed.HandoverStop.Version);
+                var click = new RobotInteractionConfirmMessage
+                {
+                    RobotCode = robot.Code, JobId = job.Id, JobStepId = armed.JobStepId, ContainerId = armed.ContainerId,
+                    EndpointId = endpoint, InteractionType = armed.InteractionType, MessageId = Guid.NewGuid(),
+                    RequestMessageId = armed.MessageId, HandoverStop = armed.HandoverStop with { ContainerIds = null }
+                };
                 var staleId = Guid.NewGuid();
                 click.RequestMessageId = staleId;
                 await SendButtonAsync(click);
@@ -558,7 +597,7 @@ public sealed class HandoverStopEndpointTests(WaroTransWebApplicationFactory fac
     private static DateTimeOffset? OptionalTime(JsonElement response, string key) =>
         response.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetDateTimeOffset() : null;
 
-    private async Task<(Job Job, JobTask Stop, JobStep Move, JobStep Handover, Guid MoveId)> SeedAsync(Guid actor)
+    private async Task<(Job Job, JobTask Stop, JobStep Move, JobStep Handover, Guid MoveId)> SeedAsync(Guid actor, bool withNotify = false)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var warehousing = scope.ServiceProvider.GetRequiredService<WarehouseDbContext>();
@@ -621,6 +660,22 @@ public sealed class HandoverStopEndpointTests(WaroTransWebApplicationFactory fac
             StepType = StepType.HUMAN_INTERACTION, Status = JobStepStatus.PENDING, TargetEndpointId = endpoint
         };
         execution.AddRange(job, stop, move, work, handover);
+        if (withNotify)
+        {
+            // The seed workflows announce the arrival between the MOVE and the confirmations (NOTIFY.PICKUP).
+            handoverDefinition.SequenceNo = 3;
+            var notifyDefinition = new WorkflowStep
+            {
+                Id = Guid.NewGuid(), WorkflowTaskId = template.Id, StepKey = "ANNOUNCE", Name = "Announce", SequenceNo = 2,
+                StepType = StepType.NOTIFY, Config = new() { OperationCode = "PICKUP" }
+            };
+            execution.AddRange(notifyDefinition, new JobStep
+            {
+                Id = Guid.NewGuid(), JobTaskId = stop.Id, WorkflowStepId = notifyDefinition.Id, SequenceNo = 2,
+                StepType = StepType.NOTIFY, Status = JobStepStatus.PENDING
+            });
+        }
+
         await execution.SaveChangesAsync();
         return (job, stop, move, handover, moveId);
     }

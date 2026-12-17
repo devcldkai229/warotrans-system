@@ -122,6 +122,8 @@ public static class WorkflowExecutionModule
         services.AddScoped<Features.RobotActivity.RobotActivityQueries>();
         services.AddHostedService<HumanConfirmTimeoutHostedService>();
         services.AddHostedService<Services.WaitStepWakeupHostedService>();
+        // Signal tower hints (waiting for people / Job needs recovery) for what the robot cannot see itself.
+        services.AddHostedService<Services.RobotIndicatorHostedService>();
 
         services.AddScoped<IIntegrationEventHandler<RobotCommandLifecycleChanged>, RobotCommandLifecycleJobStepHandler>();
         services.AddScoped<IIntegrationEventHandler<RobotInteractionConfirmed>, RobotInteractionConfirmedHandler>();

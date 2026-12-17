@@ -1215,7 +1215,7 @@ export function WorkflowEditor({
                                         ))}
                                       </select>
                                     </label>
-                                    <label>{t('Operation')}<select
+                                    <label>{step.stepType === 'NOTIFY' ? t('Purpose') : t('Operation')}<select
                                         value={step.operationCode}
                                         onChange={(e) => applyOperationCode(e.target.value)}
                                       >
@@ -1275,6 +1275,18 @@ export function WorkflowEditor({
                                         className="btn small"
                                         onClick={addAssignedRobotId}
                                       >{t('Add required system variable: assignedRobotId')}</button>
+                                    </div>
+                                  )}
+
+                                  {step.stepType === 'NOTIFY' && (
+                                    <div className="notify-preview" data-testid="notify-preview">
+                                      <span className="muted">{t('The robot says (English, fixed text):')}</span>
+                                      <blockquote lang="en-US">
+                                        {operationMeta?.spokenText
+                                          ? `“${operationMeta.spokenText}”`
+                                          : t('Select a purpose to see the sentence.')}
+                                      </blockquote>
+                                      <span className="muted">{t('Advisory: if the robot cannot play it, the step is skipped with a warning and the job goes on.')}</span>
                                     </div>
                                   )}
 

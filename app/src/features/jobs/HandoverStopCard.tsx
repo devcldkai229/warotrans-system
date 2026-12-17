@@ -13,7 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import {
   beginHandoverStop, claimHandoverStop, confirmHandoverStop, extendHandoverStop,
-  getHandoverStopAction, getUserErrorMessage, isHandoverStopActionAllowed, releaseHandoverStop,
+  getHandoverStopAction, getUserErrorMessage, isHandoverStopActionAllowed, recordHandoverStopScans, releaseHandoverStop,
 } from '../../shared/api';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
@@ -307,6 +307,25 @@ export function HandoverStopCard({
   const blockedByZonePriority = owner === 'free' && !canClaim && claimAction?.reason === 'handover_work_zone_priority';
   const progress = stopScanProgress(stop, scannedByContainerId);
   const isScanningPhase = owner === 'mine' && Boolean(stop.beganAt) && canOperate;
+  const robotButtonReady = Boolean(stop.robotButtonEnabled && stop.scannedAt);
+
+  // All containers scanned: send the scans so the robot button is armed (one press on the robot confirms them all).
+  const sentScansFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isScanningPhase || !progress.complete || !stop.robotButtonEnabled || stop.scannedAt || busy) return;
+    const key = `${stop.id}:${stop.moveId}:${stop.version}`;
+    if (sentScansFor.current === key) return;
+    sentScansFor.current = key;
+    void (async () => {
+      try {
+        onUpdated(await recordHandoverStopScans(stop.jobId, stop.id, stop.moveId, stop.version, progress.payload));
+        triggerHaptic('success');
+      } catch (failure) {
+        setError(getUserErrorMessage(failure, 'The robot button could not be armed. Confirm on the phone instead.'));
+        void onRefresh();
+      }
+    })();
+  }, [isScanningPhase, progress.complete, progress.payload, stop, busy, onUpdated, onRefresh]);
 
   const runAction = async (
     kind: 'claim' | 'begin' | 'release' | 'extend',
@@ -744,6 +763,15 @@ export function HandoverStopCard({
             />
           ) : null}
 
+          {progress.complete && robotButtonReady ? (
+            <View style={styles.robotButtonHint}>
+              <Bot size={16} color={colors.successText} />
+              <Text variant="caption" color="successText" fontWeight="600" style={styles.robotButtonHintText}>
+                {t('All containers scanned. Press the button on the robot to confirm them all, or confirm here.')}
+              </Text>
+            </View>
+          ) : null}
+
           {progress.complete ? (
             <ConfirmReadyEmphasis key="confirm-ready" reducedMotion={reducedMotion}>
               <Button
@@ -1133,6 +1161,15 @@ const createStyles = (colors: ThemeColors) =>
       left: 0,
       borderRadius: radii.sm,
       backgroundColor: 'rgba(34, 197, 94, 0.16)',
+    },
+    robotButtonHint: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 6,
+    },
+    robotButtonHintText: {
+      flex: 1,
     },
     missingLink: {
       minHeight: 44,

@@ -712,6 +712,10 @@ export const vi: Record<string, string> = {
   'Action Needed': 'Cần xử lý',
   'Returning': 'Đang về bãi',
   'Confirm Handover ({done}/{total})': 'Xác nhận bàn giao ({done}/{total})',
+  'All containers scanned. Press the button on the robot to confirm them all, or confirm here.':
+    'Đã quét đủ container. Bấm nút trên robot để xác nhận tất cả, hoặc xác nhận tại đây.',
+  'The robot button could not be armed. Confirm on the phone instead.':
+    'Chưa bật được nút trên robot. Hãy xác nhận trên điện thoại.',
   'Scan Container ({done}/{total})': 'Quét container ({done}/{total})',
   'Container code…': 'Mã container…',
   'Started {time} · Locked to you': 'Bắt đầu {time} · Đang giữ bởi bạn',

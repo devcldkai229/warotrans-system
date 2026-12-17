@@ -156,7 +156,11 @@ public sealed partial class JobExecutionEngine
         var taken = await fleet.GetPositioningTargetsAsync(idle.CurrentMapVersionId, cancellationToken);
         var own = await fleet.GetRecentPositioningTargetAsync(idleId, TimeSpan.FromSeconds(IdleRerouteHoldSeconds), cancellationToken);
         var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
-        var endpoints = await navigation.GetEndpointsOnMapAsync(idle.CurrentMapVersionId, cancellationToken);
+        // Never into the fence of a charger another robot takes (ChargerGuard, lab 2026-12-14: RBT-001 sent to EP-PARKING-A
+        // next to the charger RBT-002 was heading for; both then held ZONE-CHARGE against each other).
+        var endpoints = Services.ChargerGuard.Usable(
+            await navigation.GetEndpointsOnMapAsync(idle.CurrentMapVersionId, cancellationToken),
+            await Services.ChargerGuard.OccupiedAsync(db, fleet, navigation, idle.CurrentMapVersionId, cancellationToken), idleId);
         var worker = await fleet.GetRobotAsync(working.RobotId, cancellationToken);
         var ahead = worker is null ? [] : PathAhead(await ProposedPathAsync(working.RobotId, cancellationToken), worker.PoseX, worker.PoseY);
         // Keep the place chosen a moment ago while its old way home is still being cancelled.

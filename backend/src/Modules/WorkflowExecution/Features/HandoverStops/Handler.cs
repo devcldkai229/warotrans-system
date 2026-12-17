@@ -85,6 +85,8 @@ public sealed class HandoverStopsHandler(
                 task.HandoverHeartbeatAt = now;
                 task.HandoverBeganAt = null;
                 task.HandoverWorkDeadline = null;
+                task.HandoverScannedAt = null;
+                task.HandoverScannedBarcodes = null;
                 task.HandoverVersion++;
                 break;
             case HandoverStopAction.Begin:
@@ -145,6 +147,21 @@ public sealed class HandoverStopsHandler(
         await staffWarehouse.EnsureJobAccessAsync(jobId, user, cancellationToken);
         await engine.ConfirmHandoverStopAsync(jobId, stopId, request.MoveId, request.Version, request.Scans, actor, cancellationToken);
         return await queries.GetDetailAsync(jobId, cancellationToken);
+    }
+
+    public async Task<HandoverStopResponse> RecordScansAsync(
+        Guid jobId, Guid stopId, ConfirmHandoverStopRequest request, CancellationToken cancellationToken)
+    {
+        var actor = Actor();
+        await staffWarehouse.EnsureJobAccessAsync(jobId, user, cancellationToken);
+        await engine.RecordHandoverStopScansAsync(jobId, stopId, request.MoveId, request.Version, request.Scans, actor, cancellationToken);
+
+        var job = await JobsWithSteps().AsNoTracking().FirstAsync(job => job.Id == jobId, cancellationToken);
+        var stop = StopHandover.Read(job, await StopHandover.LoadOperationsAsync(db, [job.WorkflowId], cancellationToken))
+            ?? throw new ConflictException("The handover stop changed. Refresh the queue.", "handover_stop_changed");
+        if (await navigation.GetMapVersionAsync(job.MapVersionId, CancellationToken.None) is { } map)
+            await events.PublishAsync(new HandoverStopQueueChanged(job.Id, stop.StopTask.Id, map.WarehouseId), CancellationToken.None);
+        return (await ProjectAsync([stop], actor, clock.GetUtcNow(), cancellationToken))[0];
     }
 
     public Task<StaffWorkZone?> GetWorkZoneAsync(CancellationToken cancellationToken) =>
@@ -226,7 +243,8 @@ public sealed class HandoverStopsHandler(
                     ActionAvailability.Of("EXTEND", owner != actor ? "handover_stop_claim_required"
                         : stop.StopTask.HandoverBeganAt is null ? "handover_stop_begin_required" : null, permitted: true),
                     ActionAvailability.Of("CONFIRM", confirmDenial, permitted: true)
-                ], warehouseOpens, stop.StopTask.HandoverWorkDeadline, Math.Max(Settings.StopDisconnectSeconds / 3, 1)));
+                ], warehouseOpens, stop.StopTask.HandoverWorkDeadline, Math.Max(Settings.StopDisconnectSeconds / 3, 1),
+                stop.StopTask.HandoverScannedAt, Settings.EnableHandoverStopButton));
         }
         return result;
     }

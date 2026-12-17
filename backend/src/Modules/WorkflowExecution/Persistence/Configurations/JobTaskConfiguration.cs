@@ -23,6 +23,12 @@ public sealed class JobTaskConfiguration : IEntityTypeConfiguration<JobTask>
                 v => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(v, (JsonSerializerOptions?)null)!)
             .IsRequired();
 
+        builder.Property(x => x.HandoverScannedBarcodes)
+            .HasColumnType("jsonb")
+            .HasConversion(
+                v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                v => JsonSerializer.Deserialize<Dictionary<Guid, string>>(v, (JsonSerializerOptions?)null));
+
         builder.HasMany(x => x.JobSteps)
             .WithOne(x => x.JobTask)
             .HasForeignKey(x => x.JobTaskId)

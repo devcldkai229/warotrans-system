@@ -467,6 +467,32 @@ function normalizeManifestScans(
   return normalized;
 }
 
+/**
+ * Every container of the stop is scanned on this phone: the Host checks the barcodes, keeps them and arms the robot button,
+ * so one press on the robot confirms all containers. The phone can still confirm with its own button.
+ */
+export async function recordHandoverStopScans(
+  jobId: string,
+  stopId: string,
+  moveId: string,
+  version: number,
+  scans: HandoverStopScan[],
+): Promise<HandoverStopResponse> {
+  requireMobileCapability('claimHumanTask');
+  if (typeof moveId !== 'string' || !moveId.trim() || !Number.isInteger(version) || version < 0) {
+    throw new ApiError(400, 'handover_stop_invalid', 'Invalid handover turn reference. Refresh the queue.');
+  }
+  const normalizedScans = normalizeManifestScans(scans, 'Scan each container of this handover once.');
+  return apiFetch<HandoverStopResponse>(
+    `/api/workflow-execution/jobs/${encodeURIComponent(jobId)}/handover-stops/${encodeURIComponent(stopId)}/scans`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ moveId: moveId.trim(), version, scans: normalizedScans }),
+    },
+    callerToken(),
+  );
+}
+
 export async function confirmHandoverStop(
   jobId: string,
   stopId: string,

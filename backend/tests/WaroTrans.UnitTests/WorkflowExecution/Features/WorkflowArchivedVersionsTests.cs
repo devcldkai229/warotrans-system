@@ -33,7 +33,7 @@ public sealed class WorkflowArchivedVersionsTests
     public async Task Publishing_a_new_version_archives_the_one_it_replaces()
     {
         await using var db = CreateDb();
-        var v1 = await SeedPublishedInternalRelocationAsync(db);
+        var v1 = await SeedPublishedAsync(db, InternalRelocationWorkflowFactory.CreatePublishable());
         db.ChangeTracker.Clear();
 
         await PublishNewVersionAsync(db, v1.Id);
@@ -46,7 +46,7 @@ public sealed class WorkflowArchivedVersionsTests
     public async Task An_archived_version_is_brought_back_as_the_next_version_after_the_highest()
     {
         await using var db = CreateDb();
-        var v1 = await SeedPublishedInternalRelocationAsync(db);
+        var v1 = await SeedPublishedAsync(db, InternalRelocationWorkflowFactory.CreatePublishable());
         db.ChangeTracker.Clear();
         await PublishNewVersionAsync(db, v1.Id);
 
@@ -60,7 +60,7 @@ public sealed class WorkflowArchivedVersionsTests
     public async Task A_second_draft_of_the_same_code_is_refused()
     {
         await using var db = CreateDb();
-        var v1 = await SeedPublishedInternalRelocationAsync(db);
+        var v1 = await SeedPublishedAsync(db, InternalRelocationWorkflowFactory.CreatePublishable());
         db.ChangeTracker.Clear();
         await new CreateWorkflowVersionHandler(db, Admin).HandleAsync(v1.Id, default);
         db.ChangeTracker.Clear();

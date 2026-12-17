@@ -168,9 +168,9 @@ public class EndpointTests
         Assert.Equal("WAYPOINT", response.EndpointType);
         Assert.Equal(12.5, response.X);
         Assert.Equal(3.25, response.Y);
-        Assert.Equal(0, response.Yaw); // endpoints have no heading (2026-11-29): a sent yaw is ignored
+        Assert.Equal(1.57, response.Yaw); // every endpoint keeps its heading (2026-12-14)
         Assert.Equal(0.1, response.PositionTolerance);
-        Assert.Equal(Math.PI, response.YawTolerance);
+        Assert.Equal(0.2, response.YawTolerance);
         Assert.True(response.IsEnabled);
 
         var saved = await dbContext.Endpoints.SingleAsync();

@@ -5,5 +5,8 @@ public enum StepType
     CHECK,
     MOVE,
     HUMAN_INTERACTION,
-    WAIT
+    WAIT,
+
+    /// <summary>Advisory voice announcement on the assigned robot. Never blocks cargo flow on audio failure.</summary>
+    NOTIFY
 }

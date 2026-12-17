@@ -46,7 +46,7 @@ export const ADMIN_NAV: NavGroup[] = [
       { label: t('Payload recovery'), to: '/operations/recovery', requires: ROLES.admin },
       { label: t('Notifications'), to: '/operations/notifications', requires: ROLES.everyone },
       { label: t('Robot history'), to: '/operations/robot-history', requires: ROLES.everyone },
-      { label: t('Audit log'), to: '/operations/audit', requires: ROLES.adminOrTechnician },
+      { label: t('Audit log'), to: '/operations/audit', requires: ROLES.admin },
     ],
   },
   { label: t('Statistics'), to: '/dashboard', requires: ROLES.admin },
@@ -63,6 +63,5 @@ export const TECH_NAV: NavGroup[] = [
   { label: t('Transport journals'), to: '/tech/journals', requires: ROLES.adminOrTechnician },
   ...(AI_ENABLED ? [{ label: t('AI incidents'), to: '/tech/incidents', requires: ROLES.adminOrTechnician }] : []),
   ...(LAB_ENABLED ? [{ label: t('Fault Injection Lab'), to: '/lab', requires: ROLES.admin }] : []),
-  { label: t('Audit log'), to: '/tech/audit', requires: ROLES.adminOrTechnician },
   { label: t('Notifications'), to: '/tech/notifications', requires: ROLES.everyone },
 ]

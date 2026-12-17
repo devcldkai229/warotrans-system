@@ -299,6 +299,21 @@ public sealed class FleetModuleApi(
             jobStepId);
     }
 
+    public async Task<bool> PublishIndicatorAsync(
+        Guid robotId, string? state, string? reason, int ttlSeconds, CancellationToken cancellationToken = default)
+    {
+        var robot = await db.Robots.AsNoTracking().FirstOrDefaultAsync(item => item.Id == robotId, cancellationToken);
+        if (robot is not { IsEnabled: true, IsOnline: true })
+            return false;
+        await interactionPublisher.PublishIndicatorAsync(
+            new RobotIndicatorMessage
+            {
+                RobotCode = robot.Code, State = state, Reason = reason, TtlSeconds = ttlSeconds, SentAt = DateTimeOffset.UtcNow
+            },
+            cancellationToken);
+        return true;
+    }
+
     public async Task PublishInteractionResultAsync(
         Guid robotId,
         Guid jobStepId,
@@ -381,6 +396,41 @@ public sealed class FleetModuleApi(
             logger.LogWarning("STEP_BACK for robot {RobotId} not sent: {Code} {Message}", robotId, ex.Code, ex.Message);
             return null;
         }
+    }
+
+    public async Task<Guid?> NotifyAsync(NotifyCommandRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await robotControl.NotifyAsync(request, cancellationToken);
+        }
+        catch (AppException ex)
+        {
+            logger.LogWarning("NOTIFY {Purpose} for robot {RobotId} not sent: {Code} {Message}", request.Purpose, request.RobotId, ex.Code, ex.Message);
+            return null;
+        }
+    }
+
+    public async Task<Guid?> SetManualRescueAsync(Guid robotId, bool active, string? reason, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await robotControl.ManualRescueAsync(robotId, active, reason, cancellationToken);
+        }
+        catch (AppException ex)
+        {
+            logger.LogWarning("MANUAL_RESCUE {Active} for robot {RobotId} not sent: {Code} {Message}", active, robotId, ex.Code, ex.Message);
+            return null;
+        }
+    }
+
+    public async Task<RobotCommandResultSummary?> GetCommandResultAsync(Guid commandId, CancellationToken cancellationToken = default)
+    {
+        var c = await db.RobotCommands.AsNoTracking()
+            .Where(x => x.Id == commandId)
+            .Select(x => new { x.Status, x.Outcome, x.ErrorCode, x.ResultJson })
+            .FirstOrDefaultAsync(cancellationToken);
+        return c is null ? null : new RobotCommandResultSummary(c.Status.ToString(), c.Outcome, c.ErrorCode, c.ResultJson);
     }
 
     public async Task<(string Status, string? Outcome)?> GetCommandStatusAsync(Guid commandId, CancellationToken cancellationToken = default)

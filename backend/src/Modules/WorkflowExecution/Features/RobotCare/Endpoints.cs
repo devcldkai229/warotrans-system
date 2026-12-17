@@ -12,6 +12,15 @@ public sealed record RobotCareRequest(Guid? EndpointId);
 
 public sealed record EmergencyStopRequest(string? Reason);
 
+public sealed record ManualRescueRequest(string? Reason);
+
+/// <param name="Active">The robot is under manual rescue now.</param>
+public sealed record ManualRescueView(Guid RobotId, bool Active, string? By, DateTimeOffset? Since, string? Reason, string? JobNo)
+{
+    public static ManualRescueView Of(Guid robotId, Execution.JobExecutionEngine.ManualRescueState? s) =>
+        new(robotId, s is not null, s?.ByName, s?.Since, s?.Reason, s?.JobNo);
+}
+
 public sealed record StartMaintenanceRunRequest(IReadOnlyList<Guid>? RobotIds, Guid EndpointId);
 
 /// <param name="Force">Unplug before the battery is full (the robot is needed now).</param>
@@ -47,6 +56,39 @@ public static class RobotCareEndpoints
             .WithName("EmergencyStopRobot")
             .WithSummary("Stop the robot now and clear its commands")
             .WithDescription("STOP (hold every motion, cancel the goal), pause every running Job of the robot, close its open commands. The robot moves again only when its Job is resumed, or the robot is resumed when it had none. Not a physical E-stop.")
+            .WithTags("Robots");
+
+        group.MapPost("/robots/{id:guid}/manual-rescue", async (
+                Guid id, ManualRescueRequest? request, Execution.JobExecutionEngine engine, ICurrentUser currentUser, CancellationToken cancellationToken) =>
+                Results.Ok(ManualRescueView.Of(id, await engine.StartManualRescueAsync(
+                    id, request?.Reason, currentUser.AccountId, currentUser.Username, cancellationToken))))
+            .RequireRoles(AppRoles.AdminOrTechnician)
+            .RequireRobotScope()
+            .Audited("robot.manual_rescue_start", "ROBOT", "id")
+            .WithName("StartManualRescue")
+            .WithSummary("Take a robot out of automatic control to drive it out of a deadlock by hand")
+            .WithDescription("Its Job's MOVE holds where it is (NAVIGATE cancelled, nothing failed or cancelled), its unentered traffic is freed, and the robot (MANUAL_RESCUE) accepts manual drive with Drive Assist forced on. Drive it with the manual-drive lease; DELETE ends the rescue and the MOVE plans again from where the robot stands.")
+            .WithTags("Robots");
+
+        group.MapDelete("/robots/{id:guid}/manual-rescue", async (
+                Guid id, Execution.JobExecutionEngine engine, ICurrentUser currentUser, CancellationToken cancellationToken) =>
+            {
+                await engine.FinishManualRescueAsync(id, currentUser.Username, cancellationToken);
+                return Results.Ok(ManualRescueView.Of(id, null));
+            })
+            .RequireRoles(AppRoles.AdminOrTechnician)
+            .RequireRobotScope()
+            .Audited("robot.manual_rescue_end", "ROBOT", "id")
+            .WithName("EndManualRescue")
+            .WithSummary("End the manual rescue: the robot is back under traffic control and its Job drives on")
+            .WithTags("Robots");
+
+        group.MapGet("/robots/{id:guid}/manual-rescue", (Guid id) =>
+                Results.Ok(ManualRescueView.Of(id, Execution.JobExecutionEngine.ManualRescueOf(id))))
+            .RequireRoles(AppRoles.Everyone)
+            .RequireRobotScope()
+            .WithName("GetManualRescue")
+            .WithSummary("Whether the robot is under manual rescue, by whom and since when")
             .WithTags("Robots");
 
         group.MapPost("/robots/{id:guid}/return-to-park", async (

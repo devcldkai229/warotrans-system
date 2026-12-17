@@ -1,3 +1,4 @@
+using WaroTrans.Fleet.Contracts;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -673,13 +674,58 @@ public sealed partial class RobotControlService(
         return await SendAsync(robot, RobotCommandType.STEP_BACK, RobotCommandTypes.StepBack, payload, cancellationToken);
     }
 
+    /// <summary>
+    /// NOTIFY: one catalog announcement, linked to its JobStep. No motion and no custody change, so a robot that holds
+    /// motion (STOP) may still speak; offline robots get nothing (the step is skipped with a warning).
+    /// </summary>
+    public async Task<Guid> NotifyAsync(NotifyCommandRequest request, CancellationToken cancellationToken)
+    {
+        var robot = await LoadAsync(request.RobotId, cancellationToken);
+        if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
+        if (string.IsNullOrWhiteSpace(request.Purpose) || string.IsNullOrWhiteSpace(request.CatalogVersion))
+        {
+            throw new DomainValidationException("NOTIFY needs a purpose and a catalog version.", "notify_payload_invalid");
+        }
+
+        var payload = new
+        {
+            jobId = request.JobId,
+            jobStepId = request.JobStepId,
+            purpose = request.Purpose,
+            text = request.Text,
+            locale = request.Locale,
+            catalogVersion = request.CatalogVersion,
+            executionAttempt = request.ExecutionAttempt,
+            timeoutMs = Math.Clamp(request.TimeoutMs, 1_000, 60_000)
+        };
+        return await SendAsync(robot, RobotCommandType.NOTIFY, RobotCommandTypes.Notify, payload, cancellationToken, request.JobStepId);
+    }
+
+    /// <summary>Longest manual rescue the robot keeps on by itself (it ends it on its own after this, the deadman stops it anyway).</summary>
+    public const int ManualRescueMaxSeconds = 900;
+
+    /// <summary>
+    /// MANUAL_RESCUE on / off. On: the robot cancels its goal, refuses new NAVIGATE / STEP_BACK and takes teleop with Drive
+    /// Assist forced on (the LiDAR corridor stops it short of anything), the authority gate held open for it; a STOP still
+    /// wins. Off: back under traffic control. No motion by itself and no custody change.
+    /// </summary>
+    public async Task<Guid> ManualRescueAsync(Guid robotId, bool active, string? reason, CancellationToken cancellationToken)
+    {
+        var robot = await LoadAsync(robotId, cancellationToken);
+        if (!robot.IsOnline) throw new ConflictException($"Robot {robot.Code} is offline.", "robot_offline");
+        var payload = new { active, reason = Trim(reason, 300), maxSeconds = ManualRescueMaxSeconds };
+        return await SendAsync(robot, RobotCommandType.MANUAL_RESCUE, RobotCommandTypes.ManualRescue, payload, cancellationToken);
+    }
+
     // ------------------------------------------------------------------ helpers
 
-    private async Task<Guid> SendAsync(Robot robot, RobotCommandType type, string wireType, object payload, CancellationToken cancellationToken)
+    private async Task<Guid> SendAsync(
+        Robot robot, RobotCommandType type, string wireType, object payload, CancellationToken cancellationToken, Guid? jobStepId = null)
     {
         var now = clock.GetUtcNow();
         var commandId = Guid.NewGuid();
         var command = RobotCommand.CreateControl(robot.Id, commandId, type, JsonSerializer.Serialize(payload, JsonOptions), now);
+        command.JobStepId = jobStepId;
         db.RobotCommands.Add(command);
         await db.SaveChangesAsync(cancellationToken);
 
@@ -702,7 +748,7 @@ public sealed partial class RobotControlService(
         await events.PublishAsync(
             new RobotCommandLifecycleChanged(
                 command.Id, robot.Id, robot.Code, command.Type.ToString(), command.Status.ToString(),
-                null, null, null, null, RobotCommandLifecycleChanged.Phases.Issued),
+                command.JobAssignmentId, command.JobStepId, null, null, RobotCommandLifecycleChanged.Phases.Issued),
             cancellationToken);
         return commandId;
     }

@@ -362,6 +362,7 @@ export const vi_operations_robots: Record<string, string> = {
   'Passed': 'Đạt',
   'Failed…': 'Không đạt…',
   'Resolve the open issue about this container first.': 'Hãy xử lý sự cố đang mở của container này trước.',
+  'Administrator: confirms without a scan, even if someone else holds it.': 'Quản trị viên: xác nhận không cần quét, kể cả khi người khác đang giữ bước này.',
   'Container failed…': 'Loại container…',
   'Inspection failed': 'Kiểm tra không đạt',
   'Container failed': 'Loại container khỏi chuyến',
@@ -495,4 +496,9 @@ export const vi_operations_robots: Record<string, string> = {
   'Navigation failure during route': 'Lỗi điều hướng trên lộ trình',
   'Robot deviated from planned lane': 'Robot đi lệch khỏi làn quy định',
   'Telemetry update delayed': 'Tín hiệu telemetry bị trễ',
+  'Manual rescue': 'Cứu hộ thủ công',
+  '{by} drives this robot by hand{job}. Drive it clear of the other robot, then end the rescue: its job plans again from where it stands.': '{by} đang lái tay robot này{job}. Lái robot ra khỏi robot kia, rồi kết thúc cứu hộ: công việc của robot sẽ lập lại đường đi từ chỗ nó đang đứng.',
+  'End rescue, back to automatic': 'Kết thúc cứu hộ, trở lại tự động',
+  'Two robots stuck facing each other and the fleet cannot part them: take this robot out of automatic control and drive it clear. Its job holds (nothing fails) and Drive Assist stays on.': 'Hai robot kẹt đối đầu và hệ thống không tự gỡ được: đưa robot này ra khỏi chế độ tự động và lái nó ra chỗ trống. Công việc của robot chỉ tạm giữ (không thất bại) và Drive Assist luôn bật.',
+  'Start manual rescue': 'Bắt đầu cứu hộ thủ công',
 }

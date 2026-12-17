@@ -217,6 +217,12 @@ export function WorkflowReadOnlyView({
                                       <dd>{t('{count} (wait {seconds} s between)', { count: step.maxAttempts, seconds: step.retryBackoffSeconds })}</dd>
                                     </>
                                   ) : null}
+                                  {step.stepType === 'NOTIFY' ? (
+                                    <>
+                                      <dt>{t('Robot says')}</dt>
+                                      <dd lang="en-US">{operation?.spokenText ? `“${operation.spokenText}”` : '—'}</dd>
+                                    </>
+                                  ) : null}
                                   {step.stepType === 'HUMAN_INTERACTION' ? (
                                     <>
                                       <dt>{t('Instruction')}</dt>

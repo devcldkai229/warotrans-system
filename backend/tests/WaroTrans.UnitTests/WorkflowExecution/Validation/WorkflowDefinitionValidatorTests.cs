@@ -13,7 +13,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_valid_inbound_putaway_passes()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         var result = WorkflowDefinitionValidator.ValidateForPublish(model);
         Assert.True(result.IsValid, string.Join("; ", result.Errors.Select(e => $"{e.Path}: {e.Message}")));
     }
@@ -21,7 +21,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_valid_internal_relocation_passes()
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
         var result = WorkflowDefinitionValidator.ValidateForPublish(model);
         Assert.True(result.IsValid, string.Join("; ", result.Errors.Select(e => $"{e.Path}: {e.Message}")));
 
@@ -36,23 +36,34 @@ public class WorkflowDefinitionValidatorTests
     }
 
     [Theory]
-    [InlineData("DURATION", "durationSeconds", true)]
-    [InlineData("EVENT", "eventCode", false)]
-    public void Only_wait_duration_can_be_published(string mode, string input, bool valid)
+    [InlineData(StepType.CHECK, "REQUEST_ACTIVE")]
+    [InlineData(StepType.WAIT, "DURATION")]
+    public void Retired_check_and_wait_steps_are_refused_on_save_and_publish(StepType type, string operation)
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
-        var step = model.Tasks.SelectMany(t => t.Steps).First(s => s.StepKey == "CHECK_REQUEST");
-        step.StepType = StepType.WAIT;
-        step.OperationCode = mode;
-        step.InputBindings = new Dictionary<string, StepInputBinding>
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
+        var pickup = model.Tasks.Single(t => t.TaskKey == "PICKUP");
+        foreach (var s in pickup.Steps) s.SequenceNo++;
+        pickup.Steps.Add(new WorkflowStepModel
         {
-            [input] = new() { SourceType = BindingSourceType.CONSTANT, ConstantValue = System.Text.Json.JsonSerializer.SerializeToElement(mode == "EVENT" ? "DOOR_OPEN" : (object)5) }
-        };
+            StepKey = "RETIRED",
+            Name = "Retired",
+            StepType = type,
+            OperationCode = operation,
+            SequenceNo = 1
+        });
 
-        var result = WorkflowDefinitionValidator.ValidateForPublish(model);
+        var publish = WorkflowDefinitionValidator.ValidateForPublish(model);
+        var draft = WorkflowDefinitionValidator.ValidateDraft(model);
 
-        Assert.Equal(valid, result.IsValid);
-        if (!valid) Assert.Contains(result.Errors, e => e.Message.Contains("not supported yet", StringComparison.Ordinal));
+        Assert.Contains(publish.Errors, e => e.Path.EndsWith("stepType", StringComparison.Ordinal) && e.Message.Contains("no longer used", StringComparison.Ordinal));
+        Assert.Contains(draft.Errors, e => e.Path.EndsWith("stepType", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_editor_is_not_offered_check_or_wait()
+    {
+        Assert.DoesNotContain(StepTypeRegistry.Offered, x => x.StepType is StepType.CHECK or StepType.WAIT);
+        Assert.Contains(StepTypeRegistry.All, x => x.StepType == StepType.CHECK); // versions published before still run
     }
 
     [Fact]
@@ -63,28 +74,6 @@ public class WorkflowDefinitionValidatorTests
         Assert.Equal(Enum.GetNames<CheckConditionCode>().Order().ToList(), catalog);
     }
 
-    [Fact]
-    public void Inventory_check_binds_its_container_to_the_movement_at_the_pickup()
-    {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
-        var pickup = model.Tasks.First(t => t.Steps.Any(s => s.StepKey == "PICKUP_CONFIRM"));
-        var position = pickup.Steps.FindIndex(s => s.StepKey == "PICKUP_CONFIRM");
-        var check = System.Text.Json.JsonSerializer.Deserialize<WaroTrans.WorkflowExecution.Validation.WorkflowStepModel>(
-            System.Text.Json.JsonSerializer.Serialize(pickup.Steps[position]))!;
-        check.StepKey = "CHECK_INVENTORY";
-        check.StepType = StepType.CHECK;
-        check.OperationCode = nameof(CheckConditionCode.INVENTORY_AVAILABLE);
-        check.InputBindings = new Dictionary<string, StepInputBinding>
-        {
-            ["containerId"] = new() { SourceType = BindingSourceType.CURRENT_MOVEMENT, SourceReference = "containerId" }
-        };
-        pickup.Steps.Insert(position, check);
-
-        var result = WorkflowDefinitionValidator.ValidateForPublish(model);
-
-        Assert.True(result.IsValid, string.Join("; ", result.Errors.Select(e => $"{e.Path}: {e.Message}")));
-    }
-
     [Theory]
     [InlineData(0, 0, 0, "maxAttempts")]
     [InlineData(21, 0, 0, "maxAttempts")]
@@ -93,8 +82,8 @@ public class WorkflowDefinitionValidatorTests
     [InlineData(1, 0, -1, "timeoutSeconds")]
     public void Retry_settings_out_of_range_are_refused(int attempts, int backoff, int timeout, string field)
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
-        var step = model.Tasks.SelectMany(t => t.Steps).First(s => s.StepKey == "CHECK_REQUEST");
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
+        var step = model.Tasks.SelectMany(t => t.Steps).First(s => s.StepKey == "MOVE_PICKUP");
         step.MaxAttempts = attempts;
         step.RetryBackoffSeconds = backoff;
         step.TimeoutSeconds = timeout;
@@ -107,9 +96,9 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_fails_on_unknown_current_movement_path()
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
-        var check = model.Tasks[0].Steps.First(s => s.StepKey == "CHECK_SOURCE_ENDPOINT");
-        check.InputBindings["endpointId"] = new StepInputBinding
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
+        var move = model.Tasks[0].Steps.First(s => s.StepKey == "MOVE_PICKUP");
+        move.InputBindings["targetEndpointId"] = new StepInputBinding
         {
             SourceType = BindingSourceType.CURRENT_MOVEMENT,
             SourceReference = "sourceEndpointId"
@@ -124,7 +113,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_fails_when_required_binding_missing()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         var move = model.Tasks[0].Steps.First(s => s.StepKey == "MOVE_PICKUP");
         move.InputBindings.Remove("targetEndpointId");
 
@@ -137,7 +126,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_fails_when_admin_input_missing_configured_value()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.First(v => v.Key == "minBatteryPercent").ConfiguredValue = null;
 
         var result = WorkflowDefinitionValidator.ValidateForPublish(model);
@@ -149,9 +138,9 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_fails_when_step_output_references_later_step()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
-        var checkReady = model.Tasks[0].Steps.First(s => s.StepKey == "CHECK_READY");
-        checkReady.InputBindings["robotId"] = new StepInputBinding
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
+        var move = model.Tasks[0].Steps.First(s => s.StepKey == "MOVE_PICKUP");
+        move.InputBindings["robotId"] = new StepInputBinding
         {
             SourceType = BindingSourceType.STEP_OUTPUT,
             SourceReference = "PICKUP_CONFIRM",
@@ -167,7 +156,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_fails_on_incompatible_variable_type()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.First(v => v.Key == "assignedRobotId").DataType = WorkflowDataType.INTEGER;
 
         var result = WorkflowDefinitionValidator.ValidateForPublish(model);
@@ -179,7 +168,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_fails_when_optional_only_current_movement_binds_required_input()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         var move = model.Tasks[0].Steps.First(s => s.StepKey == "MOVE_PICKUP");
         move.InputBindings["targetEndpointId"] = new StepInputBinding
         {
@@ -233,7 +222,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_fails_on_unknown_system_variable_key()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.Add(new WorkflowVariableDefinition
         {
             Key = "madeUpSystemVar",
@@ -252,7 +241,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_accepts_valid_constant_purpose()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         var move = model.Tasks[0].Steps.First(s => s.StepKey == "MOVE_PICKUP");
         move.InputBindings["purpose"] = new StepInputBinding
         {
@@ -267,7 +256,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Request_input_schema_builder_lists_movement_not_admin_system()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         var schema = RequestInputSchemaBuilder.Build(model);
 
         Assert.Empty(schema.WorkflowInputs);
@@ -281,7 +270,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Request_input_schema_builder_for_internal_relocation()
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
         var schema = RequestInputSchemaBuilder.Build(model);
 
         Assert.Empty(schema.WorkflowInputs);
@@ -312,13 +301,21 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_rejects_job_scope_step_with_current_movement()
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
-        var checkReady = model.Tasks[0].Steps.First(s => s.StepKey == "CHECK_READY");
-        checkReady.InputBindings["robotId"] = new StepInputBinding
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
+        var pickup = model.Tasks[0];
+        foreach (var s in pickup.Steps) s.SequenceNo++;
+        pickup.Steps.Add(new WorkflowStepModel
         {
-            SourceType = BindingSourceType.CURRENT_MOVEMENT,
-            SourceReference = "containerId"
-        };
+            StepKey = "INSPECT",
+            Name = "Inspection (once per Job)",
+            StepType = StepType.HUMAN_INTERACTION,
+            OperationCode = "INSPECTION_CONFIRM",
+            SequenceNo = 1,
+            InputBindings = new Dictionary<string, StepInputBinding>
+            {
+                ["robotId"] = new() { SourceType = BindingSourceType.CURRENT_MOVEMENT, SourceReference = "containerId" }
+            }
+        });
 
         var result = WorkflowDefinitionValidator.ValidateForPublish(model);
         Assert.False(result.IsValid);
@@ -328,7 +325,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_rejects_pickup_stop_step_bound_to_destination()
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
         var move = model.Tasks[0].Steps.First(s => s.StepKey == "MOVE_PICKUP");
         move.InputBindings["targetEndpointId"] = new StepInputBinding
         {
@@ -346,7 +343,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_rejects_mixed_pickup_dropoff_affinity_task()
     {
-        var model = InternalRelocationWorkflowFactory.CreateValid();
+        var model = InternalRelocationWorkflowFactory.CreatePublishable();
         // Inject DROPOFF into the PICKUP task so affinity cannot be resolved.
         model.Tasks[0].Steps.Add(new WorkflowStepModel
         {
@@ -371,7 +368,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Request_input_schema_builder_includes_staff_input_variables()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.Add(new WorkflowVariableDefinition
         {
             Key = "priorityNote",
@@ -393,7 +390,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void Publish_validates_task_run_condition_variable()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.Add(new WorkflowVariableDefinition
         {
             Key = "checkQuality",
@@ -445,7 +442,7 @@ public class WorkflowDefinitionValidatorTests
     [InlineData(WorkflowDataType.UUID, "SHELF", false)]
     public void A_variable_format_is_only_WAYPOINT_on_a_UUID(WorkflowDataType dataType, string format, bool valid)
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.Add(new WorkflowVariableDefinition
         {
             Key = "inspectionPoint",
@@ -468,7 +465,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void An_optional_admin_value_may_stay_empty_but_a_required_one_may_not()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.Add(new WorkflowVariableDefinition
         {
             Key = "parkGroup", Name = "Parking group", DataType = WorkflowDataType.UUID, Source = WorkflowVariableSource.ADMIN_INPUT,
@@ -483,7 +480,7 @@ public class WorkflowDefinitionValidatorTests
     [Fact]
     public void An_empty_optional_admin_value_cannot_feed_a_required_step_input()
     {
-        var model = InboundPutawayWorkflowFactory.CreateValid();
+        var model = InboundPutawayWorkflowFactory.CreatePublishable();
         model.Variables.Add(new WorkflowVariableDefinition
         {
             Key = "gate", Name = "Gate", DataType = WorkflowDataType.UUID, Source = WorkflowVariableSource.ADMIN_INPUT,

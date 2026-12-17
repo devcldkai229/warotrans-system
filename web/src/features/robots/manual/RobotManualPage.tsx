@@ -4,7 +4,15 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { usePaths } from '@/shared/routing/usePaths'
 import type { Endpoint } from '@/shared/api/contracts'
 import { ApiError } from '@/shared/api/client'
-import { cancelRobotCommand, listRobots, navigateRobot } from '@/shared/api/fleet'
+import {
+  cancelRobotCommand,
+  endManualRescue,
+  getManualRescue,
+  listRobots,
+  navigateRobot,
+  releaseManualLease,
+  startManualRescue,
+} from '@/shared/api/fleet'
 import { cx } from '@/shared/lib/cx'
 import { useMonitorMapVersion } from '@/shared/map/useMonitorMapVersion'
 import { WarehouseMap, type MapCallout, type MapMovement } from '@/shared/map/WarehouseMap'
@@ -50,6 +58,8 @@ const errorText = (err: unknown) => (err instanceof ApiError || err instanceof E
  *  - Manual OFF (default): click the floor or an endpoint, set the heading, Go → Nav2 plans and drives there.
  *  - Manual ON: drive by hand with the joystick / ▲▼ / arrow keys (teleop, optional Drive Assist).
  * The control bar (Manual, Drive Assist, speed, Stop) opens from the control-panel button beside the joystick.
+ *  - Manual rescue: a robot stuck in a deadlock the fleet cannot part is taken out of automatic control (its Job holds),
+ *    driven clear of the other robot by hand (Drive Assist forced on), then handed back: its Job drives on from there.
  */
 export function RobotManualPage() {
   const paths = usePaths()
@@ -81,7 +91,7 @@ export function RobotManualPage() {
   const geometry = monitorMap.geometry
 
   // ------------------------------------------------------------------ console state
-  const [manualOn, setManualOn] = useState(false)
+  const [manualChosen, setManualOn] = useState(false)
   const [barOpen, setBarOpen] = useState(false)
   const [assist, setAssist] = useState(true)
   const [maxLinear, setMaxLinear] = useState(0.2)
@@ -91,10 +101,41 @@ export function RobotManualPage() {
   const [target, setTarget] = useState<Target | null>(null)
 
   const navigating = Boolean(restRobot?.currentCommandId)
+
+  // ------------------------------------------------------------------ manual rescue (deadlock the fleet cannot part)
+  const rescueQuery = useQuery({
+    queryKey: ['manual-rescue', restRobot?.id],
+    queryFn: () => getManualRescue(restRobot!.id),
+    enabled: Boolean(restRobot?.id),
+    refetchInterval: 2000,
+  })
+  const rescue = rescueQuery.data?.active ? rescueQuery.data : null
+  const [rescueStarted, setRescueStarted] = useState(false)
+  const startRescue = useMutation({
+    mutationFn: () => startManualRescue(restRobot!.id, 'deadlock: driven clear of the other robot by hand'),
+    onSuccess: () => {
+      setTarget(null)
+      setRescueStarted(true)
+      void rescueQuery.refetch()
+    },
+  })
+  const endRescue = useMutation({
+    mutationFn: async () => {
+      setRescueStarted(false)
+      setManualOn(false)
+      // The lease goes first: a hand-driven robot takes no NAVIGATE, and its Job plans again as soon as the rescue ends.
+      await releaseManualLease(restRobot!.id).catch(() => {})
+      return endManualRescue(restRobot!.id)
+    },
+    onSuccess: () => void rescueQuery.refetch(),
+  })
+  // The robot drops its goal first; manual drive opens (and stays on) once the Host no longer sees a running command.
+  const manualOn = manualChosen || Boolean(rescueStarted && rescue && !navigating)
+
   const manualLease = useManualLease(restRobot?.id ?? null, manualOn)
   const canDrive =
     manualOn && manualLease.heldByMe && Boolean(restRobot?.isOnline) && Boolean(restRobot?.isEnabled) && !navigating && !restRobot?.motionHeld
-  const drive = useTeleopLoop(restRobot?.id ?? null, assist)
+  const drive = useTeleopLoop(restRobot?.id ?? null, assist || Boolean(rescue))
   // set / stop are stable (useCallback): depend on them, not on `drive`, which is a new object every render.
   const { set: driveSet, stop: driveStop } = drive
   const maxAngular = turnRateFor(maxLinear)
@@ -176,7 +217,7 @@ export function RobotManualPage() {
   const movements: MapMovement[] =
     target && pose ? [{ from: { x: pose.poseX, y: pose.poseY }, to: { x: target.x, y: target.y } }] : []
 
-  const requestError = go.error ?? cancel.error
+  const requestError = go.error ?? cancel.error ?? startRescue.error ?? endRescue.error
   const message = drive.error ?? (requestError ? errorText(requestError) : null)
 
   return (
@@ -309,6 +350,39 @@ export function RobotManualPage() {
         </p>
       ) : null}
 
+      {/* Left: manual rescue (a deadlock the fleet could not part) */}
+      <section className="absolute top-20 left-4 w-72 rounded-lg bg-surface p-3 text-sm shadow-float">
+        <div className="flex items-center gap-2 font-medium">
+          <Icon name="alert" size={15} className={rescue ? 'text-amber-ink' : 'text-muted'} /> {t('Manual rescue')}
+        </div>
+        {rescue ? (
+          <>
+            <p className="mt-1 text-xs text-ink-2">
+              {t('{by} drives this robot by hand{job}. Drive it clear of the other robot, then end the rescue: its job plans again from where it stands.', {
+                by: rescue.by ?? '—',
+                job: rescue.jobNo ? ` (${rescue.jobNo})` : '',
+              })}
+            </p>
+            <Button className="mt-2" variant="primary" size="sm" disabled={endRescue.isPending} onClick={() => endRescue.mutate()}>
+              <Icon name="play" size={14} />{' '}{t('End rescue, back to automatic')}</Button>
+          </>
+        ) : (
+          <>
+            <p className="mt-1 text-xs text-ink-2">
+              {t('Two robots stuck facing each other and the fleet cannot part them: take this robot out of automatic control and drive it clear. Its job holds (nothing fails) and Drive Assist stays on.')}
+            </p>
+            <Button
+              className="mt-2"
+              variant="tonal"
+              size="sm"
+              disabled={!restRobot?.isOnline || startRescue.isPending}
+              onClick={() => startRescue.mutate()}
+            >
+              <Icon name="sliders" size={14} />{' '}{t('Start manual rescue')}</Button>
+          </>
+        )}
+      </section>
+
       {/* Bottom-left: real speed */}
       <div className={cx('absolute left-6 transition-[bottom] duration-200', barOpen ? 'bottom-24' : 'bottom-6')}>
         <Speedometer speed={speed} max={Math.max(maxLinear, 0.1)} />
@@ -339,7 +413,7 @@ export function RobotManualPage() {
       {barOpen ? (
         <footer className="absolute inset-x-0 bottom-0 flex h-16 items-center justify-center gap-10 border-t border-outline-soft bg-surface">
           <Toggle label={t('Manual')} on={manualOn} onChange={setMode} />
-          <Toggle label={t('Drive Assist')} on={assist} onChange={setAssist} />
+          <Toggle label={t('Drive Assist')} on={assist || Boolean(rescue)} onChange={(on) => !rescue && setAssist(on)} />
           <label className="flex items-center gap-3 text-sm text-ink-2">
             <span aria-hidden>🐢</span>
             <input

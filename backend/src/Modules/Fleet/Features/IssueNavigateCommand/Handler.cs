@@ -55,9 +55,9 @@ public sealed class IssueNavigateCommandHandler(
     }
 
     /// <summary>
-    /// 2026-11-29 (operator): parking, charger and queue points have a heading the robot must stand on; shelves,
-    /// INBOUND, OUTBOUND and inspection only need the position. A goal that is no endpoint (a spot on free floor) has
-    /// no heading either. Null when the map cannot be read: the robot's own setting decides.
+    /// 2026-12-14 (operator): the robot must arrive on the heading the endpoint was given on the map, whatever its
+    /// type; an endpoint with yaw tolerance PI (180 deg) is position only. A goal that is no endpoint (a spot on free
+    /// floor) has no heading. Null when the map cannot be read: the robot's own setting decides.
     /// </summary>
     private async Task<bool?> HeadingRequiredAsync(Guid mapVersionId, double x, double y, CancellationToken cancellationToken)
     {
@@ -75,7 +75,7 @@ public sealed class IssueNavigateCommandHandler(
                 .OrderBy(p => p.d)
                 .Select(p => p.e)
                 .FirstOrDefault();
-            return match is not null && EndpointHasHeading(match.EndpointType);
+            return match is not null && EndpointHasHeading(match);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -83,9 +83,10 @@ public sealed class IssueNavigateCommandHandler(
         }
     }
 
-    /// <summary>Endpoint types the robot must arrive on with the endpoint's heading.</summary>
-    public static bool EndpointHasHeading(EndpointType type) =>
-        type is EndpointType.PARK or EndpointType.CHARGER or EndpointType.QUEUE;
+    /// <summary>The robot must arrive on the endpoint's heading unless its yaw tolerance is PI (any heading). An
+    /// endpoint read without a tolerance keeps the heading.</summary>
+    public static bool EndpointHasHeading(EndpointPoseWithType endpoint) =>
+        endpoint.YawTolerance is not { } tolerance || tolerance < Math.PI - 1e-6;
 
     private async Task<IssueNavigateCommandResponse> IssueAsync(
         Guid robotId,
@@ -114,6 +115,9 @@ public sealed class IssueNavigateCommandHandler(
                  && c.Type != RobotCommandType.REVOKE_AUTHORITY
                  // A RESUME just sent (job resume) must not make the robot look busy for the MOVE that follows it.
                  && c.Type != RobotCommandType.RESUME
+                 // NOTIFY never moves the robot; one whose RESULT was lost must not keep it from driving for good
+                 // (the Job only sends the next MOVE after the announcement ended or was given up).
+                 && c.Type != RobotCommandType.NOTIFY
                  && (c.Status == RobotCommandStatus.SENT
                      || c.Status == RobotCommandStatus.ACKED
                      || c.Status == RobotCommandStatus.RUNNING),

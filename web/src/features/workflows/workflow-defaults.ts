@@ -54,7 +54,7 @@ export function emptyTask(sequenceNo: number): WorkflowTaskDraft {
   }
 }
 
-export function emptyStep(sequenceNo: number, stepType: StepType = 'CHECK'): WorkflowStepDraft {
+export function emptyStep(sequenceNo: number, stepType: StepType = 'MOVE'): WorkflowStepDraft {
   return {
     stepKey: '',
     name: '',

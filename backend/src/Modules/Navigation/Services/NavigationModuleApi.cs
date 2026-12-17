@@ -49,7 +49,7 @@ public sealed class NavigationModuleApi(NavigationDbContext dbContext) : INaviga
         await dbContext.Endpoints
             .AsNoTracking()
             .Where(e => e.MapVersionId == mapVersionId)
-            .Select(e => new EndpointPoseWithType(e.Id, e.Code, e.Name, e.EndpointType, e.IsEnabled, e.X, e.Y, e.PositionTolerance, e.Yaw))
+            .Select(e => new EndpointPoseWithType(e.Id, e.Code, e.Name, e.EndpointType, e.IsEnabled, e.X, e.Y, e.PositionTolerance, e.Yaw, e.YawTolerance))
             .ToListAsync(cancellationToken);
 
     public Task<EndpointPoseSnapshot?> GetEndpointPoseByCodeAsync(

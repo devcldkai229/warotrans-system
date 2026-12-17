@@ -213,8 +213,11 @@ public sealed partial class JobExecutionEngine
     /// "Zones" traffic: whether a robot backing off can get to (x, y) without driving through a zone the other robot
     /// holds, on the bundle's static costmap (A*). Other traffic models, or no bundle: always true.
     /// </summary>
+    /// <param name="winnerStandingOnly">Given: only the zones the other robot's body stands in count (what it was granted
+    /// ahead is freed right after the retreat is chosen, see RetreatAsync).</param>
     private async Task<Func<double, double, bool>> RetreatReachableAsync(
-        WaroTrans.Fleet.Contracts.RobotSnapshot robot, Guid winnerId, CancellationToken cancellationToken)
+        WaroTrans.Fleet.Contracts.RobotSnapshot robot, Guid winnerId, CancellationToken cancellationToken,
+        WaroTrans.Fleet.Contracts.RobotSnapshot? winnerStandingOnly = null)
     {
         var dir = trafficOptions?.Value.SemanticMapDirectory?.Trim();
         if (trafficOptions?.Value.ZonesOnlyRequested != true || segmentedTraffic is null
@@ -236,6 +239,13 @@ public sealed partial class JobExecutionEngine
                         && r.Holders.Contains(winnerId) && !r.Holders.Contains(robot.Id))
             .Select(r => r.ResourceId["zone:".Length..])
             .ToHashSet(StringComparer.Ordinal);
+        if (winnerStandingOnly is { } w)
+        {
+            var (wl, ww, wo) = trafficOptions.Value.FootprintOf(w.Code);
+            var bodyRadius = Math.Sqrt(Math.Pow(wl + Math.Abs(wo), 2) + ww * ww) + WaroTrans.Fleet.Traffic.SemanticReservation.StandingZoneMarginMeters;
+            theirs.IntersectWith(WaroTrans.Fleet.Traffic.SemanticReservation.BodyZoneCodes(policy, w.PoseX, w.PoseY, bodyRadius));
+        }
+
         if (theirs.Count == 0)
         {
             return (_, _) => true;

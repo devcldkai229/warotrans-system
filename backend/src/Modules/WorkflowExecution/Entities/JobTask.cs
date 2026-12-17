@@ -22,6 +22,10 @@ public sealed class JobTask
     public DateTimeOffset? HandoverWorkDeadline { get; set; }
     public DateTimeOffset? HandoverConfirmedAt { get; set; }
     public int HandoverVersion { get; set; }
+    /// <summary>When the holder's phone sent a verified scan of every container of this stop; arms the robot button.</summary>
+    public DateTimeOffset? HandoverScannedAt { get; set; }
+    /// <summary>The verified barcode per container (containerId → barcode) from <see cref="HandoverScannedAt"/>.</summary>
+    public Dictionary<Guid, string>? HandoverScannedBarcodes { get; set; }
 
     public Job Job { get; set; } = null!;
     public ICollection<JobStep> JobSteps { get; set; } = [];

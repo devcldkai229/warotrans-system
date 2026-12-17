@@ -65,6 +65,12 @@ public static class OperationExecutionScopeCatalog
 
             (StepType.WAIT, _) => OncePerJob(),
 
+            // NOTIFY at a stop plays once when the robot is at that stop; job-level purposes play once per job.
+            (StepType.NOTIFY, NotifyPurposeCatalog.Pickup) => OncePerStop(JobStopAction.PICKUP),
+            (StepType.NOTIFY, NotifyPurposeCatalog.Dropoff) => OncePerStop(JobStopAction.DROPOFF),
+            (StepType.NOTIFY, NotifyPurposeCatalog.QualityInspection) => OncePerJob(),
+            (StepType.NOTIFY, NotifyPurposeCatalog.JobCompleted) => OncePerJob(),
+
             _ => null!
         };
 

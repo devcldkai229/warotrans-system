@@ -203,7 +203,7 @@ public static class HumanTaskEndpoints
                 }
 
                 var results = await engine.ConfirmHandoverBatchAsync(id, type, request.ContainerIds, Actor(currentUser), request.Note,
-                    cancellationToken, requireStop: currentUser.Role == AppRoles.Staff);
+                    cancellationToken, requireStop: currentUser.Role == AppRoles.Staff, adminOverride: currentUser.Role == AppRoles.Admin);
                 return Results.Ok(new ConfirmHandoverBatchResponse(results, await queries.GetDetailAsync(id, cancellationToken)));
             })
             .RequireRoles(AppRoles.AdminOrStaff)

@@ -2,7 +2,7 @@
  * Routes of the two web portals that share the same screens.
  *
  * - `admin`: the full console under /monitor, /operations, /configure.
- * - `tech`: the Technician portal under /tech, robot screens only (fleet, technical, manual, issues, history, audit,
+ * - `tech`: the Technician portal under /tech, robot screens only (fleet, technical, manual, issues, history,
  *   notifications, and a read-only job page reached from an issue).
  *
  * A shared screen never writes a route by hand: it asks `usePaths()` so a link opened in the Technician portal stays
@@ -22,7 +22,6 @@ export interface ConsolePaths {
   tickets: (ticketId?: string) => string
   robotHistory: (robotCode?: string) => string
   notifications: string
-  audit: string
   /** Transport journals (Evidence replay): the list, one journal, or the journal of a transport request. */
   journals: (journalId?: string) => string
   journalOfRequest: (transportRequestId: string) => string
@@ -50,7 +49,6 @@ const ADMIN_PATHS: ConsolePaths = {
   tickets: (ticketId) => (ticketId ? `/operations/tickets/${ticketId}` : '/operations/tickets'),
   robotHistory: (robotCode) => historyRoute('/operations/robot-history', robotCode),
   notifications: '/operations/notifications',
-  audit: '/operations/audit',
   journals: (journalId) => (journalId ? `/monitor/journals/${journalId}` : '/monitor/journals'),
   journalOfRequest: (transportRequestId) => `/monitor/journals/by-request/${transportRequestId}`,
   translate: (route) => route,
@@ -65,7 +63,6 @@ const TECH_PREFIXES: [string, string][] = [
   ['/operations/recovery', '/tech/recovery'],
   ['/operations/robot-history', '/tech/robot-history'],
   ['/operations/notifications', '/tech/notifications'],
-  ['/operations/audit', '/tech/audit'],
   ['/monitor/journals', '/tech/journals'],
 ]
 
@@ -104,7 +101,6 @@ const TECH_PATHS: ConsolePaths = {
   tickets: (ticketId) => (ticketId ? `/tech/tickets/${ticketId}` : '/tech/tickets'),
   robotHistory: (robotCode) => historyRoute('/tech/robot-history', robotCode),
   notifications: '/tech/notifications',
-  audit: '/tech/audit',
   journals: (journalId) => (journalId ? `/tech/journals/${journalId}` : '/tech/journals'),
   journalOfRequest: (transportRequestId) => `/tech/journals/by-request/${transportRequestId}`,
   translate: toTechRoute,

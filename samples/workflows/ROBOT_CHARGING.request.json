@@ -29,48 +29,10 @@
       "sequenceNo": 1,
       "steps": [
         {
-          "stepKey": "CHECK_READY",
-          "name": "Check robot is ready",
-          "stepType": "CHECK",
-          "sequenceNo": 1,
-          "operationCode": "ROBOT_READY",
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "FAIL_JOB",
-          "inputBindings": {
-            "robotId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "assignedRobotId"
-            }
-          }
-        },
-        {
-          "stepKey": "CHECK_EMPTY",
-          "name": "Check nothing is on board",
-          "stepType": "CHECK",
-          "sequenceNo": 2,
-          "operationCode": "LOAD_STATE",
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "FAIL_JOB",
-          "inputBindings": {
-            "robotId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "assignedRobotId"
-            },
-            "expectedLoadState": {
-              "sourceType": "CONSTANT",
-              "constantValue": "EMPTY"
-            }
-          }
-        },
-        {
           "stepKey": "MOVE_CHARGER",
           "name": "Drive to the charger",
           "stepType": "MOVE",
-          "sequenceNo": 3,
+          "sequenceNo": 1,
           "operationCode": "CHARGE",
           "timeoutSeconds": 600,
           "maxAttempts": 1,
@@ -95,7 +57,7 @@
           "stepKey": "CONNECT_CONFIRM",
           "name": "A person connects the charger",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 4,
+          "sequenceNo": 2,
           "operationCode": "CHARGE_CONNECT_CONFIRM",
           "timeoutSeconds": 900,
           "maxAttempts": 1,

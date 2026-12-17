@@ -129,6 +129,25 @@ public interface IFleetModule
     Task<Guid?> StepBackAsync(Guid robotId, double distanceMeters, string reason, CancellationToken cancellationToken = default) =>
         Task.FromResult<Guid?>(null);
 
+    /// <summary>
+    /// NOTIFY: ask the robot to play one catalog announcement for this JobStep. Null when it was not sent (offline,
+    /// unknown robot): the caller skips the advisory step, it never fails the Job for it.
+    /// </summary>
+    Task<Guid?> NotifyAsync(NotifyCommandRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Guid?>(null);
+
+    /// <summary>
+    /// Manual rescue (deadlock the fleet cannot part): <paramref name="active"/> true makes the robot drop its goal and accept
+    /// manual drive (forced Drive Assist, the authority gate held open for it) until it is sent again with false. Null when
+    /// it was not sent (offline, unknown robot).
+    /// </summary>
+    Task<Guid?> SetManualRescueAsync(Guid robotId, bool active, string? reason, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Guid?>(null);
+
+    /// <summary>A command's status, outcome, error code and the robot's result detail (JSON); null when unknown.</summary>
+    Task<RobotCommandResultSummary?> GetCommandResultAsync(Guid commandId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<RobotCommandResultSummary?>(null);
+
     /// <summary>A command's status (SENT, ACKED, RUNNING, COMPLETED, REJECTED, ...) and outcome; null when unknown.</summary>
     Task<(string Status, string? Outcome)?> GetCommandStatusAsync(Guid commandId, CancellationToken cancellationToken = default) =>
         Task.FromResult<(string Status, string? Outcome)?>(null);
@@ -198,6 +217,14 @@ public interface IFleetModule
     Task<bool> ArmRecoveryButtonAsync(
         Guid robotId, Guid jobId, Guid moveStepId, Guid containerId, Guid endpointId,
         Guid requestId, WaroTrans.BuildingBlocks.Mqtt.Messages.RobotRecoveryTransfer recoveryTransfer, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
+
+    /// <summary>
+    /// Signal tower hint to an online robot (RobotIndicatorMessage): WAITING_FOR_PEOPLE, FAULT or null, valid for
+    /// <paramref name="ttlSeconds"/>. Best effort; returns false when the robot is unknown, disabled or offline.
+    /// </summary>
+    Task<bool> PublishIndicatorAsync(
+        Guid robotId, string? state, string? reason, int ttlSeconds, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
 
     /// <summary>
@@ -293,6 +320,19 @@ public interface IRobotWorkQuery
 }
 
 public sealed record IdleRobot(RobotSnapshot Robot, DateTimeOffset? LastCommandAt);
+
+public sealed record NotifyCommandRequest(
+    Guid RobotId,
+    Guid JobId,
+    Guid JobStepId,
+    string Purpose,
+    string Text,
+    string Locale,
+    string CatalogVersion,
+    int ExecutionAttempt,
+    int TimeoutMs);
+
+public sealed record RobotCommandResultSummary(string Status, string? Outcome, string? ErrorCode, string? ResultJson);
 
 public sealed record RobotCommandSummary(Guid Id, string Type, string Status, DateTimeOffset IssuedAt, DateTimeOffset? AckedAt, DateTimeOffset? CompletedAt);
 

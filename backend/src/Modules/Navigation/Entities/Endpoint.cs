@@ -17,11 +17,17 @@ public sealed class Endpoint
     public bool IsEnabled { get; set; }
 
     /// <summary>
-    /// 2026-11-29 (operator): parking, charger and queue points have a heading the robot must stand on; every other
-    /// endpoint (shelf, INBOUND, OUTBOUND, inspection) is a position only (yaw 0, any heading accepted).
+    /// 2026-12-14 (operator, review requirement): every endpoint keeps the heading drawn on the map and the robot
+    /// must arrive on it. An endpoint whose yaw tolerance is PI (180 deg) accepts any heading (position only).
+    /// 2026-11-29 to 2026-12-14 only parking, charger and queue points had a heading.
     /// </summary>
-    public static bool TypeHasHeading(EndpointType type) =>
-        type is EndpointType.PARK or EndpointType.CHARGER or EndpointType.QUEUE;
+    public static bool TypeHasHeading(EndpointType type) => true;
+
+    /// <summary>A yaw tolerance this close to PI means "any heading".</summary>
+    public const double AnyHeadingTolerance = Math.PI - 1e-6;
+
+    /// <summary>The robot must stand on this endpoint's heading (yaw tolerance below PI).</summary>
+    public static bool RequiresHeading(double yawTolerance) => yawTolerance < AnyHeadingTolerance;
 
     /// <summary>
     /// Endpoint of the source map this one was cloned from (new id; code from the system code generator).

@@ -26,6 +26,8 @@ public sealed class WaitStepWakeupHostedService(
                 var engine = scope.ServiceProvider.GetRequiredService<JobExecutionEngine>();
                 var started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var n = await engine.WakeDueWaitStepsAsync(stoppingToken).ConfigureAwait(false);
+                // NOTIFY is fire and forget: what became of each announcement is written onto its finished step here.
+                await engine.SettleNotifyOutcomesAsync(stoppingToken).ConfigureAwait(false);
                 var took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
                 if (n > 0)
                 {

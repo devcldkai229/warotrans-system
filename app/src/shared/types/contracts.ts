@@ -754,6 +754,10 @@ export interface HandoverStopResponse {
   warehouseOpensAt?: UtcDateTime;
   workDeadline?: UtcDateTime | null;
   heartbeatIntervalSeconds?: number;
+  /** Every container scanned on the holder's phone and checked by the Host; the robot button then confirms them all. */
+  scannedAt?: UtcDateTime | null;
+  /** The robot's physical button can confirm this stop (after the phone scans). */
+  robotButtonEnabled?: boolean;
 }
 
 export type HandoverProblemCode =

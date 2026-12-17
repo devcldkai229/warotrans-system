@@ -792,7 +792,7 @@ const STEP_STATUS: Record<string, { label: string; tone: StepTone }> = {
   SKIPPED: { label: 'Skipped', tone: 'grey' },
 }
 
-const STEP_TYPE_ICON: Record<string, IconName> = { MOVE: 'route', HUMAN_INTERACTION: 'user' }
+const STEP_TYPE_ICON: Record<string, IconName> = { MOVE: 'route', HUMAN_INTERACTION: 'user', NOTIFY: 'bell' }
 
 /**
  * "Where is the trip at this second": the step under the cursor, its target, how long it has run and a dot per step.

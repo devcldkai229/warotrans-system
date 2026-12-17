@@ -15,7 +15,7 @@ public static class GetWorkflowMetadataEndpoint
         group.MapGet("/metadata/step-types", () =>
         {
             var response = new WorkflowMetadataResponse(
-                StepTypeRegistry.All.Select(st => new StepTypeMetadataDto(
+                StepTypeRegistry.Offered.Select(st => new StepTypeMetadataDto(
                     st.StepType.ToString(),
                     st.Description,
                     st.OperationFieldName,
@@ -38,7 +38,10 @@ public static class GetWorkflowMetadataEndpoint
                                 o.DataType.ToString(),
                                 false,
                                 o.Description,
-                                o.AllowedValues)).ToList());
+                                o.AllowedValues)).ToList(),
+                            st.StepType == StepType.NOTIFY && NotifyPurposeCatalog.TryGet(op.Code, out var spoken)
+                                ? spoken.Text
+                                : null);
                     }).ToList())).ToList(),
                 Enum.GetNames<BindingSourceType>(),
                 Enum.GetNames<WorkflowVariableSource>(),
@@ -86,7 +89,8 @@ public sealed record OperationMetadataDto(
     string? ExecutionScope,
     string? StopActionFilter,
     IReadOnlyList<FieldMetadataDto> Inputs,
-    IReadOnlyList<FieldMetadataDto> Outputs);
+    IReadOnlyList<FieldMetadataDto> Outputs,
+    string? SpokenText = null);
 
 public sealed record FieldMetadataDto(
     string Key,

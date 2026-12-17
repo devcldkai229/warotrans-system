@@ -1231,10 +1231,13 @@ public sealed partial class JobExecutionEngineTests
         Assert.True(result.IsValid, string.Join("; ", result.Errors.Select(e => $"{e.Path}: {e.Message}")));
     }
 
-    private async Task<(Guid JobId, Guid RequestId)> ContainerJobOnSampleAsync(string code)
+    private async Task<(Guid JobId, Guid RequestId)> ContainerJobOnSampleAsync(
+        string code, Action<WaroTrans.WorkflowExecution.Validation.WorkflowDefinitionModel>? edit = null)
     {
         await ProvisionAsync();
-        var workflowId = await PublishSampleAsync(code);
+        var model = Sample(code);
+        edit?.Invoke(model);
+        var workflowId = (await SeedPublishedAsync(_db, model)).Id;
         var requestId = Guid.NewGuid();
         var snapshot = new TransportRequestExecutionSnapshot(
             requestId, Guid.NewGuid(), _mapVersionId, workflowId, 1, new Dictionary<string, JsonElement>(),
@@ -1267,7 +1270,28 @@ public sealed partial class JobExecutionEngineTests
     [Fact]
     public async Task An_outbound_job_stops_at_the_pickup_when_the_container_is_no_longer_there()
     {
-        var (jobId, _) = await ContainerJobOnSampleAsync("OUTBOUND_RETRIEVAL");
+        // CHECK is retired for new workflows, but a version published with CHECK_INVENTORY before the pickup still runs it.
+        var (jobId, _) = await ContainerJobOnSampleAsync("OUTBOUND_RETRIEVAL", model =>
+        {
+            var pickup = model.Tasks.Single(t => t.TaskKey == "PICKUP");
+            var confirm = pickup.Steps.Single(s => s.StepKey == "PICKUP_CONFIRM");
+            confirm.SequenceNo++;
+            pickup.Steps.Add(new WaroTrans.WorkflowExecution.Validation.WorkflowStepModel
+            {
+                StepKey = "CHECK_INVENTORY",
+                Name = "Check the container is still available",
+                StepType = StepType.CHECK,
+                OperationCode = "INVENTORY_AVAILABLE",
+                SequenceNo = confirm.SequenceNo - 1,
+                TimeoutSeconds = 30,
+                MaxAttempts = 1,
+                OnFailure = StepFailurePolicy.PAUSE_FOR_OPERATOR,
+                InputBindings = new Dictionary<string, WaroTrans.WorkflowExecution.ValueObjects.StepInputBinding>
+                {
+                    ["containerId"] = new() { SourceType = WaroTrans.BuildingBlocks.Enums.BindingSourceType.CURRENT_MOVEMENT, SourceReference = "containerId" }
+                }
+            });
+        });
         _warehouse.Set(C1, ContainerStatus.HOLD);
 
         await Engine().StartAsync(jobId, null);
@@ -3900,6 +3924,27 @@ public sealed partial class JobExecutionEngineTests
         public Guid RobotId { get; private set; }
         public decimal Battery { get; set; } = 90m;
         public List<double?> PositionTolerances { get; } = [];
+
+        /// <summary>NOTIFY commands sent (by id), and the result the robot gives for each (none = no answer yet).</summary>
+        public List<(Guid CommandId, NotifyCommandRequest Request)> Notifies { get; } = [];
+        public Dictionary<Guid, RobotCommandResultSummary> CommandResults { get; } = [];
+        public bool RefuseNotify { get; set; }
+
+        public Task<Guid?> NotifyAsync(NotifyCommandRequest request, CancellationToken cancellationToken = default)
+        {
+            if (RefuseNotify)
+            {
+                return Task.FromResult<Guid?>(null);
+            }
+
+            var id = Guid.NewGuid();
+            Notifies.Add((id, request));
+            CommandResults[id] = new RobotCommandResultSummary("SENT", null, null, null);
+            return Task.FromResult<Guid?>(id);
+        }
+
+        public Task<RobotCommandResultSummary?> GetCommandResultAsync(Guid commandId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(CommandResults.TryGetValue(commandId, out var r) ? r : null);
 
         public Guid AddRobot(Guid mapVersionId)
         {
