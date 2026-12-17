@@ -132,6 +132,8 @@ export function InventoryLookupScreen() {
       mountedRef.current = false;
     };
   }, []);
+  const screenRef = useRef<React.ComponentRef<typeof View>>(null);
+  const filterBarWrapRef = useRef<React.ComponentRef<typeof View>>(null);
   const screenLayoutRef = useRef({ width: 390, height: 844 });
   const filterBarLayoutRef = useRef({ y: 216, height: 52 });
   const filterScrollXRef = useRef(0);
@@ -233,17 +235,43 @@ export function InventoryLookupScreen() {
         setFilterSheet(null);
         return;
       }
-      const { width: screenW, height: screenH } = screenLayoutRef.current;
+      const applyAnchor = (barY: number, barH: number) => {
+        const { width: screenW, height: screenH } = screenLayoutRef.current;
+        const pill = filterPillLayoutsRef.current[kind];
+        const menuWidth = Math.min(FILTER_MENU_WIDTHS[kind], Math.max(150, screenW - SCREEN_MARGIN * 2));
+        const rawLeft = pill.x - filterScrollXRef.current;
+        const left = Math.max(SCREEN_MARGIN, Math.min(rawLeft, screenW - menuWidth - SCREEN_MARGIN));
+        // Filter bar has 8px vertical padding; subtract 2px so the popup sits cleanly 6px below the pill border.
+        const top = barY + barH - 2;
+        const maxHeight = Math.max(160, Math.min(288, screenH - top - Math.max(insets.bottom, 16) - 12));
+        setFilterAnchor({ left, top, width: menuWidth, maxHeight });
+        setFilterSheet(kind);
+      };
+
+      const barNode = filterBarWrapRef.current;
+      const rootNode = screenRef.current;
+      if (barNode && rootNode && typeof barNode.measureLayout === 'function') {
+        try {
+          barNode.measureLayout(
+            rootNode,
+            (_x: number, y: number, _w: number, h: number) => {
+              if (!mountedRef.current) return;
+              filterBarLayoutRef.current = { y, height: h };
+              applyAnchor(y, h);
+            },
+            () => {
+              if (!mountedRef.current) return;
+              const { y: barY, height: barH } = filterBarLayoutRef.current;
+              applyAnchor(barY, barH);
+            },
+          );
+          return;
+        } catch {
+          // Fall back to cached layout metrics below.
+        }
+      }
       const { y: barY, height: barH } = filterBarLayoutRef.current;
-      const pill = filterPillLayoutsRef.current[kind];
-      const menuWidth = Math.min(FILTER_MENU_WIDTHS[kind], Math.max(150, screenW - SCREEN_MARGIN * 2));
-      const rawLeft = pill.x - filterScrollXRef.current;
-      const left = Math.max(SCREEN_MARGIN, Math.min(rawLeft, screenW - menuWidth - SCREEN_MARGIN));
-      // Filter bar has 8px vertical padding; subtract 2px so the popup sits cleanly 6px below the pill border.
-      const top = barY + barH - 2;
-      const maxHeight = Math.max(160, Math.min(288, screenH - top - Math.max(insets.bottom, 16) - 12));
-      setFilterAnchor({ left, top, width: menuWidth, maxHeight });
-      setFilterSheet(kind);
+      applyAnchor(barY, barH);
     },
     [filterSheet, insets.bottom],
   );
@@ -440,6 +468,7 @@ export function InventoryLookupScreen() {
 
   return (
     <View
+      ref={screenRef}
       style={styles.screen}
       onLayout={(e) => {
         screenLayoutRef.current = {
@@ -520,7 +549,7 @@ export function InventoryLookupScreen() {
           {verificationError}
         </Text>
       ) : null}
-      {loading ? (
+      {loading && !activeWarehouseId ? (
         <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
           <SkeletonCardList count={4} />
         </View>
@@ -667,6 +696,16 @@ export function InventoryLookupScreen() {
 
       {inventoryTab === 'containers' && Boolean(activeWarehouseId) ? (
         <>
+          <View
+            ref={filterBarWrapRef}
+            collapsable={false}
+            onLayout={(e) => {
+              filterBarLayoutRef.current = {
+                y: e.nativeEvent.layout.y,
+                height: e.nativeEvent.layout.height,
+              };
+            }}
+          >
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -675,12 +714,6 @@ export function InventoryLookupScreen() {
             scrollEventThrottle={16}
             onScroll={(e) => {
               filterScrollXRef.current = e.nativeEvent.contentOffset.x;
-            }}
-            onLayout={(e) => {
-              filterBarLayoutRef.current = {
-                y: e.nativeEvent.layout.y,
-                height: e.nativeEvent.layout.height,
-              };
             }}
           >
             <View
@@ -812,7 +845,13 @@ export function InventoryLookupScreen() {
               </Pressable>
             ) : null}
           </ScrollView>
+          </View>
 
+          {loading ? (
+            <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
+              <SkeletonCardList count={4} />
+            </View>
+          ) : (
           <FlatList
             data={filteredContainers}
             keyExtractor={(item) => item.id || item.barcode}
@@ -945,10 +984,16 @@ export function InventoryLookupScreen() {
               );
             }}
           />
+          )}
         </>
       ) : null}
 
       {inventoryTab === 'skus' && Boolean(activeWarehouseId) ? (
+        loading ? (
+          <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+            <SkeletonCardList count={4} />
+          </View>
+        ) : (
         <FlatList
           style={styles.listArea}
           data={catalogProducts}
@@ -1084,6 +1129,7 @@ export function InventoryLookupScreen() {
             ) : undefined
           }
         />
+        )
       ) : null}
 
       {renderedFilterSheet ? (
