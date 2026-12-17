@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -8,6 +8,15 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   ArrowUpRight,
   Bot,
@@ -21,6 +30,12 @@ import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../../features/auth/authContext';
 import type { MapVersionDetailDto } from '../api/navigationApi';
 import { t } from '../i18n';
+import {
+  EASE_OUT,
+  SPRING_SHEET,
+  TIMING_EXIT,
+  useReducedMotionPreference,
+} from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
 import { ThemeShadows } from '../theme/shadows';
@@ -88,33 +103,92 @@ export function RobotFloatingSheet({
 }: RobotFloatingSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
+  const queryClient = useQueryClient();
   const { navigate } = useNavigation();
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const reducedMotion = useReducedMotionPreference();
+
+  const enterY = useSharedValue(reducedMotion ? 0 : 28);
+  const enterOpacity = useSharedValue(0);
+  const dragY = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(enterY);
+    cancelAnimation(enterOpacity);
+    cancelAnimation(dragY);
+    dragY.value = 0;
+    if (reducedMotion) {
+      enterY.value = 0;
+      enterOpacity.value = withTiming(1, { duration: 110, easing: EASE_OUT });
+    } else {
+      enterY.value = 28;
+      enterOpacity.value = 0;
+      enterY.value = withSpring(0, SPRING_SHEET);
+      enterOpacity.value = withTiming(1, { duration: 180, easing: EASE_OUT });
+    }
+  }, [reducedMotion, enterY, enterOpacity, dragY]);
 
   useEffect(() => () => {
     onLayoutHeight?.(0);
   }, [onLayoutHeight]);
 
-  const panResponder = useMemo(
+  const handleGestureDismiss = useCallback(() => {
+    triggerHaptic('tap');
+    onCloseRef.current();
+  }, []);
+
+  const dismissGesture = useMemo(
     () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          gesture.dy > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 36) {
-            triggerHaptic('tap');
-            onCloseRef.current();
+      Gesture.Pan()
+        .activeOffsetY(6)
+        .onUpdate((event) => {
+          if (event.translationY >= 0) {
+            dragY.value = event.translationY;
+          } else {
+            dragY.value = Math.max(-14, event.translationY * 0.16);
           }
-        },
-      }),
-    [],
+        })
+        .onEnd((event) => {
+          if (event.translationY > 44 || event.velocityY > 520) {
+            dragY.value = withTiming(220, TIMING_EXIT);
+            enterOpacity.value = withTiming(0, TIMING_EXIT, (finished) => {
+              if (finished) {
+                scheduleOnRN(handleGestureDismiss);
+              }
+            });
+          } else {
+            dragY.value = withSpring(0, SPRING_SHEET);
+          }
+        })
+        .onFinalize((_, success) => {
+          if (!success) {
+            dragY.value = withSpring(0, SPRING_SHEET);
+          }
+        }),
+    [dragY, enterOpacity, handleGestureDismiss],
+  );
+
+  const cardAnimatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: enterOpacity.value,
+      transform: [{ translateY: enterY.value + dragY.value }],
+    }),
+    Platform.OS === 'web' ? [enterOpacity, enterY, dragY] : undefined,
   );
 
   const isTechnicalRole = session?.role === 'ADMIN' || session?.role === 'TECHNICIAN';
   const statusAccent = ROBOT_COLOR[robot.status] ?? colors.textMuted;
-  const iconColor = robot.isOnline ? colors.textPrimary : colors.textMuted;
+  const wellTone = !robot.isOnline
+    ? { bg: colors.surfaceMuted, border: colors.border, icon: colors.textMuted }
+    : robot.status === 'EXECUTING'
+      ? { bg: colors.primaryLight, border: colors.primaryBorder, icon: colors.primaryText }
+      : robot.status === 'CHARGING'
+        ? { bg: colors.warningBg, border: colors.warningBorder, icon: colors.warningText }
+        : robot.status === 'ERROR'
+          ? { bg: colors.dangerBg, border: colors.dangerBorder, icon: colors.dangerText }
+          : { bg: colors.successBg, border: colors.successBorder, icon: colors.successText };
 
   const subtitleText = !robot.isOnline
     ? t('Offline')
@@ -129,23 +203,26 @@ export function RobotFloatingSheet({
   const hasSpeed = robot.isOnline && Number.isFinite(Number(robot.linearVelocity));
 
   return (
-    <View
+    <Animated.View
       onLayout={event => onLayoutHeight?.(event.nativeEvent.layout.height)}
       style={[
         styles.card,
         compact && styles.cardCompact,
         WEB_GLASS_STYLE,
         { bottom: bottomOffset },
+        cardAnimatedStyle,
       ]}
-      accessibilityLabel="Robot Telemetry"
+      accessibilityLabel={t('Robot Telemetry')}
     >
-      {/* Grabber */}
-      <View {...panResponder.panHandlers} style={styles.grabberHit}>
-        <View style={styles.grabber} />
-      </View>
+      <GestureDetector gesture={dismissGesture}>
+        <View style={styles.dragHandleGroup}>
+          {/* Grabber */}
+          <View style={styles.grabberHit}>
+            <View style={styles.grabber} />
+          </View>
 
-      {/* Header (no hard bottom divider) */}
-      <View {...panResponder.panHandlers} style={styles.header}>
+          {/* Header (no hard bottom divider) */}
+          <View style={styles.header}>
         {showBackToLayers ? (
           <Pressable
             onPress={() => {
@@ -154,23 +231,37 @@ export function RobotFloatingSheet({
             }}
             accessibilityRole="button"
             accessibilityLabel={t('Back to layers')}
+            hitSlop={5}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
             <ChevronLeft size={17} color={colors.textPrimary} />
           </Pressable>
         ) : null}
 
-        <View style={styles.iconWell}>
-          <Bot size={18} color={iconColor} />
+        <View
+          style={[
+            styles.iconWell,
+            { backgroundColor: wellTone.bg, borderColor: wellTone.border },
+          ]}
+        >
+          <Bot size={18} color={wellTone.icon} />
         </View>
 
         <View style={styles.titleGroup}>
-          <Text variant="title" mono numberOfLines={1} style={styles.title}>
+          <Text variant="title" display="bold" numberOfLines={1} style={styles.title}>
             {robot.code}
           </Text>
-          <Text variant="caption" color="textSecondary" numberOfLines={1}>
-            {subtitleText}
-          </Text>
+          <View style={styles.subtitleRow}>
+            <View
+              style={[
+                styles.liveDot,
+                { backgroundColor: robot.isOnline ? colors.success : colors.textMuted },
+              ]}
+            />
+            <Text variant="caption" color="textSecondary" numberOfLines={1}>
+              {subtitleText}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.headerActions}>
@@ -183,6 +274,7 @@ export function RobotFloatingSheet({
             disabled={!state.showPose}
             accessibilityRole="button"
             accessibilityLabel={t('Focus on map')}
+            hitSlop={5}
             style={({ pressed }) => [
               styles.circleBtn,
               !state.showPose && styles.btnDisabled,
@@ -196,14 +288,17 @@ export function RobotFloatingSheet({
               triggerHaptic('tap');
               onClose();
             }}
+            hitSlop={5}
             accessibilityRole="button"
             accessibilityLabel={t('Close robot details')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
-            <X size={16} color={colors.textSecondary} />
+            <X size={16} color={colors.foregroundStrong} />
           </Pressable>
+          </View>
         </View>
-      </View>
+        </View>
+      </GestureDetector>
 
       <ScrollView
         style={styles.bodyScroll}
@@ -267,9 +362,14 @@ export function RobotFloatingSheet({
                 <Text variant="caption" color="textMuted" style={styles.statLabel}>
                   Speed
                 </Text>
-                <Text variant="bodyMedium" mono fontWeight="600" numberOfLines={1} style={styles.statValue}>
-                  {`${Math.abs(Number(robot.linearVelocity)).toFixed(2)} m/s`}
-                </Text>
+                <View style={styles.speedRow}>
+                  <Text display="bold" color="textPrimary" numberOfLines={1} style={styles.speedNum}>
+                    {Math.abs(Number(robot.linearVelocity)).toFixed(2)}
+                  </Text>
+                  <Text mono color="textMuted" style={styles.speedUnit}>
+                    m/s
+                  </Text>
+                </View>
               </View>
             </>
           ) : null}
@@ -315,6 +415,10 @@ export function RobotFloatingSheet({
           batteryPercent={robot.batteryPercent}
           chargingSince={robot.chargingSince}
           chargeFullAt={robot.chargeFullAt}
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ['map-fleet'] });
+            void queryClient.invalidateQueries({ queryKey: ['job-robot', robot.id] });
+          }}
         />
 
         {onLocalizeRobot ? (
@@ -323,6 +427,7 @@ export function RobotFloatingSheet({
             robotCode={robot.code}
             isOnline={robot.isOnline}
             localizationStatus={robot.localizationStatus}
+            lastTelemetryAt={robot.lastTelemetryAt}
             mapVersionId={map.id}
             endpoints={map.endpoints}
             onLocalize={epId => onLocalizeRobot(robot.id, epId)}
@@ -336,7 +441,7 @@ export function RobotFloatingSheet({
           </Text>
         ) : null}
       </ScrollView>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -353,8 +458,13 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       borderRadius: 22,
       borderCurve: 'continuous',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor:
+        Platform.OS === 'web'
+          ? isDark
+            ? 'rgba(21, 23, 28, 0.92)'
+            : 'rgba(255, 255, 255, 0.94)'
+          : colors.surface,
       paddingHorizontal: 16,
       paddingTop: 6,
       paddingBottom: 14,
@@ -371,6 +481,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       paddingHorizontal: 14,
       paddingBottom: 12,
       borderRadius: 20,
+    },
+    dragHandleGroup: {
+      gap: 8,
     },
     grabberHit: {
       alignItems: 'center',
@@ -393,7 +506,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       height: 36,
       borderRadius: 11,
       borderCurve: 'continuous',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.055)',
+      borderWidth: StyleSheet.hairlineWidth,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
@@ -401,13 +514,24 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     titleGroup: {
       flex: 1,
       minWidth: 0,
-      gap: 1,
+      gap: 2,
+    },
+    subtitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    liveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      flexShrink: 0,
     },
     title: {
-      fontSize: 17,
+      fontSize: 17.5,
       lineHeight: 22,
-      fontWeight: '700',
-      letterSpacing: -0.3,
+      letterSpacing: -0.35,
+      fontVariant: ['tabular-nums'],
     },
     headerActions: {
       flexDirection: 'row',
@@ -474,9 +598,11 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       marginHorizontal: 10,
     },
     statLabel: {
-      fontSize: 11,
-      lineHeight: 14,
-      fontWeight: '500',
+      fontSize: 10,
+      lineHeight: 13,
+      fontWeight: '700',
+      letterSpacing: 0.75,
+      textTransform: 'uppercase',
     },
     statusRow: {
       flexDirection: 'row',
@@ -487,6 +613,22 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       fontSize: 13,
       lineHeight: 17,
       flexShrink: 1,
+    },
+    speedRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 3,
+    },
+    speedNum: {
+      fontSize: 15.5,
+      lineHeight: 19,
+      letterSpacing: -0.25,
+      fontVariant: ['tabular-nums'],
+    },
+    speedUnit: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '600',
     },
     dot: {
       width: 6.5,

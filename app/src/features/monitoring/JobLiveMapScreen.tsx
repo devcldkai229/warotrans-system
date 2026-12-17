@@ -1,88 +1,218 @@
 import { WarehouseMapLayer } from '../../shared/components/WarehouseMapLayer';
 import { getMapVersionDetail } from '../../shared/api';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Platform,
   Pressable,
   StyleSheet,
   View,
+  type ViewStyle,
 } from 'react-native';
-import { RawText as Text } from '../../shared/ui/Text';
-import {
-  Clock3,
-  RefreshCw,
-} from 'lucide-react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import { Bot, ChevronRight, RefreshCw } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { t } from '../../shared/i18n';
+import { LivePulseDot, SPRING_SHEET, TIMING_FAST, useReducedMotionPreference } from '../../shared/motion';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { BatteryIndicator, OnlineBadge } from '../../shared/ui/RobotBadges';
 import { robotStatusLabel } from '../../shared/maps/robotLabels';
-import { ROBOT_COLOR } from '../../shared/maps/mapStyle';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { ThemeColors } from '../../shared/theme/colors';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { useScreenKeepAwake } from '../../shared/utils/useScreenKeepAwake';
 
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents } from '../../shared/realtime';
 import { getJobDetail, localizeRobot } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
-import { mapJobDetailToAppJobItem } from '../jobs/jobData';
+import {
+  formatJobStepSentence,
+  formatPlaceDisplayName,
+  isTerminalJobStatus,
+  mapJobDetailToAppJobItem,
+} from '../jobs/jobData';
 import { useAuth } from '../auth/authContext';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
 import { mapRobotState } from '../../shared/maps/mapTelemetry';
 
 const SHEET_GAP = 8;
 const DOCK_ZONE_GAP = 12;
-const SHEET_FALLBACK_HEIGHT = 174;
+const SHEET_FALLBACK_HEIGHT = 124;
+
+const WEB_GLASS_STYLE: ViewStyle | null =
+  Platform.OS === 'web'
+    ? ({
+        backdropFilter: 'blur(24px) saturate(180%)',
+        WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+      } as unknown as ViewStyle)
+    : null;
 
 export function JobLiveMapScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
+  useScreenKeepAwake('job-live-map', true);
+  const sheetEnterY = useSharedValue(reducedMotion ? 0 : 18);
+  const sheetEnterOpacity = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      sheetEnterY.value = 0;
+      sheetEnterOpacity.value = 1;
+      return;
+    }
+    sheetEnterY.value = withSpring(0, SPRING_SHEET);
+    sheetEnterOpacity.value = withTiming(1, TIMING_FAST);
+    return () => {
+      cancelAnimation(sheetEnterY);
+      cancelAnimation(sheetEnterOpacity);
+    };
+  }, [reducedMotion, sheetEnterY, sheetEnterOpacity]);
+
+  const sheetMotionStyle = useAnimatedStyle(
+    () => ({
+      opacity: sheetEnterOpacity.value,
+      transform: [{ translateY: sheetEnterY.value }],
+    }),
+    Platform.OS === 'web' ? [sheetEnterOpacity, sheetEnterY] : undefined,
+  );
+  const insets = useSafeAreaInsets();
   const { session } = useAuth();
-  const { params, dockHeight, goBack, navigate } = useNavigation();
-  const { lastJobUpdate } = useRealtime();
+  const { params, dockHeight, goBack, navigate, replace } = useNavigation();
+  const { lastJobUpdate } = useRealtimeEvents();
   const dockInset = dockReservedSpace(dockHeight);
   const [sheetHeight, setSheetHeight] = useState(0);
-  const sheetBottom = SHEET_GAP;
+  const sheetBottom = Math.max(insets.bottom, SHEET_GAP);
   const dockZoneBottom = sheetBottom + (sheetHeight || SHEET_FALLBACK_HEIGHT) + DOCK_ZONE_GAP;
-  const [selectedRobot, setSelectedRobot] = useState<string>(params?.robotId || '');
+  const initialRobotParam =
+    typeof params?.robotId === 'string' && params.robotId !== 'Unassigned' ? params.robotId : '';
+  const [selectedRobot, setSelectedRobot] = useState<string>(initialRobotParam);
   const [endpointSheetOpen, setEndpointSheetOpen] = useState(false);
   const [toastFeedback, setToastFeedback] = useState<string | null>(null);
   const jobId = params?.jobId || '';
-  const job = useQuery({ queryKey: ['live-map-job', jobId], queryFn: () => getJobDetail(jobId), enabled: !!jobId, refetchInterval: 5_000 });
+  const job = useQuery({
+    queryKey: ['live-map-job', jobId],
+    queryFn: () => getJobDetail(jobId),
+    enabled: !!jobId,
+    refetchInterval: (q) => (q.state.data && isTerminalJobStatus(q.state.data.status) ? false : 5_000),
+  });
   const fleet = useMapFleet(session?.id || '');
   const mapId = job.data?.mapVersionId;
-  const mapQuery = useQuery({ queryKey: ['live-map-detail', mapId], queryFn: () => getMapVersionDetail(mapId!), enabled: !!mapId });
+  const mapQuery = useQuery({
+    queryKey: ['live-map-detail', mapId],
+    queryFn: ({ signal }) => getMapVersionDetail(mapId!, signal),
+    enabled: !!mapId,
+  });
   const activeMap = mapQuery.data && mapQuery.data.id === mapId ? mapQuery.data : null;
   const fleetRobots = fleet.robots;
-  const liveJob = job.data ? mapJobDetailToAppJobItem(job.data) : null;
+  const liveJob = useMemo(() => (job.data ? mapJobDetailToAppJobItem(job.data) : null), [job.data]);
   const places = usePlaceDirectory();
   const mapError = job.error?.message || mapQuery.error?.message || fleet.error?.message || (!jobId ? 'Open a job to view its map.' : null);
-  const target = params?.target || 'Unknown Destination';
-  const route = params?.route || 'No Job Selected';
+  const route = params?.route || t('No Job Selected');
   const headerJobNo = liveJob?.jobNo || jobId;
+  const topBanner = toastFeedback
+    ? { text: toastFeedback, tone: 'info' as const }
+    : mapError
+      ? { text: mapError, tone: 'danger' as const }
+      : null;
+  const formattedRoute = liveJob && (liveJob.sourceEndpointCode || liveJob.destinationEndpointCode)
+    ? `${formatPlaceDisplayName(places, liveJob.sourceEndpointCode, t('Pick-up'))} → ${formatPlaceDisplayName(places, liveJob.destinationEndpointCode, t('Drop-off'))}`
+    : route;
 
   useEffect(() => {
     if (lastJobUpdate?.jobId === jobId) void job.refetch();
   }, [lastJobUpdate, jobId, job.refetch]);
 
-  useEffect(() => { setSelectedRobot(params?.robotId || ''); }, [jobId, params?.robotId]);
+  useEffect(() => { setSelectedRobot(initialRobotParam); }, [jobId, initialRobotParam]);
 
   useEffect(() => {
     const robots = fleet.data?.items || [];
-    const requested = robots.find(robot => robot.id === params?.robotId || robot.code === params?.robotId);
+    const requested = initialRobotParam
+      ? robots.find(robot => robot.id === initialRobotParam || robot.code === initialRobotParam)
+      : undefined;
     const assigned = robots.find(robot => robot.id === job.data?.contextValues?.assignedRobotId);
-    setSelectedRobot(current => robots.find(robot => (robot.code === current || robot.id === current) && robot.currentMapVersionId === mapId)?.code
-      || requested?.code || assigned?.code || robots.find(robot => robot.currentMapVersionId === mapId)?.code || '');
-  }, [fleet.data, job.data, params?.robotId, mapId]);
+    setSelectedRobot(current => {
+      if (current) {
+        const match = robots.find(robot => (robot.code === current || robot.id === current) && (!mapId || robot.currentMapVersionId === mapId));
+        if (match) return match.code;
+      }
+      return assigned?.code || requested?.code || '';
+    });
+  }, [fleet.data, job.data, initialRobotParam, mapId]);
 
   // SignalR refreshes the complete snapshot; it never joins an event pose to an older map ID.
-  const telemetry = fleetRobots.find(robot => robot.code === selectedRobot && robot.currentMapVersionId === activeMap?.id && robot.lastTelemetryAt);
+  const telemetry = selectedRobot
+    ? fleetRobots.find(robot => robot.code === selectedRobot && (!activeMap?.id || robot.currentMapVersionId === activeMap.id))
+    : undefined;
   const telemetryState = telemetry && activeMap ? mapRobotState(telemetry, activeMap, Date.now(), fleet.updateMode) : null;
   const lastReported = telemetryState?.lastReported;
+  const liveMission = useMemo(() => {
+    if (!liveJob || liveJob.status === 'CANCELLED' || liveJob.status === 'FAILED') return null;
+    const isCompleted = liveJob.status === 'COMPLETED';
+    const isPaused = liveJob.status === 'PAUSED';
+    const isQueued = liveJob.status === 'QUEUED' || liveJob.status === 'CREATED';
+    const isWaitingHandover = Boolean(liveJob.hasWaitingHandover && liveJob.status === 'RUNNING');
+    const progress = isCompleted ? 100 : Math.max(0, Math.min(100, liveJob.progressPercent ?? 0));
+
+    let label: string;
+    if (isCompleted) {
+      label = t('Job completed');
+    } else if (isPaused) {
+      label = t('Execution paused');
+    } else if (isQueued) {
+      label = t('Queued · Waiting for available robot');
+    } else {
+      const activeTask =
+        liveJob.tasks.find((task) => task.steps.some((step) => step.id === liveJob.activeStepId))
+        ?? liveJob.tasks.find((task) => task.steps.some((step) => step.status === 'WAITING' || step.status === 'EXECUTING'));
+      const activeStep =
+        activeTask?.steps.find((step) => step.id === liveJob.activeStepId)
+        ?? activeTask?.steps.find((step) => step.status === 'WAITING' || step.status === 'EXECUTING');
+      if (activeStep && activeTask) {
+        const place = formatPlaceDisplayName(places, activeTask.endpointCode, t('the stop'));
+        const rawContainerId = activeStep.resolvedInputs?.containerId || activeTask.contextValues?.containerId;
+        const containerCode = typeof rawContainerId === 'string'
+          ? liveJob.containers.find((c) => c.containerId === rawContainerId)?.code
+          : undefined;
+        label = formatJobStepSentence(activeStep, place, containerCode, t);
+      } else if (isWaitingHandover) {
+        label = t('Robot arrived · Waiting for staff handover');
+      } else {
+        const speedVal = Number(telemetry?.linearVelocity ?? 0);
+        label = Number.isFinite(speedVal) && Math.abs(speedVal) >= 0.02
+          ? t('Robot in motion on warehouse floor')
+          : t('Coordinating traffic route');
+      }
+    }
+
+    const tone = isCompleted
+      ? ('success' as const)
+      : isWaitingHandover || isPaused
+        ? ('warning' as const)
+        : ('primary' as const);
+    const pulse = !isCompleted && !isPaused && !isQueued;
+    return {
+      jobId: liveJob.id,
+      label,
+      progress,
+      tone,
+      pulse,
+      isWaitingHandover,
+      isCompleted,
+      isQueued,
+    };
+  }, [liveJob, places, telemetry?.linearVelocity]);
   const handleRefresh = async () => {
     if (!jobId) { setToastFeedback('Open a job to view its map.'); return; }
     triggerHaptic('tap');
@@ -99,7 +229,7 @@ export function JobLiveMapScreen() {
     <View style={styles.container}>
       {/* Safe-Area Aware Industrial SubScreenHeader with Back & Center Actions */}
       <SubScreenHeader
-        label={`Tracking ${selectedRobot}`}
+        label={selectedRobot ? t('Tracking {robot}', { robot: selectedRobot }) : t('Live Job')}
         title={headerJobNo.length === 36 ? 'Live Job' : headerJobNo}
         onBack={goBack}
         rightAction={
@@ -118,9 +248,11 @@ export function JobLiveMapScreen() {
       />
 
       <View style={styles.mapViewport}>
-        {toastFeedback && (
-          <View style={styles.toast}>
-            <Text style={styles.toastText}>{toastFeedback}</Text>
+        {topBanner && (
+          <View style={[styles.toast, topBanner.tone === 'danger' && styles.toastDanger]}>
+            <Text variant="caption" fontWeight="600" color={topBanner.tone === 'danger' ? 'dangerText' : 'darkActionText'}>
+              {t(topBanner.text)}
+            </Text>
           </View>
         )}
 
@@ -141,64 +273,146 @@ export function JobLiveMapScreen() {
                     : telemetry?.id ?? null,
                 pickupCode: liveJob.sourceEndpointCode,
                 dropoffCode: liveJob.destinationEndpointCode,
-                robotCode: liveJob.robot,
+                robotCode: liveJob.robot && liveJob.robot !== 'Unassigned' ? liveJob.robot : undefined,
               }
             : undefined}
           selectedRobot={selectedRobot} onSelectRobot={setSelectedRobot} updateMode={fleet.updateMode} loading={!!jobId && (job.isPending || mapQuery.isEnabled && mapQuery.isPending)} contentInsets={{ top: 0, bottom: dockZoneBottom }}
           floatingSheetBottom={sheetBottom} onEndpointSheetOpenChange={setEndpointSheetOpen} />
-        {mapError && <View style={styles.toast}><Text style={styles.toastText}>{mapError}</Text></View>}
 
         {/* Telemetry Bottom Sheet */}
         {!endpointSheetOpen ? (
-        <View
-          style={[styles.telemetrySheet, { bottom: sheetBottom }]}
+        <Animated.View
+          style={[styles.telemetrySheet, WEB_GLASS_STYLE, { bottom: sheetBottom }, sheetMotionStyle]}
           onLayout={(event) => setSheetHeight(event.nativeEvent.layout.height)}
         >
           <View style={styles.sheetTop}>
-            <View>
-              <Text style={styles.sheetRobotId}>{selectedRobot}</Text>
-              <Text style={styles.sheetRoute} numberOfLines={1}>
-                {liveJob ? `${places.name(liveJob.sourceEndpointCode)} ➔ ${places.name(liveJob.destinationEndpointCode)}` : route}
+            <View
+              style={[
+                styles.sheetRobotIconWell,
+                telemetry?.isOnline
+                  ? { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }
+                  : { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+              ]}
+            >
+              <Bot size={18} color={telemetry?.isOnline ? colors.primaryText : colors.textMuted} />
+            </View>
+            <View style={styles.sheetTitleCol}>
+              <Text variant="headline" display="bold" style={styles.sheetRobotId} numberOfLines={1}>
+                {selectedRobot || t('No robot assigned')}
+              </Text>
+              <Text variant="caption" color="textSecondary" style={styles.sheetRoute} numberOfLines={1}>
+                {formattedRoute}
               </Text>
             </View>
             {telemetry ? <OnlineBadge online={!!telemetry.isOnline} /> : <OnlineBadge online={false} label="No robot" />}
           </View>
 
-          {/* Metric Columns */}
+          {liveMission ? (
+            <View style={styles.missionStrip}>
+              <View style={styles.missionHeaderRow}>
+                <View style={styles.missionLabelRow}>
+                  <LivePulseDot
+                    color={
+                      liveMission.tone === 'success'
+                        ? colors.success
+                        : liveMission.tone === 'warning'
+                          ? colors.warning
+                          : liveMission.isQueued
+                            ? colors.textMuted
+                            : colors.primary
+                    }
+                    pulse={liveMission.pulse}
+                    size={6}
+                  />
+                  <Text
+                    variant="caption"
+                    fontWeight="600"
+                    color={
+                      liveMission.tone === 'warning'
+                        ? 'warningText'
+                        : liveMission.tone === 'success'
+                          ? 'successText'
+                          : 'textPrimary'
+                    }
+                    numberOfLines={1}
+                    style={styles.missionLabelText}
+                  >
+                    {liveMission.label}
+                  </Text>
+                </View>
+                <Text variant="caption" fontWeight="700" color="textPrimary" style={styles.missionPercent}>
+                  {`${liveMission.progress}%`}
+                </Text>
+              </View>
+              <ProgressMeter
+                value={liveMission.progress}
+                tone={liveMission.tone}
+                height={3.5}
+                accessibilityLabel={t('Job progress {percent}%', { percent: liveMission.progress })}
+              />
+              {liveMission.isWaitingHandover ? (
+                <Pressable
+                  onPress={() => {
+                    triggerHaptic('tap');
+                    replace('job_detail', { jobId: liveMission.jobId });
+                  }}
+                  style={({ pressed }) => [
+                    styles.handoverCallout,
+                    pressed && styles.handoverCalloutPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Robot at stop · Open Handover')}
+                >
+                  <Text variant="caption" fontWeight="700" color="warningText" numberOfLines={1} style={styles.handoverCalloutText}>
+                    {t('Robot at stop · Open Handover')}
+                  </Text>
+                  <ChevronRight size={15} color={colors.warningText} />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Instrument Telemetry Strip */}
           <View style={styles.metricRow}>
-            <View style={[styles.metricCol, { alignItems: 'center' }]}>
+            <View style={styles.metricCol}>
               <BatteryIndicator percent={telemetry && Number.isFinite(Number(telemetry.batteryPercent)) ? Number(telemetry.batteryPercent) : null} charging={telemetry?.status === 'CHARGING'} />
-              <Text style={styles.metricLabel}>Battery</Text>
+              <Text variant="caption" color="textMuted" style={styles.metricLabel}>Battery</Text>
             </View>
             <View style={styles.metricCol}>
-              <Text style={styles.metricVal}>
-                {telemetry && Number.isFinite(Number(telemetry.linearVelocity)) ? `${Math.abs(Number(telemetry.linearVelocity)).toFixed(2)} m/s` : '—'}
-              </Text>
-              <Text style={styles.metricLabel}>Speed</Text>
+              {telemetry && Number.isFinite(Number(telemetry.linearVelocity)) ? (
+                <View style={styles.speedRow}>
+                  <Text display="bold" color="textPrimary" style={styles.speedNumber} numberOfLines={1}>
+                    {Math.abs(Number(telemetry.linearVelocity)).toFixed(2)}
+                  </Text>
+                  <Text mono color="textMuted" style={styles.speedUnit}>
+                    m/s
+                  </Text>
+                </View>
+              ) : (
+                <Text display="bold" color="textMuted" style={styles.speedNumber}>—</Text>
+              )}
+              <Text variant="caption" color="textMuted" style={styles.metricLabel}>Speed</Text>
             </View>
             <View style={[styles.metricCol, { borderRightWidth: 0 }]}>
-              <Text style={[styles.metricVal, { color: ROBOT_COLOR[telemetry?.status ?? ''] ?? colors.textPrimary }]} numberOfLines={1}>
-                {t(robotStatusLabel(telemetry?.status))}
-              </Text>
-              <Text style={styles.metricLabel}>Status</Text>
+              <StatusPill
+                status={telemetry?.status ?? 'UNKNOWN'}
+                label={t(robotStatusLabel(telemetry?.status))}
+                size="sm"
+                dot
+                pulse={telemetry?.status === 'EXECUTING' || telemetry?.status === 'ERROR'}
+                style={styles.statusPillCentered}
+              />
+              <Text variant="caption" color="textMuted" style={styles.metricLabel}>Status</Text>
             </View>
           </View>
-
-          {/* Target Location Banner */}
-          <View style={styles.targetBanner}>
-            <Clock3 size={15} color={colors.textSecondary} />
-            <Text style={styles.targetBannerText} numberOfLines={1}>
-              {t('Destination: {place}', { place: liveJob ? places.name(liveJob.destinationEndpointCode) : target })}
-            </Text>
-          </View>
-        </View>
+        </Animated.View>
         ) : null}
       </View>
     </View>
   );
 }
 
-const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.create({
+const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolean) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -220,18 +434,18 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     position: 'absolute',
     top: 56,
     alignSelf: 'center',
+    maxWidth: '90%',
     backgroundColor: colors.darkAction,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: radii.pill,
     zIndex: 50,
     ...shadows.float,
   },
-  toastText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '600',
-    fontFamily: typography.fontSans,
+  toastDanger: {
+    backgroundColor: isDark ? 'rgba(45, 22, 23, 0.95)' : colors.dangerBg,
+    borderWidth: 1,
+    borderColor: colors.dangerBorder,
   },
   mapViewport: {
     flex: 1,
@@ -239,303 +453,142 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) => StyleSheet.
     position: 'relative',
     overflow: 'hidden',
   },
-  radarCenter: {
-    position: 'absolute',
-    left: '50%',
-    top: '42%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 0,
-    height: 0,
-  },
-  radarRing: {
-    position: 'absolute',
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(21, 87, 208, 0.08)',
-  },
-  ringSmall: {
-    width: 140,
-    height: 140,
-    marginLeft: -70,
-    marginTop: -70,
-  },
-  ringMedium: {
-    width: 260,
-    height: 260,
-    marginLeft: -130,
-    marginTop: -130,
-  },
-  ringLarge: {
-    width: 380,
-    height: 380,
-    marginLeft: -190,
-    marginTop: -190,
-  },
-  zoneRackA: {
-    position: 'absolute',
-    left: '7%',
-    top: '11%',
-    width: '38%',
-    height: '28%',
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderColor: colors.mapLine,
-    padding: 10,
-  },
-  zoneRackB: {
-    position: 'absolute',
-    right: '7%',
-    top: '40%',
-    width: '38%',
-    height: '24%',
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderColor: colors.mapLine,
-    padding: 10,
-  },
-  zoneDocks: {
-    position: 'absolute',
-    left: '7%',
-    width: '50%',
-    height: 72,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.mapLine,
-    padding: 10,
-  },
-  zoneLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
-    fontFamily: typography.fontSans,
-  },
-  rackGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 6,
-  },
-  rackCell: {
-    width: '28%',
-    height: 18,
-    backgroundColor: colors.mapRack,
-    borderRadius: 3,
-  },
-  rackCellBulk: {
-    width: '100%',
-    height: 40,
-    backgroundColor: colors.mapRack,
-    borderRadius: 4,
-    marginTop: 6,
-  },
-  docksRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: 6,
-  },
-  dockBox: {
-    flex: 1,
-    height: 30,
-    backgroundColor: colors.mapRack,
-    borderRadius: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dockText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
-    fontFamily: typography.fontMono,
-  },
-  statusPill: {
-    position: 'absolute',
-    left: 14,
-    top: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.surface,
-    borderRadius: radii.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.panel,
-    zIndex: 30,
-  },
-  pulseDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#16a34a',
-  },
-  statusPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    fontFamily: typography.fontSans,
-  },
-  robotWrapper: {
-    position: 'absolute',
-    alignItems: 'center',
-    transform: [{ translateX: -20 }, { translateY: -20 }],
-    zIndex: 20,
-  },
-  robotWrapperActive: {
-    zIndex: 25,
-  },
-  sonarCone: {
-    position: 'absolute',
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: 'rgba(21, 87, 208, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(21, 87, 208, 0.25)',
-  },
-  robotCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.darkAction,
-    borderWidth: 3,
-    borderColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadows.control,
-  },
-  robotCircleSelected: {
-    borderColor: '#ffffff',
-    borderWidth: 4,
-    transform: [{ scale: 1.08 }],
-  },
-  robotPill: {
-    marginTop: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.surface,
-    borderRadius: radii.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    ...shadows.panel,
-    flexWrap: 'nowrap',
-  },
-  robotPillActive: {
-    borderColor: colors.primaryText,
-    borderWidth: 1.5,
-  },
-  robotDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    flexShrink: 0,
-  },
-  robotPillId: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    fontFamily: typography.fontMono,
-    flexShrink: 0,
-  },
-  robotPillSub: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    fontFamily: typography.fontMono,
-    flexShrink: 0,
-  },
   telemetrySheet: {
     position: 'absolute',
     left: 14,
     right: 14,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    backgroundColor:
+      Platform.OS === 'web'
+        ? isDark
+          ? 'rgba(21, 23, 28, 0.94)'
+          : 'rgba(255, 255, 255, 0.96)'
+        : colors.surface,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(18, 19, 23, 0.09)',
+    padding: 15,
     ...shadows.float,
   },
   sheetTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
+  },
+  sheetRobotIconWell: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  sheetTitleCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   sheetRobotId: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.textPrimary,
-    fontFamily: typography.fontMono,
+    fontSize: 16.5,
+    lineHeight: 20,
+    letterSpacing: -0.35,
+    fontVariant: ['tabular-nums'],
   },
   sheetRoute: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
+    marginTop: 0,
+  },
+  missionStrip: {
+    marginTop: 11,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    gap: 7,
+  },
+  missionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  missionLabelRow: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  missionLabelText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  missionPercent: {
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0,
+  },
+  handoverCallout: {
     marginTop: 2,
-    maxWidth: 220,
-    fontFamily: typography.fontSans,
+    minHeight: 36,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radii.sm,
+    backgroundColor: colors.warningBg,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  statusBadge: {
-    backgroundColor: 'rgba(22, 163, 74, 0.1)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+  handoverCalloutPressed: {
+    opacity: 0.82,
   },
-  statusBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#16a34a',
-    fontFamily: typography.fontSans,
+  handoverCalloutText: {
+    flex: 1,
+    minWidth: 0,
   },
   metricRow: {
     flexDirection: 'row',
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    marginTop: 14,
-    paddingTop: 12,
+    marginTop: 12,
+    paddingTop: 11,
   },
   metricCol: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
-    borderRightWidth: 1,
+    justifyContent: 'center',
+    borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.border,
+    paddingHorizontal: 4,
+    gap: 4,
   },
-  metricVal: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: colors.textPrimary,
-    fontFamily: typography.fontMono,
+  statusPillCentered: {
+    alignSelf: 'center',
+  },
+  speedRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 3,
+  },
+  speedNumber: {
+    fontSize: 17,
+    lineHeight: 20,
+    letterSpacing: -0.3,
+    fontVariant: ['tabular-nums'],
+  },
+  speedUnit: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '600',
   },
   metricLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textMuted,
-    marginTop: 2,
-    fontFamily: typography.fontSans,
-  },
-  targetBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: radii.sm,
-    padding: 10,
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  targetBannerText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textPrimary,
-    flex: 1,
-    fontFamily: typography.fontSans,
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: '700',
+    letterSpacing: 0.75,
+    textTransform: 'uppercase',
+    marginTop: 0,
   },
 });

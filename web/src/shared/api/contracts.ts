@@ -105,7 +105,7 @@ export type RobotStateEventSource = 'SYSTEM' | 'HEARTBEAT' | 'DISPATCHER' | 'OPE
 
 export type DispatchDecisionType = 'SELECTED' | 'NONE' | 'REFUSED'
 
-export type StepType = 'CHECK' | 'MOVE' | 'HUMAN_INTERACTION' | 'WAIT'
+export type StepType = 'CHECK' | 'MOVE' | 'HUMAN_INTERACTION' | 'WAIT' | 'NOTIFY'
 
 export type StepFailurePolicy = 'FAIL_JOB' | 'PAUSE_FOR_OPERATOR' | 'REQUEST_REASSIGN'
 

@@ -13,9 +13,9 @@ function camera() {
   }
   const load = createLoader({
     react: {useCallback: callback => callback, useEffect: () => {}, useMemo: callback => callback(), useState: value => [value, () => {}]},
-    'react-native-gesture-handler': {Gesture: {Pan: gesture, Pinch: gesture, Tap: gesture, Simultaneous: (...items) => items}},
+    'react-native-gesture-handler': {Gesture: {Pan: gesture, Pinch: gesture, Tap: gesture, Exclusive: (...items) => items, Simultaneous: (...items) => items}},
     'react-native-reanimated': {
-      cancelAnimation: () => {}, ReduceMotion: {System: 'system'}, withTiming: value => value,
+      cancelAnimation: () => {}, Easing: {bezier: () => () => 0}, ReduceMotion: {System: 'system'}, withTiming: value => value,
       useAnimatedStyle: callback => callback(), useSharedValue: initial => {let value = initial; return {get: () => value, set: next => {value = next;}};},
     },
     'react-native-worklets': {scheduleOnRN: (callback, ...args) => callback(...args)},

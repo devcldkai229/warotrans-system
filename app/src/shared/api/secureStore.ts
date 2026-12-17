@@ -9,24 +9,32 @@ export type StoredThemeMode = 'system' | 'light' | 'dark';
 export const LANGUAGE_KEY = 'warotrans.language';
 export type StoredLanguage = 'en' | 'vi';
 
+const NATIVE_SECURE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+};
+
 /**
  * Persist access token in hardware-backed secure storage on mobile devices,
  * or localStorage fallback when running in web browser preview.
  */
-export async function saveStoredAccessToken(token: string): Promise<void> {
+export async function saveStoredAccessToken(token: string): Promise<boolean> {
   if (Platform.OS === 'web') {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
+        return true;
       }
+      return false;
     } catch {
-      // Ignore web storage errors
+      return false;
     }
   } else {
     try {
-      await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token);
+      await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token, NATIVE_SECURE_OPTIONS);
+      return true;
     } catch (err) {
       console.warn('SecureStore setItemAsync error for access token:', err);
+      return false;
     }
   }
 }
@@ -67,18 +75,24 @@ export async function removeStoredAccessToken(): Promise<void> {
 /**
  * Persist refresh token for seamless background session renewal.
  */
-export async function saveStoredRefreshToken(token: string): Promise<void> {
+export async function saveStoredRefreshToken(token: string): Promise<boolean> {
   if (Platform.OS === 'web') {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(REFRESH_TOKEN_KEY, token);
+        return true;
       }
-    } catch {}
+      return false;
+    } catch {
+      return false;
+    }
   } else {
     try {
-      await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, token);
+      await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, token, NATIVE_SECURE_OPTIONS);
+      return true;
     } catch (err) {
       console.warn('SecureStore setItemAsync error for refresh token:', err);
+      return false;
     }
   }
 }
@@ -129,7 +143,7 @@ export async function saveStoredUserSession<T = any>(session: T): Promise<void> 
     } catch {}
   } else {
     try {
-      await SecureStore.setItemAsync(USER_SESSION_KEY, json);
+      await SecureStore.setItemAsync(USER_SESSION_KEY, json, NATIVE_SECURE_OPTIONS);
     } catch (err) {
       console.warn('SecureStore setItemAsync error for user session:', err);
     }

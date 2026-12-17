@@ -1,7 +1,30 @@
+import { useFonts } from 'expo-font';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
+import * as SystemUI from 'expo-system-ui';
+import React, { useEffect, useRef } from 'react';
 import { ActivityIndicator, LogBox, Platform, StyleSheet, Text, View } from 'react-native';
+import { BrandMark } from './src/shared/components/BrandMark';
 import { t } from './src/shared/i18n';
+
+const APP_FONTS = {
+  'Inter-Regular': require('./assets/fonts/Inter-Regular.ttf'),
+  'Inter-Medium': require('./assets/fonts/Inter-Medium.ttf'),
+  'Inter-SemiBold': require('./assets/fonts/Inter-SemiBold.ttf'),
+  'Inter-Bold': require('./assets/fonts/Inter-Bold.ttf'),
+  'JetBrainsMono-Medium': require('./assets/fonts/JetBrainsMono-Medium.ttf'),
+  'JetBrainsMono-SemiBold': require('./assets/fonts/JetBrainsMono-SemiBold.ttf'),
+  'JetBrainsMono-Bold': require('./assets/fonts/JetBrainsMono-Bold.ttf'),
+  'SpaceGrotesk-SemiBold': require('./assets/fonts/SpaceGrotesk-SemiBold.ttf'),
+  'SpaceGrotesk-Bold': require('./assets/fonts/SpaceGrotesk-Bold.ttf'),
+} as const;
+
+if (Platform.OS !== 'web') {
+  try {
+    SplashScreen.setOptions({ duration: 220, fade: true });
+  } catch {}
+  void SplashScreen.preventAutoHideAsync().catch(() => {});
+}
 
 if (__DEV__) {
   LogBox.ignoreLogs([
@@ -15,12 +38,13 @@ if (__DEV__) {
 import { Wifi } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useQueryClient } from '@tanstack/react-query';
+import { AppErrorBoundary } from './src/app/ErrorBoundary';
 import { AppNavigator } from './src/app/navigation/AppNavigator';
-import { NavigationProvider } from './src/app/navigation/NavigationContext';
+import { NavigationProvider, useNavigation } from './src/app/navigation/NavigationContext';
 import { QueryProvider } from './src/app/providers/QueryProvider';
 import { AuthProvider, useAuth } from './src/features/auth/authContext';
 import { AuthConnectionScreen } from './src/features/auth/AuthConnectionScreen';
-import { SafetyHoldProvider } from './src/shared/context/SafetyHoldContext';
 import { ToastProvider } from './src/shared/context/ToastContext';
 import { RealtimeProvider } from './src/shared/realtime';
 import { ThemeColors } from './src/shared/theme/colors';
@@ -29,17 +53,72 @@ import { LanguageProvider } from './src/shared/i18n/LanguageContext';
 import { ThemeProvider, useTheme, useThemedStyles } from './src/shared/theme/ThemeContext';
 import { typography } from './src/shared/theme/typography';
 
-function AuthenticatedShell() {
-  const { session, isLoading, connectionError, retrySession, logout } = useAuth();
-  if (connectionError) return <AuthConnectionScreen message={connectionError} loading={isLoading} onRetry={retrySession} onSignOut={logout} />;
-  // Checking the saved session: say so instead of a blank screen (a slow or unreachable server is visible).
-  if (isLoading) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-    <ActivityIndicator size="large" />
-    <Text style={{ fontSize: 15, opacity: 0.7 }}>{t('Connecting to the server…')}</Text>
-  </View>;
+function NavigatorErrorBoundary({ children }: { children: React.ReactNode }) {
+  const { currentScreen, switchTab } = useNavigation();
+  const queryClient = useQueryClient();
   return (
-    <NavigationProvider key={session?.id || 'signed-out'}>
-      <ToastProvider><SafetyHoldProvider><RealtimeProvider><AppNavigator /></RealtimeProvider></SafetyHoldProvider></ToastProvider>
+    <AppErrorBoundary
+      resetKey={currentScreen}
+      onReset={() => {
+        switchTab('home');
+        void queryClient.invalidateQueries();
+      }}
+    >
+      {children}
+    </AppErrorBoundary>
+  );
+}
+
+function AuthenticatedShell({ fontsReady }: { fontsReady: boolean }) {
+  const { colors } = useTheme();
+  const { session, isLoading, connectionError, retrySession, logout } = useAuth();
+  const splashHiddenRef = useRef(false);
+
+  const hideNativeSplash = () => {
+    if (Platform.OS === 'web' || splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    void SplashScreen.hideAsync().catch(() => {});
+  };
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    if (!isLoading && fontsReady) {
+      hideNativeSplash();
+      return;
+    }
+    // Cap splash hold at 1.8s so slow network verification transitions smoothly into the branded connecting state.
+    const timer = setTimeout(hideNativeSplash, 1800);
+    return () => clearTimeout(timer);
+  }, [isLoading, fontsReady]);
+
+  if (connectionError) return <AuthConnectionScreen message={connectionError} loading={isLoading} onRetry={retrySession} onSignOut={logout} />;
+  // Checking the saved session: branded calm fallback instead of a bare spinner if server check exceeds splash hold.
+  if (isLoading) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.background }}>
+        <BrandMark size={64} />
+        <View style={{ alignItems: 'center', gap: 8 }}>
+          <Text style={[{ fontSize: 20, letterSpacing: -0.5, color: colors.textPrimary }, typography.displayBold]}>
+            WaroTrans
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <ActivityIndicator size="small" color={colors.textSecondary} />
+            <Text style={[{ fontSize: 13.5, color: colors.textSecondary }, typography.sansRegular]}>
+              {t('Connecting to the server…')}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
+  const hardwareBackEnabled = Boolean(session && !session.mustChangePassword);
+  return (
+    <NavigationProvider key={session?.id || 'signed-out'} hardwareBackEnabled={hardwareBackEnabled}>
+      <RealtimeProvider enabled={hardwareBackEnabled}>
+        <NavigatorErrorBoundary>
+          <AppNavigator />
+        </NavigatorErrorBoundary>
+      </RealtimeProvider>
     </NavigationProvider>
   );
 }
@@ -57,6 +136,13 @@ export default function App() {
 function ThemedAppShell() {
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const [fontsLoaded, fontError] = useFonts(APP_FONTS);
+  const fontsReady = fontsLoaded || Boolean(fontError);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    void SystemUI.setBackgroundColorAsync(colors.background).catch(() => {});
+  }, [colors.background]);
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -90,7 +176,6 @@ function ThemedAppShell() {
             -webkit-tap-highlight-color: transparent !important;
             -webkit-font-smoothing: antialiased !important;
             -moz-osx-font-smoothing: grayscale !important;
-            text-rendering: optimizeLegibility !important;
           }
           /* Hide desktop scrollbars cleanly across all browsers */
           ::-webkit-scrollbar {
@@ -135,16 +220,6 @@ function ThemedAppShell() {
           button, [role="button"], a, input, select, textarea {
             -webkit-tap-highlight-color: transparent !important;
           }
-          .r-backgroundColor-1vo7fp,
-          [class*="r-backgroundColor-1vo7fp"],
-          div[style*="rgba(7, 21, 35"],
-          div[style*="rgba(15, 23, 42"],
-          div[style*="rgba(7,21,35"],
-          div[style*="rgba(15,23,42"] {
-            backdrop-filter: blur(8px) !important;
-            -webkit-backdrop-filter: blur(8px) !important;
-            background-color: rgba(15, 23, 42, 0.45) !important;
-          }
           @keyframes ping {
             75%, 100% {
               transform: scale(2.2);
@@ -184,6 +259,7 @@ function ThemedAppShell() {
             background-color: #090d16 !important;
             padding: 0 !important;
             height: 100vh !important;
+            height: 100dvh !important;
             width: 100vw !important;
             display: flex !important;
             align-items: center !important;
@@ -219,16 +295,19 @@ function ThemedAppShell() {
               max-width: 100vw !important;
               min-width: 100vw !important;
               height: 100vh !important;
+              height: 100dvh !important;
               max-height: 100vh !important;
+              max-height: 100dvh !important;
               min-height: 100vh !important;
+              min-height: 100dvh !important;
               transform: none !important;
               border: none !important;
               border-radius: 0 !important;
               box-shadow: none !important;
             }
           }
-          div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"],
-          div[class*="r-position-1xcajam"]:has([aria-modal="true"]) {
+          body > div:not(#root) > div:has([aria-modal="true"]),
+          div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
             position: fixed !important;
             top: 50% !important;
             bottom: auto !important;
@@ -252,14 +331,17 @@ function ThemedAppShell() {
             #web-status-bar, .web-status-bar {
               display: none !important;
             }
-            div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"],
-            div[class*="r-position-1xcajam"]:has([aria-modal="true"]) {
+            body > div:not(#root) > div:has([aria-modal="true"]),
+            div[class*="r-position-1xcajam"][class*="r-zIndex-sfbmgh"] {
               width: 100vw !important;
               max-width: 100vw !important;
               min-width: 100vw !important;
               height: 100vh !important;
+              height: 100dvh !important;
               max-height: 100vh !important;
+              max-height: 100dvh !important;
               min-height: 100vh !important;
+              min-height: 100dvh !important;
               left: 0 !important;
               top: 0 !important;
               transform: none !important;
@@ -289,9 +371,13 @@ function ThemedAppShell() {
       <QueryProvider>
         <GestureHandlerRootView style={styles.appContainer}>
           <StatusBar style={isDark ? 'light' : 'dark'} />
-          <AuthProvider>
-            <AuthenticatedShell />
-          </AuthProvider>
+          <ToastProvider>
+            <AppErrorBoundary>
+              <AuthProvider>
+                <AuthenticatedShell fontsReady={fontsReady} />
+              </AuthProvider>
+            </AppErrorBoundary>
+          </ToastProvider>
         </GestureHandlerRootView>
       </QueryProvider>
     </SafeAreaProvider>
@@ -379,9 +465,8 @@ const createStyles = (colors: ThemeColors) =>
     },
     webStatusTime: {
       fontSize: 13,
-      fontWeight: '800',
       color: colors.textPrimary,
-      fontFamily: typography.fontSans,
+      ...typography.sansBold,
       letterSpacing: -0.2,
       paddingTop: 1,
     },

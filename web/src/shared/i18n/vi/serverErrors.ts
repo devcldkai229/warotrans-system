@@ -99,6 +99,7 @@ export const viServerErrors: Record<string, string> = {
   robot_reported_map_mismatch: 'Robot báo đang chạy bản đồ khác với công việc; hãy khởi động lại robot với đúng bản đồ.',
   robot_faulted: 'Robot đang báo lỗi; hãy xử lý lỗi trước.',
   robot_has_active_job: 'Robot vẫn đang giữ một công việc; hãy hoàn tất, hủy hoặc chuyển công việc đó trước.',
+  robot_in_manual_rescue: 'Robot đang được lái tay để thoát kẹt (cứu hộ thủ công); hãy kết thúc cứu hộ trước.',
   robot_motion_held: 'Robot đang giữ yên sau lệnh DỪNG; hãy cho robot chạy lại trước.',
   robot_not_available: 'Robot không khả dụng (cần trực tuyến, đang bật và rảnh).',
   robot_not_found: 'Không tìm thấy robot \'{q1}\'.',

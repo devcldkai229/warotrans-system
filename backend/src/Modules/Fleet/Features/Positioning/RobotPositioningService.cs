@@ -52,6 +52,20 @@ public sealed class RobotPositioningService(
     /// </summary>
     public static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Deadlock B6 (lab 2026-12-15): a trip home that waits in traffic for a robot that itself stands idle (no command, not
+    /// driving) waits for nobody who will move. RBT-002 went to EP-QUEUE-A through ZONE-PARKING-A, held by RBT-001 parked
+    /// on EP-PARKING-A; the wait counted as on purpose and the trip stood for good. After this long it is a stall too.
+    /// </summary>
+    public static readonly TimeSpan IdleBlockerStallAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Whether a traffic wait of a trip home is standing still on purpose: yes while one of the robots it waits for can
+    /// still move (or it waits for no robot), and for <see cref="IdleBlockerStallAfter"/> when all of them stand idle (B6).
+    /// </summary>
+    public static bool WaitIsOnPurpose(int blockingRobots, int idleBlockingRobots, TimeSpan stoodStill) =>
+        blockingRobots == 0 || idleBlockingRobots < blockingRobots || stoodStill < IdleBlockerStallAfter;
+
     /// <summary>Less movement than this counts as standing still for <see cref="StallAfter"/>.</summary>
     public const double StallMoveMeters = 0.05;
 
@@ -332,14 +346,28 @@ public sealed class RobotPositioningService(
             return false;
         }
 
-        // Waiting for traffic is standing still on purpose.
+        // Waiting for traffic is standing still on purpose, unless every robot it waits for stands idle itself (B6).
         if (segmentedTraffic is not null)
         {
             var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
-            if (snapshot.Waits.Any(w => w.RobotId == intent.RobotId))
+            var waits = snapshot.Waits.Where(w => w.RobotId == intent.RobotId).ToList();
+            if (waits.Count > 0)
             {
-                StallMarks[intent.Id] = (robot.PoseX, robot.PoseY, now);
-                return false;
+                var owners = waits.Select(w => w.BlockingOwner).OfType<Guid>().Distinct().ToList();
+                var idleOwners = owners.Count == 0 ? 0 : await db.Robots.AsNoTracking()
+                    .CountAsync(r => owners.Contains(r.Id) && r.CurrentCommandId == null && r.Status != RobotStatus.EXECUTING, cancellationToken);
+                if (WaitIsOnPurpose(owners.Count, idleOwners, now - mark.Since))
+                {
+                    if (idleOwners < owners.Count || owners.Count == 0)
+                    {
+                        StallMarks[intent.Id] = (robot.PoseX, robot.PoseY, now);
+                    }
+
+                    return false;
+                }
+
+                logger.LogWarning("Robot {RobotId}: its trip home waits {Seconds:F0} s for robot(s) {Owners} standing idle: a deadlock (B6), the trip is cancelled and planned again",
+                    intent.RobotId, (now - mark.Since).TotalSeconds, string.Join(",", owners));
             }
         }
 

@@ -161,6 +161,13 @@ public sealed partial class JobExecutionEngine(
         }
     }
 
+    /// <summary>The Job looks after its robot (return to park, go to the charger, maintenance), not cargo.</summary>
+    private Task<bool> IsRobotCareJobAsync(Job job, CancellationToken cancellationToken) =>
+        db.Workflows.AsNoTracking().AnyAsync(w => w.Id == job.WorkflowId
+            && (w.Code == WaroTrans.WorkflowExecution.Features.RobotCare.RobotCareService.ParkWorkflow
+                || w.Code == WaroTrans.WorkflowExecution.Features.RobotCare.RobotCareService.ChargeWorkflow
+                || w.Code == WaroTrans.WorkflowExecution.Features.RobotCare.RobotCareService.MaintenanceWorkflow), cancellationToken);
+
     private async Task<List<Guid>> ParkJobsOfAsync(Guid? robotId, Guid exceptJobId, CancellationToken cancellationToken)
     {
         var parkWorkflowIds = db.Workflows.AsNoTracking()
@@ -412,10 +419,13 @@ public sealed partial class JobExecutionEngine(
         EnsureRobotCanTakeJob(AsFree(releaseJobHold ? robot with { MotionHeld = false } : robot), job, busyForResume, returningToPark);
         EnsureRobotLocalized(robot, DateTimeOffset.UtcNow);
         // A robot whose battery is known to be low takes no more work; an unknown battery does not block a resume
-        // (the robot was already on this job), it is recorded in the decision.
+        // (the robot was already on this job), it is recorded in the decision. A Job that looks after the robot itself
+        // (to the charger, to park, maintenance) is exempt, as when it starts: lab 2026-12-14 J141226001, RBT-002 at 24 %
+        // sent to charge, NAVIGATION_BLOCKED 0.33 m before EP-CHARGE, then every auto-resume refused "battery low".
         var resumeCandidates = await EvaluateDispatchAsync(job, busyForResume, cancellationToken);
         if (resumeCandidates.FirstOrDefault(c => c.RobotId == robot.Id) is { } resumeCandidate
-            && resumeCandidate.Reasons.Contains(DispatchReasons.BatteryLow))
+            && resumeCandidate.Reasons.Contains(DispatchReasons.BatteryLow)
+            && !await IsRobotCareJobAsync(job, cancellationToken))
         {
             throw new ConflictException($"Robot {robot.Code} battery is below the dispatch minimum.", DispatchReasons.BatteryLow);
         }
@@ -701,7 +711,8 @@ public sealed partial class JobExecutionEngine(
         Guid? containerId,
         HumanConfirmationSource source,
         CancellationToken cancellationToken = default,
-        bool requireStop = false)
+        bool requireStop = false,
+        bool adminOverride = false)
     {
         var jobId = await FindStepJobIdAsync(jobStepId, cancellationToken);
         await using var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken);
@@ -735,8 +746,27 @@ public sealed partial class JobExecutionEngine(
         }
 
         var now = DateTimeOffset.UtcNow;
-        await EnsureLegacyHandoverAllowedAsync(job, step, now, requireStop || source.Channel == ConfirmationSource.ROBOT_BUTTON, cancellationToken);
-        EnsureNotClaimedByAnother(step, source.UserId, now);
+        // An Administrator confirms from the Job detail without a scan, whoever holds the step or its handover stop on a
+        // phone (2026-12-17: the demo stalled when the phone holding the stop was put away). Recorded as such.
+        StopHandover? overriddenStop = null;
+        if (adminOverride && source.Channel == ConfirmationSource.STAFF_APP && source.UserId is not null)
+        {
+            var stop = await ReadActiveHandoverStopAsync(job, cancellationToken);
+            if (stop is not null && stop.Containers.Any(item => item.Step.Id == step.Id))
+                overriddenStop = stop;
+            var heldBy = ClaimIsLive(step, now) && step.ClaimedBy != source.UserId ? step.ClaimedBy : null;
+            var stopHeldBy = overriddenStop?.OwnerAt(now, StopSettings) is { } stopOwner && stopOwner != source.UserId ? stopOwner : (Guid?)null;
+            var why = "Confirmed by an Administrator from the web, without a scan"
+                      + (heldBy is not null || stopHeldBy is not null ? ", over the person who held it" : string.Empty) + ".";
+            source = source with { Note = string.IsNullOrWhiteSpace(source.Note) ? why : $"{why} {source.Note!.Trim()}" };
+            step.ClaimedBy = null;
+        }
+        else
+        {
+            await EnsureLegacyHandoverAllowedAsync(job, step, now, requireStop || source.Channel == ConfirmationSource.ROBOT_BUTTON, cancellationToken);
+            EnsureNotClaimedByAnother(step, source.UserId, now);
+        }
+
         if (source.UserId is { } confirmer && step.ClaimedBy != confirmer)
         {
             // Confirming a step nobody holds claims it in the same write: two people at once, one wins.
@@ -826,6 +856,14 @@ public sealed partial class JobExecutionEngine(
         }
 
         CompleteHumanStep(job, task, step, workflowStep, source, now, issueId, inspectionResult);
+        // The Administrator confirmed the last container of a stop a phone was holding: the stop is done (its claim and the
+        // robot button armed for it no longer match anything).
+        if (overriddenStop is not null && overriddenStop.Containers.All(item => item.Step.Status is JobStepStatus.COMPLETED or JobStepStatus.SKIPPED))
+        {
+            overriddenStop.StopTask.HandoverConfirmedAt ??= now;
+            overriddenStop.StopTask.HandoverVersion++;
+        }
+
         await SaveAndPublishAsync(cancellationToken, transaction);
         if (putaway is { Elsewhere: true } && putawayContainer is not null)
         {
@@ -1911,7 +1949,8 @@ public sealed partial class JobExecutionEngine(
         Guid accountId,
         string? note,
         CancellationToken cancellationToken = default,
-        bool requireStop = false)
+        bool requireStop = false,
+        bool adminOverride = false)
     {
         var job = await LoadJobAsync(jobId, cancellationToken);
         if (job.Status != JobStatus.RUNNING)
@@ -1960,7 +1999,7 @@ public sealed partial class JobExecutionEngine(
                 pending.Remove(containerId);
                 try
                 {
-                    await ConfirmHumanStepAsync(match.Step.Id, containerId, HumanConfirmationSource.StaffApp(accountId, note), cancellationToken, requireStop);
+                    await ConfirmHumanStepAsync(match.Step.Id, containerId, HumanConfirmationSource.StaffApp(accountId, note), cancellationToken, requireStop, adminOverride);
                     results[containerId] = new(containerId, match.Step.Id, HandoverBatchOutcomes.Confirmed, null);
                     progressed = true;
                 }
@@ -2292,6 +2331,9 @@ public sealed partial class JobExecutionEngine(
                 return false;
             }
 
+            case StepType.NOTIFY:
+                return await ExecuteNotifyAsync(job, task, step, workflowStep.StepKey, operation, now, cancellationToken);
+
             default:
                 Fail(job, task, step, workflowStep.StepKey, "step_type_not_supported",
                     $"{step.StepType}.{operation} is not executable in V1.", now);
@@ -2405,6 +2447,15 @@ public sealed partial class JobExecutionEngine(
     /// </summary>
     private static readonly Dictionary<(Guid, Guid), (Guid Backer, DateTimeOffset At)> LastStepBackOfPair = [];
 
+    /// <summary>Step backs again for a pair with no place to back off to (within <see cref="DeadlockSwapWithinSeconds"/>).</summary>
+    private static readonly Dictionary<(Guid, Guid), (int Count, DateTimeOffset Since)> PairStepBacks = [];
+
+    /// <summary>
+    /// At most this many extra step backs for one pair with no free place to back off to: more only rocks them back and
+    /// forth (sim V030 P4, 15 minutes); past it the technician report and the manual rescue (drive one robot by hand) apply.
+    /// </summary>
+    public const int MaxStepBacksPerPair = 3;
+
     /// <summary>How often a pair locked again after a back-off, since when (within <see cref="DeadlockSwapWithinSeconds"/>).</summary>
     private static readonly Dictionary<(Guid, Guid), (int Count, DateTimeOffset Since)> PairRelocks = [];
 
@@ -2451,7 +2502,7 @@ public sealed partial class JobExecutionEngine(
         var now = DateTimeOffset.UtcNow;
         var jobIds = await db.Jobs.AsNoTracking()
             .Where(j => (j.Status == JobStatus.RUNNING || j.Status == JobStatus.RECOVERY_REQUIRED)
-                        && j.JobTasks.Any(t => t.JobSteps.Any(s => (s.StepType == StepType.WAIT || s.StepType == StepType.CHECK || s.StepType == StepType.MOVE) && s.Status == JobStepStatus.WAITING)))
+                        && j.JobTasks.Any(t => t.JobSteps.Any(s => (s.StepType == StepType.WAIT || s.StepType == StepType.CHECK || s.StepType == StepType.MOVE || s.StepType == StepType.NOTIFY) && s.Status == JobStepStatus.WAITING)))
             .Select(j => j.Id)
             .ToListAsync(cancellationToken);
 
@@ -2469,7 +2520,7 @@ public sealed partial class JobExecutionEngine(
             var due = OrderedSteps(job)
                 .Where(x => !recoveryOnly || IsRecoveryTask(x.Task))
                 .Where(x => x.Step.Status == JobStepStatus.WAITING
-                            && (x.Step.StepType is StepType.WAIT or StepType.CHECK
+                            && (x.Step.StepType is StepType.WAIT or StepType.CHECK or StepType.NOTIFY
                                 || (x.Step.StepType == StepType.MOVE
                                     && (x.Step.OutputValues.ContainsKey(PositioningWaitSinceKey)
                                         || x.Step.OutputValues.ContainsKey(AreaWaitSinceKey)
@@ -2487,6 +2538,20 @@ public sealed partial class JobExecutionEngine(
                 .ToDictionaryAsync(s => s.Id, s => s.StepKey, cancellationToken);
             foreach (var (task, step) in due)
             {
+                if (step.StepType == StepType.NOTIFY)
+                {
+                    // Looks at its command's answer again, staying WAITING (no status event every half second).
+                    var purpose = step.OutputValues.TryGetValue(NotifyPurposeKey, out var p) && p.ValueKind == JsonValueKind.String
+                        ? p.GetString()!
+                        : string.Empty;
+                    if (await ExecuteNotifyAsync(job, task, step, keys.GetValueOrDefault(step.WorkflowStepId, step.Id.ToString("N")), purpose, now, cancellationToken))
+                    {
+                        woken++;
+                    }
+
+                    continue;
+                }
+
                 if (step.StepType is StepType.CHECK or StepType.MOVE)
                 {
                     // CHECK: next attempt. MOVE: ask again whether the robot stopped returning to parking.
@@ -2556,6 +2621,14 @@ public sealed partial class JobExecutionEngine(
             }
         }
 
+        // Look ahead (thesis review 2026-12-10): two robots with work about to meet head on are parted now, while one of
+        // them can still back off, instead of once they stand nose to nose.
+        var faceOffAhead = await FaceOffsAheadAsync(snapshot, now, cancellationToken);
+        foreach (var (robot, _) in faceOffAhead)
+        {
+            stuck.Add(robot);
+        }
+
         // A robot with work waits for an idle robot (no grant, no NAVIGATE) and both stand still: the idle one was left
         // in a dead-end bay and the waiting one stands across its only way out, so RobotCare finds no place to send it
         // (sim 2026-12-01 S2: idle R2 in OUTBOUND, R1 waiting at its mouth in NORTH for 120 s). RobotCare tries first
@@ -2594,7 +2667,7 @@ public sealed partial class JobExecutionEngine(
             // Decide at once when it is certain (lab 2026-11-30): a robot physically blocked has already stood still long
             // enough; one in a wait-for cycle (or refused with DEADLOCK_RISK) that stands still is not going to get free
             // by itself. Otherwise (still rolling up to the edge of its grant) the short wait.
-            due = stuck.Where(r => physical.ContainsKey(r) || trappedBy.ContainsKey(r)
+            due = stuck.Where(r => physical.ContainsKey(r) || trappedBy.ContainsKey(r) || faceOffAhead.ContainsKey(r)
                                    || (now - DeadlockSince[r]).TotalSeconds >= DeadlockAfterSeconds
                                    || (StillSince.TryGetValue(r, out var st) && (now - st.Since).TotalSeconds >= CycleStillSeconds))
                 .ToList();
@@ -2602,14 +2675,17 @@ public sealed partial class JobExecutionEngine(
 
         ForgetEndedLocks(now);
         var retreats = 0;
+        // A robot a person drives by hand (manual rescue) is theirs: neither it nor the robot it meets is moved meanwhile.
+        due.RemoveAll(InManualRescue);
         foreach (var robotId in due)
         {
-            var partner = (physical.TryGetValue(robotId, out var ahead) ? ahead : (Guid?)null)
+            var partner = (faceOffAhead.TryGetValue(robotId, out var meets) ? meets : (Guid?)null)
+                          ?? (physical.TryGetValue(robotId, out var ahead) ? ahead : (Guid?)null)
                           ?? (trappedBy.TryGetValue(robotId, out var idleOwner) ? idleOwner : (Guid?)null)
                           ?? snapshot.Robots.FirstOrDefault(o => o.RobotId != robotId && o.BlockingOwner == robotId)?.RobotId
                           ?? snapshot.Robots.FirstOrDefault(o => o.RobotId != robotId
                                                                  && o.WaitingReason != WaroTrans.Fleet.Traffic.TrafficWaitingReason.None)?.RobotId;
-            if (partner is not { } partnerId)
+            if (partner is not { } partnerId || InManualRescue(partnerId))
             {
                 continue;
             }
@@ -2622,6 +2698,16 @@ public sealed partial class JobExecutionEngine(
                 // way for stands across its only way out (a robot left in a dead-end bay). That one backs off first.
                 var idleId = mine is null ? robotId : partnerId;
                 var working = (mine ?? theirs)!.Value;
+                // Stuck behind a robot with no drive out (paused, offline, held, waiting for people, idle and not sent
+                // away): an episode per pair while that robot stays put; reported once, going round it capped (audit
+                // 2026-12-15, JobExecutionEngine.BlockedBehind.cs).
+                var blockerView = byId.GetValueOrDefault(idleId);
+                var behind = NoteBlockedBehind(working.RobotId, idleId, blockerView?.X, blockerView?.Y, now);
+                if ((now - behind.Since).TotalSeconds >= BlockedBehindReportSeconds && MarkBlockedBehindReported(working.RobotId, idleId))
+                {
+                    await ReportBlockedBehindAsync(working, idleId, (now - behind.Since).TotalSeconds, behind.GoArounds, cancellationToken);
+                }
+
                 // An idle robot parked right in front of a robot with work (physically blocked) is moved too.
                 var movable = (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(idleId)
                               || ((physical.ContainsKey(working.RobotId) || trappedBy.ContainsKey(working.RobotId))
@@ -2712,12 +2798,12 @@ public sealed partial class JobExecutionEngine(
                     }
 
                     var parted = !movedNothing && await RetreatAsync(held.JobId, held.StepId, idleId, held.Target, working.RobotId, working.StepId,
-                        working.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true);
+                        working.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true, winnerReleasesUnentered: true);
                     var heldBacker = parted ? idleId : working.RobotId;
                     if (!parted && !working.Recovery)
                     {
                         parted = await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, held.StepId,
-                            held.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true);
+                            held.Target, cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true, winnerReleasesUnentered: true);
                     }
 
                     if (!parted)
@@ -2759,10 +2845,18 @@ public sealed partial class JobExecutionEngine(
                         }
                     }
 
+                    // Went round it already and came back behind it (one corridor, no other way): going round again only
+                    // drives back and forth while it stands there. Wait behind it; the technician is told (above).
+                    if (behind.GoArounds >= MaxGoAroundsPerBlocker)
+                    {
+                        continue;
+                    }
+
                     if (await RetreatAsync(working.JobId, working.StepId, working.RobotId, working.Target, idleId, Guid.Empty, null,
                             cancellationToken, allowSpot: trafficOptions?.Value.ZoneChainRequested != true))
                     {
                         logger.LogWarning("Deadlock: robot {Robot} goes around robot {Other}, which cannot move", working.RobotId, idleId);
+                        NoteGoAround(working.RobotId, idleId);
                         lock (DeadlockSince)
                         {
                             LastRetreat[working.RobotId] = now;
@@ -2837,6 +2931,12 @@ public sealed partial class JobExecutionEngine(
             var recoveryPair = mine.Value.Recovery || theirs.Value.Recovery;
             if (mine.Value.Recovery && theirs.Value.Recovery)
             {
+                // People decide, so they must be told (audit 2026-12-15: this pair was skipped before the report below).
+                if (episodeAge >= DeadlockReportSeconds && MarkPairReported(pair))
+                {
+                    await ReportStuckPairAsync(mine.Value, partnerId, episodeAge, cancellationToken);
+                }
+
                 continue;
             }
 
@@ -2855,19 +2955,23 @@ public sealed partial class JobExecutionEngine(
             {
                 await ReportStuckPairAsync(loser, winnerId, episodeAge, cancellationToken);
             }
+            else if (PairKeepsLocking(pair, now, out var partings))
+            {
+                await ReportStuckPairAsync(loser, winnerId, episodeAge, cancellationToken, partings);
+            }
 
             if (episodeAge >= DeadlockHardLimitSeconds && MarkPairForced(pair))
             {
                 var forcedLoser = loser;
                 var forced = await RetreatAsync(loser.JobId, loser.StepId, loser.RobotId, loser.Target, winnerId, winnerMove.StepId,
-                    winnerMove.Target, cancellationToken, allowSpot: false);
+                    winnerMove.Target, cancellationToken, allowSpot: false, winnerReleasesUnentered: true);
                 if (!forced && !recoveryPair)
                 {
                     var other = loser.RobotId == robotId ? theirs.Value : mine.Value;
                     if (!(other.RobotId == robotId ? mineAtGoal : theirsAtGoal))
                     {
                         forced = await RetreatAsync(other.JobId, other.StepId, other.RobotId, other.Target, loser.RobotId, loser.StepId,
-                            loser.Target, cancellationToken, allowSpot: false);
+                            loser.Target, cancellationToken, allowSpot: false, winnerReleasesUnentered: true);
                         forcedLoser = forced ? other : loser;
                     }
                 }
@@ -2883,6 +2987,7 @@ public sealed partial class JobExecutionEngine(
                     {
                         LastRetreat[forcedLoser.RobotId] = now;
                         LastLoserOfPair[pair] = (forcedLoser.RobotId, now);
+                        NotePairPartedLocked(pair, now);
                         DeadlockSince.Remove(robotId);
                     }
 
@@ -2918,6 +3023,7 @@ public sealed partial class JobExecutionEngine(
                     {
                         LastRetreat[backer.RobotId] = now;
                         LastLoserOfPair[pair] = (backer.RobotId, now);
+                        NotePairPartedLocked(pair, now);
                         LastStepBackOfPair[pair] = (backer.RobotId, now);
                         DeadlockSince.Remove(robotId);
                     }
@@ -2941,7 +3047,7 @@ public sealed partial class JobExecutionEngine(
             // lane LTR inside the INBOUND/OUTBOUND column, where it then held the column and blocked the other robot.
             var allowSpot = trafficOptions?.Value.ZoneChainRequested != true;
             var backedOff = await RetreatAsync(loser.JobId, loser.StepId, loser.RobotId, loser.Target, winnerId, winnerMove.StepId,
-                winnerMove.Target, cancellationToken, allowSpot, spotRadius);
+                winnerMove.Target, cancellationToken, allowSpot, spotRadius, winnerReleasesUnentered: true);
             if (!backedOff)
             {
                 var altLoser = loser.RobotId == robotId ? theirs.Value : mine.Value;
@@ -2951,12 +3057,54 @@ public sealed partial class JobExecutionEngine(
                     && (!LastRetreat.TryGetValue(altLoser.RobotId, out var altLast) || (now - altLast).TotalSeconds >= DeadlockCooldownSeconds))
                 {
                     if (await RetreatAsync(altLoser.JobId, altLoser.StepId, altLoser.RobotId, altLoser.Target, altWinnerId, loser.StepId,
-                            altWinnerGoal, cancellationToken, allowSpot, spotRadius))
+                            altWinnerGoal, cancellationToken, allowSpot, spotRadius, winnerReleasesUnentered: true))
                     {
                         loser = altLoser;
                         winnerId = altWinnerId;
                         backedOff = true;
                     }
+                }
+            }
+
+            int stepBacksOfPair;
+            lock (DeadlockSince)
+            {
+                stepBacksOfPair = PairStepBacks.TryGetValue(pair, out var sb) && (now - sb.Since).TotalSeconds < DeadlockSwapWithinSeconds ? sb.Count : 0;
+            }
+
+            if (!backedOff && afterStepBack && !recoveryPair && trafficOptions?.Value.ZonesOnlyRequested == true
+                && stepBacksOfPair < MaxStepBacksPerPair
+                && await EscapeChoiceAsync(loser, winnerMove, cancellationToken) is { } again)
+            {
+                // Neither robot has a free place to back off to, right after a step back: step back once more instead of
+                // waiting for the step-back memory to expire. Lab 2026-12-08 (J081226001/002): "a retreat only" after
+                // RBT-001's step back found no place for either robot, and the pair stood face to face for 100 s until
+                // the 120 s memory ran out; the next step back (0.5 m straight) parted them at once.
+                var backer = again.Backer;
+                var other = backer.RobotId == loser.RobotId ? winnerMove : loser;
+                if (await StepBackAsync(backer, other.RobotId, other.StepId, cancellationToken, again.Maneuver))
+                {
+                    var freedAgain = await segmentedTraffic.ReleaseUnenteredReservationAsync(
+                        other.RobotId, StepBackHoldSeconds, "DEADLOCK_STEP_BACK", cancellationToken);
+                    if (!freedAgain.Ok)
+                    {
+                        logger.LogWarning("Deadlock: could not free what robot {Robot} was granted: {Reason}", other.RobotId, freedAgain.Reason);
+                    }
+
+                    lock (DeadlockSince)
+                    {
+                        LastRetreat[backer.RobotId] = now;
+                        LastLoserOfPair[pair] = (backer.RobotId, now);
+                        NotePairPartedLocked(pair, now);
+                        LastStepBackOfPair[pair] = (backer.RobotId, now);
+                        PairStepBacks[pair] = (stepBacksOfPair + 1, stepBacksOfPair == 0 ? now : PairStepBacks[pair].Since);
+                        DeadlockSince.Remove(robotId);
+                    }
+
+                    logger.LogWarning("Deadlock: no free place to back off to for either robot after a step back: {Robot} steps back again",
+                        backer.RobotId);
+                    retreats++;
+                    continue;
                 }
             }
 
@@ -2975,6 +3123,7 @@ public sealed partial class JobExecutionEngine(
                 {
                     LastRetreat[loser.RobotId] = now;
                     LastLoserOfPair[pair] = (loser.RobotId, now);
+                    NotePairPartedLocked(pair, now);
                     PairRelocks[pair] = PairRelocks.TryGetValue(pair, out var seen) && (now - seen.Since).TotalSeconds < DeadlockSwapWithinSeconds
                         ? (seen.Count + 1, seen.Since)
                         : (1, now);
@@ -3105,14 +3254,16 @@ public sealed partial class JobExecutionEngine(
         }
     }
 
-    private async Task ReportStuckPairAsync(OpenMove loser, Guid otherRobotId, double ageSeconds, CancellationToken cancellationToken)
+    /// <param name="partings">Non-zero: the pair was parted this often lately and locked again each time.</param>
+    private async Task ReportStuckPairAsync(OpenMove loser, Guid otherRobotId, double ageSeconds, CancellationToken cancellationToken, int partings = 0)
     {
         var a = await fleet.GetRobotAsync(loser.RobotId, cancellationToken);
         var b = await fleet.GetRobotAsync(otherRobotId, cancellationToken);
         var jobNo = await db.Jobs.AsNoTracking().Where(j => j.Id == loser.JobId).Select(j => j.JobNo).FirstOrDefaultAsync(cancellationToken) ?? "";
         var where = $"{a?.Code ?? loser.RobotId.ToString()} at ({a?.PoseX:F2}, {a?.PoseY:F2}), "
                     + $"{b?.Code ?? otherRobotId.ToString()} at ({b?.PoseX:F2}, {b?.PoseY:F2})";
-        logger.LogError("Deadlock: robots still locked after {Seconds:F0} s, a technician is needed: {Where}", ageSeconds, where);
+        logger.LogError("Deadlock: robots still locked after {Seconds:F0} s ({Partings} partings lately), a technician is needed: {Where}",
+            ageSeconds, partings, where);
         if (issueReporter is null)
         {
             return;
@@ -3123,8 +3274,11 @@ public sealed partial class JobExecutionEngine(
             await issueReporter.ReportAsync(new SystemIssueDraft(
                 $"deadlock:{loser.RobotId:N}:{otherRobotId:N}:{DateTimeOffset.UtcNow:yyyyMMddHHmm}",
                 loser.JobId, jobNo, null, loser.RobotId, null,
-                $"Two robots have been waiting for each other for {ageSeconds:F0} s and the fleet could not part them: {where}. "
-                + "Look at the floor between them, then move one of them (STEP_BACK or by hand) or stop its Job.",
+                (partings > 0
+                    ? $"Two robots keep locking each other: the fleet parted them {partings} times in the last {DeadlockSwapWithinSeconds:F0} s and they met again each time: {where}. "
+                    : $"Two robots have been waiting for each other for {ageSeconds:F0} s and the fleet could not part them: {where}. ")
+                + "Look at the floor between them, then start a manual rescue on one of them (Robots > Manual drive > "
+                + "\"Manual rescue\": its Job holds, you drive it clear by hand, then end the rescue and the Job drives on).",
                 High: true), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -3323,9 +3477,14 @@ public sealed partial class JobExecutionEngine(
     /// none is known) and of its goal. Of those, the one that costs this robot the least detour to its own goal. It
     /// then waits there until the other robot's MOVE is over (<see cref="RetreatHoldReasonAsync"/>).
     /// </summary>
+    /// <param name="winnerReleasesUnentered">The caller frees what the other robot was granted but never entered right after
+    /// this retreat is chosen (ReleaseUnenteredReservationAsync): only the zones its body stands in then block the way back.
+    /// Lab 2026-12-08 (J081226001/002, face to face at EP-QUEUE-A): each robot's granted zones ahead blocked every way back of
+    /// the other, "no free place to back off to" 644 times in 100 s, while those zones would have been freed by the retreat.</param>
     private async Task<bool> RetreatAsync(
         Guid jobId, Guid stepId, Guid robotId, Guid? ownGoalId, Guid winnerId, Guid winnerStepId, Guid? winnerGoalId,
-        CancellationToken cancellationToken, bool allowSpot = true, double spotRadius = YieldSpotMaxMeters)
+        CancellationToken cancellationToken, bool allowSpot = true, double spotRadius = YieldSpotMaxMeters,
+        bool winnerReleasesUnentered = false)
     {
         var robot = await fleet.GetRobotAsync(robotId, cancellationToken);
         var winner = await fleet.GetRobotAsync(winnerId, cancellationToken);
@@ -3334,7 +3493,10 @@ public sealed partial class JobExecutionEngine(
             return false;
         }
 
-        var endpoints = await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken);
+        // Never into the fence of a charger another robot takes (ChargerGuard, lab 2026-12-14): nothing backs off in there.
+        var endpoints = Services.ChargerGuard.Usable(
+            await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken),
+            await Services.ChargerGuard.OccupiedAsync(db, fleet, navigation, robot.CurrentMapVersionId, cancellationToken), robotId);
         var others = (await fleet.GetDispatchCandidatesAsync(robot.CurrentMapVersionId, cancellationToken))
             .Where(r => r.Id != robotId && r.LocalizationStatus == LocalizationStatus.LOCALIZED)
             .ToList();
@@ -3375,7 +3537,7 @@ public sealed partial class JobExecutionEngine(
         var headedTo = await LiveMoveTargetsAsync(cancellationToken);
         // Zones traffic: the way there may not run through a zone the other robot holds (a robot inside a dead-end bay
         // cannot back off through the corridor the other one holds: sim V029 2026-11-29, both waited for good).
-        var reachable = await RetreatReachableAsync(robot, winnerId, cancellationToken);
+        var reachable = await RetreatReachableAsync(robot, winnerId, cancellationToken, winnerReleasesUnentered ? winner : null);
         var inTheWaitedZone = await InTheWaitedZoneAsync(robot, winnerId, cancellationToken);
         var standAside = endpoints.Where(e => Services.WaitPoints.IsStandAside(e, waitPointCodes)).ToList();
         // Borrowed endpoints only close by: a far one (another shelf row) turns giving way into a long round trip.
@@ -5375,6 +5537,11 @@ public sealed partial class JobExecutionEngine(
         {
             throw new ConflictException($"Robot {robot.Code} is being driven by hand.", "robot_in_manual_mode");
         }
+
+        if (InManualRescue(robot.Id))
+        {
+            throw new ConflictException($"Robot {robot.Code} is being driven out of a deadlock by hand (manual rescue).", "robot_in_manual_rescue");
+        }
     }
 
     /// <summary>FailureCode of a Job an operator paused (WFX-03); Resume also releases the robot's motion hold.</summary>
@@ -5594,7 +5761,45 @@ public sealed partial class JobExecutionEngine(
         var onboard = job.JobContainers.Where(c => c.Status == JobContainerStatus.ONBOARD).ToList();
         if (onboard.Count == 0)
         {
+            // The robot stands at a pickup and its load is not confirmed yet: a container may be on it already (people put
+            // it on, then scan). Cancelled straight away it would drive off with it to park. It is held instead, and a
+            // person looks, takes off whatever was put on (nothing moved in stock) and releases it.
+            var pickupRobot = AssignedRobot(job);
+            var heldAtPickup = false;
+            if (pickupRobot is { } pickupRobotId && job.Status == JobStatus.RUNNING)
+            {
+                var pickupSteps = await db.WorkflowSteps.AsNoTracking()
+                    .Where(s => s.WorkflowTask.WorkflowId == job.WorkflowId)
+                    .ToDictionaryAsync(s => s.Id, cancellationToken);
+                if (PickupLoadPending(job, pickupSteps))
+                {
+                    await fleet.StopRobotAsync(pickupRobotId, "PAUSE",
+                        $"Request cancelled at the pickup of Job {job.JobNo}: check the robot is empty, then release it", cancellationToken);
+                    heldAtPickup = true;
+                }
+            }
+
             await CancelLoadedJobAsync(job, $"Transport request cancelled: {reason}", transaction, cancellationToken);
+            if (heldAtPickup && issueReporter is not null)
+            {
+                var code = pickupRobot is { } r && await fleet.GetRobotAsync(r, CancellationToken.None) is { } held ? held.Code : "The robot";
+                await issueReporter.ReportAsync(
+                    new SystemIssueDraft(
+                        $"cancel-at-pickup:{job.Id}",
+                        job.Id,
+                        job.JobNo,
+                        null,
+                        pickupRobot,
+                        null,
+                        $"Transport request cancelled while {code} stood at the pickup of Job {job.JobNo} waiting for its load to be "
+                        + "confirmed. It is held still: if a container was put on it, put it back where it was picked from (nothing "
+                        + "was moved in stock), then release the robot (STOP → Release) and it goes back to park.",
+                        High: true,
+                        TransportRequestId: transportRequestId),
+                    CancellationToken.None);
+            }
+
+            logger.LogInformation("Job {JobNo} cancelled with its request{Held}", job.JobNo, heldAtPickup ? " (robot held at the pickup)" : string.Empty);
             return Outcomes(mine, c => c.Status == JobContainerStatus.CANCELLED
                 ? ContainerCancelOutcome.Cancelled : ContainerCancelOutcome.AlreadyFinished);
         }

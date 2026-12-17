@@ -158,6 +158,30 @@ public sealed class MqttRobotCommandPublisher
         }
     }
 
+    public async Task PublishIndicatorAsync(RobotIndicatorMessage message, CancellationToken cancellationToken = default)
+    {
+        var topic = RobotMqttTopics.InteractionRequest(_options.Value.TopicPrefix, message.RobotCode);
+        var json = JsonSerializer.Serialize(message, JsonOptions);
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var client = await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
+            // Best effort: renewed every few seconds while it holds, and it expires on the robot by itself.
+            var appMessage = new MqttApplicationMessageBuilder()
+                .WithTopic(topic)
+                .WithPayload(json)
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtMostOnce)
+                .Build();
+
+            await client.PublishAsync(appMessage, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task PublishEpochAsync(TrafficEpochMessage message, CancellationToken cancellationToken = default)
     {
         var topic = RobotMqttTopics.TrafficEpoch(_options.Value.TopicPrefix);

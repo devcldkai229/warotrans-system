@@ -280,6 +280,8 @@ function StepRow({
             {step.targetEndpointId ? <Fact label={t('Target endpoint')}>{labels.endpoint(step.targetEndpointId)}</Fact> : null}
           </Facts>
 
+          {step.stepType === 'NOTIFY' ? <NotifyOutcome step={step} /> : null}
+
           {step.stepType === 'HUMAN_INTERACTION' ? (
             <>
               <h4 className={STEP_HEADING}>{t('Confirmation')}</h4>
@@ -383,8 +385,14 @@ function StepRow({
                       <Button
                         variant="primary"
                         onClick={() => confirm.mutate()}
-                        disabled={confirm.isPending || heldByOther || blocking.length > 0}
-                        title={blocking.length > 0 ? t('Resolve the open issue about this container first.') : undefined}
+                        disabled={confirm.isPending || (heldByOther && !canTakeOver) || blocking.length > 0}
+                        title={
+                          blocking.length > 0
+                            ? t('Resolve the open issue about this container first.')
+                            : canTakeOver
+                              ? t('Administrator: confirms without a scan, even if someone else holds it.')
+                              : undefined
+                        }
                       >
                         <Icon name={blocking.length > 0 ? 'lock' : 'check'} size={15} /> {confirm.isPending ? t('Confirming…') : t('Confirm')}
                       </Button>
@@ -475,6 +483,47 @@ function StepRow({
 }
 
 /** A MOVE that waits for its one-robot area (backend output waitingFor = "area_queue:<zone> (<why>)"). */
+/**
+ * NOTIFY outcome. Fire and forget: the step completes as soon as the robot is told (notificationStatus SENT) and the job
+ * goes on while it speaks; the backend then writes COMPLETED (played) or SKIPPED (why not) onto the finished step.
+ * Audio is advisory, so a skip is a warning, never an error.
+ */
+function NotifyOutcome({ step }: { step: { status: string; outputValues: Record<string, unknown> } }) {
+  const out = step.outputValues
+  const text = (key: string) => (typeof out[key] === 'string' ? (out[key] as string) : null)
+  const warning = text('warning')
+  const evidence = text('completionEvidence')
+  const provider = text('provider')
+  const notification = text('notificationStatus')
+  const skipped = step.status === 'SKIPPED' || (step.status === 'COMPLETED' && notification === 'SKIPPED')
+  return (
+    <>
+      <h4 className={STEP_HEADING}>{t('Voice announcement')}</h4>
+      {step.status === 'COMPLETED' && notification === 'SENT' ? (
+        <p className="text-sm">{t('Sent to the robot: it speaks while the job goes on.')}</p>
+      ) : step.status === 'COMPLETED' && !skipped ? (
+        <p className="flex flex-wrap items-center gap-1 text-sm text-green-ink">
+          <Icon name="check" size={14} strokeWidth={2.5} />
+          {t('Played on the robot.')}
+          {evidence ? <span className="text-muted">({humanize(evidence)})</span> : null}
+          {provider ? <span className="font-mono text-xs text-muted">· {provider}</span> : null}
+        </p>
+      ) : skipped ? (
+        <div role="status" className="rounded-sm border border-amber/40 bg-amber-soft px-3 py-2 text-xs text-amber-ink">
+          <p className="flex items-center gap-1 font-medium">
+            <Icon name="alert" size={13} /> {t('Not played: the job went on without it.')}
+          </p>
+          {warning ? <p className="mt-0.5 font-mono">{warning}</p> : null}
+        </div>
+      ) : step.status === 'WAITING' ? (
+        <p className="text-sm">{t('The robot is playing the announcement.')}</p>
+      ) : (
+        <p className="text-sm text-muted">{t('Not played yet.')}</p>
+      )}
+    </>
+  )
+}
+
 function areaQueue(step: { status: string; outputValues: Record<string, unknown> }) {
   const waiting = step.outputValues.waitingFor
   if (step.status !== 'WAITING' || typeof waiting !== 'string' || !waiting.startsWith('area_queue:')) return null

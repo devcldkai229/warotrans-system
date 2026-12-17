@@ -8,6 +8,9 @@ namespace WaroTrans.UnitTests.WorkflowExecution.Fixtures;
 
 public static class InboundPutawayWorkflowFactory
 {
+    /// <summary>The same workflow as it may be published today: without the retired CHECK steps.</summary>
+    public static WorkflowDefinitionModel CreatePublishable() => CreateValid().WithoutRetiredSteps();
+
     public static WorkflowDefinitionModel CreateValid()
     {
         return new WorkflowDefinitionModel

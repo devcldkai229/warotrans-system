@@ -81,7 +81,6 @@ function App() {
                 {LAB_ENABLED && <Route path="lab" element={<Navigate to="/lab" replace />} />}
                 {AI_ENABLED && <Route path="incidents/from-journal/:journalId" element={<Guard roles={ROLES.adminOrTechnician}><IncidentFromJournalPage /></Guard>} />}
                 {AI_ENABLED && <Route path="incidents/:caseId" element={<Guard roles={ROLES.adminOrTechnician}><IncidentCasePage /></Guard>} />}
-                <Route path="audit" element={<Guard roles={ROLES.adminOrTechnician}><AuditLogPage /></Guard>} />
                 <Route path="notifications" element={<Guard roles={ROLES.everyone}><NotificationsPage /></Guard>} />
                 <Route path="*" element={<Navigate to="/tech/fleet" replace />} />
               </Route>
@@ -120,7 +119,7 @@ function App() {
               <Route path="/operations/tickets/:ticketId" element={<Guard roles={ROLES.everyone}><TicketsPage /></Guard>} />
               <Route path="/operations/issues/:issueId" element={<Guard roles={ROLES.everyone}><IssuesPage /></Guard>} />
               <Route path="/operations/robot-history" element={<Guard roles={ROLES.everyone}><RobotHistoryPage /></Guard>} />
-              <Route path="/operations/audit" element={<Guard roles={ROLES.adminOrTechnician}><AuditLogPage /></Guard>} />
+              <Route path="/operations/audit" element={<Guard roles={ROLES.admin}><AuditLogPage /></Guard>} />
               <Route path="/operations/notifications" element={<Guard roles={ROLES.everyone}><NotificationsPage /></Guard>} />
             </Route>
 

@@ -26,6 +26,9 @@ public sealed class RobotOfflineJobHostedService(
                     await engine.ResumeJobsOfReconnectedRobotsAsync(stoppingToken).ConfigureAwait(false);
                     // N1: a battery that runs low mid-trip (critical: trip stopped, cargo handed over by payload recovery).
                     await engine.HandleLowBatteryRobotsAsync(stoppingToken).ConfigureAwait(false);
+                    // A robot that reports a fault with no command running (waiting for a zone, at a stop): trip stopped,
+                    // cargo to payload recovery.
+                    await engine.HandleFaultedRobotsAsync(stoppingToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

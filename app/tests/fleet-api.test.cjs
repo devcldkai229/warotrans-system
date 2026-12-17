@@ -177,3 +177,35 @@ test('manual lease, teleop, stopRobot and resumeRobotMotion enforce caller token
   );
   await assert.rejects(() => badSequencedApi.acquireManualLease('robot-1'), error => error.status === 502 && error.code === 'manual_lease_invalid');
 });
+
+test('emergencyStopRobot calls workflow-execution emergency-stop endpoint with caller token and validates payload', async () => {
+  const calls = [];
+  const api = loadFleet(async (path, init = {}, token) => {
+    calls.push({ path, method: init.method, body: JSON.parse(init.body), token });
+    return {
+      robotId: 'robot-1',
+      robotCode: 'RBT-01',
+      robotOnline: true,
+      stopCommandId: 'cmd-stop-1',
+      pausedJobs: ['JOB-101'],
+      clearedCommands: 1,
+      message: 'Robot RBT-01 stopped. Paused JOB-101; resume the Job to continue.',
+    };
+  }, () => 'staff-token');
+
+  const res = await api.emergencyStopRobot('robot-1', '  aisle blocked  ');
+  assert.equal(res.robotOnline, true);
+  assert.deepEqual(plain(res.pausedJobs), ['JOB-101']);
+  assert.deepEqual(plain(calls[0]), {
+    path: '/api/workflow-execution/robots/robot-1/emergency-stop',
+    method: 'POST',
+    body: { reason: 'aisle blocked' },
+    token: 'staff-token',
+  });
+
+  const malformed = loadFleet(async () => ({ robotId: 'other-robot', robotOnline: true }));
+  await assert.rejects(
+    () => malformed.emergencyStopRobot('robot-1'),
+    error => error.status === 502 && error.code === 'emergency_stop_invalid',
+  );
+});

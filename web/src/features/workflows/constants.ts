@@ -14,7 +14,11 @@ import type {
 } from '@/shared/api/contracts'
 
 /** Only the Step Types the backend can execute (rules/03). Admin cannot add executable types in the UI. */
-export const SUPPORTED_STEP_TYPES: StepType[] = ['CHECK', 'MOVE', 'HUMAN_INTERACTION', 'WAIT']
+/**
+ * Step types a new step may have. CHECK and WAIT are retired (2026-12-17): the engine checks robot, battery, endpoint,
+ * traffic and the request on every Job anyway. Versions published with them still show and run.
+ */
+export const SUPPORTED_STEP_TYPES: StepType[] = ['MOVE', 'HUMAN_INTERACTION', 'NOTIFY']
 
 export const VARIABLE_SOURCES: WorkflowVariableSource[] = ['ADMIN_INPUT', 'STAFF_INPUT', 'SYSTEM_VALUE']
 
@@ -161,6 +165,7 @@ export const INPUT_SPECS: Record<StepType, InputSpec[]> = {
     { name: 'mode', type: 'STRING', required: true, options: ['DURATION', 'EVENT', 'ROBOT_STATE'], defaultBinding: constant('DURATION') },
     { name: 'durationSeconds', type: 'INT', onlyWhen: { input: 'mode', value: 'DURATION' } },
   ],
+  NOTIFY: [],
 }
 
 /** "Typical outputs" per Step Type (rules/03): what later Steps can bind through STEP_OUTPUT. */
@@ -182,4 +187,5 @@ export const OUTPUT_SPECS: Record<StepType, OutputSpec[]> = {
     { name: 'details', type: 'STRING' },
   ],
   WAIT: [],
+  NOTIFY: [],
 }

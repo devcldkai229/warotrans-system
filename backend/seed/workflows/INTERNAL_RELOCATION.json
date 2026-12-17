@@ -68,10 +68,22 @@
           "onFailure": "PAUSE_FOR_OPERATOR"
         },
         {
+          "stepKey": "ANNOUNCE_PICKUP_ARRIVAL",
+          "name": "Announce Pickup Arrival",
+          "stepType": "NOTIFY",
+          "sequenceNo": 2,
+          "operationCode": "PICKUP",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        },
+        {
           "stepKey": "CONFIRM_PICKUP",
           "name": "Confirm Pickup",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 2,
+          "sequenceNo": 3,
           "operationCode": "PICKUP_CONFIRM",
           "instructionText": "Take the Container off its current shelf and put it on the robot.",
           "inputBindings": {
@@ -134,10 +146,22 @@
           "onFailure": "PAUSE_FOR_OPERATOR"
         },
         {
+          "stepKey": "ANNOUNCE_INSPECTION_ARRIVAL",
+          "name": "Announce Inspection Arrival",
+          "stepType": "NOTIFY",
+          "sequenceNo": 2,
+          "operationCode": "QUALITY_INSPECTION",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        },
+        {
           "stepKey": "CONFIRM_QUALITY_INSPECTION",
           "name": "Confirm Quality Inspection",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 2,
+          "sequenceNo": 3,
           "operationCode": "INSPECTION_CONFIRM",
           "instructionText": "Inspect outbound containers at EP-INSPECTION and confirm.",
           "inputBindings": {
@@ -192,10 +216,22 @@
           "onFailure": "PAUSE_FOR_OPERATOR"
         },
         {
+          "stepKey": "ANNOUNCE_DROPOFF_ARRIVAL",
+          "name": "Announce Drop-off Arrival",
+          "stepType": "NOTIFY",
+          "sequenceNo": 2,
+          "operationCode": "DROPOFF",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        },
+        {
           "stepKey": "CONFIRM_DROPOFF",
           "name": "Confirm Dropoff",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 2,
+          "sequenceNo": 3,
           "operationCode": "DROPOFF_CONFIRM",
           "instructionText": "Take the Container off the robot and place it on the new shelf.",
           "inputBindings": {
@@ -213,6 +249,25 @@
             }
           },
           "timeoutSeconds": 300,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        }
+      ]
+    },
+    {
+      "taskKey": "FINISH_JOB",
+      "name": "Finish Job",
+      "sequenceNo": 4,
+      "steps": [
+        {
+          "stepKey": "ANNOUNCE_JOB_COMPLETED",
+          "name": "Announce Job Completed",
+          "stepType": "NOTIFY",
+          "sequenceNo": 1,
+          "operationCode": "JOB_COMPLETED",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
           "maxAttempts": 1,
           "retryBackoffSeconds": 0,
           "onFailure": "PAUSE_FOR_OPERATOR"

@@ -2518,6 +2518,18 @@ public sealed class TrafficState
         ClearRoute(robot);
         robot.Phase = TrafficRobotPhase.Idle;
         robot.QuarantineReason = null;
+        if (resourceIds is not { Length: > 0 })
+        {
+            // Everything released: the person says the robot is gone from there. Its last pose is no longer where it
+            // stands, so it must not keep the zone busy ("another robot stands in ZONE-INBOUND"). Lab 2026-12-16:
+            // RBT-001 switched off in EP-INBOUND and carried away; after this release RBT-002 still waited for good
+            // because the stored pose of the switched-off robot lay inside the zone. A fresh pose brings it back.
+            robot.X = null;
+            robot.Y = null;
+            robot.YawAt = null;
+            robot.SeenAt = null;
+        }
+
         StateVersion++;
         PromoteWaiters(targets);
         Log($"op-release:{robotId}:by:{operatorId}");

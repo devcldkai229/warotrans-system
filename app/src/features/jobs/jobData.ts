@@ -7,7 +7,9 @@ export interface JobStopStep { type: string; label: string; status: 'done' | 'wa
 export interface JobStopItem { id: number; name: string; description: string; state: 'done' | 'active' | 'future'; current?: boolean; steps?: JobStopStep[] }
 export interface JobContainerItem {
   containerId?: string; status?: string; isTarget?: boolean; code: string; slot: string;
-  action: 'UNLOAD' | 'KEEP ONBOARD' | 'PICKUP' | 'DELIVERED'; location: string; product: string; qty: number;
+  action: 'UNLOAD' | 'KEEP ONBOARD' | 'PICKUP' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
+  location: string; product: string; qty: number;
+  failureCode?: string | null; failureMessage?: string | null;
 }
 export interface AppJobItem extends JobSummary {
   mapVersionId: string;
@@ -17,6 +19,9 @@ export interface AppJobItem extends JobSummary {
   activeHandoverStopId?: string | null;
   failureCode?: string | null;
   failureMessage?: string | null;
+  blockingReason?: string | null;
+  tripNo?: number | null;
+  tripCount?: number | null;
   activeTaskId?: string; assignedStaffId?: string; activeStepId?: string; activeStepOperation?: string;
   hasWaitingHandover?: boolean; assignedRobotId?: string; target: string; route: string; robot: string; isMine: boolean;
   sourceName?: string; destinationName?: string; startedAt?: string;
@@ -31,6 +36,32 @@ export interface AppJobTaskItem extends JobTaskResponse {
 }
 export function jobStepTitle(step: JobStepResponse): string {
   return step.name || readableKey(step.workflowStepKey || step.operationCode || 'Step');
+}
+/** What a step does, in words a staff member uses, with the place by name. Pure & cycle-free. */
+export function formatJobStepSentence(
+  step: JobStepResponse,
+  place: string,
+  container?: string,
+  translate: (text: string, params?: Record<string, string | number>) => string = (text, params) =>
+    params ? text.replace(/\{(\w+)\}/g, (_, key: string) => String(params[key] ?? `{${key}}`)) : text,
+): string {
+  const code = `${step.operationCode} ${step.workflowStepKey}`.toUpperCase();
+  if (step.stepType === 'MOVE') return translate('Robot drives to {place}', { place });
+  if (step.stepType === 'HUMAN_INTERACTION') {
+    if (code.includes('PICKUP')) {
+      return container
+        ? translate('Staff loads {container} onto the robot', { container })
+        : translate('Staff loads the container at {place}', { place });
+    }
+    if (code.includes('DROPOFF') || code.includes('DELIVER')) {
+      return container
+        ? translate('Staff unloads {container} at {place}', { container, place })
+        : translate('Staff unloads the container at {place}', { place });
+    }
+    return translate('Staff confirms at {place}', { place });
+  }
+  if (step.stepType === 'WAIT') return translate('Wait at {place}', { place });
+  return jobStepTitle(step);
 }
 function readableKey(key: string): string {
   return key.replace(/[_-]+/g, ' ').toLowerCase().replace(/\b\w/g, char => char.toUpperCase());
@@ -87,12 +118,12 @@ export function formatJobDuration(
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
   const totalSec = Math.round((end - start) / 1000);
   if (totalSec < 60) {
-    return language === 'vi' ? `${totalSec}g` : `${totalSec}s`;
+    return `${totalSec}s`;
   }
   if (totalSec < 3600) {
     const m = Math.floor(totalSec / 60);
     const s = totalSec % 60;
-    return language === 'vi' ? (s ? `${m}p ${s}g` : `${m}p`) : (s ? `${m}m ${s}s` : `${m}m`);
+    return language === 'vi' ? (s ? `${m}p ${s}s` : `${m}p`) : (s ? `${m}m ${s}s` : `${m}m`);
   }
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
@@ -153,6 +184,224 @@ export function humanizeProblemCode(code: string | null | undefined): string {
   if (!code || !code.trim()) return '—';
   const normalized = code.trim().toUpperCase();
   return PROBLEM_CODE_LABELS[normalized] ?? readableKey(code);
+}
+
+export function formatJobFailureReason(
+  failureCode: string | null | undefined,
+  failureMessage: string | null | undefined,
+): string | null {
+  const rawCode = failureCode?.trim() ?? '';
+  const code = rawCode.toLowerCase();
+  const rawMsg = failureMessage?.trim() ?? '';
+  const msg = rawMsg.replace(/^Every container failed:\s*/i, '').trim();
+
+  if (/taken off by hand,\s*to be returned to storage/i.test(msg) || /RETURN_TO_STORAGE/i.test(msg)) {
+    return 'Cargo was removed from this job to return to storage.';
+  }
+  if (/taken off by hand and quarantined/i.test(msg) || /QUARANTINE_CARGO/i.test(msg)) {
+    return 'Cargo was removed from this job and quarantined.';
+  }
+  if (code === 'payload_resolved_manually') {
+    return 'Cargo was removed from this job manually.';
+  }
+  if (code === 'payload_transferred') {
+    return 'Cargo was transferred to a rescue robot.';
+  }
+  if (code === 'recovery_requested' && (!msg || /^Payload recovery requested\.?$/i.test(msg))) {
+    return 'Payload recovery requested.';
+  }
+  if (code === 'robot_offline' && (!msg || /^Robot\s+\S+\s+has been offline/i.test(msg))) {
+    return 'Robot went offline.';
+  }
+  if (code === 'operator_paused' && !msg) {
+    return 'Paused by operator.';
+  }
+  if (code === 'job_cancelled' && !msg) {
+    return 'Cancelled.';
+  }
+
+  return msg || (rawCode ? humanizeProblemCode(rawCode) : null);
+}
+
+const DISPATCH_REASON_LABELS: Record<string, string> = {
+  robot_disabled: 'Disabled',
+  robot_offline: 'Offline',
+  robot_in_maintenance: 'In maintenance',
+  robot_not_available: 'Not available',
+  robot_motion_held: 'Stopped (holding motion)',
+  robot_in_manual_mode: 'Manual drive',
+  robot_map_mismatch: 'On another map',
+  robot_reported_map_mismatch: 'Runs another map',
+  robot_faulted: 'Faulted',
+  robot_not_localized: 'Not localized',
+  robot_busy: 'Running another job',
+  battery_low: 'Low battery',
+  battery_unknown: 'Battery unknown',
+  battery_stale: 'Battery reading stale',
+  robot_payload_exceeded: 'Load too heavy',
+  robot_container_limit_exceeded: 'Too many containers',
+  robot_larger_than_traffic_footprint: 'Too large for lane',
+  robot_no_path_to_pickup: 'No path to pickup',
+  robot_localization_verifying: 'Verifying pose',
+  robot_localization_unverified: 'Pose unverified',
+  robot_reserved_for_other: 'Reserved for another job',
+  robot_telemetry_stale: 'Telemetry stale',
+  robot_reassigned_from: 'Just reassigned',
+};
+
+function formatDispatchReasonCodes(
+  rawCodes: string,
+  translate: (text: string) => string,
+): string {
+  const tokens = rawCodes
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  // Drop generic `robot_not_available` whenever a more specific reason (e.g. `robot_busy`) is also listed.
+  const filtered =
+    tokens.length > 1
+      ? tokens.filter((code) => code.toLowerCase() !== 'robot_not_available')
+      : tokens;
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const code of filtered) {
+    const key = code.toLowerCase();
+    const label = translate(DISPATCH_REASON_LABELS[key] ?? humanizeProblemCode(code));
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  return labels.join(', ');
+}
+
+function formatRobotReasonList(
+  details: string,
+  translate: (text: string) => string,
+): string {
+  return details
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const m = /^(\S+)\s+(.+)$/.exec(entry);
+      if (!m) {
+        return entry.replace(/[a-z]+(?:_[a-z]+)+/gi, (code) =>
+          translate(DISPATCH_REASON_LABELS[code.toLowerCase()] ?? humanizeProblemCode(code)),
+        );
+      }
+      const robot = m[1];
+      const formattedReasons = formatDispatchReasonCodes(m[2], translate);
+      return formattedReasons ? `${robot} (${formattedReasons})` : robot;
+    })
+    .join('; ');
+}
+
+/** Humanizes backend Job `blockingReason` strings (e.g., `no_robot_available: RBT-001 robot_busy`). */
+export function formatJobBlockingReason(
+  reason: string | null | undefined,
+  translate: (text: string) => string = (text) => text,
+): string | null {
+  const raw = reason?.trim() ?? '';
+  if (!raw) return null;
+
+  const noRobotMatch = /^no_robot_available:\s*(.+)$/i.exec(raw);
+  if (noRobotMatch) {
+    const details = formatRobotReasonList(noRobotMatch[1], translate);
+    const prefix = translate('No robot available right now');
+    return details ? `${prefix}: ${details}` : `${prefix}.`;
+  }
+
+  const takenMatch = /^robots_taken:\s*(.+)$/i.exec(raw);
+  if (takenMatch) {
+    const list = takenMatch[1].replace(/earlier work/gi, translate('earlier work'));
+    return `${translate('Robots assigned to other work')}: ${list}`;
+  }
+
+  const waitsMatch = /^waits_for_robot:\s*(\S+)(?:\s*\((.+)\))?$/i.exec(raw);
+  if (waitsMatch) {
+    const robot = waitsMatch[1];
+    const details = waitsMatch[2] ? formatDispatchReasonCodes(waitsMatch[2], translate) : '';
+    const prefix = translate('Waiting for');
+    return details ? `${prefix} ${robot} (${details})` : `${prefix} ${robot}`;
+  }
+
+  const dropMatch = /^reservation_dropped:\s*(\S+)(?:\s*\((.+)\))?$/i.exec(raw);
+  if (dropMatch) {
+    const robot = dropMatch[1];
+    const why = dropMatch[2] ? formatDispatchReasonCodes(dropMatch[2], translate) : '';
+    const base = translate('Reservation for {robot} released').replace('{robot}', robot);
+    return why ? `${base} (${why})` : base;
+  }
+
+  if (/^[a-z0-9_]+$/i.test(raw)) {
+    return translate(DISPATCH_REASON_LABELS[raw.toLowerCase()] ?? humanizeProblemCode(raw));
+  }
+  return raw;
+}
+
+/** Humanizes raw server start-job error strings containing snake_case dispatch codes. */
+export function formatDispatchErrorMessage(
+  message: string,
+  translate: (text: string) => string = (text) => text,
+): string {
+  const raw = message.trim();
+  const noEligibleMatch = /^No robot on the Job's map version is eligible to take this Job:\s*(.+)$/i.exec(raw);
+  if (noEligibleMatch) {
+    const details = formatRobotReasonList(noEligibleMatch[1], translate);
+    const prefix = translate('No robot available right now');
+    return details ? `${prefix}: ${details}` : `${prefix}.`;
+  }
+  if (/^(?:no_robot_available|robots_taken|waits_for_robot|reservation_dropped):/i.test(raw)) {
+    return formatJobBlockingReason(raw, translate) ?? raw;
+  }
+  return raw.replace(/\brobot_[a-z_]+\b|\bbattery_[a-z_]+\b/gi, (code) =>
+    translate(DISPATCH_REASON_LABELS[code.toLowerCase()] ?? humanizeProblemCode(code)),
+  );
+}
+
+export function formatIssueDescription(
+  description: string | null | undefined,
+  problemCode?: string | null,
+  translate: (text: string) => string = text => text,
+): string | null {
+  const raw = description?.trim() ?? '';
+  if (!raw) return null;
+
+  if (
+    /Taken off Job\s+\S+\s+after its robot failed\s*\(RETURN_TO_STORAGE\)/i.test(raw)
+    || /^Payload recovery:\s*taken off by hand,\s*to be returned to storage/i.test(raw)
+  ) {
+    const match = raw.match(/taken off by hand,\s*to be returned to storage\.?\s*(.*?)(?:Taken off Job\b.*|$)/i);
+    const extraNote = match?.[1]?.trim();
+    const summary = translate('Cargo removed from job to return to storage.');
+    return extraNote ? `${summary} ${extraNote}` : summary;
+  }
+
+  if (
+    /Taken off Job\s+\S+\s+after its robot failed\s*\(QUARANTINE_CARGO\)/i.test(raw)
+    || /^Payload recovery:\s*taken off by hand and quarantined/i.test(raw)
+  ) {
+    const match = raw.match(/taken off by hand and quarantined\.?\s*(.*?)(?:Taken off Job\b.*|$)/i);
+    const extraNote = match?.[1]?.trim();
+    const summary = translate('Cargo removed from job and quarantined.');
+    return extraNote ? `${summary} ${extraNote}` : summary;
+  }
+
+  const withoutTag = raw.replace(/^\[[A-Z0-9_]+\]\s*/, '').trim();
+  if (!withoutTag) return null;
+
+  const staffReported = withoutTag.match(/^Staff reported\s+([A-Z0-9_]+)\s+on job\s+\S+\.?$/i);
+  if (staffReported) {
+    if (problemCode) return null;
+    return translate(humanizeProblemCode(staffReported[1]));
+  }
+
+  if (problemCode && withoutTag.toLowerCase() === humanizeProblemCode(problemCode).toLowerCase()) {
+    return null;
+  }
+
+  return withoutTag;
 }
 
 const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -282,14 +531,23 @@ export const EMPTY_JOB: AppJobItem = {
 };
 export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaffId?: string): AppJobItem {
   const context = detail.contextValues || {};
-  const source = String(context.sourceEndpointCode || 'Unknown Pickup');
-  const destination = String(context.destinationEndpointCode || 'Unknown Dropoff');
+  const rawSource = typeof context.sourceEndpointCode === 'string' && context.sourceEndpointCode !== 'Unknown Endpoint'
+    ? context.sourceEndpointCode : '';
+  const rawDest = typeof context.destinationEndpointCode === 'string' && context.destinationEndpointCode !== 'Unknown Endpoint'
+    ? context.destinationEndpointCode : '';
+  const source = rawSource;
+  const destination = rawDest;
   const robot = String(context.assignedRobotCode || 'Unassigned');
   const containers = Array.isArray(context.containerMeta) ? context.containerMeta as JobContainerItem[]
     : detail.containers.map((allocation, index): JobContainerItem => ({
       containerId: allocation.containerId, status: allocation.status, code: allocation.containerId, slot: `Bay ${index + 1}`,
-      action: allocation.status === 'DELIVERED' ? 'DELIVERED' : allocation.status === 'ONBOARD' ? 'KEEP ONBOARD' : 'PICKUP',
+      action: allocation.status === 'FAILED' ? 'FAILED'
+        : allocation.status === 'CANCELLED' ? 'CANCELLED'
+        : allocation.status === 'DELIVERED' ? 'DELIVERED'
+        : allocation.status === 'ONBOARD' ? 'KEEP ONBOARD' : 'PICKUP',
       location: 'Unknown Location', product: 'Unknown Product', qty: 1,
+      failureCode: allocation.failureCode ?? null,
+      failureMessage: allocation.failureMessage ?? null,
     }));
   const orderedTasks = [...detail.tasks].sort((a, b) => a.sequenceNo - b.sequenceNo);
   const tasks: AppJobTaskItem[] = orderedTasks.map(task => {
@@ -301,7 +559,8 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     const action = context?.stopAction === 'PICKUP' ? 'Pickup' : context?.stopAction === 'DROPOFF' ? 'Dropoff' : undefined;
     return {
       ...task,
-      title: task.taskKey ? readableKey(task.taskKey) : action ? `${action}${endpointCode ? ` At ${endpointCode}` : ''}` : `Task ${task.sequenceNo}`,
+      title: task.taskName?.trim()
+        || (task.taskKey ? readableKey(task.taskKey) : action ? `${action}${endpointCode ? ` At ${endpointCode}` : ''}` : `Task ${task.sequenceNo}`),
       endpointCode,
       containerCodes: containerIds.map(id => containers.find(container => container.containerId === id)?.code || id),
       steps: [...task.steps].sort((a, b) => a.sequenceNo - b.sequenceNo),
@@ -334,15 +593,26 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     return {
       slotNo: bay as 1 | 2, slotLabel: bay === 1 ? 'Bay 1 (Front)' : 'Bay 2 (Rear)',
       containerBarcode: container?.code, productName: container?.product, quantity: container ? 1 : undefined,
-      action: !container || container.action === 'DELIVERED' ? 'EMPTY' : container.action === 'KEEP ONBOARD' ? 'KEEP_ONBOARD' : container.action,
+      action: !container || container.action === 'DELIVERED' || container.action === 'FAILED' || container.action === 'CANCELLED'
+        ? 'EMPTY'
+        : container.action === 'KEEP ONBOARD' ? 'KEEP_ONBOARD' : container.action,
     };
   });
-  const completed = allSteps.filter(({ step }) => step.status === 'COMPLETED').length;
+  const completed = allSteps.filter(({ step }) => step.status === 'COMPLETED' || step.status === 'SKIPPED').length;
   const assignedStaffId = typeof context.assignedStaffId === 'string' ? context.assignedStaffId : undefined;
   const claimedByMe = Boolean(
     currentStaffId
     && allSteps.some(({ step }) => step.status === 'WAITING' && step.stepType === 'HUMAN_INTERACTION' && step.claimedBy === currentStaffId),
   );
+  const tripNo = typeof detail.tripNo === 'number'
+    ? detail.tripNo
+    : typeof context.batchSequenceNo === 'number'
+      ? context.batchSequenceNo
+      : null;
+  const tripCount = typeof detail.tripCount === 'number' && detail.tripCount > 0
+    ? detail.tripCount
+    : null;
+  const routeDisplay = source && destination ? `${source} ➔ ${destination}` : '';
   return {
     ...EMPTY_JOB, id: detail.id, mapVersionId: detail.mapVersionId, jobNo: detail.jobNo, workflowCode: String(context.workflowCode || '') as WorkflowCode,
     workflowName: String(context.workflowName || 'Workflow'), status: detail.status,
@@ -351,6 +621,9 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     activeHandoverStopId: detail.activeHandoverStopId ?? null,
     failureCode: detail.failureCode ?? null,
     failureMessage: detail.failureMessage ?? null,
+    blockingReason: detail.blockingReason ?? null,
+    tripNo,
+    tripCount,
     activeTaskId: typeof context.activeTaskId === 'string' ? context.activeTaskId : undefined, assignedStaffId,
     activeStepId: typeof context.activeStepId === 'string' ? context.activeStepId : undefined,
     activeStepOperation: typeof context.activeStepOperation === 'string' ? context.activeStepOperation : undefined,
@@ -360,14 +633,14 @@ export function mapJobDetailToAppJobItem(detail: JobDetailResponse, currentStaff
     activeStepTitle: detail.failureMessage || allSteps.find(({ step }) => step.id === context.activeStepId)?.step.operationCode || 'Job Progress',
     containerCount: detail.containers.length, slots, steps, tasks, createdAtUtc: detail.createdAt,
     startedAt: detail.startedAt || undefined,
-    target: destination, route: `${source} ➔ ${destination}`, robot,
+    target: destination, route: routeDisplay, robot,
     isMine: Boolean(!isTerminalJobStatus(detail.status) && (claimedByMe || (currentStaffId && assignedStaffId === currentStaffId))),
     battery: typeof context.batteryPercent === 'number' ? `${Math.round(context.batteryPercent)}%` : '—',
     speed: typeof context.linearVelocity === 'number' ? `${context.linearVelocity.toFixed(2)} m/s` : '—',
     progressPercent: allSteps.length ? Math.round(completed / allSteps.length * 100) : 0,
     completedAt: detail.completedAt || undefined, currentStop: String(context.currentStop || ''),
-    stopsCount: stopsList.length, routeText: `${source} ➔ ${destination}`,
-    payloadSummary: `${detail.containers.length} Container(s)`, containers, stopsList,
+    stopsCount: stopsList.length, routeText: routeDisplay,
+    payloadSummary: detail.containers.length > 0 ? `${detail.containers.length} Container(s)` : '', containers, stopsList,
   };
 }
 
@@ -384,10 +657,11 @@ export function isStopStateInFlight(state?: string | null): boolean {
 export function stopStatePresentation(state?: string | null): { label: string; tone: SemanticTone } {
   switch (state) {
     case 'STOPPED_VERIFIED':
-      return { label: 'Stopped', tone: 'success' };
-    case 'REQUESTED':
+      return { label: 'Stopped (Verified)', tone: 'success' };
     case 'ACCEPTED':
-      return { label: 'Stopping', tone: 'warning' };
+      return { label: 'Robot Stopping', tone: 'warning' };
+    case 'REQUESTED':
+      return { label: 'Stop Requested', tone: 'warning' };
     case 'REJECTED':
       return { label: 'Rejected', tone: 'danger' };
     case 'UNKNOWN':

@@ -15,6 +15,7 @@ import type { MapJobContext } from '../../shared/maps/mapLabels';
 import type { MapUpdateMode } from '../../shared/maps/mapTelemetry';
 
 interface Props {
+  active?: boolean;
   fleet: RobotDto[];
   updateMode: MapUpdateMode;
   selectedRobotId: string;
@@ -26,16 +27,26 @@ interface Props {
   jobMapVersionId?: string;
   onLocalizeRobot?: (robotId: string, endpointId: string) => Promise<void>;
   onManualDrive?: (robotId: string) => void;
+  onReportHazard?: (preset?: { locationKind: 'edge' | 'zone' | 'endpoint'; locationId: string }) => void;
   floatingSheetBottom?: number;
   onEndpointSheetOpenChange?: (open: boolean) => void;
 }
 
-export function HomeMapPanel({ bottomInset, onOpenJobs, style, ...props }: Props) {
+export function HomeMapPanel({ active: isTabActive = true, bottomInset, onOpenJobs, style, ...props }: Props) {
   const { styles, colors } = useThemedStyles(createStyles);
-  const operating = useQuery({ queryKey: ['operating-context'], queryFn: () => getOperatingContext(), staleTime: 0, refetchInterval: 30_000 });
+  const operating = useQuery({
+    queryKey: ['operating-context'],
+    queryFn: () => getOperatingContext(),
+    staleTime: 15_000,
+    refetchInterval: isTabActive ? 30_000 : false,
+  });
   const active = operating.data?.map;
   const warehouseId = operating.data?.warehouse.id;
-  const detail = useQuery({ queryKey: ['home-map-detail', active?.id], queryFn: () => getMapVersionDetail(active!.id), enabled: !!active?.id });
+  const detail = useQuery({
+    queryKey: ['home-map-detail', active?.id],
+    queryFn: ({ signal }) => getMapVersionDetail(active!.id, signal),
+    enabled: !!active?.id,
+  });
   const invalidMap = detail.data && (!hasMapCalibration(detail.data) || detail.data.status !== 'PUBLISHED');
   const error = (invalidMap ? new Error('The published map calibration is unavailable. Ask your admin to check this map.') : null)
     || operating.error || detail.isEnabled && detail.error;
@@ -46,8 +57,8 @@ export function HomeMapPanel({ bottomInset, onOpenJobs, style, ...props }: Props
     : undefined;
 
   return <View style={style}>
-    {map && !error ? <OperationalMap map={map} fleet={props.fleet || []} updateMode={props.updateMode} selectedRobotId={props.selectedRobotId}
-      onSelectRobot={props.onSelectRobot} bottomInset={bottomInset} jobContext={scopedJobContext} onLocalizeRobot={props.onLocalizeRobot} onManualDrive={props.onManualDrive}
+    {map && !error ? <OperationalMap active={isTabActive} map={map} fleet={props.fleet || []} updateMode={props.updateMode} selectedRobotId={props.selectedRobotId}
+      onSelectRobot={props.onSelectRobot} bottomInset={bottomInset} jobContext={scopedJobContext} onLocalizeRobot={props.onLocalizeRobot} onManualDrive={props.onManualDrive} onReportHazard={props.onReportHazard}
       floatingSheetBottom={props.floatingSheetBottom} onEndpointSheetOpenChange={props.onEndpointSheetOpenChange} /> : <View style={[styles.state, { bottom: bottomInset }]}>
       {loading ? <><ActivityIndicator color={colors.primary} /><Text variant="body">Loading Warehouse Map…</Text></> : <>
         <View style={styles.icon}><MapPin size={22} color={colors.textSecondary} strokeWidth={1.9} /></View>

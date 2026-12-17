@@ -1,15 +1,33 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, XCircle } from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, X, XCircle } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
+import { useAuth } from '../auth/authContext';
+import { ROLES, sessionIs } from '../../shared/auth/roles';
+import {
+  EASE_OUT,
+  LivePulseDot,
+  SPRING_POP,
+  SPRING_PRESS,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import { Scanner } from '../../shared/scan/Scanner';
 import { resolveScan, type ContainerTask, type ScanTarget } from '../../shared/scan/scanRouter';
 import { createScanApi } from '../../shared/scan/scanApi';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
+import { useModalSlot } from '../../shared/ui/useModalSlot';
 import { Button, StatusPill, Text, ToggleSwitch } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
+import { typography } from '../../shared/theme/typography';
 import { confirmInspection, type ContainerListItem } from '../../shared/api';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
@@ -19,8 +37,95 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { problemsFor } from '../../shared/containerProblems';
 import { ProblemCodeChips } from '../../shared/components/ProblemCodeChips';
 import { formatContainerLocation } from '../inventory/containerDetailData';
+import { ContainerLifecycleRail } from '../inventory/ContainerLifecycleRail';
 
 const api = createScanApi();
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+function TactileInspectionChoice({
+  selected,
+  selectedStyle,
+  baseStyle,
+  reducedMotion,
+  onPress,
+  children,
+}: {
+  selected: boolean;
+  selectedStyle: object;
+  baseStyle: object;
+  reducedMotion: boolean;
+  onPress: () => void;
+  children: React.ReactNode;
+}) {
+  const scale = useSharedValue(1);
+
+  useEffect(() => {
+    if (!selected || reducedMotion) return;
+    scale.value = withSequence(
+      withTiming(1.03, { duration: 100, easing: EASE_OUT }),
+      withSpring(1, SPRING_POP),
+    );
+  }, [selected, reducedMotion, scale]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({ transform: [{ scale: scale.value }] }),
+    Platform.OS === 'web' ? [scale] : undefined,
+  );
+
+  return (
+    <AnimatedPressable
+      style={[baseStyle, selected && selectedStyle, animStyle]}
+      onPress={onPress}
+      onPressIn={() => {
+        if (!reducedMotion) {
+          scale.value = withSpring(0.96, SPRING_PRESS);
+        }
+      }}
+      onPressOut={() => {
+        if (!reducedMotion) {
+          scale.value = withSpring(1, SPRING_PRESS);
+        }
+      }}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+    >
+      {children}
+    </AnimatedPressable>
+  );
+}
+
+function DefectRevealBlock({
+  reducedMotion,
+  style,
+  children,
+}: {
+  reducedMotion: boolean;
+  style?: object;
+  children: React.ReactNode;
+}) {
+  const opacity = useSharedValue(0);
+  const translateY = useSharedValue(reducedMotion ? 0 : 8);
+
+  useEffect(() => {
+    opacity.value = withTiming(1, {
+      duration: reducedMotion ? 100 : 180,
+      easing: EASE_OUT,
+    });
+    if (!reducedMotion) {
+      translateY.value = withTiming(0, { duration: 180, easing: EASE_OUT });
+    }
+  }, [reducedMotion, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(
+    () => ({
+      opacity: opacity.value,
+      transform: [{ translateY: translateY.value }],
+    }),
+    Platform.OS === 'web' ? [opacity, translateY] : undefined,
+  );
+
+  return <Animated.View style={[style, animStyle]}>{children}</Animated.View>;
+}
 
 /**
  * One scanner for everything: it recognises the code (container, voucher, request, job, shelf, product) and opens what
@@ -28,152 +133,445 @@ const api = createScanApi();
  */
 export function ScanScreen() {
   const { styles } = useThemedStyles(createStyles);
-  const { goBack, navigate, replace } = useNavigation();
-  const [round, setRound] = useState(0);
+  const { session } = useAuth();
+  const canOperate = sessionIs(session, ROLES.adminOrStaff);
+  const { goBack, replace } = useNavigation();
   const [resolving, setResolving] = useState(false);
   const [target, setTarget] = useState<Extract<ScanTarget, { type: 'container' }> | null>(null);
   const [inspect, setInspect] = useState<ContainerTask | null>(null);
+  const modalSlot = useModalSlot<'scanner' | 'card' | 'inspect'>(
+    inspect && target ? 'inspect' : target ? 'card' : 'scanner',
+  );
 
   const onScan = async (_raw: string, scanned: Parameters<typeof resolveScan>[0]) => {
     setResolving(true);
-    const result = await resolveScan(scanned, api);
-    setResolving(false);
-    if (result.type === 'route') { replace(result.screen as never, result.params); return; }
-    if (result.type === 'container') { setTarget(result); return; }
-    triggerHaptic('error');
-    toast.error(result.message);
-    setRound(value => value + 1); // a fresh scanner for the next try
+    try {
+      const result = await resolveScan(scanned, api);
+      if (result.type === 'route') {
+        replace(result.screen as never, result.params);
+        return;
+      }
+      if (result.type === 'container') {
+        setTarget(result);
+        return;
+      }
+      return { ok: false, message: result.message };
+    } finally {
+      setResolving(false);
+    }
   };
 
   return <View style={styles.screen}>
-    {!target ? <Scanner key={round} visible title="Scan QR Code"
-      manualLabel="Code" placeholder="Enter code or barcode" busy={resolving}
-      onClose={goBack} onScanResult={(raw, scanned) => { void onScan(raw, scanned); }} /> : null}
-    {target ? <ContainerCard container={target.container} tasks={target.tasks}
-      onClose={goBack} onScanAgain={() => { setTarget(null); setRound(value => value + 1); }}
+    <Scanner
+      visible={modalSlot.active === 'scanner'}
+      title="Scan QR Code"
+      manualLabel="Code"
+      placeholder="Enter code or barcode"
+      busy={resolving}
+      onClose={goBack}
+      onDismiss={modalSlot.notifyDismissed}
+      onScanResult={(raw, scanned) => onScan(raw, scanned)}
+    />
+    {target ? <ContainerCard
+      visible={modalSlot.active === 'card'}
+      container={target.container}
+      tasks={canOperate ? target.tasks : []}
+      canOperate={canOperate}
+      onClose={goBack}
+      onDismiss={modalSlot.notifyDismissed}
+      onScanAgain={() => setTarget(null)}
       onInspect={setInspect}
-      onOpenJob={task => navigate('job_detail', { jobId: task.jobId, modal: 'verify' })}
+      onOpenJob={task => replace('job_detail', { jobId: task.jobId, modal: canOperate ? 'verify' : undefined })}
       onViewDetails={() => {
         triggerHaptic('tap');
-        navigate('container_detail', { containerId: target.container.id, barcode: target.container.barcode });
-      }} /> : null}
-    {inspect && target ? <InspectionSheet task={inspect} container={target.container} onClose={() => setInspect(null)}
-      onDone={() => { setInspect(null); setTarget(null); setRound(value => value + 1); }} /> : null}
+        replace('container_detail', { containerId: target.container.id, barcode: target.container.barcode });
+      }}
+    /> : null}
+    {inspect && target ? <InspectionSheet
+      visible={modalSlot.active === 'inspect'}
+      task={inspect}
+      container={target.container}
+      onClose={() => setInspect(null)}
+      onDismiss={modalSlot.notifyDismissed}
+      onDone={() => { setInspect(null); setTarget(null); }}
+    /> : null}
   </View>;
 }
 
-function ContainerCard({ container, tasks, onClose, onScanAgain, onInspect, onOpenJob, onViewDetails }: {
-  container: ContainerListItem; tasks: ContainerTask[]; onClose: () => void; onScanAgain: () => void;
-  onInspect: (task: ContainerTask) => void; onOpenJob: (task: ContainerTask) => void; onViewDetails: () => void;
+function ContainerCard({ visible = true, container, tasks, canOperate = true, onClose, onDismiss, onScanAgain, onInspect, onOpenJob, onViewDetails }: {
+  visible?: boolean; container: ContainerListItem; tasks: ContainerTask[]; canOperate?: boolean; onClose: () => void; onDismiss?: () => void;
+  onScanAgain: () => void; onInspect: (task: ContainerTask) => void; onOpenJob: (task: ContainerTask) => void; onViewDetails: () => void;
 }) {
   const { styles, colors } = useThemedStyles(createStyles);
   const places = usePlaceDirectory();
   const location = formatContainerLocation(container, places);
-  return <BottomSheet onClose={onClose} accessibilityLabel="Scanned container" autoHeight>
+  return <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} accessibilityLabel="Scanned container" autoHeight>
     <ScrollView contentContainerStyle={styles.sheet}>
       <View style={styles.head}>
         <View style={styles.headIcon}><Box size={22} color={colors.primaryText} /></View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="title" style={{ fontFamily: 'monospace' }} numberOfLines={1}>{container.barcode}</Text>
+          <Text variant="title" display="bold" numberOfLines={1} style={styles.headCode}>{container.barcode}</Text>
           <Text variant="caption" color="textSecondary" numberOfLines={1}>{container.productName} · {container.productSku}</Text>
         </View>
-        <StatusPill status={container.status} size="sm" dot />
+        <StatusPill status={container.status} size="sm" />
       </View>
-      <View style={styles.infoRow}><MapPin size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{location.primary}</Text></View>
-      {container.contentsQuantity != null ? (
-        <View style={styles.infoRow}>
-          <Package size={16} color={colors.textSecondary} />
-          <Text variant="bodyMedium" style={{ flex: 1 }}>{t('Qty {quantity}', { quantity: container.contentsQuantity })}</Text>
+
+      <ContainerLifecycleRail
+        compact
+        status={container.status}
+        inActiveTransport={container.inActiveTransport}
+        hasLocation={location.isOnShelf || Boolean(container.currentEndpointId)}
+        voucherType={container.voucher?.type ?? null}
+      />
+
+      {container.inActiveTransport ? (
+        <View style={styles.transitBadge}>
+          <LivePulseDot color={colors.info} size={7} />
+          <Truck size={14} color={colors.infoText} />
+          <Text variant="caption" fontWeight="600" color="infoText">
+            In Active Transport
+          </Text>
         </View>
       ) : null}
-      {container.voucher ? <View style={styles.infoRow}><FileText size={16} color={colors.textSecondary} /><Text variant="bodyMedium" style={{ flex: 1 }}>{container.voucher.code}</Text></View> : null}
 
-      <View style={styles.detailActionRow}>
-        <Button title="View Details" icon={Maximize2} variant="outline" size="sm" onPress={onViewDetails} />
+      <View style={styles.infoGroup}>
+        <View style={styles.infoRow}>
+          <MapPin size={15} color={colors.textMuted} />
+          <Text variant="caption" color="textMuted" style={styles.infoLabel}>Location</Text>
+          <Text variant="bodyMedium" fontWeight="600" numberOfLines={1} style={styles.infoValue}>{location.primary}</Text>
+        </View>
+        {container.contentsQuantity != null ? (
+          <>
+            <View style={styles.infoDivider} />
+            <View style={styles.infoRow}>
+              <Package size={15} color={colors.textMuted} />
+              <Text variant="caption" color="textMuted" style={styles.infoLabel}>Quantity</Text>
+              <Text variant="bodyMedium" mono fontWeight="600" numberOfLines={1} style={styles.infoValue}>
+                {t('Qty {quantity}', { quantity: container.contentsQuantity })}
+              </Text>
+            </View>
+          </>
+        ) : null}
+        {container.voucher ? (
+          <>
+            <View style={styles.infoDivider} />
+            <View style={styles.infoRow}>
+              <FileText size={15} color={colors.textMuted} />
+              <Text variant="caption" color="textMuted" style={styles.infoLabel}>Voucher</Text>
+              <Text variant="bodyMedium" mono fontWeight="600" numberOfLines={1} style={styles.infoValue}>{container.voucher.code}</Text>
+            </View>
+          </>
+        ) : null}
       </View>
 
       {tasks.map(task => task.operation === 'INSPECTION_CONFIRM'
         ? <Button key={task.stepId} title={t('Inspect ({job})', { job: task.jobNo })} icon={ClipboardCheck} fullWidth onPress={() => onInspect(task)} />
         : <Button key={task.stepId} title={task.operation === 'PICKUP_CONFIRM' ? t('Confirm loading ({job})', { job: task.jobNo }) : t('Confirm unloading ({job})', { job: task.jobNo })}
             icon={task.operation === 'PICKUP_CONFIRM' ? Truck : PackageCheck} fullWidth onPress={() => onOpenJob(task)} />)}
-      {!tasks.length ? <Text variant="caption" color="textSecondary">No job is waiting for this container right now.</Text> : null}
+      {!tasks.length ? (
+        <Text variant="caption" color="textSecondary">
+          {canOperate ? 'No job is waiting for this container right now.' : 'View details to inspect this container.'}
+        </Text>
+      ) : null}
+      <Button title="View Details" icon={Maximize2} variant="secondary" fullWidth onPress={onViewDetails} />
       <Button title="Scan Another Code" icon={ScanLine} variant="ghost" fullWidth onPress={onScanAgain} />
     </ScrollView>
   </BottomSheet>;
 }
 
 /** Quality inspection: the result goes to the job's INSPECTION_CONFIRM step; a failure needs a reason. */
-export function InspectionSheet({ task, container, onClose, onDone }: { task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDone: () => void }) {
+export function InspectionSheet({ visible = true, task, container, onClose, onDismiss, onDone }: { visible?: boolean; task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDismiss?: () => void; onDone: () => void }) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const [result, setResult] = useState<'PASSED' | 'FAILED' | null>(null);
   const [note, setNote] = useState('');
   const [defects, setDefects] = useState<string[]>([]);
   const [removed, setRemoved] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const needsCustomNote = defects.includes('OTHER');
+  const inspectionProblems = problemsFor('INSPECTION');
+
   const submit = async () => {
     if (!result || pending) return;
-    if (result === 'FAILED' && !defects.length) { setError(t('Choose what is wrong with the container.')); return; }
-    if (result === 'FAILED' && !note.trim()) { setError(t('Say what is wrong with the container.')); return; }
-    if (result === 'FAILED' && !removed) { setError(t('Take the container off the robot first, then confirm it is off.')); return; }
-    setPending(true); setError(null);
+    if (result === 'FAILED' && !defects.length) {
+      setError(t('Choose what is wrong with the container.'));
+      return;
+    }
+    if (result === 'FAILED' && needsCustomNote && !note.trim()) {
+      setError(t('Say what is wrong with the container.'));
+      return;
+    }
+    if (result === 'FAILED' && !removed) {
+      setError(t('Take the container off the robot first, then confirm it is off.'));
+      return;
+    }
+    setPending(true);
+    setError(null);
     try {
       const scanned = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(container.barcode) ? null : container.barcode;
-      await confirmInspection(task.stepId, result, note, scanned, container.id, defects, removed);
+      const effectiveNote = result === 'FAILED'
+        ? (needsCustomNote
+          ? note.trim()
+          : defects
+            .map((code) => inspectionProblems.find((problem) => problem.code === code)?.label ?? code)
+            .join(', '))
+        : null;
+      await confirmInspection(
+        task.stepId,
+        result,
+        effectiveNote,
+        scanned,
+        container.id,
+        result === 'FAILED' ? defects : [],
+        result === 'FAILED' ? removed : false,
+      );
       triggerHaptic('success');
       toast.success(result === 'PASSED' ? t('{code} passed inspection.', { code: container.barcode }) : t('{code} failed inspection.', { code: container.barcode }));
       onDone();
-    } catch (failure) { setError(getUserErrorMessage(failure, 'The inspection could not be saved.')); }
-    finally { setPending(false); }
+    } catch (failure) {
+      setError(getUserErrorMessage(failure, 'The inspection could not be saved.'));
+    } finally {
+      setPending(false);
+    }
   };
-  return <BottomSheet onClose={onClose} accessibilityLabel="Inspection" autoHeight>
-    <ScrollView style={styles.inspectScroll} contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-      <Text variant="title">Inspection</Text>
-      <Text variant="caption" color="textSecondary">{container.barcode} · {task.jobNo}</Text>
-      <View style={styles.choiceRow}>
-        <Pressable style={[styles.choice, result === 'PASSED' && styles.choicePass]} onPress={() => setResult('PASSED')} accessibilityRole="radio" accessibilityState={{ checked: result === 'PASSED' }}>
-          <CheckCircle2 size={26} color={result === 'PASSED' ? '#ffffff' : colors.success} />
-          <Text variant="bodyMedium" fontWeight="700" color={result === 'PASSED' ? '#ffffff' : colors.textPrimary}>Passed</Text>
-        </Pressable>
-        <Pressable style={[styles.choice, result === 'FAILED' && styles.choiceFail]} onPress={() => setResult('FAILED')} accessibilityRole="radio" accessibilityState={{ checked: result === 'FAILED' }}>
-          <XCircle size={26} color={result === 'FAILED' ? '#ffffff' : colors.danger} />
-          <Text variant="bodyMedium" fontWeight="700" color={result === 'FAILED' ? '#ffffff' : colors.textPrimary}>Failed</Text>
+
+  const canSubmit = Boolean(result)
+    && !pending
+    && (result === 'PASSED' || (defects.length > 0 && removed && (!needsCustomNote || Boolean(note.trim()))));
+
+  return (
+    <BottomSheet visible={visible} onClose={onClose} dismissible={!pending} onDismiss={onDismiss} accessibilityLabel="Inspection" autoHeight>
+      <View style={styles.inspectHeader}>
+        <View style={styles.inspectHeaderMeta}>
+          <Text variant="title" numberOfLines={1}>
+            Inspection
+          </Text>
+          <Text variant="code" color="textSecondary" numberOfLines={1} style={styles.inspectCode}>
+            {container.barcode} · {task.jobNo}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => {
+            triggerHaptic('tap');
+            onClose();
+          }}
+          disabled={pending}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={t('Close')}
+          style={({ pressed }) => [styles.inspectCloseBtn, pressed && styles.inspectCloseBtnPressed]}
+        >
+          <X size={16} strokeWidth={2.2} color={colors.foregroundStrong} />
         </Pressable>
       </View>
-      <Text variant="caption" color="textSecondary">This result is for this container only. The job goes on once every container on the robot has one.</Text>
-      {result === 'FAILED' ? <>
-        <Text variant="bodyMedium" fontWeight="700">What is wrong? (one or more)</Text>
-        <ProblemCodeChips problems={problemsFor('INSPECTION')} selected={defects} onChange={setDefects} multiple disabled={pending} />
-        <Text variant="caption" color="textSecondary">The container leaves the job and is held at the inspection point.</Text>
-        <View style={styles.removedRow}>
-          <Text variant="bodyMedium" fontWeight="700" style={{ flex: 1 }}>I took this container off the robot</Text>
-          <ToggleSwitch value={removed} onValueChange={setRemoved} accessibilityLabel={t('I took this container off the robot')} disabled={pending} />
+      <View style={styles.inspectHeaderDivider} />
+      <ScrollView style={styles.inspectScroll} contentContainerStyle={styles.inspectBody} keyboardShouldPersistTaps="handled">
+        <View style={styles.choiceRow}>
+          <TactileInspectionChoice
+            selected={result === 'PASSED'}
+            baseStyle={styles.choice}
+            selectedStyle={styles.choicePass}
+            reducedMotion={reducedMotion}
+            onPress={() => {
+              triggerHaptic('tap');
+              setResult('PASSED');
+              setError(null);
+            }}
+          >
+            <CheckCircle2 size={24} color={result === 'PASSED' ? colors.successText : colors.success} />
+            <Text variant="bodyMedium" fontWeight="700" color={result === 'PASSED' ? 'successText' : 'textPrimary'}>
+              Passed
+            </Text>
+          </TactileInspectionChoice>
+          <TactileInspectionChoice
+            selected={result === 'FAILED'}
+            baseStyle={styles.choice}
+            selectedStyle={styles.choiceFail}
+            reducedMotion={reducedMotion}
+            onPress={() => {
+              triggerHaptic('tap');
+              setResult('FAILED');
+              setError(null);
+            }}
+          >
+            <XCircle size={24} color={result === 'FAILED' ? colors.dangerText : colors.danger} />
+            <Text variant="bodyMedium" fontWeight="700" color={result === 'FAILED' ? 'dangerText' : 'textPrimary'}>
+              Failed
+            </Text>
+          </TactileInspectionChoice>
         </View>
-      </> : null}
-      <TextInput style={styles.note} value={note} onChangeText={setNote} multiline placeholder={t(result === 'FAILED' ? 'What is wrong (required)' : 'Note (optional)')}
-        placeholderTextColor={colors.textMuted} accessibilityLabel="Inspection note" />
-    </ScrollView>
-    <View style={styles.inspectFooter}>
-      {error ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{error}</Text> : null}
-      <Button title="Save Inspection" fullWidth loading={pending} disabled={!result || pending} onPress={() => { void submit(); }} />
-    </View>
-  </BottomSheet>;
+
+        {result === 'FAILED' ? (
+          <DefectRevealBlock reducedMotion={reducedMotion} style={styles.defectSection}>
+            <Text variant="label" color="textSecondary">Select issues</Text>
+            <ProblemCodeChips
+              problems={inspectionProblems}
+              selected={defects}
+              onChange={(next) => {
+                setDefects(next);
+                if (error) setError(null);
+              }}
+              multiple
+              tone="danger"
+              disabled={pending}
+            />
+            <Pressable
+              onPress={() => {
+                triggerHaptic('tap');
+                setRemoved((prev) => !prev);
+                if (error) setError(null);
+              }}
+              disabled={pending}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: removed, disabled: pending }}
+              accessibilityLabel={t('I took this container off the robot')}
+              style={({ pressed }) => [
+                styles.removedRow,
+                removed && styles.removedRowChecked,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Text variant="bodyMedium" fontWeight="600" style={{ flex: 1 }}>
+                I took this container off the robot
+              </Text>
+              <ToggleSwitch
+                value={removed}
+                onValueChange={(val) => {
+                  triggerHaptic('tap');
+                  setRemoved(val);
+                  if (error) setError(null);
+                }}
+                accessibilityLabel={t('I took this container off the robot')}
+                disabled={pending}
+              />
+            </Pressable>
+            {needsCustomNote ? (
+              <DefectRevealBlock reducedMotion={reducedMotion}>
+                <TextInput
+                  style={styles.note}
+                  value={note}
+                  onChangeText={(text) => {
+                    setNote(text);
+                    if (error) setError(null);
+                  }}
+                  multiline
+                  placeholder={t('Describe the issue…')}
+                  placeholderTextColor={colors.textMuted}
+                  accessibilityLabel="Inspection note"
+                />
+              </DefectRevealBlock>
+            ) : null}
+          </DefectRevealBlock>
+        ) : null}
+      </ScrollView>
+      <View style={styles.inspectFooter}>
+        {error ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{error}</Text> : null}
+        <Button title="Save Inspection" size="lg" fullWidth loading={pending} disabled={!canSubmit} onPress={() => { void submit(); }} />
+      </View>
+    </BottomSheet>
+  );
 }
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#0b0d12' },
   resolving: { position: 'absolute', alignSelf: 'center', top: '45%', flexDirection: 'row', gap: 10, padding: 14, borderRadius: 14, backgroundColor: 'rgba(15,23,42,0.85)', zIndex: 20 },
-  sheet: { paddingHorizontal: 20, paddingBottom: 28, gap: 12 },
+  sheet: { paddingHorizontal: 20, paddingBottom: 16, gap: 14 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  headIcon: { width: 46, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight },
-  detailActionRow: { flexDirection: 'row', alignItems: 'center' },
-  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  headIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primaryLight,
+  },
+  headCode: { fontSize: 18, lineHeight: 23, letterSpacing: -0.35, fontVariant: ['tabular-nums'] },
+  transitBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: radii.md,
+    backgroundColor: colors.infoBg,
+    borderWidth: 1,
+    borderColor: colors.infoBorder,
+  },
+  infoGroup: {
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
+  infoDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.rowSeparator,
+    marginLeft: 36,
+  },
+  infoLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    flexShrink: 0,
+  },
+  infoValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  inspectHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 2,
+    paddingBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  inspectHeaderMeta: { flex: 1, minWidth: 0, gap: 2 },
+  inspectHeaderDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  inspectCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inspectCloseBtnPressed: { opacity: 0.72, transform: [{ scale: 0.94 }] },
+  inspectBody: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 16, gap: 14 },
+  inspectCode: { fontVariant: ['tabular-nums'] },
   choiceRow: { flexDirection: 'row', gap: 10 },
-  choice: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 18, borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
-  choicePass: { backgroundColor: colors.success, borderColor: colors.success },
-  choiceFail: { backgroundColor: colors.danger, borderColor: colors.danger },
+  choice: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface },
+  choicePass: { backgroundColor: colors.successBg, borderColor: colors.success },
+  choiceFail: { backgroundColor: colors.dangerBg, borderColor: colors.danger },
+  defectSection: { gap: 10 },
   inspectScroll: { flexGrow: 0, flexShrink: 1 },
-  inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 10 },
-  removedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.danger, backgroundColor: colors.surfaceSubtle },
-  note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surface },
+  inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  removedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+  },
+  removedRowChecked: {
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+  },
+  note: { minHeight: 80, padding: 12, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, textAlignVertical: 'top', backgroundColor: colors.surfaceSubtle, ...typography.sansRegular },
 });

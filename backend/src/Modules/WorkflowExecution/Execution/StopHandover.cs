@@ -75,8 +75,11 @@ internal sealed record StopHandover(
         if (containers.Count == 0 || containers.Select(item => item.ContainerId).Distinct().Count() != containers.Count)
             return null;
 
-        // A group can complete only a continuous run of handover steps, without skipping another operation.
+        // A group can complete only a continuous run of handover steps, without skipping another operation. The stop's
+        // own NOTIFY (voice "I have arrived ...", between the MOVE and the confirmations) is advisory and completes at
+        // once after arrival: it does not break the run, or the stop could not be claimed while the robot drives in.
         var pending = ordered.Where(row => row.Step.Id != move.Id
+            && !(row.Step.StepType == StepType.NOTIFY && Sequence(row.Task) == sequence)
             && row.Step.Status is not (JobStepStatus.COMPLETED or JobStepStatus.SKIPPED));
         if (!pending.Take(containers.Count).Select(row => row.Step.Id).SequenceEqual(containers.Select(item => item.Step.Id)))
             return null;

@@ -31,8 +31,19 @@ public static class StepTypeRegistry
         BuildCheck(),
         BuildMove(),
         BuildHumanInteraction(),
-        BuildWait()
+        BuildWait(),
+        BuildNotify()
     ];
+
+    /// <summary>
+    /// Step types no new workflow may use (2026-12-17). The engine checks what they checked on every Job anyway: robot
+    /// ready, battery and localization at dispatch; the endpoint before every MOVE; the way through traffic; the request
+    /// through the cancellation; custody through the handovers. They stay defined so versions published before still run.
+    /// </summary>
+    public static IReadOnlySet<StepType> Retired { get; } = new HashSet<StepType> { StepType.CHECK, StepType.WAIT };
+
+    /// <summary>The step types the workflow editor offers.</summary>
+    public static IReadOnlyList<StepTypeDefinition> Offered { get; } = All.Where(x => !Retired.Contains(x.StepType)).ToList();
 
     public static StepTypeDefinition Get(StepType stepType) =>
         All.First(x => x.StepType == stepType);
@@ -328,6 +339,31 @@ public static class StepTypeRegistry
                         Out("resumedAt", WorkflowDataType.DATETIME, "Resume timestamp.")
                     ])
             ]);
+
+    private static readonly IReadOnlyList<string> NotificationStatuses =
+        ["SENT", "COMPLETED", "SKIPPED"];
+
+    private static readonly IReadOnlyList<string> CompletionEvidences =
+        ["DISPATCHED", "DEVICE_CONFIRMED_COMPLETED", "ESTIMATED_COMPLETED", "NOT_TRIGGERED", "UNKNOWN"];
+
+    private static StepTypeDefinition BuildNotify() =>
+        new(
+            StepType.NOTIFY,
+            "Play a fixed English voice announcement on the job's assigned robot. Fire and forget: the job goes on at once while the robot speaks; an audio failure is a warning, never a recovery.",
+            "purpose",
+            NotifyPurposeCatalog.All
+                .Select(p => new OperationDefinition(
+                    p.Code,
+                    $"Robot says: \"{p.Text}\"",
+                    [],
+                    [
+                        Out("notificationStatus", WorkflowDataType.STRING, "SENT when the step ends (the robot plays while the job goes on), then COMPLETED once played, or SKIPPED when audio was not played.", NotificationStatuses),
+                        Out("completionEvidence", WorkflowDataType.STRING, "How completion is known.", CompletionEvidences),
+                        Out("provider", WorkflowDataType.STRING, "Voice provider reported by the robot."),
+                        Out("notifiedAt", WorkflowDataType.DATETIME, "When the step finished (the announcement was sent)."),
+                        Out("warning", WorkflowDataType.STRING, "Why the announcement was skipped, if it was.")
+                    ]))
+                .ToList());
 
     private static InputDefinition In(
         string key,

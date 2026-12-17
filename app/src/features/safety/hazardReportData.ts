@@ -41,6 +41,39 @@ export function hazardSeverityTone(severity: string | null | undefined): 'danger
   return 'warning';
 }
 
+export function formatHazardMeta(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'ONE_WAY') return 'One-way';
+  if (upper === 'BIDIRECTIONAL') return 'Two-way';
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+/** Humanizes raw map corridor codes (e.g. `EDGE-LANE-SHELF-A-1---7` -> `Shelf A · 1–7`) while preserving non-edge names. */
+export function formatHazardLocationTitle(option: HazardLocationOption): string {
+  const raw = option.label.trim();
+  if (!/^EDGE[-_]/i.test(raw)) return raw;
+  const body = raw
+    .replace(/^EDGE[-_]+/i, '')
+    .replace(/^LANE[-_]+/i, '')
+    .replace(/---/g, '–');
+  const shelfMatch = /^SHELF[-_]([A-Z0-9]+)[-_](.+)$/i.exec(body);
+  if (shelfMatch) {
+    return `Shelf ${shelfMatch[1].toUpperCase()} · ${shelfMatch[2]}`;
+  }
+  const inoutMatch = /^INOUT[-_](.+)$/i.exec(body);
+  if (inoutMatch) {
+    return `In/Out Lane ${inoutMatch[1]}`;
+  }
+  return body
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b([A-Za-z])([A-Za-z]+)\b/g, (_, first: string, rest: string) => first.toUpperCase() + rest.toLowerCase());
+}
+
 export function createHazardRequestId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();

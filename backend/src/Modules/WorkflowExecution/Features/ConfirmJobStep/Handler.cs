@@ -27,7 +27,7 @@ public sealed class ConfirmJobStepHandler(
             request.ContainerId,
             HumanConfirmationSource.StaffApp(userId, request.Note, request.ScannedBarcode, request.InspectionResult, request.Defects,
                 request.RemovedFromRobot == true, request.LocationCode, request.LevelNo, request.PutawayReason),
-            cancellationToken, requireStop: currentUser.Role == AppRoles.Staff);
+            cancellationToken, requireStop: currentUser.Role == AppRoles.Staff, adminOverride: currentUser.Role == AppRoles.Admin);
 
         var jobId = await db.JobSteps.AsNoTracking()
             .Where(s => s.Id == jobStepId)

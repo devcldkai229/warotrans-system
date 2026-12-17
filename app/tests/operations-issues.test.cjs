@@ -202,8 +202,21 @@ test('hazardReportData filters active map locations, builds payloads and keeps s
     buildHazardRequestBody,
     collectMapHazardLocations,
     createHazardRequestId,
+    formatHazardLocationTitle,
+    formatHazardMeta,
     hazardPayloadFingerprint,
   } = createLoader()('src/features/safety/hazardReportData.ts');
+
+  assert.equal(
+    formatHazardLocationTitle({ id: '1', code: 'EDGE-LANE-INOUT-1---5', label: 'EDGE-LANE-INOUT-1---5' }),
+    'In/Out Lane 1–5',
+  );
+  assert.equal(
+    formatHazardLocationTitle({ id: '2', code: 'EDGE-LANE-SHELF-A-1---7', label: 'EDGE-LANE-SHELF-A-1---7' }),
+    'Shelf A · 1–7',
+  );
+  assert.equal(formatHazardMeta('ONE_WAY'), 'One-way');
+  assert.equal(formatHazardMeta('BIDIRECTIONAL'), 'Two-way');
 
   const id = createHazardRequestId();
   assert.match(id, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
@@ -335,5 +348,42 @@ test('issuePhotoData validates JPEG/PNG magic bytes, 2 MiB ceiling and uploadIss
   await assert.rejects(
     () => ops.uploadIssuePhoto('iss-1', ' ', 1, jpeg),
     error => error.code === 'issue_photo_request_invalid',
+  );
+});
+
+test('transitionIssue sends containerOutcome and contentsQuantity for held containers and rejects invalid quantities', async () => {
+  const calls = [];
+  const ops = loadOps(async (path, init = {}, token) => {
+    calls.push({ path, body: JSON.parse(init.body), token });
+    return sampleIssue({ status: 'RESOLVED', version: 3, containerOutcome: 'ADJUST_QUANTITY' });
+  }, 'admin-token');
+
+  await ops.transitionIssue('iss-1', {
+    status: 'RESOLVED',
+    expectedVersion: 2,
+    resolution: 'Recounted undamaged stock',
+    containerOutcome: 'ADJUST_QUANTITY',
+    contentsQuantity: 7,
+  });
+
+  assert.deepEqual(plain(calls[0].body), {
+    status: 'RESOLVED',
+    expectedVersion: 2,
+    resolution: 'Recounted undamaged stock',
+    scannedBarcode: null,
+    containerOutcome: 'ADJUST_QUANTITY',
+    contentsQuantity: 7,
+  });
+  assert.equal(calls[0].token, 'admin-token');
+
+  await assert.rejects(
+    () => ops.transitionIssue('iss-1', {
+      status: 'RESOLVED',
+      expectedVersion: 2,
+      resolution: 'Zero left',
+      containerOutcome: 'ADJUST_QUANTITY',
+      contentsQuantity: 0,
+    }),
+    error => error.code === 'issue_resolve_invalid',
   );
 });

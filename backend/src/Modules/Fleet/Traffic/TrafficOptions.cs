@@ -129,6 +129,17 @@ public sealed class TrafficOptions
     /// </summary>
     public string? DeadlockRetreatEndpointCodes { get; set; }
 
+    /// <summary>
+    /// "Zones" model: the deadlock breaker also looks ahead (review 2026-12-10, "see the other robot coming and avoid it
+    /// before the deadlock"): two robots with work whose paths ahead each run through the other's body, closer than
+    /// <see cref="FaceOffLookAheadMeters"/> and closing in, are parted before they stand nose to nose. Off: only robots that
+    /// already stopped are parted.
+    /// </summary>
+    public bool PredictiveFaceOff { get; set; } = true;
+
+    /// <summary>How far ahead (along each robot's path, and centre to centre) <see cref="PredictiveFaceOff"/> looks.</summary>
+    public double FaceOffLookAheadMeters { get; set; } = 1.6;
+
     public IReadOnlySet<string> DeadlockRetreatCodes() =>
         (DeadlockRetreatEndpointCodes ?? string.Empty)
         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

@@ -25,5 +25,14 @@ public enum RobotCommandType
     /// Back straight off along the robot's heading (payload distanceM, speedMps): two robots stopped too close to part
     /// ("Zones" traffic). The robot proposes the reverse line as a plan, waits for its grant, checks rear clearance.
     /// </summary>
-    STEP_BACK
+    STEP_BACK,
+
+    /// <summary>Manual rescue on/off: the robot drops its goal and takes manual drive (forced Drive Assist) until it ends.</summary>
+    MANUAL_RESCUE,
+
+    /// <summary>
+    /// Play one fixed voice announcement (payload purpose, catalogVersion). Advisory: never moves the robot, never
+    /// changes custody; the robot answers PLAYED / NOT_TRIGGERED in its result.
+    /// </summary>
+    NOTIFY
 }

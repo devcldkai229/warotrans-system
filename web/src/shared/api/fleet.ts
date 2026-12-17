@@ -271,6 +271,33 @@ export function confirmChargerUnplugged(robotId: string, force = false) {
   })
 }
 
+/** Manual rescue: a robot taken out of automatic control to be driven out of a deadlock by hand. */
+export interface ManualRescue {
+  robotId: string
+  active: boolean
+  by?: string | null
+  since?: string | null
+  reason?: string | null
+  jobNo?: string | null
+}
+
+export function getManualRescue(robotId: string) {
+  return apiFetch<ManualRescue>(`/api/workflow-execution/robots/${robotId}/manual-rescue`)
+}
+
+/** Its Job's MOVE holds (nothing fails), the NAVIGATE is cancelled, the robot then accepts manual drive (Drive Assist on). */
+export function startManualRescue(robotId: string, reason?: string) {
+  return apiFetch<ManualRescue>(`/api/workflow-execution/robots/${robotId}/manual-rescue`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })
+}
+
+/** Back under traffic control: the held MOVE plans again from where the robot stands. */
+export function endManualRescue(robotId: string) {
+  return apiFetch<ManualRescue>(`/api/workflow-execution/robots/${robotId}/manual-rescue`, { method: 'DELETE' })
+}
+
 /** FLT-02: what this robot can be asked now. An unsupported item must not be offered. */
 export type RobotHistoryKind = 'STATE' | 'COMMAND' | 'TICKET'
 

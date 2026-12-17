@@ -1,7 +1,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const load = require('./load-module.cjs')({ 'react-native': { Platform: { OS: 'web' } } });
-const { parseNavigationUrl } = load('src/app/navigation/NavigationContext.tsx');
+const {
+  parseNavigationUrl,
+  pushNavigationEntry,
+  replaceNavigationEntry,
+  popNavigationEntry,
+  tabFor,
+} = load('src/app/navigation/NavigationContext.tsx');
 const { homeFleetOnMap } = load('src/features/home/homeFleet.ts');
 const { jobActivityTime } = load('src/shared/realtime/jobActivity.ts');
 const plain = x => JSON.parse(JSON.stringify(x));
@@ -12,6 +18,7 @@ test('deep links open the requested Jobs scope, preserving Job/request identity'
   }
   assert.deepEqual(plain(parseNavigationUrl('https://app.test/?screen=job-detail&job=job-1')), { screen: 'job_detail', params: { jobId: 'job-1' } });
   assert.deepEqual(plain(parseNavigationUrl('https://app.test/?screen=transport-detail&requestId=request-1')), { screen: 'transport_detail', params: { requestId: 'request-1' } });
+  assert.deepEqual(plain(parseNavigationUrl('https://app.test/?screen=change-password')), { screen: 'change_password', params: {} });
   assert.equal(parseNavigationUrl('https://app.test/?screen=unknown').screen, 'home');
 });
 test('workflow aliases preserve the intended workflow instead of substituting Inbound', () => {
@@ -91,4 +98,93 @@ test('rehydrated Job activity reports actual dates and never invents Just now', 
   assert.match(jobActivityTime({ startedAt: '2026-10-28T04:28:00Z' }), /^Started /);
   assert.match(jobActivityTime({ completedAt: '2026-10-28T05:28:00Z' }), /^Finished /);
   assert.equal(jobActivityTime({ createdAt: 'invalid' }), 'Time Unavailable');
+});
+
+test('navigation stack unwinds completed flows and resets cleanly to main tabs', () => {
+  assert.equal(tabFor('payload_recovery'), 'jobs');
+  assert.equal(tabFor('fleet_recall'), 'home');
+
+  // Navigating to a main tab resets stack instead of piling on top of sub-screens.
+  const tabReset = pushNavigationEntry(
+    [{ screen: 'home', params: {} }, { screen: 'job_detail', params: { jobId: 'j1' } }],
+    'jobs',
+  );
+  assert.deepEqual(plain(tabReset), {
+    stack: [{ screen: 'jobs', params: {} }],
+    historyMode: 'replace',
+  });
+
+  // Returning to JobDetail from PayloadRecovery via replace unwinds PayloadRecovery so Back exits straight to Jobs.
+  const recoveryStack = [
+    { screen: 'jobs', params: {} },
+    { screen: 'job_detail', params: { jobId: 'j1' } },
+    { screen: 'payload_recovery', params: { jobId: 'j1' } },
+  ];
+  const afterRecovery = replaceNavigationEntry(recoveryStack, 'job_detail', { jobId: 'j1' });
+  assert.deepEqual(plain(afterRecovery), [
+    { screen: 'jobs', params: {} },
+    { screen: 'job_detail', params: { jobId: 'j1' } },
+  ]);
+  assert.deepEqual(plain(popNavigationEntry(afterRecovery)), [{ screen: 'jobs', params: {} }]);
+
+  // Pushing a job already present in the stack also unwinds intermediate steps.
+  const pushedExisting = pushNavigationEntry(recoveryStack, 'job_detail', { jobId: 'j1' });
+  assert.deepEqual(plain(pushedExisting), {
+    stack: [
+      { screen: 'jobs', params: {} },
+      { screen: 'job_detail', params: { jobId: 'j1' } },
+    ],
+    historyMode: 'replace',
+  });
+
+  // Completing transport_create and opening the job replaces the composer so Back goes to Transport.
+  const afterTransport = replaceNavigationEntry(
+    [{ screen: 'transport', params: {} }, { screen: 'transport_create', params: {} }],
+    'job_detail',
+    { jobId: 'j2' },
+  );
+  assert.deepEqual(plain(afterTransport), [
+    { screen: 'transport', params: {} },
+    { screen: 'job_detail', params: { jobId: 'j2' } },
+  ]);
+  assert.deepEqual(plain(popNavigationEntry(afterTransport)), [{ screen: 'transport', params: {} }]);
+
+  // Chained creation flows (create_container -> stock_voucher_create -> stock_voucher_detail) drop completed steps.
+  const s1 = replaceNavigationEntry(
+    [{ screen: 'transport', params: {} }, { screen: 'create_container', params: {} }],
+    'stock_voucher_create',
+    {},
+  );
+  const s2 = replaceNavigationEntry(s1, 'stock_voucher_detail', { voucherId: 'v1' });
+  assert.deepEqual(plain(s2), [
+    { screen: 'transport', params: {} },
+    { screen: 'stock_voucher_detail', params: { voucherId: 'v1' } },
+  ]);
+  assert.deepEqual(plain(popNavigationEntry(s2)), [{ screen: 'transport', params: {} }]);
+
+  // Consuming one-shot modal params on job_detail keeps the stack intact and prevents modal reopen after Back from live_map.
+  const modalStack = [
+    { screen: 'jobs', params: {} },
+    { screen: 'job_detail', params: { jobId: 'j1', modal: 'issue', category: 'DAMAGED', containerId: 'c1' } },
+  ];
+  const cleanedJobStack = replaceNavigationEntry(modalStack, 'job_detail', { jobId: 'j1' });
+  const withMap = pushNavigationEntry(cleanedJobStack, 'live_map', { jobId: 'j1' }).stack;
+  assert.deepEqual(plain(popNavigationEntry(withMap)), [
+    { screen: 'jobs', params: {} },
+    { screen: 'job_detail', params: { jobId: 'j1' } },
+  ]);
+
+  // Popping a single deep-linked sub-screen falls back to its owning tab.
+  assert.deepEqual(
+    plain(popNavigationEntry([{ screen: 'payload_recovery', params: { jobId: 'j1' } }])),
+    [{ screen: 'jobs', params: {} }],
+  );
+  assert.deepEqual(
+    plain(popNavigationEntry([{ screen: 'change_password', params: {} }])),
+    [{ screen: 'home', params: {} }],
+  );
+  assert.deepEqual(
+    plain(popNavigationEntry([{ screen: 'block_path', params: {} }])),
+    [{ screen: 'home', params: {} }],
+  );
 });

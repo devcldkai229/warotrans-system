@@ -18,7 +18,7 @@ import { getStockVoucher } from '@/shared/api/warehouses'
 import { listWorkflows } from '@/shared/api/workflows'
 import { cx } from '@/shared/lib/cx'
 import { useMonitorMapVersion } from '@/shared/map/useMonitorMapVersion'
-import { useNotificationsHub } from '@/shared/realtime/useNotificationsHub'
+import { useNotificationsHub, type JobUpdatedMessage, type RobotTelemetryMessage } from '@/shared/realtime/useNotificationsHub'
 import { WarehouseMap, type MapCallout, type MapMovement, type MapRobot } from '@/shared/map/WarehouseMap'
 import { Button, IconButton } from '@/shared/ui/Button'
 import { SearchInput } from '@/shared/ui/Field'
@@ -238,7 +238,27 @@ export function TransportRequestsPage() {
     () => void queryClient.invalidateQueries({ queryKey: ['transport-requests'] }),
     [queryClient],
   )
-  const hubConnected = useNotificationsHub({ transportRequestUpdated: onRequestUpdated })
+  // Live poses over SignalR (the robot telemetry, a few times a second): the robots move on the map as they drive, not
+  // only when the robot list is fetched again (2026-12-17: the request page showed robots standing still).
+  const [livePoses, setLivePoses] = useState<Record<string, RobotTelemetryMessage>>({})
+  const onTelemetry = useCallback(
+    (message: RobotTelemetryMessage) => setLivePoses((current) => ({ ...current, [message.robotId]: message })),
+    [],
+  )
+  // A Job or one of its steps moved: its trip, steps and containers refresh at once (polling stays as the fallback).
+  const onJobUpdated = useCallback(
+    (message: JobUpdatedMessage) => {
+      void queryClient.invalidateQueries({ queryKey: ['jobs', 'by-request'] })
+      void queryClient.invalidateQueries({ queryKey: ['job', message.jobId] })
+      if (message.kind === 'job') void queryClient.invalidateQueries({ queryKey: ['transport-requests'] })
+    },
+    [queryClient],
+  )
+  const hubConnected = useNotificationsHub({
+    transportRequestUpdated: onRequestUpdated,
+    robotTelemetryUpdated: onTelemetry,
+    jobUpdated: onJobUpdated,
+  })
   useEffect(() => {
     if (hubConnected) onRequestUpdated()
   }, [hubConnected, onRequestUpdated])
@@ -312,6 +332,8 @@ export function TransportRequestsPage() {
         take: 100,
       }),
     enabled: !composing,
+    // Status, battery and the pose of a robot whose telemetry is not pushed (hub down) stay fresh too.
+    refetchInterval: 5000,
   })
 
   // The selected request with its real Jobs (robot code resolved from the fleet list).
@@ -375,17 +397,20 @@ export function TransportRequestsPage() {
 
   const mapRobots = useMemo<MapRobot[]>(
     () =>
-      (robotsQuery.data?.items ?? []).map((robot) => ({
-        code: robot.code,
-        status: robot.status,
-        x: robot.poseX,
-        y: robot.poseY,
-        yaw: robot.poseYaw,
-        alert: robot.status === 'ERROR',
-        lengthM: robot.lengthM ?? null,
-        widthM: robot.widthM ?? null,
-      })),
-    [robotsQuery.data],
+      (robotsQuery.data?.items ?? []).map((robot) => {
+        const live = livePoses[robot.id]
+        return {
+          code: robot.code,
+          status: robot.status,
+          x: live?.poseX ?? robot.poseX,
+          y: live?.poseY ?? robot.poseY,
+          yaw: live?.poseYaw ?? robot.poseYaw,
+          alert: robot.status === 'ERROR',
+          lengthM: robot.lengthM ?? null,
+          widthM: robot.widthM ?? null,
+        }
+      }),
+    [robotsQuery.data, livePoses],
   )
 
   const listMapView = useMemo(() => {

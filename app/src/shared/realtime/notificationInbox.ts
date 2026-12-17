@@ -34,7 +34,11 @@ interface InboxUpdateSource {
 }
 
 /** Events are invalidations, not inbox records. Keep one trailing refresh during a slow GET. */
-export function subscribeInboxUpdates(source: InboxUpdateSource, refresh: () => Promise<unknown>) {
+export function subscribeInboxUpdates(
+  source: InboxUpdateSource,
+  refresh: () => Promise<unknown>,
+  options: { initialRefresh?: boolean } = {},
+) {
   let disposed = false;
   let running = false;
   let pending = false;
@@ -51,7 +55,9 @@ export function subscribeInboxUpdates(source: InboxUpdateSource, refresh: () => 
   }
   const notification = source.onNotificationReceived(request);
   const connection = source.onConnectionStateChange(connected => { if (connected) request(); });
-  request();
+  if (options.initialRefresh !== false) {
+    request();
+  }
   return () => { disposed = true; notification(); connection(); };
 }
 
@@ -64,10 +70,13 @@ export function notificationDestination(item: LiveNotificationEvent, session: Us
   if (item.entityType === 'REQUEST' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'transport_detail' as const, params: { requestId: item.entityId } };
   }
-  if (item.entityType === 'ISSUE' && sessionIs(session, ROLES.everyone)) {
+  if (item.entityType === 'ISSUE' && item.kind === 'WAREHOUSE_HAZARD' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'block_path' as const, params: { issueId: item.entityId } };
   }
   if (item.entityType === 'RECOVERY' && sessionIs(session, ROLES.everyone)) {
+    if (item.kind === 'RECOVERY_TRANSFERRED') {
+      return { screen: 'job_detail' as const, params: { jobId: item.entityId } };
+    }
     return { screen: 'payload_recovery' as const, params: { jobId: item.entityId } };
   }
   return null;

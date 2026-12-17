@@ -35,7 +35,13 @@ public sealed class WorkflowTemplateIntegrationTests(WaroTransWebApplicationFact
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = doc.RootElement;
         Assert.True(root.TryGetProperty("stepTypes", out var stepTypes));
-        Assert.Equal(4, stepTypes.GetArrayLength());
+        Assert.Equal(5, stepTypes.GetArrayLength());
+        var notify = stepTypes.EnumerateArray().Single(t => t.GetProperty("stepType").GetString() == "NOTIFY");
+        Assert.Equal("purpose", notify.GetProperty("operationFieldName").GetString());
+        Assert.Contains(
+            notify.GetProperty("operations").EnumerateArray(),
+            o => o.GetProperty("code").GetString() == "JOB_COMPLETED"
+                 && o.GetProperty("spokenText").GetString() == "I have completed the job.");
         Assert.True(root.TryGetProperty("bindingSources", out var bindingSources));
         Assert.Contains(bindingSources.EnumerateArray(), e => e.GetString() == "WORKFLOW_VAR");
         Assert.True(root.TryGetProperty("systemVariables", out var systemVars));

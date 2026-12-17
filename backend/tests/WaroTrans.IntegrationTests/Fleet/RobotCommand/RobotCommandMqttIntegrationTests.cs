@@ -246,6 +246,64 @@ public sealed class RobotCommandMqttIntegrationTests(WaroTransWebApplicationFact
             CancellationToken.None);
     }
 
+    [Fact]
+    public async Task A_notify_is_linked_to_its_step_never_blocks_driving_and_returns_the_robots_detail()
+    {
+        var robot = await RegisterAsync("Voice Bot");
+        long seq = 0;
+        await ForceOnlineAsync(robot.Code, Guid.NewGuid(), () => ++seq);
+        var stepId = Guid.NewGuid();
+
+        Guid notifyId;
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            var fleet = scope.ServiceProvider.GetRequiredService<WaroTrans.Fleet.Contracts.IFleetModule>();
+            notifyId = (await fleet.NotifyAsync(new WaroTrans.Fleet.Contracts.NotifyCommandRequest(
+                robot.Id, Guid.NewGuid(), stepId, "PICKUP",
+                "I have arrived at the pickup point. Please load the containers onto the robot.", "en-US", "1", 1, 15000)))!.Value;
+            var command = await scope.ServiceProvider.GetRequiredService<FleetDbContext>().RobotCommands
+                .AsNoTracking().SingleAsync(c => c.Id == notifyId);
+            Assert.Equal(RobotCommandType.NOTIFY, command.Type);
+            Assert.Equal(stepId, command.JobStepId);
+            using var payload = JsonDocument.Parse(command.PayloadJson!);
+            Assert.Equal("PICKUP", payload.RootElement.GetProperty("purpose").GetString());
+            Assert.Equal("1", payload.RootElement.GetProperty("catalogVersion").GetString());
+        }
+
+        // Accepted, still playing (or its RESULT lost): the robot may still be sent a MOVE.
+        await ApplyAckAsync(robot.Code, notifyId, accepted: true);
+        var issue = await Client.PostAsJsonAsync(
+            $"/api/fleet/robots/{robot.Id}/commands/navigate",
+            new { x = 1.0, y = 1.0, yaw = 0.0 });
+        issue.EnsureSuccessStatusCode();
+
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ProcessRobotCommandResultHandler>().HandleAsync(
+                new RobotCommandResultMessage
+                {
+                    SchemaVersion = 1,
+                    MessageId = Guid.NewGuid(),
+                    CommandId = notifyId,
+                    RobotCode = robot.Code,
+                    Outcome = "SUCCEEDED",
+                    Result = JsonSerializer.SerializeToElement(new { purpose = "PICKUP", provider = "WONDER_ECHO", completionEvidence = "ESTIMATED_COMPLETED" }),
+                    SentAt = DateTimeOffset.UtcNow
+                },
+                CancellationToken.None);
+        }
+
+        await using (var scope = Factory.Services.CreateAsyncScope())
+        {
+            var fleet = scope.ServiceProvider.GetRequiredService<WaroTrans.Fleet.Contracts.IFleetModule>();
+            var result = await fleet.GetCommandResultAsync(notifyId);
+            Assert.NotNull(result);
+            Assert.Equal("COMPLETED", result!.Status);
+            Assert.Equal("SUCCEEDED", result.Outcome);
+            Assert.Contains("ESTIMATED_COMPLETED", result.ResultJson);
+        }
+    }
+
     private async Task ApplyAckAsync(string robotCode, Guid commandId, bool accepted, string? reason = null)
     {
         await using var scope = Factory.Services.CreateAsyncScope();

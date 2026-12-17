@@ -78,8 +78,14 @@ public sealed partial class JobExecutionEngine
         }
 
         await EnsureNoBlockingHandoverIssuesAsync(jobId, stop.Containers.Select(item => item.ContainerId).ToArray(), cancellationToken);
-        var barcodes = button is null
-            ? await VerifyContainerScansAsync(stop.Containers.Select(item => item.ContainerId).ToArray(), scans, cancellationToken) : null;
+        if (button is not null)
+        {
+            // The robot button confirms all containers only after the holder's phone sent a verified scan of each one.
+            if (task.HandoverScannedAt is null || task.HandoverScannedBarcodes is not { Count: > 0 } recorded)
+                throw new ConflictException("Scan every container on the phone before pressing the robot button.", "handover_scans_required");
+            scans = recorded.Select(pair => new HandoverStopScan(pair.Key, pair.Value)).ToArray();
+        }
+        var barcodes = await VerifyContainerScansAsync(stop.Containers.Select(item => item.ContainerId).ToArray(), scans, cancellationToken);
         var type = stop.Action == "PICKUP" ? HandoverType.PICKUP : HandoverType.DROPOFF;
         var expectedStatus = type == HandoverType.PICKUP ? JobContainerStatus.ASSIGNED : JobContainerStatus.ONBOARD;
         var jobContainers = job.JobContainers.ToDictionary(container => container.ContainerId);
@@ -109,9 +115,9 @@ public sealed partial class JobExecutionEngine
                 throw new ConflictException("The workflow inputs no longer match the stop manifest.", "handover_stop_changed");
 
             var source = button is null
-                ? HumanConfirmationSource.StaffApp(owner.Value, scannedBarcode: barcodes![item.ContainerId])
+                ? HumanConfirmationSource.StaffApp(owner.Value, scannedBarcode: barcodes[item.ContainerId])
                 : new HumanConfirmationSource(ConfirmationSource.ROBOT_BUTTON, RobotId: button.RobotId,
-                    MessageId: item.Step.Id == button.JobStepId ? button.MessageId : null);
+                    MessageId: item.Step.Id == button.JobStepId ? button.MessageId : null, ScannedBarcode: barcodes[item.ContainerId]);
             RecordHandover(job, item.Step, jobContainers[item.ContainerId], type, source, now);
             CompleteHumanStep(job, item.Task, item.Step, definition, source, now);
         }
@@ -123,6 +129,49 @@ public sealed partial class JobExecutionEngine
         await ContinueUnderJobLockAsync(job, CancellationToken.None);
     }
 
+    /// <summary>
+    /// The holder's phone has scanned every container of the stop: check the barcodes, keep them on the stop and arm the robot
+    /// button, so one press on the robot confirms all containers (same checks as the phone's confirm).
+    /// </summary>
+    public async Task RecordHandoverStopScansAsync(
+        Guid jobId, Guid stopId, Guid moveId, int version, IReadOnlyList<HandoverStopScan>? scans, Guid actor,
+        CancellationToken cancellationToken)
+    {
+        await using (var transaction = await JobWriteLock.AcquireAsync(db, jobId, cancellationToken))
+        {
+            var job = await LoadJobAsync(jobId, cancellationToken);
+            var stop = await ReadActiveHandoverStopAsync(job, cancellationToken);
+            if (stop is null || stop.StopTask.Id != stopId || stop.MoveId != moveId || stop.StopTask.HandoverVersion != version)
+                throw new ConflictException("The handover stop changed. Refresh the queue.", "handover_stop_changed");
+
+            var now = (clock ?? TimeProvider.System).GetUtcNow();
+            if (stop.OwnerAt(now, StopSettings) != actor)
+                throw new ConflictException("Claim this handover before operating it.", "handover_stop_claim_required");
+            if (stop.ReadyAt is not { } readyAt || readyAt > now)
+                throw new ConflictException("Wait until the robot reaches the handover stop.", "handover_robot_not_ready");
+            if (stop.StopTask.HandoverBeganAt is null)
+                throw new ConflictException("Begin the handover before scanning it.", "handover_stop_begin_required");
+
+            var ids = stop.Containers.Select(item => item.ContainerId).ToArray();
+            await VerifyContainerScansAsync(ids, scans, cancellationToken);
+            var task = stop.StopTask;
+            task.HandoverScannedAt = now;
+            task.HandoverScannedBarcodes = scans!.ToDictionary(scan => scan.ContainerId, scan => scan.Barcode.Trim());
+            task.HandoverVersion++;
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new ConflictException("The handover stop changed. Refresh the queue.", "handover_stop_changed");
+            }
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        }
+
+        await TryArmBegunHandoverStopAsync(jobId, CancellationToken.None);
+    }
+
     internal async Task<bool> TryArmBegunHandoverStopAsync(Guid jobId, CancellationToken cancellationToken)
     {
         if (!StopSettings.EnableHandoverStopButton) return false;
@@ -130,6 +179,7 @@ public sealed partial class JobExecutionEngine
         var stop = await ReadActiveHandoverStopAsync(job, cancellationToken);
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         if (stop is not { ReadyAt: { } ready } || ready > now || stop.StopTask.HandoverBeganAt is null
+            || stop.StopTask.HandoverScannedAt is null
             || stop.OwnerAt(now, StopSettings) is null || AssignedRobot(job) is not { } robotId)
             return false;
 

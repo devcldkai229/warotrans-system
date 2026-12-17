@@ -53,7 +53,7 @@ export interface JobStepDto {
   sequenceNo: number
   stepKey: string
   name: string
-  stepType: 'CHECK' | 'MOVE' | 'HUMAN_INTERACTION' | 'WAIT'
+  stepType: 'CHECK' | 'MOVE' | 'HUMAN_INTERACTION' | 'WAIT' | 'NOTIFY'
   operationCode: string
   status: JobStepStatus
   targetEndpointId: string | null

@@ -182,7 +182,7 @@ public sealed class RobotCareService(
     {
         var homeCode = trafficOptions?.Value.RobotHomeEndpoints.TryGetValue(robot.Code, out var hc) == true ? hc : null;
         if (homeCode is null) return null;
-        var home = (await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken))
+        var home = (await UsableEndpointsAsync(robot, cancellationToken))
             .FirstOrDefault(e => e.IsEnabled && e.Code == homeCode);
         return home is not null && !(await TakenEndpointsAsync(robot, [home], cancellationToken)).Contains(home.Id) ? home.Id : null;
     }
@@ -230,6 +230,8 @@ public sealed class RobotCareService(
         var robot = await RobotAsync(robotId, cancellationToken);
         var target = endpointId ?? await ChooseFreeEndpointAsync(robot, e => e.EndpointType == EndpointType.CHARGER, cancellationToken, ChargeWorkflow)
             ?? throw new ConflictException("No charger is free on this map.", "no_free_charger");
+        // One robot at the charger, the other at a queue point away from it (ChargerGuard): idle robots in its fence leave.
+        await ClearChargerFenceAsync(robot, target, cancellationToken);
         return await RunAsync(robot, ChargeWorkflow, ChargerInput, target, actor, cancellationToken);
     }
 
@@ -466,6 +468,7 @@ public sealed class RobotCareService(
             }
 
             if (!blocker.IsOnline || !blocker.IsEnabled || blocker.MotionHeld || blocker.InManualMode || blocker.ErrorCode is not null
+                || Execution.JobExecutionEngine.InManualRescue(blocker.Id)
                 || blocker.LocalizationStatus != LocalizationStatus.LOCALIZED
                 || blocker.LastTelemetryAt is not { } seen || (now - seen).TotalSeconds > FreshPoseSeconds
                 || await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == blockerId && a.EndedAt == null, cancellationToken))
@@ -553,7 +556,8 @@ public sealed class RobotCareService(
             }
 
             var waitPointCodes = WaitPointCodes();
-            var endpoints = await navigation.GetEndpointsOnMapAsync(blocker.CurrentMapVersionId, cancellationToken);
+            // Never into the fence of a charger another robot takes (ChargerGuard).
+            var endpoints = await UsableEndpointsAsync(blocker, cancellationToken);
             var others = (await fleet.GetDispatchCandidatesAsync(blocker.CurrentMapVersionId, cancellationToken))
                 .Where(r => r.Id != blockerId && r.LocalizationStatus == LocalizationStatus.LOCALIZED)
                 .ToList();
@@ -795,7 +799,7 @@ public sealed class RobotCareService(
         foreach (var candidate in await fleet.GetIdleRobotsAsync(cancellationToken))
         {
             var robot = candidate.Robot;
-            if (rescuers.Contains(robot.Id))
+            if (rescuers.Contains(robot.Id) || Execution.JobExecutionEngine.InManualRescue(robot.Id))
             {
                 continue;
             }
@@ -807,11 +811,19 @@ public sealed class RobotCareService(
                 madeWayRecently = LastYield.TryGetValue(robot.Id, out var y) && (now - y).TotalSeconds < 15;
             }
 
+            // In the fence of a charger another robot takes (on its way there or at it): it leaves at once, no idle wait
+            // (ChargerGuard, operator rule 2026-12-14), and only to a place outside the fence.
+            var chargers = await Services.ChargerGuard.OccupiedAsync(db, fleet, navigation, robot.CurrentMapVersionId, cancellationToken);
+            var fence = Services.ChargerGuard.FenceAt(robot.PoseX, robot.PoseY, chargers, robot.Id);
+            if (fence is null)
+            {
+                FenceSettled(robot.Id, false, now);
+            }
             if (blocking.Contains(robot.Id) || madeWayRecently || InParkingSwap(robot.Id)
                 || Execution.JobExecutionEngine.IsIdleRerouted(robot.Id, now)
                 || Execution.JobExecutionEngine.IsRescuerCalledBack(robot.Id, now)
                 || positioning.Contains(robot.Id)
-                || (quietSince is { } last && (now - last).TotalSeconds < idle.Value.IdleSeconds)
+                || (fence is null && quietSince is { } last && (now - last).TotalSeconds < idle.Value.IdleSeconds)
                 // Its pose decides the nearest free place and what traffic reserves: no guess from a stale or lost pose.
                 || robot.LocalizationStatus != LocalizationStatus.LOCALIZED
                 || robot.LastTelemetryAt is not { } seen || (now - seen).TotalSeconds > FreshPoseSeconds)
@@ -820,13 +832,27 @@ public sealed class RobotCareService(
             }
 
             var holdsJob = await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == robot.Id && a.EndedAt == null, cancellationToken);
-            var endpoints = await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken);
+            var allEndpoints = await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken);
+            var endpoints = Services.ChargerGuard.Usable(allEndpoints, chargers, robot.Id);
             // Any parking place is the robot's (operator 2026-12-07: "whichever parking is free, no fighting over it"):
             // standing on one, it is parked. Traffic:RobotHomeEndpoints only says where it was put after a Host start.
-            var onPark = endpoints.Where(e => e.EndpointType == EndpointType.PARK && Distance(robot, e) <= ParkedRadius(e)).ToList();
-            if (holdsJob || onPark.Count > 0)
+            var onPark = allEndpoints.Where(e => e.EndpointType == EndpointType.PARK && Distance(robot, e) <= ParkedRadius(e)).ToList();
+            if (holdsJob || (onPark.Count > 0 && fence is null))
+            {
+                FenceSettled(robot.Id, false, now);
+                continue;
+            }
+
+            // Parked and fenced: it leaves only when the charger stays taken (B6, "don't rush"), not for a robot passing by.
+            if (onPark.Count > 0 && !FenceSettled(robot.Id, true, now))
             {
                 continue;
+            }
+
+            if (fence is not null)
+            {
+                logger.LogInformation("Robot {RobotCode} stands in the fence of {Charger}, which another robot takes: it waits at a place away from it",
+                    robot.Code, fence.ChargerCode);
             }
 
             // A free parking place, one whose way is clear of the zones other robots hold first, then the nearest; when all
@@ -835,7 +861,7 @@ public sealed class RobotCareService(
             var target = await FreeReachableParkAsync(robot, endpoints, cancellationToken);
             if (target is null)
             {
-                var atFallback = endpoints.Any(e => IsRecoveryPoint(e) && Distance(robot, e) <= ParkedRadius(e));
+                var atFallback = fence is null && endpoints.Any(e => IsRecoveryPoint(e) && Distance(robot, e) <= ParkedRadius(e));
                 target = atFallback
                     ? null
                     : await ChooseFreeEndpointAsync(robot, IsRecoveryPoint, cancellationToken);
@@ -888,7 +914,7 @@ public sealed class RobotCareService(
             var robot = candidate.Robot;
             var minimum = robot.MinDispatchBatteryPercent ?? options.MinDispatchPercent;
             if (robot.Status is RobotStatus.CHARGING or RobotStatus.MAINTENANCE
-                || robot.InManualMode || robot.MotionHeld || positioning.Contains(robot.Id)
+                || robot.InManualMode || robot.MotionHeld || positioning.Contains(robot.Id) || Execution.JobExecutionEngine.InManualRescue(robot.Id)
                 || robot.BatteryPercent is not { } percent || percent >= minimum
                 || robot.BatteryMeasuredAt is not { } measured || (now - measured).TotalSeconds > options.StaleSeconds
                 || robot.LocalizationStatus != LocalizationStatus.LOCALIZED
@@ -904,9 +930,19 @@ public sealed class RobotCareService(
                 continue;
             }
 
+            // One robot at the charger, the other at a queue point away from it (ChargerGuard): idle robots in the
+            // charger's fence are sent out first, and this robot goes once nobody else stands there.
+            var charger = await ChooseFreeEndpointAsync(robot, e => e.EndpointType == EndpointType.CHARGER, cancellationToken, ChargeWorkflow);
+            if (charger is { } chargerId && await ClearChargerFenceAsync(robot, chargerId, cancellationToken) is { Count: > 0 } stillThere)
+            {
+                logger.LogInformation("Robot {RobotCode} waits to go to charge: {Others} still stand(s) next to the charger",
+                    robot.Code, string.Join(", ", stillThere));
+                continue;
+            }
+
             try
             {
-                var job = await GoToChargerAsync(robot.Id, null, null, cancellationToken);
+                var job = await GoToChargerAsync(robot.Id, charger, null, cancellationToken);
                 sent++;
                 logger.LogWarning("Robot {RobotCode} battery {Percent:F0} % is below its dispatch minimum {Minimum:F0} %: sent to charge ({JobNo})",
                     robot.Code, percent, minimum, job.JobNo);
@@ -1007,6 +1043,11 @@ public sealed class RobotCareService(
         {
             return new RobotDestinationResult(RobotDestinationResult.NotNeeded, parked.Code, "already_parked");
         }
+
+        // Never into the fence of a charger another robot takes (ChargerGuard); "already parked" above still counts there
+        // (the idle return sends it out of the fence).
+        endpoints = Services.ChargerGuard.Usable(
+            endpoints, await Services.ChargerGuard.OccupiedAsync(db, fleet, navigation, robot.CurrentMapVersionId, cancellationToken), robot.Id);
 
         // The robot's own home (Traffic:RobotHomeEndpoints) is its parking place whatever its endpoint type: MAP-ONE-V013
         // EP-PARKING-B is a WAYPOINT, so RBT-002 standing on it after a cancel was "not parked" and drove off to EP-WAIT
@@ -1264,6 +1305,9 @@ public sealed class RobotCareService(
         var group = workflowCode is null ? null : await ConfiguredGroupAsync(workflowCode, robot, cancellationToken);
         var candidates = group?.Members
             ?? (await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken)).Where(e => kind(e) && e.IsEnabled).ToList();
+        // Never into the fence of a charger another robot takes (ChargerGuard).
+        candidates = Services.ChargerGuard.Usable(
+            candidates, await Services.ChargerGuard.OccupiedAsync(db, fleet, navigation, robot.CurrentMapVersionId, cancellationToken), robot.Id);
         var selector = freeEndpoints ?? new Services.FreeEndpointSelector(db, fleet, idle);
         return await selector.ChooseAsync(robot, candidates, group?.SelectionPolicy ?? EndpointSelectionPolicy.NEAREST, null, cancellationToken);
     }
@@ -1380,7 +1424,129 @@ public sealed class RobotCareService(
             .FirstOrDefault();
     }
 
+    // ------------------------------------------------------------------ one robot at the charger (ChargerGuard)
+
+    /// <summary>The endpoints of the robot's map it may be sent to: none in the fence of a charger another robot takes.</summary>
+    private async Task<IReadOnlyList<EndpointPoseWithType>> UsableEndpointsAsync(RobotSnapshot robot, CancellationToken cancellationToken) =>
+        Services.ChargerGuard.Usable(
+            await navigation.GetEndpointsOnMapAsync(robot.CurrentMapVersionId, cancellationToken),
+            await Services.ChargerGuard.OccupiedAsync(db, fleet, navigation, robot.CurrentMapVersionId, cancellationToken),
+            robot.Id);
+
+    /// <summary>
+    /// Before <paramref name="robot"/> goes to charge at <paramref name="chargerId"/>: every idle robot standing within
+    /// <see cref="Services.ChargerGuard.NeighbourhoodMeters"/> of that charger is sent to a free place outside that fence (a
+    /// queue point on MAP-ONE-V032, where both parking places lie next to the charger). Returns the codes of the robots still
+    /// in the fence (just sent away, on their way, busy or held): the charge waits until there are none.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ClearChargerFenceAsync(RobotSnapshot robot, Guid chargerId, CancellationToken cancellationToken)
+    {
+        if (await navigation.GetEndpointPoseAsync(chargerId, cancellationToken) is not { } charger)
+        {
+            return [];
+        }
+
+        var inFence = (await fleet.GetRobotsOnMapAsync(robot.CurrentMapVersionId, cancellationToken))
+            .Where(r => r.Id != robot.Id
+                        && Math.Sqrt(Math.Pow(r.PoseX - charger.X, 2) + Math.Pow(r.PoseY - charger.Y, 2)) <= Services.ChargerGuard.NeighbourhoodMeters)
+            .ToList();
+        if (inFence.Count == 0)
+        {
+            return [];
+        }
+
+        var now = clock.GetUtcNow();
+        var idleIds = (await fleet.GetIdleRobotsAsync(cancellationToken)).Select(i => i.Robot.Id).ToHashSet();
+        var positioning = await fleet.GetPositioningRobotIdsAsync(cancellationToken);
+        // The fence as it will be once this robot's charge starts.
+        Services.ChargerGuard.Occupied[] fenceOf = [new(robot.Id, charger.Id, charger.Code, charger.X, charger.Y)];
+        foreach (var other in inFence)
+        {
+            if (!idleIds.Contains(other.Id) || positioning.Contains(other.Id) || other.InManualMode || other.MotionHeld
+                || Execution.JobExecutionEngine.InManualRescue(other.Id)
+                || other.LocalizationStatus != LocalizationStatus.LOCALIZED
+                || other.LastTelemetryAt is not { } seen || (now - seen).TotalSeconds > FreshPoseSeconds
+                || await db.JobRobotAssignments.AsNoTracking().AnyAsync(a => a.RobotId == other.Id && a.EndedAt == null, cancellationToken))
+            {
+                continue; // busy, held or lost: waited for, it leaves by itself (or a person moves it)
+            }
+
+            var endpoints = Services.ChargerGuard.Usable(
+                await navigation.GetEndpointsOnMapAsync(other.CurrentMapVersionId, cancellationToken), fenceOf, other.Id);
+            var target = await FreeReachableParkAsync(other, endpoints, cancellationToken)
+                         ?? await ChooseFreeEndpointAsync(other, e => IsRecoveryPoint(e) && !Services.ChargerGuard.Fenced(e, fenceOf, other.Id), cancellationToken);
+            if (target is not { } placeId || await navigation.GetEndpointPoseAsync(placeId, cancellationToken) is not { IsEnabled: true } place)
+            {
+                logger.LogWarning("Robot {Other} stands next to {Charger} and has no free place away from it: {Robot} cannot go to charge yet",
+                    other.Code, charger.Code, robot.Code);
+                continue;
+            }
+
+            try
+            {
+                await fleet.StartReturnToParkAsync(other.Id, place.Id, place.X, place.Y, place.Yaw, cancellationToken);
+                logger.LogWarning("Robot {Robot} goes to charge at {Charger}: robot {Other} leaves the charger's side for {Place} and waits there",
+                    robot.Code, charger.Code, other.Code, place.Code);
+            }
+            catch (AppException refused)
+            {
+                logger.LogInformation("Robot {Other} could not leave the charger's side yet: {Code}", other.Code, refused.Code);
+            }
+        }
+
+        return inFence.Select(r => r.Code).ToList();
+    }
+
     // ------------------------------------------------------------------ parking swap (two idle robots)
+
+    /// <summary>What to do when a parked idle robot stands in the way of an idle robot's trip (deadlock B6, lab 2026-12-15).</summary>
+    public enum ParkedInTheWay
+    {
+        /// <summary>The waiter goes to another parking place: swap (the parked robot takes it, the waiter its place).</summary>
+        Swap,
+        /// <summary>The waiter goes to a wait point while a parking place is free again: it stops and parks there.</summary>
+        StopAndRepark,
+        /// <summary>Stopped a moment ago: the idle return is sending it to the free place.</summary>
+        Wait,
+        /// <summary>Not a trip home (or nothing better): left to traffic and the other breakers.</summary>
+        None
+    }
+
+    /// <summary>The B6 decision, kept free of I/O so the deadlock suite can test it.</summary>
+    public static ParkedInTheWay DecideParkedInTheWay(bool waiterGoesToPark, bool waiterGoesToWaitPoint, bool otherParkFree, bool waiterStoppedRecently) =>
+        waiterGoesToPark ? ParkedInTheWay.Swap
+        : !waiterGoesToWaitPoint ? ParkedInTheWay.None
+        : !otherParkFree ? ParkedInTheWay.Swap
+        : waiterStoppedRecently ? ParkedInTheWay.Wait
+        : ParkedInTheWay.StopAndRepark;
+
+    /// <summary>
+    /// "Don't rush" (lab 2026-12-15): a robot already parked leaves the fence of a charger only once the charger has been taken
+    /// this long without a break; a robot that only passes by or stops there a moment never moves it.
+    /// </summary>
+    public const double FenceSettleSeconds = 10;
+
+    private static readonly Dictionary<Guid, DateTimeOffset> FencedSince = [];
+
+    /// <summary>True once the robot has stood in a taken charger's fence for <see cref="FenceSettleSeconds"/>; false clears it.</summary>
+    public static bool FenceSettled(Guid robotId, bool fenced, DateTimeOffset now)
+    {
+        lock (YieldLock)
+        {
+            if (!fenced)
+            {
+                FencedSince.Remove(robotId);
+                return false;
+            }
+
+            if (!FencedSince.TryGetValue(robotId, out var since))
+            {
+                FencedSince[robotId] = since = now;
+            }
+
+            return (now - since).TotalSeconds >= FenceSettleSeconds;
+        }
+    }
 
     /// <summary>A parking swap in progress: the parked robot drives on to <see cref="To"/>, the waiter takes <see cref="Leaves"/>.</summary>
     private sealed class ParkingSwap
@@ -1424,10 +1590,54 @@ public sealed class RobotCareService(
         }
 
         var wanted = await fleet.GetRecentPositioningTargetAsync(waiter.Id, TimeSpan.FromMinutes(2), cancellationToken);
-        var target = wanted is { } wantedId
+        var wantedPlace = wanted is { } wantedId
             ? (await navigation.GetEndpointsOnMapAsync(parked.CurrentMapVersionId, cancellationToken))
-                .FirstOrDefault(e => e.Id == wantedId && e.IsEnabled && e.EndpointType == EndpointType.PARK && e.Id != parkedOn.Id)
+                .FirstOrDefault(e => e.Id == wantedId && e.IsEnabled && e.Id != parkedOn.Id)
             : null;
+        // Deadlock B6 (lab 2026-12-15): the waiter may go to a wait point because every parking place was taken when it
+        // was sent, and the parked robot stands in its way there (RBT-002 to EP-QUEUE-A through ZONE-PARKING-A, RBT-001
+        // parked on EP-PARKING-A; traffic and the stall check both took it for a normal wait and neither moved).
+        var toWaitPoint = wantedPlace is not null && wantedPlace.EndpointType != EndpointType.PARK && IsRecoveryPoint(wantedPlace);
+        var freePark = toWaitPoint
+            ? await FreeReachableParkAsync(waiter, await UsableEndpointsAsync(waiter, cancellationToken), cancellationToken)
+            : null;
+        bool stoppedRecently;
+        lock (YieldLock)
+        {
+            stoppedRecently = LastYield.TryGetValue(waiter.Id, out var stopped) && (now - stopped).TotalSeconds < YieldCooldownSeconds;
+        }
+
+        var decision = DecideParkedInTheWay(
+            wantedPlace is { EndpointType: EndpointType.PARK }, toWaitPoint, freePark is { } f && f != parkedOn.Id, stoppedRecently);
+        if (decision == ParkedInTheWay.Wait)
+        {
+            return false; // stopped a moment ago: the idle return sends it to the free place
+        }
+
+        if (decision == ParkedInTheWay.StopAndRepark)
+        {
+            await fleet.YieldPositioningAsync(waiter.Id, Guid.Empty, cancellationToken);
+            lock (YieldLock)
+            {
+                LastYield[waiter.Id] = now;
+            }
+
+            logger.LogInformation("Deadlock B6: robot {Parked} parked at {Park} is in the way of {Waiter} going to the wait point {Wanted}; a parking place is free again: {Waiter} stops and parks there instead",
+                parked.Code, parkedOn.Code, waiter.Code, wantedPlace!.Code, waiter.Code);
+            return true;
+        }
+
+        // Swap: to the parking place it wanted, or (none free) to the wait point while the waiter takes the parked one.
+        var target = decision == ParkedInTheWay.Swap ? wantedPlace : null;
+
+        var chargers = await Services.ChargerGuard.OccupiedAsync(db, fleet, navigation, parked.CurrentMapVersionId, cancellationToken);
+        if (target is not null
+            && (Services.ChargerGuard.Fenced(target, chargers, parked.Id) || Services.ChargerGuard.Fenced(parkedOn, chargers, waiter.Id)))
+        {
+            logger.LogInformation("Robot {Parked} and {Waiter}: no parking swap next to a charger another robot takes", parked.Code, waiter.Code);
+            return false;
+        }
+
         if (target is null)
         {
             logger.LogInformation("Robot {Parked} parked at {Park} is in the way of {Waiter}, which is not going to another parking place: no swap",

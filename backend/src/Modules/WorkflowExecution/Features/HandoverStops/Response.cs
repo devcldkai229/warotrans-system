@@ -30,4 +30,7 @@ public sealed record HandoverStopResponse(
     IReadOnlyList<ActionAvailability> AvailableActions,
     DateTimeOffset WarehouseOpensAt,
     DateTimeOffset? WorkDeadline,
-    int HeartbeatIntervalSeconds);
+    int HeartbeatIntervalSeconds,
+    // Every container scanned on the holder's phone and checked; the robot button (when on) then confirms them all.
+    DateTimeOffset? ScannedAt = null,
+    bool RobotButtonEnabled = false);

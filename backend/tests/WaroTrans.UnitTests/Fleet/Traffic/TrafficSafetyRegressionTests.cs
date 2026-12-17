@@ -196,6 +196,22 @@ public class TrafficSafetyRegressionTests
         Assert.NotNull(View(sim, waiter).Authority);
     }
 
+    [Fact]
+    public void Release_of_everything_forgets_the_pose_of_a_robot_carried_away()
+    {
+        // Lab 2026-12-16: a switched-off robot carried out of EP-INBOUND kept its last pose in the zone after the release.
+        var sim = new FakeRobotSim(BuildFourStopLine());
+        var robot = Guid.NewGuid();
+        Assert.True(sim.State.EnsureTracked(robot, 2, 0, true).Ok);
+        Assert.NotNull(View(sim, robot).X);
+
+        Assert.True(sim.State.ReleaseAfterPhysicalClearance(robot, "op", null).Ok);
+
+        Assert.Null(View(sim, robot).X);
+        Assert.Null(View(sim, robot).Y);
+        Assert.Empty(View(sim, robot).OccupiedResourceIds);
+    }
+
     // ---------------------------------------------------------------- T11
 
     [Fact]

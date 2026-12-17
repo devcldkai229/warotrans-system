@@ -1331,7 +1331,7 @@ export function MapEditorPage() {
                 />
               </Field>
             </FieldRow>
-            {/* Heading only for parking, charger and queue points (2026-11-29); the rest is position only. */}
+            {/* Every endpoint has a heading (2026-12-14); Yaw tol 180° = any heading. */}
             {endpointHasHeading(epDraft.endpointType) ? (<>
             <Field label={t('Yaw ({value}° → rad)', { value: radToDeg(epDraft.yaw ?? 0).toFixed(1) })}>
               <input

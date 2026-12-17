@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
@@ -42,43 +42,64 @@ export function ManualJoystickPad({
     }
   }, [disabled, knobX, knobY]);
 
-  const handleDragStart = () => {
-    if (disabled) return;
-    onBeginGesture();
+  const callbacksRef = useRef({
+    disabled,
+    maxLinear,
+    onBeginGesture,
+    onVelocityChange,
+    onEndGesture,
+  });
+  callbacksRef.current = {
+    disabled,
+    maxLinear,
+    onBeginGesture,
+    onVelocityChange,
+    onEndGesture,
   };
 
-  const handleDragUpdate = (dx: number, dy: number) => {
-    if (disabled) return;
-    const next = stickToVelocity(dx, dy, RADIUS, maxLinear);
-    onVelocityChange(next.linear, next.angular);
-  };
+  const handleDragStart = useCallback(() => {
+    const { disabled: isDisabled, onBeginGesture: begin } = callbacksRef.current;
+    if (isDisabled) return;
+    begin();
+  }, []);
 
-  const handleDragEnd = () => {
+  const handleDragUpdate = useCallback((dx: number, dy: number) => {
+    const { disabled: isDisabled, maxLinear: limit, onVelocityChange: notify } = callbacksRef.current;
+    if (isDisabled) return;
+    const next = stickToVelocity(dx, dy, RADIUS, limit);
+    notify(next.linear, next.angular);
+  }, []);
+
+  const handleDragEnd = useCallback(() => {
     knobX.set(0);
     knobY.set(0);
-    onEndGesture();
-  };
+    callbacksRef.current.onEndGesture();
+  }, [knobX, knobY]);
 
-  const pan = Gesture.Pan()
-    .minDistance(0)
-    .enabled(!disabled)
-    .onBegin(() => {
-      knobX.set(0);
-      knobY.set(0);
-      scheduleOnRN(handleDragStart);
-    })
-    .onUpdate((event) => {
-      const length = Math.hypot(event.translationX, event.translationY);
-      const scale = length > RADIUS && length > 0 ? RADIUS / length : 1;
-      knobX.set(event.translationX * scale);
-      knobY.set(event.translationY * scale);
-      scheduleOnRN(handleDragUpdate, event.translationX, event.translationY);
-    })
-    .onFinalize(() => {
-      knobX.set(0);
-      knobY.set(0);
-      scheduleOnRN(handleDragEnd);
-    });
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .minDistance(0)
+        .enabled(!disabled)
+        .onBegin(() => {
+          knobX.set(0);
+          knobY.set(0);
+          scheduleOnRN(handleDragStart);
+        })
+        .onUpdate((event) => {
+          const length = Math.hypot(event.translationX, event.translationY);
+          const scale = length > RADIUS && length > 0 ? RADIUS / length : 1;
+          knobX.set(event.translationX * scale);
+          knobY.set(event.translationY * scale);
+          scheduleOnRN(handleDragUpdate, event.translationX, event.translationY);
+        })
+        .onFinalize(() => {
+          knobX.set(0);
+          knobY.set(0);
+          scheduleOnRN(handleDragEnd);
+        }),
+    [disabled, knobX, knobY, handleDragStart, handleDragUpdate, handleDragEnd],
+  );
 
   const knobStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: knobX.get() }, { translateY: knobY.get() }],
@@ -159,28 +180,28 @@ export function ManualJoystickPad({
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowLeft size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Left</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Left</Text>
         </Pressable>
         <Pressable
           {...nudgeProps(maxLinear, 0, 'Hold to drive forward')}
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowUp size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Forward</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Forward</Text>
         </Pressable>
         <Pressable
           {...nudgeProps(-maxLinear, 0, 'Hold to drive reverse')}
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowDown size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Reverse</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Reverse</Text>
         </Pressable>
         <Pressable
           {...nudgeProps(0, -maxAngular, 'Hold to turn right')}
           style={({ pressed }) => [styles.nudgeBtn, pressed && !disabled && styles.nudgePressed, disabled && styles.nudgeDisabled]}
         >
           <ArrowRight size={18} color={disabled ? colors.textMuted : colors.textPrimary} />
-          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'}>Right</Text>
+          <Text variant="caption" color={disabled ? 'textMuted' : 'textPrimary'} numberOfLines={1}>Right</Text>
         </Pressable>
       </View>
     </View>

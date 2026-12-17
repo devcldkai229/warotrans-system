@@ -10,7 +10,7 @@ describe('toTechRoute', () => {
     expect(toTechRoute('/operations/issues/7')).toBe('/tech/issues/7')
     expect(toTechRoute('/operations/robot-history?robot=RBT-001')).toBe('/tech/robot-history?robot=RBT-001')
     expect(toTechRoute('/operations/notifications')).toBe('/tech/notifications')
-    expect(toTechRoute('/operations/audit')).toBe('/tech/audit')
+    expect(toTechRoute('/operations/audit')).toBeNull() // the audit log is Admin only
   })
 
   it('leaves Technician routes as they are', () => {

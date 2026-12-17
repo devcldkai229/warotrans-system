@@ -99,7 +99,7 @@ public sealed record EndpointPoseSnapshot(
 
 public sealed record EndpointPoseWithType(
     Guid Id, string Code, string Name, EndpointType EndpointType, bool IsEnabled, double X, double Y, double PositionTolerance,
-    double? Yaw = null);
+    double? Yaw = null, double? YawTolerance = null);
 
 public sealed record MapVersionSnapshot(Guid Id, Guid WarehouseId, int VersionNo, MapStatus Status, string? Code = null);
 

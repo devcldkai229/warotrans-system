@@ -78,10 +78,22 @@
           "onFailure": "FAIL_JOB"
         },
         {
+          "stepKey": "ANNOUNCE_PICKUP_ARRIVAL",
+          "name": "Announce Pickup Arrival",
+          "stepType": "NOTIFY",
+          "sequenceNo": 2,
+          "operationCode": "PICKUP",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        },
+        {
           "stepKey": "CONFIRM_GOODS_PICKUP",
           "name": "Confirm Goods Pickup",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 2,
+          "sequenceNo": 3,
           "operationCode": "PICKUP_CONFIRM",
           "inputBindings": {
             "robotId": {
@@ -143,10 +155,22 @@
           "onFailure": "PAUSE_FOR_OPERATOR"
         },
         {
+          "stepKey": "ANNOUNCE_INSPECTION_ARRIVAL",
+          "name": "Announce Inspection Arrival",
+          "stepType": "NOTIFY",
+          "sequenceNo": 2,
+          "operationCode": "QUALITY_INSPECTION",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        },
+        {
           "stepKey": "CONFIRM_QUALITY_INSPECTION",
           "name": "Confirm Quality Inspection",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 2,
+          "sequenceNo": 3,
           "operationCode": "INSPECTION_CONFIRM",
           "instructionText": "Inspect outbound containers at EP-INSPECTION and confirm.",
           "inputBindings": {
@@ -201,10 +225,22 @@
           "onFailure": "PAUSE_FOR_OPERATOR"
         },
         {
+          "stepKey": "ANNOUNCE_DROPOFF_ARRIVAL",
+          "name": "Announce Drop-off Arrival",
+          "stepType": "NOTIFY",
+          "sequenceNo": 2,
+          "operationCode": "DROPOFF",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        },
+        {
           "stepKey": "CONFIRM_GOODS_STORAGE",
           "name": "Confirm Goods Storage",
           "stepType": "HUMAN_INTERACTION",
-          "sequenceNo": 2,
+          "sequenceNo": 3,
           "operationCode": "DROPOFF_CONFIRM",
           "inputBindings": {
             "robotId": {
@@ -221,6 +257,25 @@
             }
           },
           "timeoutSeconds": 358,
+          "maxAttempts": 1,
+          "retryBackoffSeconds": 0,
+          "onFailure": "PAUSE_FOR_OPERATOR"
+        }
+      ]
+    },
+    {
+      "taskKey": "FINISH_JOB",
+      "name": "Finish Job",
+      "sequenceNo": 4,
+      "steps": [
+        {
+          "stepKey": "ANNOUNCE_JOB_COMPLETED",
+          "name": "Announce Job Completed",
+          "stepType": "NOTIFY",
+          "sequenceNo": 1,
+          "operationCode": "JOB_COMPLETED",
+          "inputBindings": {},
+          "timeoutSeconds": 30,
           "maxAttempts": 1,
           "retryBackoffSeconds": 0,
           "onFailure": "PAUSE_FOR_OPERATOR"

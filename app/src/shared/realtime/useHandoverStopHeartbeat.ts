@@ -48,21 +48,27 @@ export function useHandoverStopHeartbeat(
       return;
     }
     let cancelled = false;
+    let inFlight = false;
     const sendHeartbeats = async () => {
       const currentTargets = targetsRef.current;
-      if (!currentTargets.length || cancelled) return;
-      let shouldRefresh = false;
-      for (const stop of currentTargets) {
-        if (cancelled) return;
-        try {
-          await heartbeatHandoverStop(stop.jobId, stop.id, stop.moveId, stop.version);
-        } catch {
-          shouldRefresh = true;
+      if (!currentTargets.length || cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        let shouldRefresh = false;
+        for (const stop of currentTargets) {
+          if (cancelled) return;
+          try {
+            await heartbeatHandoverStop(stop.jobId, stop.id, stop.moveId, stop.version);
+          } catch {
+            shouldRefresh = true;
+          }
         }
-      }
-      if (shouldRefresh && !cancelled) {
-        void client.invalidateQueries({ queryKey: ['handover-stops'] });
-        void client.invalidateQueries({ queryKey: ['handover-stops-mine'] });
+        if (shouldRefresh && !cancelled) {
+          void client.invalidateQueries({ queryKey: ['handover-stops'] });
+          void client.invalidateQueries({ queryKey: ['handover-stops-mine'] });
+        }
+      } finally {
+        inFlight = false;
       }
     };
     const timer = setInterval(() => {

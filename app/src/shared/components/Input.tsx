@@ -7,7 +7,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { colors, ThemeColors } from '../theme/colors';
+import type { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
 import { useThemedStyles } from '../theme/ThemeContext';
@@ -22,6 +22,7 @@ interface InputProps extends Omit<TextInputProps, 'style'> {
   inputStyle?: TextStyle;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
+  inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }
 
 export function Input({
@@ -32,12 +33,13 @@ export function Input({
   inputStyle,
   leftIcon,
   rightIcon,
+  inputRef,
   secureTextEntry,
   accessibilityLabel,
   ...props
 }: InputProps) {
   const [isFocused, setIsFocused] = useState(false);
-  const styles = useThemedStyles(createStyles);
+  const { styles, colors } = useThemedStyles(createStyles);
 
   return (
     <View style={[styles.container, containerStyle]}>
@@ -55,6 +57,7 @@ export function Input({
       >
         {leftIcon && <View style={styles.iconLeft}>{leftIcon}</View>}
         <TextInput
+          ref={inputRef}
           {...props}
           placeholder={props.placeholder ? translateText(props.placeholder) : props.placeholder}
           accessibilityLabel={
@@ -112,8 +115,7 @@ const createStyles = (colors: ThemeColors) =>
     input: {
       flex: 1,
       fontSize: 15,
-      fontWeight: '500',
-      fontFamily: typography.fontSans,
+      ...typography.sansMedium,
       color: colors.textPrimary,
       paddingVertical: 12,
     },

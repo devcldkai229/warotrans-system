@@ -41,48 +41,10 @@
       "sequenceNo": 1,
       "steps": [
         {
-          "stepKey": "CHECK_READY",
-          "name": "Check robot is ready",
-          "stepType": "CHECK",
-          "sequenceNo": 1,
-          "operationCode": "ROBOT_READY",
-          "inputBindings": {
-            "robotId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "assignedRobotId"
-            }
-          },
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "FAIL_JOB"
-        },
-        {
-          "stepKey": "CHECK_EMPTY",
-          "name": "Check nothing is on board",
-          "stepType": "CHECK",
-          "sequenceNo": 2,
-          "operationCode": "LOAD_STATE",
-          "inputBindings": {
-            "robotId": {
-              "sourceType": "WORKFLOW_VAR",
-              "sourceReference": "assignedRobotId"
-            },
-            "expectedLoadState": {
-              "sourceType": "CONSTANT",
-              "constantValue": "EMPTY"
-            }
-          },
-          "timeoutSeconds": 30,
-          "maxAttempts": 1,
-          "retryBackoffSeconds": 0,
-          "onFailure": "FAIL_JOB"
-        },
-        {
           "stepKey": "MOVE_PARK",
           "name": "Drive to parking",
           "stepType": "MOVE",
-          "sequenceNo": 3,
+          "sequenceNo": 1,
           "operationCode": "PARK",
           "inputBindings": {
             "purpose": {

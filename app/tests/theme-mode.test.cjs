@@ -96,3 +96,56 @@ test('saveStoredThemeMode and getStoredThemeMode persist and validate theme pref
   memoryStore.set(THEME_MODE_KEY, 'invalid-mode');
   assert.equal(await getStoredThemeMode(), null);
 });
+
+test('typography maps every weight to bundled static TTF faces with fontWeight 400 on Android and preserves CSS weights on Web', () => {
+  const plain = (value) => JSON.parse(JSON.stringify(value));
+  const loadAndroid = createLoader({
+    'react-native': {
+      Platform: {
+        OS: 'android',
+        select: (map) => map.android ?? map.default,
+      },
+    },
+  });
+  const { typography: androidType, resolveFontFace: androidResolve, resolveNativeTextStyle } = loadAndroid('src/shared/theme/typography.ts');
+
+  assert.equal(androidType.fontSans, 'Inter-Regular');
+  assert.equal(androidType.fontMono, 'JetBrainsMono-Medium');
+  assert.deepEqual(plain(androidResolve('sans', '400')), { fontFamily: 'Inter-Regular', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('sans', '500')), { fontFamily: 'Inter-Medium', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('sans', '600')), { fontFamily: 'Inter-SemiBold', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('sans', '700')), { fontFamily: 'Inter-Bold', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('sans', '800')), { fontFamily: 'Inter-Bold', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('sans', 'bold')), { fontFamily: 'Inter-Bold', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('mono', '400')), { fontFamily: 'JetBrainsMono-Medium', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('mono', '500')), { fontFamily: 'JetBrainsMono-Medium', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('mono', '600')), { fontFamily: 'JetBrainsMono-SemiBold', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('mono', '700')), { fontFamily: 'JetBrainsMono-Bold', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('display', '600')), { fontFamily: 'SpaceGrotesk-SemiBold', fontWeight: '400' });
+  assert.deepEqual(plain(androidResolve('display', '700')), { fontFamily: 'SpaceGrotesk-Bold', fontWeight: '400' });
+  assert.deepEqual(
+    plain(resolveNativeTextStyle({ fontFamily: androidType.fontMono, fontWeight: '600' })),
+    { fontFamily: 'JetBrainsMono-SemiBold', fontWeight: '400' },
+  );
+  assert.deepEqual(
+    plain(resolveNativeTextStyle({ fontFamily: androidType.fontSans, fontWeight: '700' })),
+    { fontFamily: 'Inter-Bold', fontWeight: '400' },
+  );
+
+  const loadWeb = createLoader({
+    'react-native': {
+      Platform: {
+        OS: 'web',
+        select: (map) => map.web ?? map.default,
+      },
+    },
+  });
+  const { typography: webType, resolveFontFace: webResolve, resolveNativeTextStyle: webNativeResolve } = loadWeb('src/shared/theme/typography.ts');
+
+  assert.ok(webType.fontSans.includes('Inter'));
+  assert.ok(webType.fontMono.includes('JetBrains Mono'));
+  assert.deepEqual(plain(webResolve('sans', '600')), { fontFamily: webType.fontSans, fontWeight: '600' });
+  assert.deepEqual(plain(webResolve('mono', '700')), { fontFamily: webType.fontMono, fontWeight: '700' });
+  assert.deepEqual(plain(webResolve('display', '700')), { fontFamily: webType.fontDisplayBold, fontWeight: '400' });
+  assert.equal(webNativeResolve({ fontFamily: webType.fontSans, fontWeight: '700' }), null);
+});

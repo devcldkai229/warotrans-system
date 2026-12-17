@@ -467,6 +467,8 @@ export interface JobContainerResponse {
   containerId: string;
   sequenceNo: number;
   status: JobContainerStatus;
+  failureCode?: string | null;
+  failureMessage?: string | null;
   loadedAt?: UtcDateTime | null;
   deliveredAt?: UtcDateTime | null;
   createdAt?: UtcDateTime;
@@ -528,6 +530,7 @@ export interface JobStepResponse {
   claimedByName?: string | null;
   claimExpiresAt?: UtcDateTime | null;
   deadlineAt?: UtcDateTime | null;
+  confirmedByName?: string | null;
 }
 
 export interface JobTaskContextValues {
@@ -544,6 +547,7 @@ export interface JobTaskContextValues {
 
 export interface JobTaskResponse {
   taskKey?: string;
+  taskName?: string | null;
   id: string;
   jobId: string;
   workflowTaskId: string;
@@ -576,6 +580,9 @@ export interface JobDetailResponse {
   completedAt?: UtcDateTime | null;
   failureCode?: string | null;
   failureMessage?: string | null;
+  blockingReason?: string | null;
+  tripNo?: number | null;
+  tripCount?: number | null;
   containers: JobContainerResponse[];
   tasks: JobTaskResponse[];
   availableActions?: ActionAvailability[];
@@ -747,6 +754,10 @@ export interface HandoverStopResponse {
   warehouseOpensAt?: UtcDateTime;
   workDeadline?: UtcDateTime | null;
   heartbeatIntervalSeconds?: number;
+  /** Every container scanned on the holder's phone and checked by the Host; the robot button then confirms them all. */
+  scannedAt?: UtcDateTime | null;
+  /** The robot's physical button can confirm this stop (after the phone scans). */
+  robotButtonEnabled?: boolean;
 }
 
 export type HandoverProblemCode =
@@ -788,6 +799,29 @@ export interface IssueEvidenceDto {
   addedAt: UtcDateTime | null;
 }
 
+export type ContainerHoldOutcome =
+  | 'RELEASE'
+  | 'ADJUST_QUANTITY'
+  | 'REPACK'
+  | 'RELABEL'
+  | 'RESTACK'
+  | 'FOUND'
+  | 'SCRAP'
+  | 'LOST';
+
+export interface ContainerHoldSnapshotResponse {
+  containerId: string;
+  barcode: string;
+  status: string;
+  holdReasonCode: string | null;
+  holdIssueId: string | null;
+  heldAt: UtcDateTime | null;
+  storageLocationId: string | null;
+  levelNo: number | null;
+  holdEndpointId: string | null;
+  contentsQuantity: number | null;
+}
+
 export interface IssueReportResponse {
   id: string;
   code: string;
@@ -813,6 +847,12 @@ export interface IssueReportResponse {
   allowedTransitions: string[];
   problemCode: HandoverProblemCode | string | null;
   hazard?: HazardLocationResponse | null;
+  blocksHandover?: boolean;
+  defects?: string[];
+  removedFromJob?: boolean;
+  containerHold?: ContainerHoldSnapshotResponse | null;
+  containerOutcomes?: string[];
+  containerOutcome?: string | null;
 }
 
 export interface ListIssuesResponse {
@@ -977,6 +1017,8 @@ export interface UserSession {
   avatarInitials: string;
   /** True while the account still holds a temporary password: only the change-password screen opens. */
   mustChangePassword?: boolean;
+  /** Robots this account may inspect/operate (`GET /api/identity/auth/capabilities`). */
+  robotScope?: { allRobots: boolean; robotIds: string[] };
 }
 
 export interface RobotSummary {

@@ -895,6 +895,14 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("handover_heartbeat_at");
 
+                    b.Property<DateTimeOffset?>("HandoverScannedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("handover_scanned_at");
+
+                    b.Property<string>("HandoverScannedBarcodes")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("handover_scanned_barcodes");
+
                     b.Property<int>("HandoverVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("integer")

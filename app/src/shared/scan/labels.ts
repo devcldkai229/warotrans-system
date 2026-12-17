@@ -67,32 +67,36 @@ export interface PrintLabel { code: string; qr: string; title?: string; subtitle
 
 const escape = (value: string) => value.replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] as string));
 
-/** An A4 sheet of 3 x 8 labels (QR, Code 128, code, title) as printable HTML. */
+/** An A4 sheet of 85 x 60 mm labels, 2 x 4 per page (QR, Code 128, code, title) as printable HTML. */
 export function labelSheetHtml(labels: PrintLabel[], heading = 'WaroTrans labels'): string {
   const cells = labels.map(label => {
     const qr = qrMatrix(label.qr);
     const bars = code128Path(label.code, 40);
     return `<div class="label">
-  <svg class="qr" viewBox="-2 -2 ${qr.size + 4} ${qr.size + 4}"><rect x="-2" y="-2" width="${qr.size + 4}" height="${qr.size + 4}" fill="#fff"/><path d="${qrPath(qr)}" fill="#000"/></svg>
-  <div class="text">
-    <div class="code">${escape(label.code)}</div>
-    ${label.title ? `<div class="title">${escape(label.title)}</div>` : ''}
-    ${label.subtitle ? `<div class="sub">${escape(label.subtitle)}</div>` : ''}
-    <svg class="bars" viewBox="0 0 ${bars.width} 40" preserveAspectRatio="none"><path d="${bars.d}" fill="#000"/></svg>
+  <div class="top">
+    <svg class="qr" viewBox="-2 -2 ${qr.size + 4} ${qr.size + 4}"><rect x="-2" y="-2" width="${qr.size + 4}" height="${qr.size + 4}" fill="#fff"/><path d="${qrPath(qr)}" fill="#000"/></svg>
+    <div class="text">
+      <div class="code">${escape(label.code)}</div>
+      ${label.title ? `<div class="title">${escape(label.title)}</div>` : ''}
+      ${label.subtitle ? `<div class="sub">${escape(label.subtitle)}</div>` : ''}
+    </div>
   </div>
+  <svg class="bars" viewBox="0 0 ${bars.width} 40" preserveAspectRatio="none"><path d="${bars.d}" fill="#000"/></svg>
 </div>`;
   }).join('\n');
+  // 85 x 60 mm each (operator 2026-12-17): 2 columns x 4 rows fit inside A4 with 8 mm margins.
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(heading)}</title><style>
   @page { size: A4; margin: 8mm; }
   body { margin: 0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; }
-  .sheet { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2mm; }
-  .label { height: 33mm; box-sizing: border-box; border: 0.2mm dashed #bbb; padding: 2mm; display: flex; gap: 2mm; align-items: center; break-inside: avoid; }
-  .qr { width: 27mm; height: 27mm; flex: none; }
-  .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1mm; }
-  .code { font: 700 4mm/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.2mm; }
-  .title { font-size: 2.8mm; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { font-size: 2.4mm; color: #555; }
-  .bars { width: 100%; height: 9mm; }
+  .sheet { display: grid; grid-template-columns: repeat(2, 85mm); grid-auto-rows: 60mm; gap: 4mm; justify-content: center; }
+  .label { width: 85mm; height: 60mm; box-sizing: border-box; border: 0.2mm dashed #bbb; padding: 3mm; display: flex; flex-direction: column; gap: 2mm; break-inside: avoid; overflow: hidden; }
+  .top { flex: 1; min-height: 0; display: flex; gap: 3mm; align-items: center; }
+  .qr { width: 38mm; height: 38mm; flex: none; }
+  .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1.5mm; }
+  .code { font: 700 5.2mm/1.1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.1mm; word-break: break-all; }
+  .title { font-size: 3.6mm; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 3mm; color: #555; }
+  .bars { width: 100%; height: 11mm; flex: none; }
 </style></head><body><div class="sheet">
 ${cells}
 </div></body></html>`;

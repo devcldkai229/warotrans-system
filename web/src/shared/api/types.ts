@@ -13,7 +13,7 @@ export type WorkflowDataType =
   | 'UUID'
   | 'DATETIME'
 
-export type StepType = 'CHECK' | 'MOVE' | 'HUMAN_INTERACTION' | 'WAIT'
+export type StepType = 'CHECK' | 'MOVE' | 'HUMAN_INTERACTION' | 'WAIT' | 'NOTIFY'
 
 export type StepFailurePolicy = 'FAIL_JOB' | 'PAUSE_FOR_OPERATOR' | 'REQUEST_REASSIGN'
 
@@ -32,6 +32,8 @@ export interface OperationMetadata {
   stopActionFilter?: string | null
   inputs: FieldMetadata[]
   outputs: FieldMetadata[]
+  /** NOTIFY only: the exact English sentence the robot plays (fixed catalog, not editable). */
+  spokenText?: string | null
 }
 
 export interface StepTypeMetadata {

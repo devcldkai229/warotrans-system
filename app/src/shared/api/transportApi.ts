@@ -116,12 +116,29 @@ export interface TransportRequestDetailItem extends TransportRequestDetailRespon
 /** BOTH-04: what the server allows on this request now, for this user (the same list the web console reads). */
 export type TransportRequestAction = 'QUEUE' | 'CANCEL' | 'REJECT';
 export interface ActionAvailability<A extends string = string> { action: A; allowed: boolean; reason?: string | null }
+export interface PayloadRecoveryBadgeResponse {
+  jobId: string;
+  jobNo: string;
+  queuePosition: number;
+  openedAt: string;
+  phase: string | null;
+  rescueRobotAssigned: boolean;
+}
+
 export interface TransportRequestResponse extends CreateTransportRequestResponse {
   availableActions?: ActionAvailability<TransportRequestAction>[];
+  requestedByName?: string | null;
   queuedAt: string | null;
   completedAt: string | null;
+  cancelledBy?: string | null;
+  cancelReason?: string | null;
+  cancelRequestedAt?: string | null;
+  rejectedBy?: string | null;
+  rejectReason?: string | null;
+  rejectedAt?: string | null;
   failureCode: string | null;
   failureMessage: string | null;
+  payloadRecovery?: PayloadRecoveryBadgeResponse | null;
   details: TransportRequestDetailItem[];
 }
 
