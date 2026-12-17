@@ -1,16 +1,16 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { ArrowRight, Bot, ChevronRight, Package, Route } from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
+import { ArrowRight, Bot, Package, Route } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
 import { JobStatus } from '../../shared/types/contracts';
-import { Button, Card, ProgressMeter, StatusPill, Text } from '../../shared/ui';
-import type { ButtonVariant, MeterTone } from '../../shared/ui';
-import { AppJobItem, formatJobClockTime, JOB_STATUS_PRESENTATION } from './jobData';
+import { Button, Card, CurvedArrowRight, CurvedChevronRight, ProgressMeter, StatusPill, Text } from '../../shared/ui';
+import type { ButtonIconComponent, ButtonVariant, MeterTone } from '../../shared/ui';
+import { AppJobItem, formatJobClockTime, formatJobFailureReason, JOB_STATUS_PRESENTATION } from './jobData';
+import { formatWorkflowDisplayName } from '../transport/dispatchData';
 
 /**
  * Meter fill per lifecycle state, so a card's progress tells the same story as
@@ -34,7 +34,7 @@ interface JobAction {
   title: string;
   variant: ButtonVariant;
   /** `null` renders the button without an icon. */
-  icon?: LucideIcon;
+  icon?: ButtonIconComponent;
   iconPosition?: 'left' | 'right';
 }
 
@@ -76,8 +76,9 @@ interface JobCardProps {
  * job ID, a status and a route — it belongs on the detail screen, where there
  * is room to explain the difference.
  */
-function workflowTag(workflowName: string): string {
-  return workflowName.split('(')[0].trim() || workflowName;
+function workflowTag(workflowName: string, workflowCode?: string): string {
+  const formatted = formatWorkflowDisplayName(workflowName, workflowCode);
+  return formatted.split('(')[0].trim() || formatted;
 }
 
 /**
@@ -100,20 +101,36 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
   const effectiveStatus = job.status;
   const status = JOB_STATUS_PRESENTATION[effectiveStatus];
   const action: JobAction = job.hasWaitingHandover
-    ? { title: 'View Handover', variant: 'primary', icon: ArrowRight, iconPosition: 'right' }
+    ? { title: 'View Handover', variant: 'primary', icon: CurvedArrowRight, iconPosition: 'right' }
     : ACTION_BY_STATUS[effectiveStatus];
   const primaryCode = job.containers?.[0]?.code ?? job.payloadSummary;
   const extraCount = (job.containers?.length ?? 0) > 1 ? job.containers!.length - 1 : 0;
-  const containerCode = extraCount > 0 ? `${primaryCode} (+${extraCount})` : primaryCode;
   const isUnstarted = effectiveStatus === 'CREATED' || effectiveStatus === 'QUEUED';
-  const routeParts = job.route.split(' ➔ ');
-  const sourceLabel = job.sourceName || routeParts[0] || job.sourceEndpointCode || 'Pickup';
-  const destinationLabel = job.destinationName || routeParts[1] || job.destinationEndpointCode || 'Drop-off';
+  const routeParts = job.route ? job.route.split(' ➔ ') : [];
+  const rawSource = job.sourceName || routeParts[0] || job.sourceEndpointCode || '';
+  const rawDest = job.destinationName || routeParts[1] || job.destinationEndpointCode || '';
+  const hasRoute = Boolean(rawSource || rawDest);
+  const sourceLabel = rawSource || t('Pick-up');
+  const destinationLabel = rawDest || t('Drop-off');
   const hasAssignedRobot = Boolean(job.robot && job.robot !== 'Unassigned');
+  const failureSummary = effectiveStatus === 'FAILED'
+    ? formatJobFailureReason(job.failureCode, job.failureMessage)
+    : null;
+  const workflowLabel = t(workflowTag(job.workflowName, job.workflowCode));
+  const accentColor = job.hasWaitingHandover
+    ? colors.warning
+    : effectiveStatus === 'RUNNING'
+      ? colors.primary
+      : effectiveStatus === 'RECOVERY_REQUIRED' || effectiveStatus === 'FAILED'
+        ? colors.danger
+        : null;
+  const shouldPulse =
+    effectiveStatus === 'RUNNING' ||
+    Boolean(job.hasWaitingHandover) ||
+    effectiveStatus === 'RECOVERY_REQUIRED';
 
   if (variant === 'history') {
     const timeLabel = formatJobClockTime(job.completedAt ?? job.createdAtUtc);
-    const workflowLabel = t(workflowTag(job.workflowName));
 
     return (
       <Card
@@ -124,7 +141,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
       >
         <View style={styles.header}>
           <View style={styles.headerText}>
-            <Text variant="bodyMedium" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
+            <Text variant="bodyMedium" display="bold" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
               {job.jobNo || job.id}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
@@ -140,79 +157,10 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
           />
         </View>
 
-        <View style={styles.historyRouteRow}>
-          <View style={styles.historyRouteTrack}>
-            <Route size={14} color={colors.textMuted} style={styles.insetIcon} />
-            <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
-              {sourceLabel}
-            </Text>
-            <ArrowRight size={13} color={colors.textMuted} style={styles.insetIcon} />
-            <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
-              {destinationLabel}
-            </Text>
-          </View>
-          <ChevronRight size={16} color={colors.textMuted} style={styles.insetIcon} />
-        </View>
-
-        {effectiveStatus === 'FAILED' && job.failureMessage ? (
-          <Text variant="caption" color={colors.dangerText} numberOfLines={1}>
-            {job.failureMessage}
-          </Text>
-        ) : null}
-
-        <View style={styles.historyMetaRow}>
-          <View style={styles.metaItemLeft}>
-            <Package size={14} color={colors.textMuted} style={styles.insetIcon} />
-            <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
-              {containerCode}
-            </Text>
-          </View>
-          {hasAssignedRobot ? (
-            <View style={styles.robotTag}>
-              <Bot size={14} color={colors.textMuted} style={styles.insetIcon} />
-              <Text variant="code" color={colors.textSecondary} style={styles.robotCode}>
-                {job.robot}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </Card>
-    );
-  }
-
-  return (
-    <Card
-      padding="md"
-      gap={12}
-    >
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={`${action.title} · ${job.id}`}
-        style={styles.cardDetails}
-      >
-        <View style={styles.header}>
-          <View style={styles.headerText}>
-            <Text variant="bodyMedium" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
-              {job.jobNo || job.id}
-            </Text>
-            <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
-              {workflowTag(job.workflowName)}
-            </Text>
-          </View>
-          <StatusPill
-            status={effectiveStatus}
-            label={job.hasWaitingHandover ? 'Awaiting Handover' : status.label}
-            tone={status.tone}
-            size="sm"
-            dot
-          />
-        </View>
-
-        <View style={styles.inset}>
-          <View style={styles.insetRow}>
-            <Route size={15} color={colors.textMuted} style={styles.insetIcon} />
-            <View style={styles.routeInline}>
+        {hasRoute ? (
+          <View style={styles.historyRouteRow}>
+            <View style={styles.historyRouteTrack}>
+              <Route size={14} color={colors.textSecondary} style={styles.insetIcon} />
               <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
                 {sourceLabel}
               </Text>
@@ -221,32 +169,137 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
                 {destinationLabel}
               </Text>
             </View>
+            <CurvedChevronRight size={16} color={colors.textPrimary} style={styles.insetIcon} />
           </View>
+        ) : null}
 
-          <View style={styles.insetMetaRow}>
-            <View style={styles.metaItemLeft}>
-              <Package size={15} color={colors.textMuted} style={styles.insetIcon} />
-              <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
-                {containerCode}
-              </Text>
-            </View>
+        {failureSummary ? (
+          <Text variant="caption" color={colors.dangerText} numberOfLines={1}>
+            {t(failureSummary)}
+          </Text>
+        ) : null}
+
+        {primaryCode || hasAssignedRobot ? (
+          <View style={styles.historyMetaRow}>
+            {primaryCode ? (
+              <View style={styles.metaItemLeft}>
+                <Package size={14} color={colors.textSecondary} style={styles.insetIcon} />
+                <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
+                  {primaryCode}
+                </Text>
+                {extraCount > 0 ? (
+                  <View style={styles.extraCountChip}>
+                    <Text mono color="textSecondary" style={styles.extraCountText}>
+                      +{extraCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : <View style={styles.metaItemLeft} />}
             {hasAssignedRobot ? (
               <View style={styles.robotTag}>
-                <Bot size={14} color={colors.textMuted} style={styles.insetIcon} />
+                <Bot size={14} color={colors.textSecondary} style={styles.insetIcon} />
                 <Text variant="code" color={colors.textSecondary} style={styles.robotCode}>
                   {job.robot}
                 </Text>
               </View>
             ) : null}
           </View>
+        ) : null}
+      </Card>
+    );
+  }
+
+  return (
+    <Card
+      padding="md"
+      gap={12}
+      contentStyle={accentColor ? styles.cardContentWithAccent : undefined}
+    >
+      {accentColor ? (
+        <View
+          pointerEvents="none"
+          style={[styles.priorityAccentBar, { backgroundColor: accentColor }]}
+        />
+      ) : null}
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${t(action.title)} · ${job.jobNo || job.id}`}
+        style={styles.cardDetails}
+      >
+        <View style={styles.header}>
+          <View style={styles.headerText}>
+            <Text variant="bodyMedium" display="bold" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
+              {job.jobNo || job.id}
+            </Text>
+            <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
+              {workflowLabel}
+            </Text>
+          </View>
+          <StatusPill
+            status={effectiveStatus}
+            label={job.hasWaitingHandover ? 'Awaiting Handover' : status.label}
+            tone={job.hasWaitingHandover ? 'warning' : status.tone}
+            size="sm"
+            dot
+            pulse={shouldPulse}
+          />
         </View>
+
+        {hasRoute || primaryCode || hasAssignedRobot ? (
+          <View style={styles.inset}>
+            {hasRoute ? (
+              <View style={styles.insetRow}>
+                <Route size={15} color={colors.textSecondary} style={styles.insetIcon} />
+                <View style={styles.routeInline}>
+                  <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
+                    {sourceLabel}
+                  </Text>
+                  <ArrowRight size={13} color={colors.textMuted} style={styles.insetIcon} />
+                  <Text variant="bodyMedium" color={colors.textPrimary} numberOfLines={1} style={styles.routeEndpoint}>
+                    {destinationLabel}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
+            {primaryCode || hasAssignedRobot ? (
+              <View style={styles.insetMetaRow}>
+                {primaryCode ? (
+                  <View style={styles.metaItemLeft}>
+                    <Package size={15} color={colors.textSecondary} style={styles.insetIcon} />
+                    <Text variant="code" color={colors.textPrimary} numberOfLines={1} style={styles.metaCode}>
+                      {primaryCode}
+                    </Text>
+                    {extraCount > 0 ? (
+                      <View style={styles.extraCountChip}>
+                        <Text mono color="textSecondary" style={styles.extraCountText}>
+                          +{extraCount}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : <View style={styles.metaItemLeft} />}
+                {hasAssignedRobot ? (
+                  <View style={styles.robotTag}>
+                    <Bot size={14} color={colors.textSecondary} style={styles.insetIcon} />
+                    <Text variant="code" color={colors.textSecondary} style={styles.robotCode}>
+                      {job.robot}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
         {!isUnstarted && (
           <View style={styles.progressBlock}>
             <ProgressMeter
               value={job.progressPercent ?? 0}
               tone={METER_BY_STATUS[job.status]}
-              accessibilityLabel={`${job.id} progress ${job.progressPercent ?? 0} percent`}
+              accessibilityLabel={`${job.jobNo || job.id} progress ${job.progressPercent ?? 0} percent`}
             />
             {job.currentStop.trim() ? (
               <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
@@ -264,7 +317,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
           variant="primary"
           size="md"
           fullWidth
-          icon={ArrowRight}
+          icon={CurvedArrowRight}
           iconPosition="right"
           accessibilityLabel={`Accept task ${job.id}`}
         />
@@ -286,6 +339,17 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
 
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   cardDetails: { gap: 12, minHeight: 44 },
+  cardContentWithAccent: {
+    position: 'relative',
+    paddingLeft: 18,
+  },
+  priorityAccentBar: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -298,7 +362,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: 2,
   },
   jobId: {
-    fontWeight: '700',
+    fontSize: 15.5,
+    lineHeight: 20,
+    letterSpacing: -0.3,
   },
   tabularNums: {
     fontVariant: ['tabular-nums'],
@@ -340,6 +406,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     flexShrink: 1,
     fontWeight: '600',
     fontFamily: typography.fontMono,
+  },
+  extraCountChip: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
+    backgroundColor: colors.surfaceMuted,
+    flexShrink: 0,
+  },
+  extraCountText: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
   },
   robotTag: {
     flexShrink: 0,

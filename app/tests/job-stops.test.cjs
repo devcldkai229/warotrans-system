@@ -57,4 +57,16 @@ test('stopStatus classifies cancelled stops as CANCELLED rather than PENDING', (
     ],
   };
   assert.equal(stopStatus(partialCancelledStop), 'CANCELLED');
+
+  const skippedStop = {
+    key: 'stop-skipped',
+    action: 'DROPOFF',
+    endpointCode: 'EP-SHELF-C-2',
+    tasks: [],
+    steps: [
+      { step: step('s1', 'MOVE', 'DROPOFF', 'SKIPPED') },
+      { step: step('s2', 'HUMAN_INTERACTION', 'DROPOFF_CONFIRM', 'SKIPPED') },
+    ],
+  };
+  assert.equal(stopStatus(skippedStop), 'SKIPPED');
 });

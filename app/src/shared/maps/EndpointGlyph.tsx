@@ -1,6 +1,5 @@
 import React, { memo } from 'react';
 import { View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -69,7 +68,6 @@ export function EndpointIcon({
  */
 export const EndpointTile = memo(function EndpointTile({
   type,
-  headingDeg,
   selected,
   isDark,
   surface,
@@ -78,7 +76,6 @@ export const EndpointTile = memo(function EndpointTile({
   name,
 }: {
   type: string;
-  headingDeg: number;
   selected: boolean;
   isDark: boolean;
   surface: string;
@@ -90,11 +87,6 @@ export const EndpointTile = memo(function EndpointTile({
   const baseColor = visualKindColor(visualKind, type, isDark);
   const accentColor = jobRole ? JOB_HIGHLIGHT_COLOR[jobRole] : baseColor;
   const isWaypoint = visualKind === 'WAYPOINT';
-  // Only where a robot parks or queues does its heading matter to the operator; other stations hide it.
-  const showHeading = visualKind === 'PARK' || visualKind === 'WAIT';
-  const arrowPath = isWaypoint
-    ? 'M14.5 0 L10.5 -2.6 L10.5 2.6 Z'
-    : 'M15.5 0 L11.5 -2.6 L11.5 2.6 Z';
 
   const hasAccentBorder =
     selected ||
@@ -105,28 +97,17 @@ export const EndpointTile = memo(function EndpointTile({
   const tileBorderColor = hasAccentBorder
     ? accentColor
     : isDark
-    ? 'rgba(226, 232, 240, 0.54)'
+    ? 'rgba(148, 163, 184, 0.34)'
     : 'rgba(31, 41, 55, 0.26)';
-  const tileBackground = selected ? accentColor : isDark ? '#242830' : '#ffffff';
+  const tileBackground = selected ? accentColor : isDark ? '#171a21' : '#ffffff';
+  const iconColor = selected
+    ? '#ffffff'
+    : isDark && !hasAccentBorder && visualKind !== 'WAIT'
+    ? '#c4cddb'
+    : baseColor;
 
   return (
     <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-      {showHeading ? (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            width: 32,
-            height: 32,
-            transform: [{ rotate: `${headingDeg}deg` }],
-          }}
-        >
-          <Svg width={32} height={32} viewBox="-16 -16 32 32">
-            <Path d={arrowPath} fill={accentColor} opacity={0.78} />
-          </Svg>
-        </View>
-      ) : null}
-
       {jobRole ? (
         <View
           pointerEvents="none"
@@ -195,7 +176,7 @@ export const EndpointTile = memo(function EndpointTile({
             name={name}
             size={10.5}
             isDark={isDark}
-            color={selected ? '#ffffff' : baseColor}
+            color={iconColor}
           />
         </View>
       )}

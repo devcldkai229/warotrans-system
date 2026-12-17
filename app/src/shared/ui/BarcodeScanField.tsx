@@ -57,7 +57,7 @@ export function BarcodeScanField({
           <TextField
             value={value}
             onChangeText={onChangeText}
-            placeholder={placeholder ?? 'Scan or type container barcode'}
+            placeholder={placeholder ?? 'Container code…'}
             autoCapitalize="characters"
             autoCorrect={false}
             returnKeyType="done"

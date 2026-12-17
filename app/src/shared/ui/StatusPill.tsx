@@ -1,5 +1,17 @@
-import React from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Platform, StyleProp, StyleSheet, ViewStyle } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { SPRING_POP, SPRING_PRESS, useReducedMotionPreference } from '../motion';
 import { SemanticTone, ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { radii } from '../theme/radii';
@@ -61,7 +73,9 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   OFFLINE: 'neutral',
   EMPTY: 'neutral',
   ARCHIVED: 'neutral',
+  CLOSED: 'neutral',
   SKIPPED: 'neutral',
+  NOT_PICKED_UP: 'neutral',
 
   // In motion.
   EXECUTING: 'info',
@@ -70,6 +84,7 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   IN_TRANSIT: 'info',
   EN_ROUTE: 'info',
   ASSIGNED: 'info',
+  ACKNOWLEDGED: 'info',
   ONBOARD: 'info',
   NAVIGATING: 'info',
   MAINTENANCE: 'info',
@@ -89,9 +104,13 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   POSTED: 'success',
   LOCALIZED: 'success',
   PUBLISHED: 'success',
+  HANDED_OVER: 'success',
+  RESOLVED: 'success',
+  RECOVERED_MANUALLY: 'success',
 
   // Temporarily held.
   PAUSED: 'warning',
+  OPEN: 'warning',
   WAITING: 'warning',
   WAITING_HANDOVER: 'warning',
   AWAITING_HANDOVER: 'warning',
@@ -100,6 +119,8 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   RESERVED: 'warning',
   REASSIGNING: 'warning',
   PARTIALLY_COMPLETED: 'warning',
+  CANCELLING: 'warning',
+  CANCEL_PENDING_RECOVERY: 'warning',
 
   // Needs a human.
   ERROR: 'danger',
@@ -111,6 +132,7 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   REJECTED: 'danger',
   OUT_OF_SERVICE: 'danger',
   RECOVERY_REQUIRED: 'danger',
+  UNRECOVERED: 'danger',
 };
 
 /** `RECOVERY_REQUIRED` -> `Recovery Required`. */
@@ -133,8 +155,10 @@ export interface StatusPillProps {
   /** Overrides the tone derived from `status`. */
   tone?: SemanticTone;
   size?: 'sm' | 'md';
-  /** Leading dot. Useful in dense lists where the text alone is ambiguous. */
+  /** @deprecated No-op; tinted status pills convey status without a leading dot. */
   dot?: boolean;
+  /** Opt-in calm breathing indicator dot for live active hero statuses (never dense history rows). */
+  pulse?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -151,25 +175,101 @@ export function StatusPill({
   label,
   tone,
   size = 'md',
-  dot = false,
+  pulse = false,
   style,
 }: StatusPillProps) {
   const { colors, isDark } = useTheme();
+  const reducedMotion = useReducedMotionPreference();
   const resolvedTone = tone ?? statusTone(status);
   const palette = getTonePalette(colors, isDark)[resolvedTone];
   const isSm = size === 'sm';
 
+  const displayText = label ?? statusLabel(status);
+  const transitionKey = `${resolvedTone}:${displayText}`;
+  const prevKeyRef = useRef(transitionKey);
+  const popScale = useSharedValue(1);
+  const dotPulse = useSharedValue(1);
+
+  useEffect(() => {
+    if (prevKeyRef.current !== transitionKey) {
+      prevKeyRef.current = transitionKey;
+      if (!reducedMotion) {
+        popScale.value = withSequence(
+          withSpring(1.05, SPRING_POP),
+          withSpring(1, SPRING_PRESS),
+        );
+      }
+    }
+  }, [transitionKey, reducedMotion, popScale]);
+
+  useEffect(() => {
+    if (!pulse || reducedMotion) {
+      cancelAnimation(dotPulse);
+      dotPulse.value = 1;
+      return;
+    }
+    dotPulse.value = withRepeat(
+      withSequence(
+        withTiming(0.42, {
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          reduceMotion: ReduceMotion.System,
+        }),
+        withTiming(1, {
+          duration: 900,
+          easing: Easing.inOut(Easing.ease),
+          reduceMotion: ReduceMotion.System,
+        }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(dotPulse);
+  }, [pulse, reducedMotion, dotPulse]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(popScale);
+      cancelAnimation(dotPulse);
+    };
+  }, [popScale, dotPulse]);
+
+  const pillAnimStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ scale: popScale.value }],
+    }),
+    Platform.OS === 'web' ? [popScale] : undefined,
+  );
+
+  const dotAnimStyle = useAnimatedStyle(
+    () => ({
+      opacity: dotPulse.value,
+      transform: [{ scale: 0.85 + dotPulse.value * 0.18 }],
+    }),
+    Platform.OS === 'web' ? [dotPulse] : undefined,
+  );
+
   return (
-    <View
+    <Animated.View
       accessibilityRole="text"
       style={[
         styles.base,
         palette.container,
         isSm ? styles.baseSm : styles.baseMd,
+        pillAnimStyle,
         style,
       ]}
     >
-      {dot ? <View style={[styles.dot, { backgroundColor: palette.dot }, isSm && styles.dotSm]} /> : null}
+      {pulse ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.pulseDot,
+            { backgroundColor: palette.text },
+            dotAnimStyle,
+          ]}
+        />
+      ) : null}
       <Text
         variant={isSm ? 'caption' : 'label'}
         color={palette.text}
@@ -179,57 +279,51 @@ export function StatusPill({
           isSm ? styles.labelSm : styles.labelMd,
         ]}
       >
-        {label ?? statusLabel(status)}
+        {displayText}
       </Text>
-    </View>
+    </Animated.View>
   );
 }
 
 function getTonePalette(
   colors: ThemeColors,
   isDark: boolean,
-): Record<SemanticTone, { container: ViewStyle; text: string; dot: string }> {
-  const darkBorder = 'rgba(255, 255, 255, 0.10)';
+): Record<SemanticTone, { container: ViewStyle; text: string }> {
   return {
     neutral: {
       container: {
-        backgroundColor: isDark ? colors.surfaceSubtle : 'rgba(33, 34, 38, 0.06)',
-        borderColor: isDark ? darkBorder : 'transparent',
+        backgroundColor: isDark ? colors.surfaceMuted : 'rgba(33, 34, 38, 0.06)',
+        borderColor: isDark ? colors.border : 'transparent',
       },
       text: colors.textSecondary,
-      dot: colors.textMuted,
     },
     info: {
       container: {
         backgroundColor: isDark ? colors.infoBg : 'rgba(2, 132, 199, 0.10)',
-        borderColor: isDark ? darkBorder : 'transparent',
+        borderColor: 'transparent',
       },
       text: colors.infoText,
-      dot: colors.info,
     },
     success: {
       container: {
         backgroundColor: isDark ? colors.successBg : 'rgba(5, 150, 105, 0.10)',
-        borderColor: isDark ? darkBorder : 'transparent',
+        borderColor: 'transparent',
       },
       text: colors.successText,
-      dot: colors.success,
     },
     warning: {
       container: {
         backgroundColor: isDark ? colors.warningBg : 'rgba(217, 119, 6, 0.12)',
-        borderColor: isDark ? darkBorder : 'transparent',
+        borderColor: 'transparent',
       },
       text: colors.warningText,
-      dot: colors.warning,
     },
     danger: {
       container: {
         backgroundColor: isDark ? colors.dangerBg : 'rgba(220, 38, 38, 0.10)',
-        borderColor: isDark ? darkBorder : 'transparent',
+        borderColor: 'transparent',
       },
       text: colors.dangerText,
-      dot: colors.danger,
     },
   };
 }
@@ -239,34 +333,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
+    gap: 5,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radii.pill,
     maxWidth: '100%',
   },
+  pulseDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    flexShrink: 0,
+  },
   baseSm: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    gap: 5,
   },
   baseMd: {
     paddingHorizontal: 10,
     paddingVertical: 5,
-    gap: 6,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: radii.pill,
-    /**
-     * The dot is the first flex child of a row that also holds a wrapping label.
-     * Without `flexShrink: 0` it absorbs the squeeze and turns into a sliver,
-     * which reads as a rendering bug rather than a truncated word.
-     */
-    flexShrink: 0,
-  },
-  dotSm: {
-    width: 6,
-    height: 6,
   },
   labelSm: {
     fontWeight: '600',

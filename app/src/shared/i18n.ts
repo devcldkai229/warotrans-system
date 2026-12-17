@@ -125,12 +125,15 @@ interface TemplateRule {
   literalLength: number;
 }
 const templateRules: TemplateRule[] = [];
+let indexesBuilt = false;
 
 function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-(function buildTranslationIndexes() {
+function ensureTranslationIndexes() {
+  if (indexesBuilt) return;
+  indexesBuilt = true;
   for (const [enKey, viVal] of Object.entries(vi)) {
     const lower = enKey.toLowerCase();
     if (!(lower in viLower)) {
@@ -172,7 +175,27 @@ function escapeRegex(str: string): string {
 
   // Sort more specific templates (longer literal text) first
   templateRules.sort((a, b) => b.literalLength - a.literalLength);
-})();
+}
+
+const TRANSLATE_CACHE_LIMIT = 4000;
+const TRANSLATE_CACHE_EVICT_BATCH = 500;
+const translateCache = new Map<string, string>();
+// Pure codes, IDs, coordinates, and numeric badges never match English sentence templates.
+const NON_TEMPLATE_PATTERN = /^[A-Z0-9_\-:/.#%+,@—–\s]+$/;
+
+function cacheTranslation(key: string, value: string): string {
+  if (translateCache.has(key)) {
+    translateCache.delete(key);
+  } else if (translateCache.size >= TRANSLATE_CACHE_LIMIT) {
+    let removed = 0;
+    for (const oldKey of translateCache.keys()) {
+      translateCache.delete(oldKey);
+      if (++removed >= TRANSLATE_CACHE_EVICT_BATCH) break;
+    }
+  }
+  translateCache.set(key, value);
+  return value;
+}
 
 export function translateText(text: string): string {
   if (current !== 'vi' || !text) return text;
@@ -180,24 +203,34 @@ export function translateText(text: string): string {
   // Direct fast-path
   if (vi[text] !== undefined) return vi[text];
 
+  const cached = translateCache.get(text);
+  if (cached !== undefined) return cached;
+
   // Preserve leading and trailing whitespace
   const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
-  if (!match) return text;
+  if (!match) return cacheTranslation(text, text);
   const [, leading, core, trailing] = match;
-  if (!core) return text;
+  if (!core) return cacheTranslation(text, text);
 
   if (vi[core] !== undefined) {
-    return `${leading}${vi[core]}${trailing}`;
+    return cacheTranslation(text, `${leading}${vi[core]}${trailing}`);
   }
+
+  ensureTranslationIndexes();
 
   const normalizedCore = core.replace(/\s+/g, ' ');
   if (vi[normalizedCore] !== undefined) {
-    return `${leading}${vi[normalizedCore]}${trailing}`;
+    return cacheTranslation(text, `${leading}${vi[normalizedCore]}${trailing}`);
   }
 
   const lowerCore = core.toLowerCase();
   if (viLower[lowerCore] !== undefined) {
-    return `${leading}${viLower[lowerCore]}${trailing}`;
+    return cacheTranslation(text, `${leading}${viLower[lowerCore]}${trailing}`);
+  }
+
+  // Skip linear scan over ~500 regex templates for pure codes / numbers / timestamps.
+  if (NON_TEMPLATE_PATTERN.test(core)) {
+    return cacheTranslation(text, text);
   }
 
   // Match against parameterized templates
@@ -211,11 +244,11 @@ export function translateText(text: string): string {
         const trimmedCapture = rawCapture.trim();
         values[rule.keys[k]] = vi[trimmedCapture] ?? rawCapture;
       }
-      return `${leading}${fill(rule.target, values)}${trailing}`;
+      return cacheTranslation(text, `${leading}${fill(rule.target, values)}${trailing}`);
     }
   }
 
-  return text;
+  return cacheTranslation(text, text);
 }
 
 export function translateNode(node: unknown): unknown {
@@ -257,6 +290,7 @@ const TITLE_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [/^Job ([0-9a-f-]+) completed$/i, (m) => t('Job {id} completed', { id: m[1] })],
   [/^Job ([0-9a-f-]+) cancelled$/i, (m) => t('Job {id} cancelled', { id: m[1] })],
   [/^Job ([0-9a-f-]+) halted$/i, (m) => t('Job {id} halted', { id: m[1] })],
+  [/^Job (\S+) is overdue at a handover$/i, (m) => t('Job {id} is overdue at a handover', { id: m[1] })],
   [/^AMR (\S+) fault \(([^)]+)\)$/i, (m) => t('AMR {amr} fault ({code})', { amr: m[1], code: m[2] })],
   [
     /^Stock receipt (\S+) approved$/i,
@@ -319,6 +353,22 @@ const CONTENT_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
         approver: m[1],
         reason: localizeServerMessage(null, m[2]),
       }),
+  ],
+  [
+    /^Accept the next handover of (\S+?)\.?$/i,
+    (m) => t('Accept the next handover of {job}.', { job: m[1] }),
+  ],
+  [
+    /^Begin the handover of (\S+) before your claim expires\.?$/i,
+    (m) => t('Begin the handover of {job} before your claim expires.', { job: m[1] }),
+  ],
+  [
+    /^The robot for (\S+) is ready and Staff have not started\.?$/i,
+    (m) => t('The robot for {job} is ready and Staff have not started.', { job: m[1] }),
+  ],
+  [
+    /^The handover of (\S+) still needs confirmation\.?$/i,
+    (m) => t('The handover of {job} still needs confirmation.', { job: m[1] }),
   ],
 ];
 

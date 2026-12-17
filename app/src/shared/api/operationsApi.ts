@@ -99,7 +99,14 @@ export async function resolveOwnHandoverIssue(
 
 export async function transitionIssue(
   issueId: string,
-  body: { status: IssueStatus; expectedVersion: number; resolution?: string | null; scannedBarcode?: string | null },
+  body: {
+    status: IssueStatus;
+    expectedVersion: number;
+    resolution?: string | null;
+    scannedBarcode?: string | null;
+    containerOutcome?: string | null;
+    contentsQuantity?: number | null;
+  },
 ): Promise<IssueReportResponse> {
   if (!Number.isInteger(body.expectedVersion) || body.expectedVersion <= 0) {
     throw new ApiError(400, 'issue_resolve_invalid', 'Issue version is missing. Refresh before updating.');
@@ -108,16 +115,28 @@ export async function transitionIssue(
   if (body.status === 'RESOLVED' && !resolution) {
     throw new ApiError(400, 'issue_resolve_invalid', 'Resolving an issue needs a resolution note.');
   }
+  const containerOutcome = body.containerOutcome?.trim() || null;
+  const contentsQuantity = body.contentsQuantity ?? null;
+  if (contentsQuantity !== null && (!Number.isFinite(contentsQuantity) || contentsQuantity <= 0)) {
+    throw new ApiError(400, 'issue_resolve_invalid', 'Enter a positive quantity for the remaining goods.');
+  }
+  const payload: Record<string, unknown> = {
+    status: body.status,
+    expectedVersion: body.expectedVersion,
+    resolution,
+    scannedBarcode: body.scannedBarcode?.trim() || null,
+  };
+  if (containerOutcome) {
+    payload.containerOutcome = containerOutcome;
+  }
+  if (contentsQuantity !== null) {
+    payload.contentsQuantity = contentsQuantity;
+  }
   const issue = await apiFetch<IssueReportResponse>(
     `/api/operations/issues/${encodeURIComponent(issueId)}/transition`,
     {
       method: 'POST',
-      body: JSON.stringify({
-        status: body.status,
-        expectedVersion: body.expectedVersion,
-        resolution,
-        scannedBarcode: body.scannedBarcode?.trim() || null,
-      }),
+      body: JSON.stringify(payload),
     },
     callerToken(),
   );

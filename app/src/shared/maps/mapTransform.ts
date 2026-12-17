@@ -115,3 +115,44 @@ export function metricScale(map: MapGeometry, frame: MapFrame, zoom: number) {
   const meters = metricStep(metersPerPoint);
   return { meters, width: meters/metersPerPoint };
 }
+
+export interface SvgViewport {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  viewBox: string;
+}
+
+/**
+ * Computes a screen-sized `<Svg>` frame and `viewBox` aligned to `settledCamera`
+ * so native `react-native-svg` re-rasterizes vector strokes at full Retina DPI
+ * when zoomed in instead of stretching a 1x-zoom backing bitmap.
+ *
+ * Includes a 25% overscan margin around the viewport while zoomed in so active
+ * panning stays filled before the next settle commit.
+ */
+export function createSvgViewport(
+  frame: Pick<MapFrame, 'width' | 'height'>,
+  settledCamera: MapCamera = FIT_CAMERA,
+): SvgViewport {
+  const sz = Math.max(1, settledCamera.zoom);
+  const sx = settledCamera.x;
+  const sy = settledCamera.y;
+  const isZoomed = sz > 1.01;
+  const padX = isZoomed ? Math.round(frame.width * 0.25) : 0;
+  const padY = isZoomed ? Math.round(frame.height * 0.25) : 0;
+  const width = frame.width + padX * 2;
+  const height = frame.height + padY * 2;
+  const vx = (-padX - sx) / sz || 0;
+  const vy = (-padY - sy) / sz || 0;
+  const vw = width / sz;
+  const vh = height / sz;
+  return {
+    left: padX ? -padX : 0,
+    top: padY ? -padY : 0,
+    width,
+    height,
+    viewBox: `${vx} ${vy} ${vw} ${vh}`,
+  };
+}

@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   ClipboardCheck,
@@ -11,9 +10,15 @@ import {
   Search,
   SearchX,
 } from 'lucide-react-native';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { ThemeColors } from '../../shared/theme/colors';
@@ -21,20 +26,27 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
 import {
+  CurvedArrowRight,
   EmptyState,
   SegmentedControl,
   Text,
   TextField,
 } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { toast } from '../../shared/context/ToastContext';
 import {
-  getMyHandoverWorkZone, getUserErrorMessage, listHandoverStops, listJobs, setMyHandoverWorkZone,
+  getUserErrorMessage, listHandoverStops, listJobs,
 } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
+import {
+  EASE_OUT,
+  SkeletonCardList,
+  useReducedMotionPreference,
+} from '../../shared/motion';
 import type { HandoverStopResponse } from '../../shared/types/contracts';
-import { useRealtime } from '../../shared/realtime/RealtimeContext';
+import { useRealtimeEvents } from '../../shared/realtime/RealtimeContext';
 import { HandoverStopCard } from './HandoverStopCard';
 import { handoverStopOwnerState, mergeMyJobIdsWithStops } from './handoverData';
 import { JobCard } from './JobCard';
@@ -160,42 +172,35 @@ function inScope(job: AppJobItem, scope: JobScope, myStopJobIds: Set<string>): b
  * One screen, three scopes: what is assigned to me, what the fleet is working,
  * and what has already been done.
  */
-export function JobsScreen() {
+export function JobsScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const { styles, colors } = useThemedStyles(createStyles);
-  const { navigate, params, dockHeight, setActiveJobCount } = useNavigation();
+  const reducedMotion = useReducedMotionPreference();
+  const { currentScreen, navigate, params, dockHeight, setActiveJobCount } = useNavigation();
   const { session } = useAuth();
   const { language } = useLanguage();
-  const client = useQueryClient();
-  const { isConnected, lastJobUpdate, lastHandoverStopsChange } = useRealtime();
-  const deepLinkedScope = scopeFromParams(params?.view);
+  const queryClient = useQueryClient();
+  const prevFocusedRef = useRef(isFocused);
+  const { isConnected, lastJobUpdate, lastHandoverStopsChange } = useRealtimeEvents();
+  const deepLinkedScope = currentScreen === 'jobs' ? scopeFromParams(params?.view) : null;
   const [scope, setScope] = useState<JobScope>(deepLinkedScope ?? 'fleet');
   const [query, setQuery] = useState('');
   const [historyFilter, setHistoryFilter] = useState<HistoryStatusFilter>('ALL');
   const [areaId, setAreaId] = useState<string | null>(null);
   const [areaPickerOpen, setAreaPickerOpen] = useState(false);
-  const [workZonePickerOpen, setWorkZonePickerOpen] = useState(false);
-  const [workZoneError, setWorkZoneError] = useState<string | null>(null);
-  const [workZoneSaving, setWorkZoneSaving] = useState(false);
   const places = usePlaceDirectory();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const canOperate = sessionIs(session, ROLES.adminOrStaff);
-  const canSelectWorkZone = canOperate && session?.role === 'STAFF' && places.areas.length > 0;
   const jobsQuery = useQuery({
-    queryKey: ['jobs-list', session?.id],
+    queryKey: ['jobs', session?.id],
     queryFn: () => listJobs(),
     enabled: !!session?.id,
-    refetchInterval: 5_000,
+    refetchInterval: isFocused ? 5_000 : false,
   });
   const stopsQuery = useQuery({
     queryKey: ['handover-stops', session?.id],
     queryFn: ({ signal }) => listHandoverStops({ signal }),
     enabled: !!session?.id && canOperate,
-    refetchInterval: 5_000,
-  });
-  const workZoneQuery = useQuery({
-    queryKey: ['handover-work-zone', session?.id],
-    queryFn: ({ signal }) => getMyHandoverWorkZone(signal),
-    enabled: Boolean(session?.id && canOperate && session?.role === 'STAFF'),
+    refetchInterval: isFocused ? 5_000 : false,
   });
   const jobsList = useMemo(() => (jobsQuery.data ?? []).map(detail => {
     const job = mapJobDetailToAppJobItem(detail, session?.id);
@@ -214,17 +219,26 @@ export function JobsScreen() {
   const { refetch } = jobsQuery;
   const { refetch: refetchStops } = stopsQuery;
   useEffect(() => {
-    if (lastJobUpdate) {
+    const wasFocused = prevFocusedRef.current;
+    prevFocusedRef.current = isFocused;
+    if (!wasFocused && isFocused && session?.id) {
       void refetch();
       if (canOperate) void refetchStops();
     }
-  }, [lastJobUpdate, canOperate, refetch, refetchStops]);
+  }, [isFocused, session?.id, canOperate, refetch, refetchStops]);
 
   useEffect(() => {
-    if (lastHandoverStopsChange && canOperate) {
+    if (lastJobUpdate && isFocused) {
+      void refetch();
+      if (canOperate) void refetchStops();
+    }
+  }, [lastJobUpdate, isFocused, canOperate, refetch, refetchStops]);
+
+  useEffect(() => {
+    if (lastHandoverStopsChange && isFocused && canOperate) {
       void refetchStops();
     }
-  }, [lastHandoverStopsChange, canOperate, refetchStops]);
+  }, [lastHandoverStopsChange, isFocused, canOperate, refetchStops]);
 
   const onRefresh = async () => {
     triggerHaptic('tap');
@@ -242,6 +256,7 @@ export function JobsScreen() {
 
   const bottomInset = dockReservedSpace(dockHeight);
   const area = places.areas.find(item => item.id === areaId) ?? null;
+  const activeAreaId = area?.id ?? null;
   const myStopJobIds = useMemo(
     () => mergeMyJobIdsWithStops(jobsList, stopsQuery.data ?? [], session?.id),
     [jobsList, stopsQuery.data, session?.id],
@@ -249,14 +264,36 @@ export function JobsScreen() {
 
   const counts = useMemo(() => {
     const filtered = jobsList.filter(
-      (job) => matchesQuery(job, query) && matchesArea(job, areaId, places)
+      (job) => matchesQuery(job, query) && matchesArea(job, activeAreaId, places)
     );
+    const stops = stopsQuery.data ?? [];
+    const mineJobs = filtered.filter((job) => inScope(job, 'mine', myStopJobIds));
+    const fleetJobs = filtered.filter((job) => inScope(job, 'fleet', myStopJobIds));
+    const mineJobIds = new Set(mineJobs.map((j) => j.id));
+    const fleetJobIds = new Set(fleetJobs.map((j) => j.id));
+    const extraMineStops = canOperate
+      ? stops.filter(
+          (s) =>
+            matchesStopQuery(s, query, places) &&
+            matchesStopArea(s, activeAreaId, places) &&
+            handoverStopOwnerState(s, session?.id) === 'mine' &&
+            !mineJobIds.has(s.jobId),
+        ).length
+      : 0;
+    const extraFleetStops = canOperate
+      ? stops.filter(
+          (s) =>
+            matchesStopQuery(s, query, places) &&
+            matchesStopArea(s, activeAreaId, places) &&
+            !fleetJobIds.has(s.jobId),
+        ).length
+      : 0;
     return {
-      mine: filtered.filter((job) => inScope(job, 'mine', myStopJobIds)).length,
-      fleet: filtered.filter((job) => inScope(job, 'fleet', myStopJobIds)).length,
+      mine: mineJobs.length + extraMineStops,
+      fleet: fleetJobs.length + extraFleetStops,
       history: filtered.filter((job) => inScope(job, 'history', myStopJobIds)).length,
     } as Record<JobScope, number>;
-  }, [jobsList, query, areaId, places, myStopJobIds]);
+  }, [jobsList, query, activeAreaId, places, myStopJobIds, stopsQuery.data, canOperate, session?.id]);
 
   const unfilteredCounts = useMemo(() => {
     const stops = stopsQuery.data ?? [];
@@ -282,11 +319,8 @@ export function JobsScreen() {
   }, [jobsList, myStopJobIds, stopsQuery.data, canOperate, session?.id]);
 
   useEffect(() => {
-    const myActive = jobsList.filter(
-      (j) => !isTerminalJobStatus(j.status) && (j.isMine || myStopJobIds.has(j.id)),
-    ).length;
-    setActiveJobCount(myActive);
-  }, [jobsList, myStopJobIds, setActiveJobCount]);
+    setActiveJobCount(unfilteredCounts.mine);
+  }, [unfilteredCounts.mine, setActiveJobCount]);
 
   const visibleStops = useMemo(() => {
     if (!canOperate || scope === 'history') return [];
@@ -297,19 +331,19 @@ export function JobsScreen() {
     const matched = (stopsQuery.data ?? []).filter(
       (stop) =>
         matchesStopQuery(stop, query, places) &&
-        matchesStopArea(stop, areaId, places) &&
+        matchesStopArea(stop, activeAreaId, places) &&
         (scope === 'fleet' || handoverStopOwnerState(stop, session?.id) === 'mine'),
     );
     if (scope === 'mine') return matched;
     return [...matched].sort((a, b) => ownerRank(a) - ownerRank(b));
-  }, [canOperate, scope, stopsQuery.data, query, areaId, places, session?.id]);
+  }, [canOperate, scope, stopsQuery.data, query, activeAreaId, places, session?.id]);
 
   const visible = useMemo(
     () =>
       jobsList.filter(
-        (job) => inScope(job, scope, myStopJobIds) && matchesQuery(job, query) && matchesArea(job, areaId, places)
+        (job) => inScope(job, scope, myStopJobIds) && matchesQuery(job, query) && matchesArea(job, activeAreaId, places)
       ),
-    [jobsList, scope, myStopJobIds, query, areaId, places]
+    [jobsList, scope, myStopJobIds, query, activeAreaId, places]
   );
 
   const filteredVisible = useMemo(
@@ -348,6 +382,24 @@ export function JobsScreen() {
   const showHistoryFilters = scope === 'history' && unfilteredCounts.history > 0;
   const isEmptyList = jobsQuery.data === undefined || (listRows.length === 0 && visibleStops.length === 0);
 
+  const listFade = useSharedValue(1);
+  const prevScopeRef = useRef<JobScope>(scope);
+  useEffect(() => {
+    if (prevScopeRef.current === scope) return;
+    prevScopeRef.current = scope;
+    cancelAnimation(listFade);
+    listFade.value = 0.65;
+    listFade.value = withTiming(1, {
+      duration: reducedMotion ? 90 : 140,
+      easing: EASE_OUT,
+    });
+  }, [scope, reducedMotion, listFade]);
+
+  const listFadeStyle = useAnimatedStyle(
+    () => ({ opacity: listFade.value }),
+    Platform.OS === 'web' ? [listFade] : undefined,
+  );
+
   const handleScopeChange = (next: JobScope) => {
     triggerHaptic('tap');
     setScope(next);
@@ -357,31 +409,6 @@ export function JobsScreen() {
   const openJob = (job: AppJobItem) => {
     triggerHaptic('tap');
     navigate('job_detail', { jobId: job.id });
-  };
-
-  const activeWorkZoneCode = workZoneQuery.data?.code ?? null;
-  const activeWorkZoneLabel = activeWorkZoneCode
-    ? (places.areas.find(a => a.code.toUpperCase() === activeWorkZoneCode.toUpperCase())?.name ?? activeWorkZoneCode)
-    : t('Warehouse-wide');
-
-  const handleSelectWorkZone = async (nextZoneId: string | null) => {
-    if (workZoneSaving) return;
-    triggerHaptic('tap');
-    setWorkZoneSaving(true);
-    setWorkZoneError(null);
-    try {
-      const updated = await setMyHandoverWorkZone(nextZoneId);
-      client.setQueryData(['handover-work-zone', session?.id], updated);
-      setWorkZonePickerOpen(false);
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ['handover-stops'] }),
-        client.invalidateQueries({ queryKey: ['handover-stops-mine'] }),
-      ]);
-    } catch (failure) {
-      setWorkZoneError(getUserErrorMessage(failure, 'Could not update your priority work zone.'));
-    } finally {
-      setWorkZoneSaving(false);
-    }
   };
 
   return (
@@ -445,7 +472,7 @@ export function JobsScreen() {
                 >
                   <Text
                     variant="caption"
-                    color={active ? '#ffffff' : colors.textSecondary}
+                    color={active ? colors.darkActionText : colors.textSecondary}
                     fontWeight={active ? '600' : '500'}
                   >
                     {chip.label}
@@ -463,43 +490,16 @@ export function JobsScreen() {
             accessibilityLabel={`Area filter: ${area?.name ?? 'All areas'}. Tap to change.`}
             style={({ pressed }) => [styles.areaSelect, area && styles.areaSelectActive, pressed && { opacity: 0.85 }]}
           >
-            <MapPin size={15} color={area ? colors.primaryText : colors.textSecondary} />
+            <MapPin size={15} color={area ? colors.primaryText : colors.foregroundStrong} />
             <Text variant="label" numberOfLines={1} style={{ flex: 1 }} color={area ? colors.primaryText : colors.textPrimary}>
               {area?.name ?? 'All areas'}
             </Text>
-            <ChevronDown size={16} color={colors.textMuted} />
-          </Pressable>
-        ) : null}
-
-        {canSelectWorkZone ? (
-          <Pressable
-            onPress={() => {
-              triggerHaptic('tap');
-              setWorkZoneError(null);
-              setWorkZonePickerOpen(true);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={t('My Work Zone: {zone}', { zone: activeWorkZoneLabel })}
-            style={({ pressed }) => [
-              styles.areaSelect,
-              activeWorkZoneCode && styles.areaSelectActive,
-              pressed && { opacity: 0.85 },
-            ]}
-          >
-            <MapPin size={15} color={activeWorkZoneCode ? colors.primaryText : colors.textSecondary} />
-            <Text
-              variant="label"
-              numberOfLines={1}
-              style={{ flex: 1 }}
-              color={activeWorkZoneCode ? colors.primaryText : colors.textPrimary}
-            >
-              {t('My Work Zone: {zone}', { zone: activeWorkZoneLabel })}
-            </Text>
-            <ChevronDown size={16} color={colors.textMuted} />
+            <ChevronDown size={16} color={colors.foregroundStrong} />
           </Pressable>
         ) : null}
       </View>
 
+      <Animated.View style={[{ flex: 1 }, listFadeStyle]}>
       <FlatList
         data={listRows}
         keyExtractor={(item) => item.key}
@@ -566,18 +566,27 @@ export function JobsScreen() {
               ) : null}
               {visibleStops.length > 0 ? (
                 <View style={styles.stopsSection}>
-                  <Text variant="label" color="textSecondary" style={styles.stopsSectionTitle}>
-                    {scope === 'mine'
-                      ? t('My Handovers ({count})', { count: visibleStops.length })
-                      : t('Waiting for Handover ({count})', { count: visibleStops.length })}
-                  </Text>
+                  <View style={styles.stopsSectionHeader}>
+                    <Text variant="label" color="textMuted" style={styles.stopsSectionTitle}>
+                      {scope === 'mine' ? t('My Handovers') : t('Waiting for Handover')}
+                    </Text>
+                    <View style={styles.stopsCountPill}>
+                      <Text mono color="warningText" style={styles.stopsCountText}>
+                        {visibleStops.length}
+                      </Text>
+                    </View>
+                  </View>
                   {visibleStops.map((stop) => {
                     const stopJob = jobsById.get(stop.jobId);
+                    const stopEndpointCode = stopJob?.tasks.find((task) => task.id === stop.id)?.endpointCode;
+                    const stopPlaceName =
+                      places.name(stop.endpointId, '') ||
+                      (stopEndpointCode ? formatPlaceDisplayName(places, stopEndpointCode, t('Handover Stop')) : t('Handover Stop'));
                     return (
                       <HandoverStopCard
                         key={`${stop.jobId}:${stop.id}:${stop.moveId}`}
                         stop={stop}
-                        placeName={formatPlaceDisplayName(places, stop.endpointId, stop.endpointId)}
+                        placeName={stopPlaceName}
                         jobMeta={stopJob ? {
                           workflowName: stopJob.workflowName,
                           routeLabel: stopJob.route,
@@ -587,14 +596,22 @@ export function JobsScreen() {
                         canOperate={canOperate}
                         showJobLink
                         onOpenJob={() => navigate('job_detail', { jobId: stop.jobId })}
-                        onUpdated={() => {
+                        onUpdated={(updated) => {
+                          queryClient.setQueryData<HandoverStopResponse[]>(
+                            ['handover-stops', session?.id],
+                            (prev) => (prev ? prev.map((item) => (item.id === updated.id ? updated : item)) : prev),
+                          );
                           void refetchStops();
                           void refetch();
                         }}
                         onConfirmedJob={() => {
+                          toast.success('Handover stop confirmed.');
                           void refetchStops();
                           void refetch();
                         }}
+                        onReportContainerProblem={(category, containerId) =>
+                          navigate('job_detail', { jobId: stop.jobId, modal: 'issue', category, containerId })
+                        }
                         onRefresh={refetchStops}
                       />
                     );
@@ -605,14 +622,18 @@ export function JobsScreen() {
           ) : undefined
         }
         ListEmptyComponent={jobsQuery.data === undefined ? (
-          <View style={styles.emptyWrap}>
-            <EmptyState
-              title={jobsQuery.error ? 'Jobs Unavailable' : jobsQuery.fetchStatus === 'paused' ? 'Waiting For Connection' : 'Loading Jobs…'}
-              message={jobsQuery.error ? jobsQuery.error.message : 'The queue has not loaded yet.'}
-              actionTitle={jobsQuery.error ? 'Retry' : undefined}
-              onAction={() => { void refetch(); }}
-            />
-          </View>
+          jobsQuery.error || jobsQuery.fetchStatus === 'paused' ? (
+            <View style={styles.emptyWrap}>
+              <EmptyState
+                title={jobsQuery.error ? 'Jobs Unavailable' : 'Waiting For Connection'}
+                message={jobsQuery.error ? jobsQuery.error.message : 'The queue has not loaded yet.'}
+                actionTitle={jobsQuery.error ? 'Retry' : undefined}
+                onAction={() => { void refetch(); }}
+              />
+            </View>
+          ) : (
+            <SkeletonCardList count={4} />
+          )
         ) : visibleStops.length > 0 ? undefined : (
           <View style={styles.emptyWrap}>
             <ListEmpty
@@ -634,43 +655,40 @@ export function JobsScreen() {
           </View>
         )}
       />
-      {areaPickerOpen ? <BottomSheet onClose={() => setAreaPickerOpen(false)} accessibilityLabel="Choose an area">
-        <View style={styles.areaSheet}>
-          <Text variant="title">Filter by area</Text>
-          {[{ id: null as string | null, name: 'All areas' }, ...places.areas].map(item => {
-            const chosen = item.id === areaId;
-            return <Pressable key={item.id ?? 'all'} accessibilityRole="radio" accessibilityState={{ checked: chosen }}
-              onPress={() => { triggerHaptic('tap'); setAreaId(item.id); setAreaPickerOpen(false); }}
-              style={[styles.areaOption, chosen && styles.areaOptionActive]}>
-              <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? colors.primaryText : colors.textPrimary}>{item.name}</Text>
-              {chosen ? <Check size={18} color={colors.primaryText} /> : null}
-            </Pressable>;
-          })}
-        </View>
-      </BottomSheet> : null}
-      {workZonePickerOpen ? <BottomSheet onClose={() => setWorkZonePickerOpen(false)} accessibilityLabel={t('My Priority Work Zone')}>
-        <View style={styles.areaSheet}>
-          <Text variant="title">My Priority Work Zone</Text>
-          <Text variant="caption" color="textSecondary">
-            Select a ZONE-AREA work zone to prioritize handover offers near you before warehouse-wide release.
-          </Text>
-          {workZoneError ? <Text variant="caption" color="dangerText">{workZoneError}</Text> : null}
-          {[
-            { id: null as string | null, code: '', name: t('Warehouse-wide (All Zones)') },
-            ...places.areas,
-          ].map(item => {
-            const chosen = item.id === null
-              ? !activeWorkZoneCode
-              : Boolean(activeWorkZoneCode && item.code.toUpperCase() === activeWorkZoneCode.toUpperCase());
-            return <Pressable key={item.id ?? 'warehouse-wide'} disabled={workZoneSaving} accessibilityRole="radio" accessibilityState={{ checked: chosen }}
-              onPress={() => { void handleSelectWorkZone(item.id); }}
-              style={[styles.areaOption, chosen && styles.areaOptionActive]}>
-              <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? colors.primaryText : colors.textPrimary}>{item.name}</Text>
-              {chosen ? <Check size={18} color={colors.primaryText} /> : null}
-            </Pressable>;
-          })}
-        </View>
-      </BottomSheet> : null}
+      </Animated.View>
+      {areaPickerOpen ? (
+        <BottomSheet onClose={() => setAreaPickerOpen(false)} accessibilityLabel="Choose an area" autoHeight>
+          <View style={styles.areaSheet}>
+            <Text variant="title">Filter by area</Text>
+            <ScrollView style={styles.areaListScroll} bounces={false}>
+              <View style={styles.areaListGroup}>
+                {[{ id: null as string | null, name: 'All areas' }, ...places.areas].map((item, idx) => {
+                  const chosen = item.id === areaId;
+                  return (
+                    <Pressable
+                      key={item.id ?? 'all'}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: chosen }}
+                      onPress={() => { triggerHaptic('tap'); setAreaId(item.id); setAreaPickerOpen(false); }}
+                      style={({ pressed }) => [
+                        styles.areaOption,
+                        idx > 0 && styles.areaOptionBorder,
+                        chosen && styles.areaOptionActive,
+                        pressed && { opacity: 0.78 },
+                      ]}
+                    >
+                      <Text variant="bodyMedium" style={{ flex: 1 }} color={chosen ? 'primaryText' : 'textPrimary'} fontWeight={chosen ? '600' : '500'}>
+                        {item.name}
+                      </Text>
+                      {chosen ? <Check size={17} color={colors.primary} strokeWidth={2.4} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          </View>
+        </BottomSheet>
+      ) : null}
     </View>
   );
 }
@@ -754,7 +772,7 @@ function ListEmpty({
           message="Claim an open handover or waiting job from All Jobs to begin."
           actionTitle={t('Browse All Jobs ({count})', { count: fleetAvailableCount })}
           actionVariant="secondary"
-          actionIcon={ArrowRight}
+          actionIcon={CurvedArrowRight}
           actionIconPosition="right"
           onAction={onShowFleet}
         />
@@ -827,8 +845,17 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   areaSelect: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: radii.pill,
     backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   areaSelectActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-  areaSheet: { paddingHorizontal: 20, paddingBottom: 24, gap: 8 },
-  areaOption: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 14, borderRadius: radii.md, backgroundColor: colors.surfaceSubtle },
+  areaSheet: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
+  areaListScroll: { maxHeight: 340 },
+  areaListGroup: {
+    borderRadius: radii.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSubtle,
+    overflow: 'hidden',
+  },
+  areaOption: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 14 },
+  areaOptionBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.rowSeparator },
   areaOptionActive: { backgroundColor: colors.primaryLight },
   zoneChip: {
     flexDirection: 'row',
@@ -851,7 +878,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   zoneChipTextActive: {
     fontWeight: '700',
-    color: '#ffffff',
+    color: colors.darkActionText,
   },
   listContent: {
     paddingHorizontal: 16,
@@ -871,7 +898,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingTop: 2,
   },
   historyChip: {
-    minHeight: 34,
+    minHeight: 36,
     paddingHorizontal: 12,
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
@@ -892,7 +919,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     marginTop: 16,
   },
   dateHeaderText: {
-    fontWeight: '600',
+    paddingLeft: 4,
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontWeight: '700',
+    letterSpacing: 0.75,
+    textTransform: 'uppercase',
+    color: colors.textMuted,
   },
   jobRowSpaced: {
     marginTop: 12,
@@ -904,7 +937,34 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   stopsSection: {
     gap: 10,
   },
+  stopsSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 4,
+  },
   stopsSectionTitle: {
+    fontSize: 11.5,
+    lineHeight: 16,
     fontWeight: '700',
+    letterSpacing: 0.75,
+    textTransform: 'uppercase',
+  },
+  stopsCountPill: {
+    minWidth: 22,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.warningBg,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stopsCountText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 });

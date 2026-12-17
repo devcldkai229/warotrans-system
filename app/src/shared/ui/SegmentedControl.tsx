@@ -1,5 +1,13 @@
-import React from 'react';
-import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { SPRING_SNAP, TIMING_FAST, useReducedMotionPreference } from '../motion';
 import { ThemeColors } from '../theme/colors';
 import { translateText } from '../i18n';
 import { ThemeShadows } from '../theme/shadows';
@@ -21,17 +29,16 @@ export interface SegmentedControlProps<TValue extends string = string> {
   style?: StyleProp<ViewStyle>;
 }
 
+const TRACK_GAP = 2;
+
 /**
  * Tab bar for switching a view in place (My Jobs / Global Pool / History).
  *
  * Every segment is `flex: 1`, so the control always fills its container and the
- * labels stay centred no matter how uneven the text lengths are. The active
- * segment is a white card lifted one shadow step above a slate track — the
- * Apple/Linear pattern — rather than a sliding underline, which is easy to miss
- * on a bright warehouse floor.
- *
- * Controlled: the parent owns the value, so a screen can veto a switch (an
- * unsaved form) simply by not calling `onChange`.
+ * labels stay centred no matter how uneven the text lengths are. A single
+ * GPU-translated white active thumb glides smoothly behind the labels with
+ * critically damped spring physics (no overshoot) and cleanly hides when no
+ * option matches `value` (e.g. custom layer presets or unanswered boolean controls).
  */
 export function SegmentedControl<TValue extends string = string>({
   options,
@@ -42,14 +49,82 @@ export function SegmentedControl<TValue extends string = string>({
   style,
 }: SegmentedControlProps<TValue>) {
   const { styles, colors } = useThemedStyles(createStyles);
+  const reducedMotion = useReducedMotionPreference();
   const isSm = size === 'sm';
+  const trackPadding = isSm ? 3 : 4;
+  const count = options.length;
+  const activeIndex = options.findIndex((opt) => opt.value === value);
+
+  const [trackWidth, setTrackWidth] = useState(0);
+  const innerWidth = Math.max(0, trackWidth - trackPadding * 2);
+  const segmentWidth = count > 0 && innerWidth > 0 ? (innerWidth - TRACK_GAP * (count - 1)) / count : 0;
+
+  const hasPositionedRef = useRef(false);
+  const thumbX = useSharedValue(0);
+  const thumbOpacity = useSharedValue(activeIndex >= 0 ? 1 : 0);
+
+  useEffect(() => {
+    if (segmentWidth <= 0) return;
+    if (activeIndex < 0) {
+      thumbOpacity.value = reducedMotion ? 0 : withTiming(0, TIMING_FAST);
+      return;
+    }
+    const targetX = activeIndex * (segmentWidth + TRACK_GAP);
+    if (!hasPositionedRef.current || reducedMotion) {
+      hasPositionedRef.current = true;
+      thumbX.value = targetX;
+      thumbOpacity.value = 1;
+      return;
+    }
+    thumbX.value = withSpring(targetX, SPRING_SNAP);
+    thumbOpacity.value = withTiming(1, TIMING_FAST);
+  }, [activeIndex, segmentWidth, reducedMotion, thumbX, thumbOpacity]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(thumbX);
+      cancelAnimation(thumbOpacity);
+    };
+  }, [thumbX, thumbOpacity]);
+
+  const thumbAnimatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: thumbOpacity.value,
+      transform: [{ translateX: thumbX.value }],
+    }),
+    Platform.OS === 'web' ? [thumbX, thumbOpacity] : undefined,
+  );
+
+  const showFallbackStaticActive = segmentWidth <= 0;
 
   return (
     <View
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel ? translateText(accessibilityLabel) : undefined}
+      onLayout={(event) => {
+        const nextWidth = event.nativeEvent.layout.width;
+        if (nextWidth > 0 && Math.abs(nextWidth - trackWidth) > 0.5) {
+          setTrackWidth(nextWidth);
+        }
+      }}
       style={[styles.track, isSm ? styles.trackSm : styles.trackMd, style]}
     >
+      {segmentWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.slidingThumb,
+            {
+              top: trackPadding,
+              bottom: trackPadding,
+              left: trackPadding,
+              width: segmentWidth,
+            },
+            thumbAnimatedStyle,
+          ]}
+        />
+      ) : null}
+
       {options.map((option) => {
         const isActive = option.value === value;
         const showBadge = option.badge !== undefined && option.badge > 0;
@@ -68,7 +143,7 @@ export function SegmentedControl<TValue extends string = string>({
             hitSlop={isSm ? { top: 6, bottom: 6 } : undefined}
             style={({ pressed }) => [
               styles.segment,
-              isActive && styles.segmentActive,
+              showFallbackStaticActive && isActive && styles.segmentActive,
               pressed && !isActive && styles.segmentPressed,
             ]}
           >
@@ -101,11 +176,12 @@ export function SegmentedControl<TValue extends string = string>({
 const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boolean) =>
   StyleSheet.create({
     track: {
+      position: 'relative',
       flexDirection: 'row',
       alignSelf: 'stretch',
       backgroundColor: isDark ? 'rgba(118, 118, 128, 0.24)' : 'rgba(118, 118, 128, 0.11)',
       borderCurve: 'continuous',
-      gap: 2,
+      gap: TRACK_GAP,
     },
     trackSm: {
       borderRadius: 11,
@@ -115,6 +191,20 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       minHeight: 48,
       borderRadius: 12,
       padding: 4,
+    },
+    slidingThumb: {
+      position: 'absolute',
+      borderRadius: 8,
+      borderCurve: 'continuous',
+      backgroundColor: isDark ? '#3a3b40' : '#ffffff',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.04)',
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: isDark ? 0.28 : 0.08,
+      shadowRadius: 3,
+      elevation: 1,
+      zIndex: 0,
     },
     segment: {
       flex: 1,
@@ -127,6 +217,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       paddingHorizontal: 6,
       borderRadius: 8,
       borderCurve: 'continuous',
+      zIndex: 1,
     },
     segmentActive: {
       backgroundColor: isDark ? '#3a3b40' : '#ffffff',

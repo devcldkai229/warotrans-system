@@ -13,7 +13,7 @@ export function InboundBatchSummary({ groups }: { groups: InboundBatchGroup[] })
   return <View>{groups.map((group, index) => (
     <View key={group.key} style={[styles.summaryRow, index === 0 && { paddingTop: 4 }, index === groups.length - 1 && { borderBottomWidth: 0, paddingBottom: 2 }]}>
       <View style={styles.summaryIcon}>
-        <Box size={18} strokeWidth={1.8} color={colors.primaryText} />
+        <Box size={18} strokeWidth={1.8} color={colors.textSecondary} />
       </View>
       <View style={styles.summaryInfo}>
         <Text variant="bodyMedium" numberOfLines={1}>{group.product?.name || t('Product Group {group}', { group: index + 1 })}</Text>

@@ -5,11 +5,13 @@ const createLoader = require('./load-module.cjs');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const {
+  allowedManualDisposition,
   candidateReasonLabel,
   eligibleRecoveryEndpoints,
   recoveryActionReasonLabel,
   rankedRecoveryEndpoints,
   recoveryPhaseLabel,
+  recoveryReasonLabel,
   waitsForTechnician,
   recoveryPhaseFromCase,
   recoveryScanProgress,
@@ -225,7 +227,7 @@ test('payloadRecoveryData tracks manifest scans, phases, enabled map endpoints a
   const badScan = recordRecoveryScan(rec, {}, 'WRONG-999');
   assert.equal(badScan.ok, false);
 
-  const first = recordRecoveryScan(rec, {}, ' ctn-0001 ');
+  const first = recordRecoveryScan(rec, {}, ' WT:C:ctn-0001 ');
   assert.equal(first.ok, true);
   assert.equal(first.containerId, 'ctn-1');
   assert.equal(first.alreadyScanned, false);
@@ -271,6 +273,11 @@ test('payloadRecoveryData waits for the technician and follows the ranked transf
   assert.ok(recoveryPhaseLabel('ASSESSMENT_REQUIRED').includes('technician'));
   assert.equal(recoveryPhaseLabel(null), null);
   assert.ok(recoveryActionReasonLabel('recovery_source_not_secured').includes('technician'));
+  assert.ok(recoveryActionReasonLabel('robot_not_stopped').includes('hold still'));
+  assert.equal(recoveryReasonLabel('recovery_requested'), 'Recovery requested');
+  assert.equal(recoveryReasonLabel('robot_offline'), 'Robot offline');
+  assert.equal(recoveryReasonLabel('custom_code'), 'Custom code');
+  assert.equal(recoveryReasonLabel(null), null);
 
   const map = {
     id: 'map-1',
@@ -285,4 +292,46 @@ test('payloadRecoveryData waits for the technician and follows the ranked transf
   ], map);
   assert.deepEqual(ranked.map(e => e.code), ['EP-PARKING-A']);
   assert.equal(rankedRecoveryEndpoints([], map), null);
+});
+
+test('payloadRecoveryData enforces phase-aware scan targets (partial unload, split-trip takeover, manual disposition)', () => {
+  const splitRecovery = makeRecovery({
+    fromRobotId: 'rbt-1',
+    claimedBy: 'staff-a',
+    containers: [
+      { containerId: 'ctn-1', barcode: 'CTN-0001', holderType: 'STAFF', holderId: 'staff-a', inTrip: true },
+      { containerId: 'ctn-2', barcode: 'CTN-0002', holderType: 'STAFF', holderId: 'staff-a', inTrip: false },
+      { containerId: 'ctn-3', barcode: 'CTN-0003', holderType: 'ROBOT', holderId: 'rbt-1', inTrip: false },
+    ],
+  });
+  const allScanned = { 'ctn-1': 'CTN-0001', 'ctn-2': 'CTN-0002', 'ctn-3': 'CTN-0003' };
+
+  // Unload only targets containers still physically on the failed robot (excludes already-unloaded ctn-1/ctn-2).
+  const unload = recoveryScanProgress(splitRecovery, allScanned, 'unload');
+  assert.equal(unload.total, 1);
+  assert.deepEqual(plain(unload.scans), [{ containerId: 'ctn-3', barcode: 'CTN-0003' }]);
+
+  // Takeover targets ALL containers held by claimedBy regardless of split-trip inTrip flag.
+  const takeover = recoveryScanProgress(splitRecovery, allScanned, 'takeover');
+  assert.equal(takeover.total, 2);
+  assert.equal(takeover.complete, true);
+  assert.deepEqual(plain(takeover.scans), [
+    { containerId: 'ctn-1', barcode: 'CTN-0001' },
+    { containerId: 'ctn-2', barcode: 'CTN-0002' },
+  ]);
+
+  // Transfer still only loads containers belonging to the active split trip.
+  const transfer = recoveryScanProgress(splitRecovery, allScanned, 'transfer');
+  assert.equal(transfer.total, 1);
+  assert.deepEqual(plain(transfer.scans), [{ containerId: 'ctn-1', barcode: 'CTN-0001' }]);
+
+  // Manual disposition is strictly gated by the administrator's decision.
+  assert.equal(allowedManualDisposition({ decision: { decision: 'QUARANTINE' } }), 'QUARANTINE_CARGO');
+  assert.equal(allowedManualDisposition({ decision: { decision: 'RETURN_TO_STORAGE' } }), 'RETURN_TO_STORAGE');
+  assert.equal(allowedManualDisposition({ decision: { decision: 'CANCEL_REMAINING' } }), 'RETURN_TO_STORAGE');
+  assert.equal(allowedManualDisposition({ decision: { decision: 'WAIT_FOR_ROBOT' } }), null);
+  assert.equal(allowedManualDisposition({ decision: null }), null);
+
+  // Assessment reason says robot cannot move (not repaired).
+  assert.match(recoveryActionReasonLabel('recovery_assessment_required'), /cannot move/i);
 });

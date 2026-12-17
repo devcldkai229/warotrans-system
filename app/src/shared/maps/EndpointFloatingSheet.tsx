@@ -1,7 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -9,6 +8,15 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   ArrowUpRight,
   Bot,
@@ -26,6 +34,12 @@ import type { EndpointDto } from '../api/navigationApi';
 import { getUserErrorMessage } from '../api/client';
 import { ROLES, sessionIs } from '../auth/roles';
 import { t } from '../i18n';
+import {
+  EASE_OUT,
+  SPRING_SHEET,
+  TIMING_EXIT,
+  useReducedMotionPreference,
+} from '../motion';
 import { usePlaceDirectory } from '../places/usePlaceDirectory';
 import { ThemeColors } from '../theme/colors';
 import { radii } from '../theme/radii';
@@ -99,6 +113,27 @@ export function EndpointFloatingSheet({
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const reducedMotion = useReducedMotionPreference();
+
+  const enterY = useSharedValue(reducedMotion ? 0 : 28);
+  const enterOpacity = useSharedValue(0);
+  const dragY = useSharedValue(0);
+
+  useEffect(() => {
+    cancelAnimation(enterY);
+    cancelAnimation(enterOpacity);
+    cancelAnimation(dragY);
+    dragY.value = 0;
+    if (reducedMotion) {
+      enterY.value = 0;
+      enterOpacity.value = withTiming(1, { duration: 110, easing: EASE_OUT });
+    } else {
+      enterY.value = 28;
+      enterOpacity.value = 0;
+      enterY.value = withSpring(0, SPRING_SHEET);
+      enterOpacity.value = withTiming(1, { duration: 180, easing: EASE_OUT });
+    }
+  }, [reducedMotion, enterY, enterOpacity, dragY]);
 
   useEffect(() => {
     setLocalizeOpen(false);
@@ -111,19 +146,48 @@ export function EndpointFloatingSheet({
     onLayoutHeight?.(0);
   }, [onLayoutHeight]);
 
-  const panResponder = useMemo(
+  const handleGestureDismiss = useCallback(() => {
+    triggerHaptic('tap');
+    onCloseRef.current();
+  }, []);
+
+  const dismissGesture = useMemo(
     () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          gesture.dy > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dy > 36) {
-            triggerHaptic('tap');
-            onCloseRef.current();
+      Gesture.Pan()
+        .activeOffsetY(6)
+        .onUpdate((event) => {
+          if (event.translationY >= 0) {
+            dragY.value = event.translationY;
+          } else {
+            dragY.value = Math.max(-14, event.translationY * 0.16);
           }
-        },
-      }),
-    [],
+        })
+        .onEnd((event) => {
+          if (event.translationY > 44 || event.velocityY > 520) {
+            dragY.value = withTiming(220, TIMING_EXIT);
+            enterOpacity.value = withTiming(0, TIMING_EXIT, (finished) => {
+              if (finished) {
+                scheduleOnRN(handleGestureDismiss);
+              }
+            });
+          } else {
+            dragY.value = withSpring(0, SPRING_SHEET);
+          }
+        })
+        .onFinalize((_, success) => {
+          if (!success) {
+            dragY.value = withSpring(0, SPRING_SHEET);
+          }
+        }),
+    [dragY, enterOpacity, handleGestureDismiss],
+  );
+
+  const cardAnimatedStyle = useAnimatedStyle(
+    () => ({
+      opacity: enterOpacity.value,
+      transform: [{ translateY: enterY.value + dragY.value }],
+    }),
+    Platform.OS === 'web' ? [enterOpacity, enterY, dragY] : undefined,
   );
 
   const model = useMemo(() => {
@@ -215,21 +279,36 @@ export function EndpointFloatingSheet({
     }
   };
 
+  const mountedRef = useRef(true);
+  const endpointIdRef = useRef(endpoint.id);
+  endpointIdRef.current = endpoint.id;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const handleLocalizePick = async (robot: RobotResponse) => {
     if (!onLocalizeRobot || localizingId) return;
+    const targetEndpointId = endpoint.id;
     triggerHaptic('tap');
     setLocalizingId(robot.id);
     setLocalizeError(null);
     try {
-      await onLocalizeRobot(robot.id, endpoint.id);
+      await onLocalizeRobot(robot.id, targetEndpointId);
+      if (!mountedRef.current || endpointIdRef.current !== targetEndpointId) return;
       triggerHaptic('success');
       setLocalizeDone(robot.code);
       setLocalizeOpen(false);
     } catch (failure) {
+      if (!mountedRef.current || endpointIdRef.current !== targetEndpointId) return;
       triggerHaptic('error');
       setLocalizeError(getUserErrorMessage(failure, 'The robot could not be localized.'));
     } finally {
-      setLocalizingId(null);
+      if (mountedRef.current) {
+        setLocalizingId(null);
+      }
     }
   };
 
@@ -257,23 +336,26 @@ export function EndpointFloatingSheet({
     action.robotCode ? t(action.label, { code: action.robotCode }) : t(action.label);
 
   return (
-    <View
+    <Animated.View
       onLayout={event => onLayoutHeight?.(event.nativeEvent.layout.height)}
       style={[
         styles.card,
         compact && styles.cardCompact,
         WEB_GLASS_STYLE,
         { bottom: bottomOffset },
+        cardAnimatedStyle,
       ]}
-      accessibilityLabel="Station Details"
+      accessibilityLabel={t('Station Details')}
     >
-      {/* Grabber */}
-      <View {...panResponder.panHandlers} style={styles.grabberHit}>
-        <View style={styles.grabber} />
-      </View>
+      <GestureDetector gesture={dismissGesture}>
+        <View style={styles.dragHandleGroup}>
+          {/* Grabber */}
+          <View style={styles.grabberHit}>
+            <View style={styles.grabber} />
+          </View>
 
-      {/* Header (no hard bottom divider) */}
-      <View {...panResponder.panHandlers} style={styles.header}>
+          {/* Header (no hard bottom divider) */}
+          <View style={styles.header}>
         {showBackToLayers ? (
           <Pressable
             onPress={() => {
@@ -288,7 +370,18 @@ export function EndpointFloatingSheet({
           </Pressable>
         ) : null}
 
-        <View style={styles.iconWell}>
+        <View
+          style={[
+            styles.iconWell,
+            model.visualKind === 'INBOUND' || model.visualKind === 'CHARGER'
+              ? { backgroundColor: colors.successBg, borderColor: colors.successBorder }
+              : model.visualKind === 'OUTBOUND'
+                ? { backgroundColor: colors.warningBg, borderColor: colors.warningBorder }
+                : model.visualKind === 'SHELF'
+                  ? { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder }
+                  : { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+          ]}
+        >
           <EndpointIcon
             type={endpoint.endpointType}
             code={endpoint.code}
@@ -313,6 +406,7 @@ export function EndpointFloatingSheet({
               triggerHaptic('tap');
               onFocus();
             }}
+            hitSlop={5}
             accessibilityRole="button"
             accessibilityLabel={t('Focus on map')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
@@ -324,15 +418,24 @@ export function EndpointFloatingSheet({
               triggerHaptic('tap');
               onClose();
             }}
+            hitSlop={5}
             accessibilityRole="button"
             accessibilityLabel={t('Close station details')}
             style={({ pressed }) => [styles.circleBtn, pressed && styles.btnPressed]}
           >
-            <X size={16} color={colors.textSecondary} />
+            <X size={16} color={colors.foregroundStrong} />
           </Pressable>
+          </View>
         </View>
-      </View>
+        </View>
+      </GestureDetector>
 
+      <ScrollView
+        style={styles.bodyScroll}
+        contentContainerStyle={styles.bodyContent}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+      >
       {/* Active Job Role Tag */}
       {model.jobRole ? (
         <View style={styles.badgeRow}>
@@ -371,7 +474,7 @@ export function EndpointFloatingSheet({
       {model.shelfSummary ? (
         <View style={styles.insetCard}>
           <View style={styles.insetTopRow}>
-            <Text variant="caption" fontWeight="600" color="textSecondary">
+            <Text variant="caption" color="textMuted" style={styles.insetMicroHeader}>
               {model.shelfSummary.occupied > 0
                 ? t('{occupied}/{total} slots occupied', {
                     occupied: model.shelfSummary.occupied,
@@ -379,6 +482,11 @@ export function EndpointFloatingSheet({
                   })
                 : t('All {total} slots empty', { total: model.shelfSummary.total })}
             </Text>
+            <View style={styles.occupancyPill}>
+              <Text mono color="textSecondary" style={styles.occupancyPillText}>
+                {`${model.shelfSummary.occupied}/${model.shelfSummary.total}`}
+              </Text>
+            </View>
           </View>
           <View style={styles.slotList}>
             {model.shelfSummary.slots.map((slot, idx) => {
@@ -533,7 +641,8 @@ export function EndpointFloatingSheet({
           {`X ${endpoint.x.toFixed(2)} m · Y ${endpoint.y.toFixed(2)} m · Yaw ${((endpoint.yaw * 180) / Math.PI).toFixed(1)}°`}
         </Text>
       ) : null}
-    </View>
+      </ScrollView>
+    </Animated.View>
   );
 }
 
@@ -544,13 +653,19 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       left: 14,
       right: 14,
       maxWidth: 540,
+      maxHeight: '68%',
       alignSelf: 'center',
       zIndex: 35,
       borderRadius: 22,
       borderCurve: 'continuous',
       borderWidth: 1,
-      borderColor: isDark ? 'rgba(255, 255, 255, 0.13)' : 'rgba(18, 19, 23, 0.08)',
-      backgroundColor: isDark ? 'rgba(24, 27, 33, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(18, 19, 23, 0.08)',
+      backgroundColor:
+        Platform.OS === 'web'
+          ? isDark
+            ? 'rgba(21, 23, 28, 0.92)'
+            : 'rgba(255, 255, 255, 0.94)'
+          : colors.surface,
       paddingHorizontal: 16,
       paddingTop: 6,
       paddingBottom: 14,
@@ -567,6 +682,9 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       paddingHorizontal: 14,
       paddingBottom: 12,
       borderRadius: 20,
+    },
+    dragHandleGroup: {
+      gap: 8,
     },
     grabberHit: {
       alignItems: 'center',
@@ -589,10 +707,32 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
       height: 36,
       borderRadius: 11,
       borderCurve: 'continuous',
-      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(18, 19, 23, 0.055)',
+      borderWidth: StyleSheet.hairlineWidth,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
+    },
+    insetMicroHeader: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      textTransform: 'uppercase',
+    },
+    occupancyPill: {
+      minWidth: 34,
+      height: 20,
+      paddingHorizontal: 7,
+      borderRadius: radii.pill,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    occupancyPillText: {
+      fontSize: 10.5,
+      lineHeight: 13,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
     },
     titleGroup: {
       flex: 1,
@@ -623,6 +763,12 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     btnPressed: {
       opacity: 0.65,
+    },
+    bodyScroll: {
+      flexShrink: 1,
+    },
+    bodyContent: {
+      gap: 8,
     },
     badgeRow: {
       flexDirection: 'row',
@@ -712,7 +858,7 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     insetDivider: {
       height: StyleSheet.hairlineWidth,
-      backgroundColor: colors.border,
+      backgroundColor: colors.rowSeparator,
     },
     ctaRow: {
       flexDirection: 'row',

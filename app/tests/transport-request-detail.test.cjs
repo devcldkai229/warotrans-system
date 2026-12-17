@@ -17,6 +17,10 @@ const {
 test('request progress follows movement outcomes, including failed and cancelled lines', () => {
   const details = ['COMPLETED', 'FAILED', 'CANCELLED', 'IN_PROGRESS'].map(status => ({ status }));
   assert.deepEqual(plain(transportRequestProgress(details)), { completed: 1, total: 4, percent: 25 });
+  assert.deepEqual(
+    plain(transportRequestProgress([{ status: 'COMPLETED' }, { status: 'IN_PROGRESS' }, { status: 'IN_PROGRESS' }])),
+    { completed: 1, total: 3, percent: 33 },
+  );
   assert.deepEqual(plain(transportRequestProgress([])), { completed: 0, total: 0, percent: 0 });
   assert.equal(transportRequestProgress([{ status: 'COMPLETED' }, { status: 'COMPLETED' }]).percent, 100);
 });

@@ -1,3 +1,4 @@
+import { classifyCode } from '../../shared/scan/scanCodes';
 import type {
   HandoverStopScan,
   JobRecoveryResponse,
@@ -97,10 +98,12 @@ export function recordRecoveryScan(
       nextScanned: scanned,
     };
   }
-  const normalized = trimmed.toUpperCase();
+  const classified = classifyCode(trimmed);
+  const candidate = (classified?.code ?? trimmed).trim();
+  const normalized = candidate.toUpperCase();
   const match = recovery?.containers.find((item) => {
     const code = item.barcode?.trim();
-    return Boolean(code && code.toUpperCase() === normalized) || item.containerId === trimmed;
+    return Boolean(code && code.toUpperCase() === normalized) || item.containerId === candidate || item.containerId === trimmed;
   });
   if (!match) {
     return {
@@ -123,15 +126,70 @@ export function recordRecoveryScan(
   };
 }
 
+export type RecoveryScanMode = 'transfer' | 'unload' | 'takeover' | 'deliver' | 'resolve';
+
+export type RecoveryManualDisposition = 'RETURN_TO_STORAGE' | 'QUARANTINE_CARGO';
+
 /**
- * How far the scan of the containers that ride now has come: a split trip loads only its own containers (inTrip); the
- * rest waits for a later trip.
+ * Matches backend `ResolveRecoveryManuallyAsync`: only the disposition authorized by the administrator's decision
+ * may be executed by floor staff.
+ */
+export function allowedManualDisposition(
+  recovery: Pick<JobRecoveryResponse, 'decision'> | null | undefined,
+): RecoveryManualDisposition | null {
+  const decision = recovery?.decision?.decision;
+  if (decision === 'QUARANTINE') return 'QUARANTINE_CARGO';
+  if (decision === 'RETURN_TO_STORAGE' || decision === 'CANCEL_REMAINING') return 'RETURN_TO_STORAGE';
+  return null;
+}
+
+/**
+ * Containers eligible for scanning in each recovery phase (matching backend custody and split-trip rules):
+ * - transfer: containers riding in this trip (`inTrip !== false`)
+ * - unload: containers still physically on the failed robot (`holderType === 'ROBOT'`)
+ * - takeover: all containers held by `claimedBy`, regardless of split-trip `inTrip`
+ * - deliver: containers already off the robot (`STAFF` or `RECOVERY_STATION`), regardless of `inTrip`
+ * - resolve: all containers still onboard the job in this recovery case
+ */
+export function recoveryScanTargets(
+  recovery: (Pick<JobRecoveryResponse, 'containers'> & Partial<Pick<JobRecoveryResponse, 'fromRobotId' | 'claimedBy'>>) | null | undefined,
+  mode: RecoveryScanMode = 'transfer',
+) {
+  const containers = recovery?.containers ?? [];
+  switch (mode) {
+    case 'unload':
+      return containers.filter(
+        item =>
+          !item.holderType ||
+          (item.holderType === 'ROBOT' &&
+            (!recovery?.fromRobotId || !item.holderId || item.holderId === recovery.fromRobotId)),
+      );
+    case 'takeover':
+      return containers.filter(
+        item => item.holderType === 'STAFF' && (!recovery?.claimedBy || item.holderId === recovery.claimedBy),
+      );
+    case 'deliver':
+      return containers.filter(
+        item => item.holderType === 'STAFF' || item.holderType === 'RECOVERY_STATION',
+      );
+    case 'resolve':
+      return containers;
+    case 'transfer':
+    default:
+      return containers.filter(item => item.inTrip !== false);
+  }
+}
+
+/**
+ * How far the scan of the containers for the current recovery step has come. Defaults to `transfer` (split trips
+ * load only containers with `inTrip !== false`).
  */
 export function recoveryScanProgress(
-  recovery: Pick<JobRecoveryResponse, 'containers'> | null | undefined,
+  recovery: (Pick<JobRecoveryResponse, 'containers'> & Partial<Pick<JobRecoveryResponse, 'fromRobotId' | 'claimedBy'>>) | null | undefined,
   scanned: Record<string, string>,
+  mode: RecoveryScanMode = 'transfer',
 ): RecoveryScanProgress {
-  const containers = (recovery?.containers ?? []).filter(item => item.inTrip !== false);
+  const containers = recoveryScanTargets(recovery, mode);
   const missingIds: string[] = [];
   const scans: HandoverStopScan[] = [];
   for (const item of containers) {
@@ -206,7 +264,7 @@ const RECOVERY_ACTION_REASONS: Record<string, string> = {
   recovery_robot_not_arrived: 'Wait until the rescue robot arrives at the transfer point.',
   recovery_request_inactive: 'The Transport Request is cancelled or cancelling; review cargo before continuing.',
   recovery_source_not_secured: 'A technician has to assess and secure the failed robot first.',
-  recovery_assessment_required: 'A technician has to judge the robot repaired first.',
+  recovery_assessment_required: 'A technician must assess and confirm the failed robot cannot move first.',
   recovery_point_unsuitable: 'The failed robot stands at that point; choose another one.',
   forbidden: 'Not your role: the person in charge does this step.',
   recovery_exception_open: 'Waiting for the administrator to decide.',
@@ -221,6 +279,7 @@ const RECOVERY_ACTION_REASONS: Record<string, string> = {
   recovery_location_mismatch: 'That label is not where this cargo goes.',
   recovery_location_required: 'This container has no shelf of its own: scan the shelf you put it on.',
   recovery_location_unknown: 'No shelf of this warehouse has that label.',
+  robot_not_stopped: 'Stop the robot first (it must hold still before taking cargo off).',
 };
 
 const WAITING_LABELS: Record<string, string> = {
@@ -270,4 +329,21 @@ export function recoveryDecisionLabel(decision: string | null | undefined): stri
 export function recoveryActionReasonLabel(reason: string | null | undefined): string | null {
   if (!reason) return null;
   return RECOVERY_ACTION_REASONS[reason] || reason;
+}
+
+const RECOVERY_REASONS: Record<string, string> = {
+  recovery_requested: 'Recovery requested',
+  payload_recovery: 'Recovery requested',
+  robot_offline: 'Robot offline',
+  robot_failed: 'Robot fault',
+};
+
+export function recoveryReasonLabel(reason: string | null | undefined): string | null {
+  const trimmed = reason?.trim();
+  if (!trimmed) return null;
+  const known = RECOVERY_REASONS[trimmed] || RECOVERY_REASONS[trimmed.toLowerCase()];
+  if (known) return known;
+  if (trimmed.includes(' ')) return trimmed;
+  const words = trimmed.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
