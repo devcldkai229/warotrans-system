@@ -21,6 +21,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 import {
   BatteryMedium,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ShieldAlert,
 } from 'lucide-react-native';
@@ -127,6 +129,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const rawFleet = fleetQuery.robots;
   const onlineFleet = useMemo(() => rawFleet.filter(robot => robot.isOnline), [rawFleet]);
   const [selectedRobotId, setSelectedRobotId] = useState<string>('');
+  const [selectedJobId, setSelectedJobId] = useState<string>('');
   const [isFleetExpanded, setIsFleetExpanded] = useState<boolean>(false);
   const [isSheetExpanded, setIsSheetExpanded] = useState<boolean>(false);
   const [endpointSheetOpen, setEndpointSheetOpen] = useState<boolean>(false);
@@ -149,14 +152,50 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
     if (lastJobUpdate && isFocused) void refetchJobs();
   }, [lastJobUpdate, isFocused, refetchJobs]);
 
-  const activeJob = useMemo(() => {
+  const activeJobs = useMemo(() => {
     const mapped = (jobsQuery.data || []).filter(job => !['COMPLETED', 'FAILED', 'CANCELLED'].includes(job.status))
       .map(job => mapJobDetailToAppJobItem(job, session?.id));
     const priority = (job: AppJobItem) => job.hasWaitingHandover ? 0
       : ['RECOVERY_REQUIRED', 'PAUSED'].includes(job.status) ? 1
       : job.status === 'RUNNING' ? 2 : ['QUEUED', 'CREATED'].includes(job.status) ? 3 : 4;
-    return mapped.sort((a, b) => priority(a) - priority(b))[0] || INITIAL_JOB;
+    return mapped.sort((a, b) => priority(a) - priority(b));
   }, [jobsQuery.data, session?.id]);
+
+  const activeJobIndex = useMemo(() => {
+    if (!activeJobs.length) return -1;
+    if (selectedJobId) {
+      const idx = activeJobs.findIndex(job => job.id === selectedJobId);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }, [activeJobs, selectedJobId]);
+
+  const activeJob = activeJobIndex >= 0 ? activeJobs[activeJobIndex] : INITIAL_JOB;
+
+  const handleSelectRobot = useCallback((code: string) => {
+    setSelectedRobotId(code);
+    if (!code) return;
+    const matched = onlineFleet.find(r => r.code === code || r.id === code);
+    const robotJob = activeJobs.find(
+      job =>
+        (job.robot && job.robot === code)
+        || (matched && job.assignedRobotId === matched.id),
+    );
+    if (robotJob) {
+      setSelectedJobId(robotJob.id);
+    }
+  }, [onlineFleet, activeJobs]);
+
+  const stepActiveJob = useCallback((delta: -1 | 1) => {
+    if (activeJobs.length <= 1 || activeJobIndex < 0) return;
+    triggerHaptic('tap');
+    const nextIndex = (activeJobIndex + delta + activeJobs.length) % activeJobs.length;
+    const nextJob = activeJobs[nextIndex];
+    setSelectedJobId(nextJob.id);
+    if (nextJob.robot && nextJob.robot !== 'Unassigned' && onlineFleet.some(r => r.code === nextJob.robot)) {
+      setSelectedRobotId(nextJob.robot);
+    }
+  }, [activeJobs, activeJobIndex, onlineFleet]);
 
   const fleetUpdateMode = fleetQuery.isError || fleetQuery.isPaused ? 'unavailable' : fleetQuery.updateMode;
   const fleetStatusCurrent = fleetUpdateMode !== 'unavailable' && fleetUpdateMode !== 'paused';
@@ -353,9 +392,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
         floatingSheetBottom={dockHeight + 10}
         onEndpointSheetOpenChange={setEndpointSheetOpen}
         selectedRobotId={selectedRobotId}
-        onSelectRobot={(id) => {
-          setSelectedRobotId(id);
-        }}
+        onSelectRobot={handleSelectRobot}
         style={styles.mapCanvas}
       />
 
@@ -456,38 +493,71 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           /* Collapsed Mode: crisp 2-line preview + primary CTA */
           <AnimatedReveal key="peek-collapsed" offsetY={-4} reducedMotion={reducedMotion}>
           <View style={styles.collapsedRow}>
-            <Pressable
-              onPress={toggleSheetExpand}
-              style={styles.collapsedInfo}
-              accessibilityRole="button"
-              accessibilityLabel={`Job ${activeJob.jobNo || activeJob.id}, ${activeStatusLabel}. Tap to view details.`}
-            >
+            <View style={styles.collapsedInfo}>
               <View style={styles.collapsedTopLine}>
-                <LivePulseDot
-                  color={collapsedStatusDotColor}
-                  pulse={
-                    activeJob.status === 'RUNNING' ||
-                    activeJob.status === 'ASSIGNED' ||
-                    activeJob.steps.some((step) => step.status === 'WAITING')
-                  }
-                  size={7}
-                />
-                <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.collapsedJobCode}>
-                  {activeJob.jobNo || activeJob.id}
-                </Text>
-              </View>
-              <Text variant="caption" color={colors.textSecondary} numberOfLines={1} style={styles.collapsedTarget}>
-                {collapsedStatusLabel}
-                {' · '}
-                {activeTargetLabel}
-                {activeJob.robot && activeJob.robot !== 'Unassigned' ? (
-                  <>
-                    {' · '}
-                    <Text style={styles.collapsedRobotMono}>{activeJob.robot}</Text>
-                  </>
+                <Pressable
+                  onPress={toggleSheetExpand}
+                  style={styles.collapsedCodePress}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Job ${activeJob.jobNo || activeJob.id}, ${activeStatusLabel}. Tap to view details.`}
+                >
+                  <LivePulseDot
+                    color={collapsedStatusDotColor}
+                    pulse={
+                      activeJob.status === 'RUNNING' ||
+                      activeJob.status === 'ASSIGNED' ||
+                      activeJob.steps.some((step) => step.status === 'WAITING')
+                    }
+                    size={7}
+                  />
+                  <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.collapsedJobCode}>
+                    {activeJob.jobNo || activeJob.id}
+                  </Text>
+                </Pressable>
+                {activeJobs.length > 1 ? (
+                  <View style={styles.jobSwitcher}>
+                    <Pressable
+                      onPress={() => stepActiveJob(-1)}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('Previous job')}
+                      style={({ pressed }) => [styles.jobSwitcherBtn, pressed && styles.pressed]}
+                    >
+                      <ChevronLeft size={13} color={colors.textPrimary} />
+                    </Pressable>
+                    <Text mono color="textSecondary" style={styles.jobSwitcherCount}>
+                      {`${activeJobIndex + 1}/${activeJobs.length}`}
+                    </Text>
+                    <Pressable
+                      onPress={() => stepActiveJob(1)}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('Next job')}
+                      style={({ pressed }) => [styles.jobSwitcherBtn, pressed && styles.pressed]}
+                    >
+                      <ChevronRight size={13} color={colors.textPrimary} />
+                    </Pressable>
+                  </View>
                 ) : null}
-              </Text>
-            </Pressable>
+              </View>
+              <Pressable
+                onPress={toggleSheetExpand}
+                accessibilityRole="button"
+                accessibilityLabel={`Job ${activeJob.jobNo || activeJob.id}, ${activeStatusLabel}. Tap to view details.`}
+              >
+                <Text variant="caption" color={colors.textSecondary} numberOfLines={1} style={styles.collapsedTarget}>
+                  {collapsedStatusLabel}
+                  {' · '}
+                  {activeTargetLabel}
+                  {activeJob.robot && activeJob.robot !== 'Unassigned' ? (
+                    <>
+                      {' · '}
+                      <Text style={styles.collapsedRobotMono}>{activeJob.robot}</Text>
+                    </>
+                  ) : null}
+                </Text>
+              </Pressable>
+            </View>
 
             <Button
               title={collapsedBtnTitle}
@@ -547,10 +617,37 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
               </View>
             </View>
 
-            {/* Second row: Job ID with full breathing room */}
-            <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.jobCode}>
-              {activeJob.jobNo || activeJob.id}
-            </Text>
+            {/* Second row: Job ID + switcher when multiple active jobs exist */}
+            <View style={styles.expandedJobCodeRow}>
+              <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.jobCode}>
+                {activeJob.jobNo || activeJob.id}
+              </Text>
+              {activeJobs.length > 1 ? (
+                <View style={styles.jobSwitcher}>
+                  <Pressable
+                    onPress={() => stepActiveJob(-1)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Previous job')}
+                    style={({ pressed }) => [styles.jobSwitcherBtn, pressed && styles.pressed]}
+                  >
+                    <ChevronLeft size={14} color={colors.textPrimary} />
+                  </Pressable>
+                  <Text mono color="textSecondary" style={styles.jobSwitcherCount}>
+                    {`${activeJobIndex + 1}/${activeJobs.length}`}
+                  </Text>
+                  <Pressable
+                    onPress={() => stepActiveJob(1)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Next job')}
+                    style={({ pressed }) => [styles.jobSwitcherBtn, pressed && styles.pressed]}
+                  >
+                    <ChevronRight size={14} color={colors.textPrimary} />
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
 
             {/* Task Details Inset Grouped Card */}
             <View style={styles.insetBox}>
@@ -627,7 +724,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                         key={r.id}
                         onPress={() => {
                           triggerHaptic('tap');
-                          setSelectedRobotId(prev => (prev === r.id ? '' : r.id));
+                          handleSelectRobot(selectedRobotId === r.id ? '' : r.id);
                         }}
                         accessibilityRole="button"
                         accessibilityState={{ selected: isSelected }}
@@ -775,6 +872,44 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     gap: 7,
     minWidth: 0,
   },
+  collapsedCodePress: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  jobSwitcher: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(18, 19, 23, 0.10)',
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(18, 19, 23, 0.04)',
+    paddingHorizontal: 2,
+    height: 24,
+    flexShrink: 0,
+  },
+  jobSwitcherBtn: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  jobSwitcherCount: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    paddingHorizontal: 3,
+  },
+  expandedJobCodeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   collapsedStatusDot: {
     width: 6.5,
     height: 6.5,
@@ -830,7 +965,8 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     lineHeight: 22,
     letterSpacing: -0.35,
     fontVariant: ['tabular-nums'],
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
   },
   fleetToggleBtn: {
     flexDirection: 'row',

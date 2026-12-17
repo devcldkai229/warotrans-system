@@ -344,6 +344,7 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows) =>
     },
     inlineValueInput: {
       minWidth: 104,
+      maxWidth: '50%',
       height: 36,
       paddingHorizontal: 0,
       paddingVertical: 0,

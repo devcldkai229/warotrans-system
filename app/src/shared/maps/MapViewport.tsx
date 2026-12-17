@@ -67,7 +67,7 @@ import {
 } from './MapHud';
 import { MapLegendContent } from './MapLegendSheet';
 import { robotFootprintPx } from './mapArchitecture';
-import { hitTestInfrastructure, polygonCentroid, type MapInspectTarget } from './mapHitTest';
+import { polygonCentroid, type MapInspectTarget } from './mapHitTest';
 import {
   endpointJobRole,
   endpointPriority,
@@ -382,10 +382,15 @@ function MapCanvas({
     lastGestureAt: 0,
   });
 
+  // Must exceed `useMapCamera`'s `doubleTap.maxDelay(250)` + Android JS bridge latency so
+  // the delayed `singleTap` from a child Pressable (robot/station) never immediately dismisses
+  // the floating sheet that was just opened.
+  const ENTITY_TAP_SUPPRESS_MS = 500;
+
   const handleSingleTap = useCallback((_screenPoint: MapPoint, basePoint: MapPoint) => {
     const ctx = tapContextRef.current;
     if (ctx.sheet !== null && ctx.sheet !== 'endpoint' && ctx.sheet !== 'robot') return;
-    if (Date.now() - lastEntityPressRef.current < 240) return;
+    if (Date.now() - lastEntityPressRef.current < ENTITY_TAP_SUPPRESS_MS) return;
     if (Date.now() - ctx.lastGestureAt < 220) return;
 
     const worldPt = baseToWorld(basePoint, ctx.map, ctx.frame);
@@ -393,19 +398,9 @@ function MapCanvas({
       setTappedWorld(worldPt);
     }
 
-    const hit = hitTestInfrastructure(basePoint, ctx.map, ctx.frame, ctx.zoom, {
-      zones: ctx.zones,
-      lanes: ctx.lanes,
-    });
-    if (hit) {
-      triggerHaptic('tap');
+    setInspected(null);
+    if (ctx.sheet === 'endpoint' || ctx.sheet === 'robot') {
       setSheet(null);
-      setInspected(hit);
-    } else {
-      setInspected(null);
-      if (ctx.sheet === 'endpoint' || ctx.sheet === 'robot') {
-        setSheet(null);
-      }
     }
   }, []);
 
@@ -708,6 +703,7 @@ function MapCanvas({
 
   const selectRobot = (code: string) => {
     lastEntityPressRef.current = Date.now();
+    tapContextRef.current.sheet = 'robot';
     setInspected(null);
     triggerHaptic('tap');
     onSelectRobot(code);
@@ -724,6 +720,7 @@ function MapCanvas({
         onPickEndpoint(item);
         return;
       }
+      tapContextRef.current.sheet = 'endpoint';
       setEndpointId(item.id);
       setSheetOrigin('map');
       setSheet('endpoint');

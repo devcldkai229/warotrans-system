@@ -3324,4 +3324,6 @@ export const vi: Record<string, string> = {
   'Robot at stop · Open Handover': 'Robot đã đến điểm · Mở bàn giao',
   'Ready to confirm': 'Sẵn sàng xác nhận',
   'Handover scan progress {scanned} of {total}': 'Tiến độ quét bàn giao {scanned} trên {total}',
+  'Previous job': 'Công việc trước',
+  'Next job': 'Công việc tiếp theo',
 };

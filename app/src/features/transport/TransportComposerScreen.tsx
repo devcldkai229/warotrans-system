@@ -1674,7 +1674,7 @@ export function TransportComposerScreen() {
                               ]}
                             >
                               <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
-                              <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
+                              <Text variant="bodyMedium" fontWeight="500" numberOfLines={1} style={styles.bulkActionLabel}>
                                 {isPlaceSelectActive
                                   ? selectedSubsetCount > 0
                                     ? t('Pick up {count} from', { count: selectedSubsetCount })
@@ -1694,6 +1694,7 @@ export function TransportComposerScreen() {
                                     : 'textMuted'
                                 }
                                 numberOfLines={1}
+                                style={styles.bulkActionValue}
                               >
                                 {isPlaceSelectActive
                                   ? selectedSubsetCount === 0
@@ -1734,7 +1735,7 @@ export function TransportComposerScreen() {
                             ]}
                           >
                             <MapPin size={18} color={colors.textPrimary} strokeWidth={1.9} />
-                            <Text variant="bodyMedium" fontWeight="500" style={styles.bulkActionLabel}>
+                            <Text variant="bodyMedium" fontWeight="500" numberOfLines={1} style={styles.bulkActionLabel}>
                               {isPlaceSelectActive
                                 ? selectedSubsetCount > 0
                                   ? t('Deliver {count} to', { count: selectedSubsetCount })
@@ -1754,6 +1755,7 @@ export function TransportComposerScreen() {
                                   : 'textMuted'
                               }
                               numberOfLines={1}
+                              style={styles.bulkActionValue}
                             >
                               {isPlaceSelectActive
                                 ? selectedSubsetCount === 0
@@ -3308,7 +3310,12 @@ const createStyles = (colors: ThemeColors, shadows: ThemeShadows, isDark: boolea
       opacity: 0.48,
     },
     bulkActionLabel: {
+      flexShrink: 0,
+    },
+    bulkActionValue: {
       flex: 1,
+      minWidth: 0,
+      textAlign: 'right',
     },
     bulkDivider: {
       height: StyleSheet.hairlineWidth,

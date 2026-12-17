@@ -422,14 +422,22 @@ const RobotInteractiveOverlay = memo(function RobotInteractiveOverlay({
       </Animated.View>
 
       <Animated.View
-        pointerEvents="none"
+        pointerEvents="box-none"
         style={[styles.tagAnchor, isSelected && styles.tagAnchorSelected, tagPos]}
       >
-        <View
-          style={[
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Robot ${robot.code}, ${robot.status}, ${stateLabel}`}
+          accessibilityState={{ selected: isSelected }}
+          hitSlop={6}
+          onPress={() => {
+            if (Date.now() - camera.lastGestureAt > 200) onSelect(robot.code);
+          }}
+          style={({ pressed }) => [
             styles.tag,
             styles.tagDefault,
             isSelected && styles.tagSelected,
+            pressed && styles.hitPressed,
           ]}
         >
           <View
@@ -447,7 +455,7 @@ const RobotInteractiveOverlay = memo(function RobotInteractiveOverlay({
           >
             {robot.code}
           </Text>
-        </View>
+        </Pressable>
       </Animated.View>
     </>
   );
