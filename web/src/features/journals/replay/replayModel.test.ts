@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { PlanResponse, PlaybackSpan, TrajectoryResponse } from '@/shared/api/evidence'
 import {
   cameraState,
+  clipWindow,
+  eventJump,
+  filterEvents,
+  foldRepeats,
+  isFleetingRun,
   correctDrift,
   currentEventId,
   footage,
@@ -17,6 +22,8 @@ import {
   stepTimeline,
   activityAt,
   holeAt,
+  lastVideoMs,
+  runOfRobotAt,
   tickerPosition,
   videoHoles,
   type StepSpan,
@@ -275,6 +282,26 @@ describe('video holes', () => {
     expect(videoHoles([span(0, 60_000)], tail, T0, T0 + 90_000).map((h) => h.reason)).toEqual(['RECORDING'])
   })
 
+  it('waits for the rest of a trip that is still running instead of calling it missing', () => {
+    // Before the first piece arrived, and after the newest one: on its way. A hole in the middle stays a hole.
+    expect(videoHoles([], [], T0, T0 + 30_000, true)[0].reason).toBe('RECORDING')
+    const holes = videoHoles([span(0, 20_000), span(30_000, 60_000)], [], T0, T0 + 90_000, true)
+    expect(holes.map((h) => h.reason)).toEqual(['RECORDING_STOPPED', 'RECORDING'])
+    expect(lastVideoMs([span(30_000, 60_000), span(0, 20_000)])).toBe(T0 + 60_000)
+    expect(lastVideoMs([])).toBeNull()
+  })
+
+  it("opens the named robot's run at that moment", () => {
+    const run = (id: string, robotCode: string, from: number, to: number | null) =>
+      ({ id, robotCode, startedAtUtc: iso(from), endedAtUtc: to == null ? null : iso(to) })
+    const runs = [run('a', 'RBT-001', 0, 60_000), run('b', 'RBT-002', 0, 50_000), run('c', 'RBT-001', 70_000, null)]
+    expect(runOfRobotAt(runs, 'RBT-001', T0 + 30_000)).toBe('a')
+    expect(runOfRobotAt(runs, 'RBT-001', T0 + 90_000)).toBe('c')
+    expect(runOfRobotAt(runs, 'RBT-002', T0 + 90_000)).toBe('b')
+    expect(runOfRobotAt(runs, 'RBT-009', T0)).toBeNull()
+    expect(runOfRobotAt(runs, null, T0)).toBeNull()
+  })
+
   it('finds the hole under the cursor', () => {
     const holes = videoHoles([span(0, 10_000), span(14_000, 20_000)], [], T0, T0 + 20_000)
     expect(holeAt(holes, T0 + 12_000)?.reason).toBe('RECORDING_STOPPED')
@@ -318,5 +345,68 @@ describe('ticker position', () => {
     expect(tickerPosition(times, T0 + 5_000)).toBeCloseTo(0.5)
     expect(tickerPosition(times, T0 + 11_000)).toBeCloseTo(1.5)
     expect(tickerPosition(times, T0 + 99_000)).toBe(2)
+  })
+})
+
+describe('event filtering, folding and incident clips', () => {
+  const ev = (id: string, at: string, severity: string, eventType: string, runId: string | null = 'r1', message: string | null = null) => ({
+    id,
+    occurredAtUtc: `2026-12-17T10:00:${at}Z`,
+    severity,
+    eventType,
+    runId,
+    message,
+  })
+  const list = [
+    ev('a', '00', 'WARNING', 'gate', 'r1', 'gate closed 10 s'),
+    ev('b', '10', 'WARNING', 'gate', 'r1', 'gate closed 20 s'),
+    ev('c', '15', 'INFO', 'job.step-status-changed'),
+    ev('d', '20', 'WARNING', 'lab.fault-injected', 'r2', 'PR-01'),
+    ev('e', '30', 'ERROR', 'robot.command-lifecycle', 'r2', 'FAILED'),
+    ev('f', '40', 'WARNING', 'gate', 'r1', 'gate closed 40 s'),
+  ]
+
+  it('keeps only failures (an injected Lab fault counts), warnings and errors, or everything', () => {
+    expect(filterEvents(list, 'errors', null).map((e) => e.id)).toEqual(['d', 'e'])
+    expect(filterEvents(list, 'incidents', null).map((e) => e.id)).toEqual(['a', 'b', 'd', 'e', 'f'])
+    expect(filterEvents(list, 'all', null)).toHaveLength(6)
+    expect(filterEvents(list, 'incidents', 'r2').map((e) => e.id)).toEqual(['d', 'e'])
+  })
+
+  it('folds the same report repeated by the same robot into one row with a count', () => {
+    const rows = foldRepeats(filterEvents(list, 'incidents', null))
+    expect(rows.map((r) => [r.event.id, r.count])).toEqual([
+      ['a', 3],
+      ['d', 1],
+      ['e', 1],
+    ])
+    expect(rows[0]!.lastAtMs).toBe(Date.parse('2026-12-17T10:00:40Z'))
+    // A pause longer than the window starts a new row.
+    expect(foldRepeats(filterEvents(list, 'incidents', null), 15_000).map((r) => r.event.id)).toEqual(['a', 'd', 'e', 'f'])
+  })
+
+  it('jumps to the next / previous event of the shown list', () => {
+    const at = (s: string) => Date.parse(`2026-12-17T10:00:${s}Z`)
+    expect(eventJump(filterEvents(list, 'errors', null), at('00'), 1)?.id).toBe('d')
+    expect(eventJump(filterEvents(list, 'errors', null), at('25'), 1)?.id).toBe('e')
+    expect(eventJump(filterEvents(list, 'errors', null), at('27'), -1)?.id).toBe('d')
+    expect(eventJump(filterEvents(list, 'errors', null), at('40'), 1)).toBeNull()
+  })
+
+  it('clips 10 s before to 10 s after, inside the journal', () => {
+    expect(clipWindow(50_000, 0, 100_000)).toEqual({ startMs: 40_000, endMs: 60_000 })
+    expect(clipWindow(5_000, 0, 12_000)).toEqual({ startMs: 0, endMs: 12_000 })
+  })
+
+  it('treats a trip under 10 s without camera as fleeting', () => {
+    const run = (from: string, to: string | null, recordings: unknown[] = []) => ({
+      recordings,
+      startedAtUtc: `2026-12-17T10:00:${from}Z`,
+      endedAtUtc: to ? `2026-12-17T10:00:${to}Z` : null,
+    })
+    expect(isFleetingRun(run('00', '01'))).toBe(true)
+    expect(isFleetingRun(run('00', '30'))).toBe(false)
+    expect(isFleetingRun(run('00', '01', [{}]))).toBe(false)
+    expect(isFleetingRun(run('00', null))).toBe(false)
   })
 })

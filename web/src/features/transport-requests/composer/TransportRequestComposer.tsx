@@ -124,7 +124,7 @@ export function TransportRequestComposer({
               ...movement,
               sourceEndpointId: endpointId,
               sourceStorageLocationId: location?.id ?? null,
-              sourceLevelNo: location ? movement.sourceLevelNo ?? location.levelOptions[0] ?? 1 : null,
+              sourceLevelNo: null,
               sourceAutoFilled: false,
             }
           }
@@ -132,9 +132,7 @@ export function TransportRequestComposer({
             ...movement,
             destinationEndpointId: endpointId,
             destinationStorageLocationId: location?.id ?? null,
-            destinationLevelNo: location
-              ? movement.destinationLevelNo ?? location.levelOptions[0] ?? 1
-              : null,
+            destinationLevelNo: null,
           }
         }),
       }))

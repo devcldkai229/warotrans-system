@@ -43,6 +43,17 @@ def _case_notes(run: dict[str, Any]) -> str:
                      f"until tested) {h.get('title', '')} [{h.get('subsystem', '')}]: "
                      f"{h.get('mechanism', '')} Unknowns: {'; '.join(h.get('unknowns') or []) or '-'}. "
                      f"Test: {h.get('test_to_confirm', '-')}")
+    for p in (run.get("predictions") or [])[:6]:
+        lines.append(f"Prediction of {p.get('hypothesis_id')}: {p.get('expectation', '')} -> {p.get('outcome')}")
+    chain = run.get("causal_chain") or []
+    if chain:
+        lines.append("Causal chain: " + " -> ".join(
+            f"[{c.get('role')}{', inferred' if c.get('inferred') else ''}] {c.get('what', '')}" for c in chain[:8]))
+    depth = run.get("depth") or {}
+    if depth:
+        lines.append(f"Why: proximate {depth.get('proximate_cause', '-')}; underlying {depth.get('underlying_cause', '-')}; "
+                     f"contributing {'; '.join(depth.get('contributing_factors') or []) or '-'}; "
+                     f"not prevented because {depth.get('why_not_prevented', '-')}")
     if diag.get("owner"):
         lines.append(f"Owner: {diag['owner']}; severity {diag.get('severity', '-')}")
     res = run.get("resolution") or {}
@@ -51,7 +62,7 @@ def _case_notes(run: dict[str, Any]) -> str:
     for step in ((res.get("technician") or {}).get("checklist") or [])[:6]:
         lines.append(f"Check {step.get('order')}: {step.get('instruction', '')} "
                      f"(expect {step.get('expected_observation', '-')})")
-    return "\n".join(lines)[:4000]
+    return "\n".join(lines)[:6000]
 
 
 ISSUE_SEVERITY = {"S1_SAFETY": "CRITICAL", "S2_BUSINESS": "HIGH", "S3_FUNCTIONAL": "MEDIUM", "S4_DEGRADATION": "LOW"}
@@ -167,7 +178,8 @@ class CaseService:
                                            max_usd=s.max_usd_per_run, max_tokens=s.max_tokens,
                                            language=s.output_language, utc_offset=s.display_utc_offset_hours,
                                            max_turns=s.max_agent_turns, max_tool_calls=s.max_tool_calls,
-                                           max_seconds=s.max_run_seconds, critic_model=s.model_judge or None)
+                                           max_seconds=s.max_run_seconds, critic_model=s.model_judge or None,
+                                           max_recheck_turns=s.max_recheck_turns)
         return run_investigation(manifest, self.gateway, max_usd=s.max_usd_per_run, max_tokens=s.max_tokens,
                                  language=s.output_language, utc_offset=s.display_utc_offset_hours)
 
@@ -194,14 +206,23 @@ class CaseService:
         notes = self._technician_notes(case_id)
         notes.append({"id": f"note:{len(notes) + 1}", "actor": actor, "text": question[:600]})
         self.repo.add_chat(case_id, "user", {"text": question, "actor": actor})
+        cards = self._chat_knowledge(question, run, history)       # also opens the knowledge base for the tools
+        fleet = None
+        if self.fleet_factory is not None:
+            try:
+                fleet = self.fleet_factory(self.repo.get_case(case_id).journal_id)
+            except Exception:  # noqa: BLE001 - other trips are optional evidence
+                fleet = None
         answer = ask_case_question(manifest, question, self.gateway,
                                    notes=[(n["id"], f"{n['actor']}: {n['text']}") for n in notes[-12:]],
                                    diagnosis_summary=diag.get("reasoning_summary", ""),
                                    key_evidence_ids=key, language=self.settings.output_language,
                                    offset_hours=self.settings.display_utc_offset_hours,
-                                   history=[h for h in history if h[1]][-2:],
-                                   case_notes=_case_notes(run),
-                                   knowledge=self._chat_knowledge(question, run, history))
+                                   history=[h for h in history if h[1]][-6:],
+                                   case_notes=_case_notes(run), knowledge=cards,
+                                   knowledge_base=self.knowledge, fleet=fleet,
+                                   max_turns=self.settings.chat_max_turns,
+                                   effort=self.settings.chat_reasoning_effort.strip() or None)
         body = answer.model_dump(mode="json")
         self.repo.add_chat(case_id, "assistant", body)
         return body

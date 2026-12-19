@@ -29,7 +29,7 @@ internal sealed class JournalMaintenanceService(
             {
                 await RunOnceAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Evidence journal maintenance failed");
             }
@@ -72,7 +72,7 @@ internal sealed class JournalMaintenanceService(
         {
             source = await core.GetRequestRunsAsync(journal.TransportRequestId, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogDebug(ex, "Evidence: cannot reconcile {Request} now", journal.RequestCode);
             return;

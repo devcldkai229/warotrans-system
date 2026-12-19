@@ -210,4 +210,9 @@ export const viServerErrors: Record<string, string> = {
   'map_publish_reason_required': 'Hãy nhập lý do (từ 5 ký tự) để vẫn xuất bản.',
   'workflow_place_not_on_map': 'Workflow cần một điểm không có trên map này. Hãy thêm điểm đó (cùng tên) hoặc sửa workflow.',
   'place_not_found': 'Không tìm thấy endpoint hoặc nhóm điểm.',
+  put_away_voucher_required: 'Container \'{q1}\' chưa có phiếu nhập đã xác nhận. Hãy tạo và xác nhận phiếu nhập trước.',
+  container_not_awaiting_put_away: 'Container \'{q1}\' không còn chờ lên kệ nên không đặt tay được.',
+  put_away_location_not_shelf: '\'{q1}\' là cổng nhập/xuất, không phải kệ.',
+  put_away_count_invalid: 'Chọn từ 1 đến 200 container.',
+  put_away_note_too_long: 'Ghi chú tối đa 500 ký tự.',
 }

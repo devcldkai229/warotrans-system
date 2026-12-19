@@ -9,6 +9,7 @@ import { EvidenceChip } from '../components/EvidenceChip'
 import { detectorTitle, fmtTime, OWNER_LABEL } from '../model/labels'
 import { buildStory, finalStates, type StoryKind, unknowns } from '../model/workspace'
 import { replayAt } from '../panels/VideoMoments'
+import { AiText } from '../components/AiText'
 
 const KIND: Record<StoryKind, { label: string; className: string }> = {
   ONSET: { label: t('Onset'), className: 'bg-red-soft text-red-ink' },
@@ -64,7 +65,7 @@ export function IncidentOverview({ view, selected, onSelectEvidence, onOpenTab }
       <Card title={t('What happened?')}>
         {inv ? (
           <>
-            <p className="text-sm">{inv.anomaly}</p>
+            <p className="text-sm"><AiText>{inv.anomaly}</AiText></p>
             <p className="mt-1.5 text-xs text-ink-2">
               {view.case.robots.join(', ') || '—'}
               {inv.is_anomalous && inv.onset_at && <> · {t('starts at')} <span className="font-mono font-semibold text-red-ink">{fmtTime(inv.onset_at)}</span></>}
@@ -92,11 +93,11 @@ export function IncidentOverview({ view, selected, onSelectEvidence, onOpenTab }
         <Card title={t('Not known yet')}>
           <p className="text-sm">
             {top
-              ? <>{t('Root cause is not confirmed. Most likely')}: <span className="font-medium">{top.title}</span> <StatusBadge tone="purple">{t('HYPOTHESIS · unverified')}</StatusBadge></>
+              ? <>{t('Root cause is not confirmed. Most likely')}: <span className="font-medium"><AiText>{top.title}</AiText></span> <StatusBadge tone="purple">{t('HYPOTHESIS · unverified')}</StatusBadge></>
               : t('No hypothesis: nothing abnormal, or not enough evidence.')}
           </p>
           {open.length > 0 && (
-            <ul className="mt-2 grid list-inside list-disc gap-0.5 text-xs text-ink-2">{open.map((u, i) => <li key={i}>{u}</li>)}</ul>
+            <ul className="mt-2 grid list-inside list-disc gap-0.5 text-xs text-ink-2">{open.map((u, i) => <li key={i}><AiText>{u}</AiText></li>)}</ul>
           )}
           {diag && diag.hypotheses.length > 0 && (
             <Button variant="ghost" size="sm" className="mt-2" onClick={() => onOpenTab('diagnosis')}>{t('Compare hypotheses')} →</Button>
@@ -124,14 +125,14 @@ export function IncidentOverview({ view, selected, onSelectEvidence, onOpenTab }
         <Card title={t('Next action')}>
           {res ? (
             <>
-              <p className="text-sm"><span className="font-semibold">{OWNER_LABEL[res.owner] ?? res.owner}</span>: {res.summary}</p>
+              <p className="text-sm"><span className="font-semibold">{OWNER_LABEL[res.owner] ?? res.owner}</span>: <AiText>{res.summary}</AiText></p>
               {res.technician?.checklist[0] && (
                 <p className="mt-2 rounded-sm bg-container px-3 py-2 text-sm">
-                  <span className="font-semibold">1.</span> {res.technician.checklist[0].instruction}
-                  {res.technician.checklist[0].safety_precondition && <span className="mt-0.5 block text-xs text-red-ink">⚠ {res.technician.checklist[0].safety_precondition}</span>}
+                  <span className="font-semibold">1.</span> <AiText>{res.technician.checklist[0].instruction}</AiText>
+                  {res.technician.checklist[0].safety_precondition && <span className="mt-0.5 block text-xs text-red-ink">⚠ <AiText>{res.technician.checklist[0].safety_precondition}</AiText></span>}
                 </p>
               )}
-              {res.engineering && <p className="mt-2 text-sm">{t('Engineering defect draft')}: {res.engineering.title}</p>}
+              {res.engineering && <p className="mt-2 text-sm">{t('Engineering defect draft')}: <AiText>{res.engineering.title}</AiText></p>}
               <Button variant="ghost" size="sm" className="mt-2" onClick={() => onOpenTab('actions')}>{t('Open the action plan')} →</Button>
             </>
           ) : <p className="text-sm text-muted">{t('No action plan in this analysis.')}</p>}
@@ -164,10 +165,10 @@ export function StoryTimeline({ view, selected, onSelectEvidence }: Omit<Props, 
                   {e.robot && <span className="text-xs font-medium">{e.robot}</span>}
                   <button type="button" className="min-w-0 flex-1 text-left text-sm hover:underline"
                     onClick={() => e.evidenceIds[0] && onSelectEvidence(e.evidenceIds[0])} disabled={!e.evidenceIds[0]}>
-                    {e.text}
+                    <AiText>{e.text}</AiText>
                   </button>
                   {journalId && (
-                    <Link to={replayAt(journalId, e.at)} className="text-ink-2 hover:text-ink" title={t('Open the replay at this moment')} aria-label={t('Open the replay at this moment')}>
+                    <Link to={replayAt(journalId, e.at, e.robot)} className="text-ink-2 hover:text-ink" title={t('Open the replay at this moment')} aria-label={t('Open the replay at this moment')}>
                       <Icon name="play" size={14} />
                     </Link>
                   )}

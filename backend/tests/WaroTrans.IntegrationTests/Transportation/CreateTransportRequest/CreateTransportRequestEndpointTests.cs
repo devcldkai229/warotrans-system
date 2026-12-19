@@ -553,20 +553,11 @@ public sealed class CreateTransportRequestEndpointTests(WaroTransWebApplicationF
                     sequenceNo = 1,
                     steps = new object[]
                     {
-                        Step("CHECK_READY", StepType.CHECK, "ROBOT_READY", 1,
-                            ("robotId", Bind(BindingSourceType.WORKFLOW_VAR, "assignedRobotId"))),
-                        Step("CHECK_BATTERY", StepType.CHECK, "BATTERY_MIN", 2,
-                            ("robotId", Bind(BindingSourceType.WORKFLOW_VAR, "assignedRobotId")),
-                            ("minimumBatteryPercent", Bind(BindingSourceType.WORKFLOW_VAR, "minBatteryPercent"))),
-                        Step("CHECK_REQUEST", StepType.CHECK, "REQUEST_ACTIVE", 3,
-                            ("transportRequestId", Bind(BindingSourceType.WORKFLOW_VAR, "transportRequestId"))),
-                        Step("CHECK_SOURCE_ENDPOINT", StepType.CHECK, "ENDPOINT_AVAILABLE", 4,
-                            ("endpointId", Bind(BindingSourceType.CURRENT_MOVEMENT, "source.endpointId"))),
-                        Step("MOVE_PICKUP", StepType.MOVE, "PICKUP", 5,
+                        Step("MOVE_PICKUP", StepType.MOVE, "PICKUP", 1,
                             ("robotId", Bind(BindingSourceType.WORKFLOW_VAR, "assignedRobotId")),
                             ("targetEndpointId", Bind(BindingSourceType.CURRENT_MOVEMENT, "source.endpointId")),
                             ("purpose", Const("PICKUP"))),
-                        Step("PICKUP_CONFIRM", StepType.HUMAN_INTERACTION, "PICKUP_CONFIRM", 6,
+                        Step("PICKUP_CONFIRM", StepType.HUMAN_INTERACTION, "PICKUP_CONFIRM", 2,
                             ("robotId", Bind(BindingSourceType.WORKFLOW_VAR, "assignedRobotId")),
                             ("containerId", Bind(BindingSourceType.CURRENT_MOVEMENT, "containerId")),
                             ("endpointId", Bind(BindingSourceType.CURRENT_MOVEMENT, "source.endpointId")))
@@ -579,13 +570,11 @@ public sealed class CreateTransportRequestEndpointTests(WaroTransWebApplicationF
                     sequenceNo = 2,
                     steps = new object[]
                     {
-                        Step("CHECK_DEST_ENDPOINT", StepType.CHECK, "ENDPOINT_AVAILABLE", 1,
-                            ("endpointId", Bind(BindingSourceType.CURRENT_MOVEMENT, "destination.endpointId"))),
-                        Step("MOVE_DROPOFF", StepType.MOVE, "DROPOFF", 2,
+                        Step("MOVE_DROPOFF", StepType.MOVE, "DROPOFF", 1,
                             ("robotId", Bind(BindingSourceType.WORKFLOW_VAR, "assignedRobotId")),
                             ("targetEndpointId", Bind(BindingSourceType.CURRENT_MOVEMENT, "destination.endpointId")),
                             ("purpose", Const("DROPOFF"))),
-                        Step("DROPOFF_CONFIRM", StepType.HUMAN_INTERACTION, "DROPOFF_CONFIRM", 3,
+                        Step("DROPOFF_CONFIRM", StepType.HUMAN_INTERACTION, "DROPOFF_CONFIRM", 2,
                             ("robotId", Bind(BindingSourceType.WORKFLOW_VAR, "assignedRobotId")),
                             ("containerId", Bind(BindingSourceType.CURRENT_MOVEMENT, "containerId")),
                             ("endpointId", Bind(BindingSourceType.CURRENT_MOVEMENT, "destination.endpointId")))

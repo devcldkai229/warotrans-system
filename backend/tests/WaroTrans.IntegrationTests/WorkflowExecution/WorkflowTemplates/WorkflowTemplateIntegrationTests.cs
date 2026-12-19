@@ -35,7 +35,7 @@ public sealed class WorkflowTemplateIntegrationTests(WaroTransWebApplicationFact
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var root = doc.RootElement;
         Assert.True(root.TryGetProperty("stepTypes", out var stepTypes));
-        Assert.Equal(5, stepTypes.GetArrayLength());
+        Assert.Equal(3, stepTypes.GetArrayLength());
         var notify = stepTypes.EnumerateArray().Single(t => t.GetProperty("stepType").GetString() == "NOTIFY");
         Assert.Equal("purpose", notify.GetProperty("operationFieldName").GetString());
         Assert.Contains(
@@ -175,8 +175,8 @@ public sealed class WorkflowTemplateIntegrationTests(WaroTransWebApplicationFact
             .First(t => t.GetProperty("taskKey").GetString() == "PICKUP")
             .GetProperty("steps");
         var sourceEndpointBinding = pickupSteps.EnumerateArray()
-            .First(s => s.GetProperty("stepKey").GetString() == "CHECK_SOURCE_ENDPOINT")
-            .GetProperty("inputBindings").GetProperty("endpointId");
+            .First(s => s.GetProperty("stepKey").GetString() == "MOVE_PICKUP")
+            .GetProperty("inputBindings").GetProperty("targetEndpointId");
         Assert.Equal("CURRENT_MOVEMENT", sourceEndpointBinding.GetProperty("sourceType").GetString());
         Assert.Equal("source.endpointId", sourceEndpointBinding.GetProperty("sourceReference").GetString());
 
@@ -226,7 +226,7 @@ public sealed class WorkflowTemplateIntegrationTests(WaroTransWebApplicationFact
     {
         var body = BuildValidPayload("WF_BAD_" + Guid.NewGuid().ToString("N")[..8]);
         // Remove required binding so publish fails
-        body.Tasks[0].Steps[2].InputBindings.Remove("targetEndpointId");
+        body.Tasks[0].Steps[0].InputBindings.Remove("targetEndpointId");
 
         var create = await Client.PostAsJsonAsync("/api/workflow-execution/workflows", body, JsonOptions);
         create.EnsureSuccessStatusCode();
@@ -414,16 +414,11 @@ public sealed class WorkflowTemplateIntegrationTests(WaroTransWebApplicationFact
                     SequenceNo = 1,
                     Steps =
                     [
-                        Step("CHECK_READY", "Ready", StepType.CHECK, "ROBOT_READY", 1,
-                            Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId")),
-                        Step("CHECK_BATTERY", "Battery", StepType.CHECK, "BATTERY_MIN", 2,
-                            Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
-                            Bind("minimumBatteryPercent", BindingSourceType.WORKFLOW_VAR, "minBatteryPercent")),
-                        Step("MOVE_PICKUP", "Move pickup", StepType.MOVE, "PICKUP", 3,
+                        Step("MOVE_PICKUP", "Move pickup", StepType.MOVE, "PICKUP", 1,
                             Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
                             Bind("targetEndpointId", BindingSourceType.CURRENT_MOVEMENT, "source.endpointId"),
                             BindConst("purpose", "PICKUP")),
-                        Step("PICKUP_CONFIRM", "Confirm", StepType.HUMAN_INTERACTION, "PICKUP_CONFIRM", 4,
+                        Step("PICKUP_CONFIRM", "Confirm", StepType.HUMAN_INTERACTION, "PICKUP_CONFIRM", 2,
                             Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
                             Bind("containerId", BindingSourceType.CURRENT_MOVEMENT, "containerId"),
                             Bind("endpointId", BindingSourceType.CURRENT_MOVEMENT, "source.endpointId"))
@@ -471,20 +466,11 @@ public sealed class WorkflowTemplateIntegrationTests(WaroTransWebApplicationFact
                     SequenceNo = 1,
                     Steps =
                     [
-                        Step("CHECK_READY", "Ready", StepType.CHECK, "ROBOT_READY", 1,
-                            Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId")),
-                        Step("CHECK_BATTERY", "Battery", StepType.CHECK, "BATTERY_MIN", 2,
-                            Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
-                            Bind("minimumBatteryPercent", BindingSourceType.WORKFLOW_VAR, "minBatteryPercent")),
-                        Step("CHECK_REQUEST", "Request", StepType.CHECK, "REQUEST_ACTIVE", 3,
-                            Bind("transportRequestId", BindingSourceType.WORKFLOW_VAR, "transportRequestId")),
-                        Step("CHECK_SOURCE_ENDPOINT", "Source EP", StepType.CHECK, "ENDPOINT_AVAILABLE", 4,
-                            Bind("endpointId", BindingSourceType.CURRENT_MOVEMENT, "source.endpointId")),
-                        Step("MOVE_PICKUP", "Move pickup", StepType.MOVE, "PICKUP", 5,
+                        Step("MOVE_PICKUP", "Move pickup", StepType.MOVE, "PICKUP", 1,
                             Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
                             Bind("targetEndpointId", BindingSourceType.CURRENT_MOVEMENT, "source.endpointId"),
                             BindConst("purpose", "PICKUP")),
-                        Step("PICKUP_CONFIRM", "Confirm", StepType.HUMAN_INTERACTION, "PICKUP_CONFIRM", 6,
+                        Step("PICKUP_CONFIRM", "Confirm", StepType.HUMAN_INTERACTION, "PICKUP_CONFIRM", 2,
                             Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
                             Bind("containerId", BindingSourceType.CURRENT_MOVEMENT, "containerId"),
                             Bind("endpointId", BindingSourceType.CURRENT_MOVEMENT, "source.endpointId"))
@@ -497,13 +483,11 @@ public sealed class WorkflowTemplateIntegrationTests(WaroTransWebApplicationFact
                     SequenceNo = 2,
                     Steps =
                     [
-                        Step("CHECK_DEST_ENDPOINT", "Dest EP", StepType.CHECK, "ENDPOINT_AVAILABLE", 1,
-                            Bind("endpointId", BindingSourceType.CURRENT_MOVEMENT, "destination.endpointId")),
-                        Step("MOVE_DROPOFF", "Move dropoff", StepType.MOVE, "DROPOFF", 2,
+                        Step("MOVE_DROPOFF", "Move dropoff", StepType.MOVE, "DROPOFF", 1,
                             Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
                             Bind("targetEndpointId", BindingSourceType.CURRENT_MOVEMENT, "destination.endpointId"),
                             BindConst("purpose", "DROPOFF")),
-                        Step("DROPOFF_CONFIRM", "Confirm drop", StepType.HUMAN_INTERACTION, "DROPOFF_CONFIRM", 3,
+                        Step("DROPOFF_CONFIRM", "Confirm drop", StepType.HUMAN_INTERACTION, "DROPOFF_CONFIRM", 2,
                             Bind("robotId", BindingSourceType.WORKFLOW_VAR, "assignedRobotId"),
                             Bind("containerId", BindingSourceType.CURRENT_MOVEMENT, "containerId"),
                             Bind("endpointId", BindingSourceType.CURRENT_MOVEMENT, "destination.endpointId"))

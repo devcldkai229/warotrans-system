@@ -31,6 +31,27 @@ public sealed class LocalObjectStore(EvidenceStorageOptions options, TimeProvide
         return Task.FromResult(new PresignedUpload(url, "PUT", headers, expires));
     }
 
+    /// <summary>
+    /// The upload URL as the robot can reach it. The configured base defaults to http://localhost:5095, which on a robot
+    /// is the robot itself: every PUT failed and segments stayed UPLOAD_PENDING (hundreds of grants each). When the
+    /// configured host is loopback and the robot called us by another host (the laptop's LAN IP or .local name), the
+    /// robot's own view of the Recorder is used. The signature covers key/size/checksum/expiry only, never the host.
+    /// </summary>
+    public static string ReachableFrom(string url, string requestScheme, string requestHost)
+    {
+        if (string.IsNullOrWhiteSpace(requestHost) || !Uri.TryCreate(url, UriKind.Absolute, out var parsed) || !parsed.IsLoopback)
+        {
+            return url;
+        }
+
+        if (!Uri.TryCreate($"{requestScheme}://{requestHost}/", UriKind.Absolute, out var caller) || caller.IsLoopback)
+        {
+            return url;
+        }
+
+        return $"{requestScheme}://{requestHost}{parsed.PathAndQuery}";
+    }
+
     /// <summary>True when the URL parameters were signed by this store and have not expired.</summary>
     public bool Verify(string key, long size, string sha256Hex, long exp, string signature) =>
         DateTimeOffset.FromUnixTimeSeconds(exp) > clock.GetUtcNow()

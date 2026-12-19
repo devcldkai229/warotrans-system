@@ -1579,10 +1579,6 @@ export function TransportComposerScreen() {
                           const routeRight = movement?.destination?.name
                             ? formatPlaceLabel(movement.destination.name)
                             : t('Outbound Gate');
-                          const levelSuffix =
-                            item.currentLevelNo != null
-                              ? ` · ${t('Level {level}', { level: item.currentLevelNo })}`
-                              : '';
 
                           return (
                             <React.Fragment key={item.id}>
@@ -1615,7 +1611,7 @@ export function TransportComposerScreen() {
                                     style={{ flexShrink: 1 }}
                                   >
                                     {movement?.source
-                                      ? `${formatPlaceLabel(movement.source.name)}${levelSuffix}`
+                                      ? formatPlaceLabel(movement.source.name)
                                       : t('Location Unavailable On This Map')}
                                   </Text>
                                   <ArrowRight size={13} color={colors.textMuted} />

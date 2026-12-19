@@ -110,7 +110,7 @@ public sealed class MediaSubmissionHandler(
                 segments.Count, transcoder.Provider);
             return MessageOutcome.Done;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             job.Status = job.AttemptCount >= 5 ? MediaProcessingStatus.ERROR : MediaProcessingStatus.RETRY_PENDING;
             job.LastErrorCode = "submit_failed";

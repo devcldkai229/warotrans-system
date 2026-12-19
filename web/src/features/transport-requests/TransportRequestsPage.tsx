@@ -589,6 +589,8 @@ export function TransportRequestsPage() {
           trafficOverlay={composing ? null : costmap.view.traffic ? traffic.overlay : planOverlay}
           costmapImages={composing ? undefined : costmap.costmapImages}
           cellSets={composing ? undefined : costmap.cellSets}
+          zoneHolds={composing ? undefined : costmap.zoneHolds}
+          trafficZones={composing ? undefined : costmap.trafficZones}
           layers={{
             occupancy: !composing && costmap.view.traffic,
             zones: composing ? true : costmap.view.zones,

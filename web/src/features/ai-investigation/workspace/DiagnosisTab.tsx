@@ -6,7 +6,9 @@ import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { EvidenceChip, EvidenceIndex } from '../components/EvidenceChip'
 import { detectorTitle, fmtTime, GROUP_LABEL } from '../model/labels'
 import { CausalGraph } from '../viz/CausalGraph'
+import { ReasoningPanel } from './ReasoningPanel'
 import { TruthMapPanel } from './TruthMapPanel'
+import { AiText } from '../components/AiText'
 
 interface Props { view: CaseView; selected: string | null; onSelectEvidence: (id: string) => void }
 
@@ -30,6 +32,8 @@ export function DiagnosisTab({ view, selected, onSelectEvidence }: Props) {
         <p className="mt-2 text-[11px] text-muted">{t('Every hypothesis is unverified until a check confirms it. The AI gives no confidence score.')}</p>
       </section>
 
+      <ReasoningPanel result={r} selected={selected} onSelectEvidence={onSelectEvidence} />
+
       {(r.measurements?.length ?? 0) > 0 && <Measurements items={r.measurements ?? []} selected={selected} onSelectEvidence={onSelectEvidence} />}
 
       <TruthMapPanel result={r} selected={selected} onSelectEvidence={onSelectEvidence} />
@@ -46,7 +50,7 @@ export function DiagnosisTab({ view, selected, onSelectEvidence }: Props) {
                   <span className="font-mono text-xs text-ink-2">{fmtTime(h.start)}{h.end !== h.start ? `–${fmtTime(h.end)}` : ''}</span>
                   {h.robots.length > 0 && <span className="text-xs">{h.robots.join(', ')}</span>}
                 </p>
-                <p className="mt-0.5 text-xs text-ink-2">{h.detail}</p>
+                <p className="mt-0.5 text-xs text-ink-2"><AiText>{h.detail}</AiText></p>
                 {h.evidence_ids.length > 0 && (
                   <div className="mt-1 flex flex-wrap gap-1">{[...new Set(h.evidence_ids)].slice(0, 8).map((e) => <EvidenceChip key={e} id={e} onSelect={onSelectEvidence} active={e === selected} />)}</div>
                 )}
@@ -60,9 +64,9 @@ export function DiagnosisTab({ view, selected, onSelectEvidence }: Props) {
         <section className="rounded-md border border-amber/40 bg-amber-soft/40 p-4 text-sm">
           <h2 className="mb-1 text-sm font-semibold text-amber-ink">{t('Missing evidence')}</h2>
           <ul className="list-inside list-disc text-xs text-ink-2">
-            {[...(r.investigation?.missing_evidence ?? []), ...view.evidence.missing].map((m, i) => <li key={i}>{m}</li>)}
+            {[...(r.investigation?.missing_evidence ?? []), ...view.evidence.missing].map((m, i) => <li key={i}><AiText>{m}</AiText></li>)}
           </ul>
-          {r.investigation?.ordering_notes && <p className="mt-1 text-xs text-amber-ink">⚠ {r.investigation.ordering_notes}</p>}
+          {r.investigation?.ordering_notes && <p className="mt-1 text-xs text-amber-ink">⚠ <AiText>{r.investigation.ordering_notes}</AiText></p>}
         </section>
       ) : null}
 
@@ -125,24 +129,24 @@ export function HypothesisMatrix({ hypotheses, status, selected, onSelectEvidenc
                   onClick={() => setOpen(expanded ? null : h.id)} aria-expanded={expanded}>
                   <td className="py-2 pr-2">
                     <button type="button" className="text-left font-medium" onClick={(e) => { e.stopPropagation(); setOpen(expanded ? null : h.id) }}>
-                      <span className="text-ink-2">{expanded ? '▾' : '▸'} #{h.rank}</span> {h.title}
+                      <span className="text-ink-2">{expanded ? '▾' : '▸'} #{h.rank}</span> <AiText>{h.title}</AiText>
                     </button>
                     <p className="text-[11px] text-ink-2">{GROUP_LABEL[h.group] ?? h.group} / {h.subsystem}</p>
                   </td>
                   <td className="py-2 pr-2"><HypothesisBadge status={status?.[h.id]} /></td>
                   <td className="py-2 pr-2 text-xs">{h.supports.length ? t('{count} items', { count: new Set(h.supports).size }) : <span className="text-muted">—</span>}</td>
                   <td className="py-2 pr-2 text-xs">{h.refutes.length ? t('{count} items', { count: new Set(h.refutes).size }) : <span className="text-muted">{t('none found')}</span>}</td>
-                  <td className="py-2 text-xs text-ink-2">{h.test_to_confirm}</td>
+                  <td className="py-2 text-xs text-ink-2"><AiText>{h.test_to_confirm}</AiText></td>
                 </tr>
                 {expanded && (
                   <tr className="border-b border-outline/50 bg-container/50">
                     <td colSpan={5} className="px-3 py-3">
-                      <p className="text-sm">{h.mechanism}</p>
+                      <p className="text-sm"><AiText>{h.mechanism}</AiText></p>
                       <div className="mt-2 grid gap-3 md:grid-cols-2">
                         <EvidenceLines title={t('Supports')} tone="text-green-ink" ids={h.supports} selected={selected} onSelect={onSelectEvidence} />
                         <EvidenceLines title={t('Contradicts')} tone="text-red-ink" ids={h.refutes} selected={selected} onSelect={onSelectEvidence} />
                       </div>
-                      {h.unknowns.length > 0 && <p className="mt-2 text-xs"><span className="font-semibold text-ink-2">{t('Unknowns')}:</span> {h.unknowns.join('; ')}</p>}
+                      {h.unknowns.length > 0 && <p className="mt-2 text-xs"><span className="font-semibold text-ink-2">{t('Unknowns')}:</span> <AiText>{h.unknowns.join('; ')}</AiText></p>}
                     </td>
                   </tr>
                 )}

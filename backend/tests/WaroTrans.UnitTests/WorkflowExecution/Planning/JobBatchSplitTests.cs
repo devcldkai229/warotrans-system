@@ -21,7 +21,7 @@ public sealed class JobBatchSplitTests
                 Guid.NewGuid(), i + 1, Guid.NewGuid(), null, m.Source, null, null, m.Destination, null)).ToList());
 
     [Fact]
-    public void Within_the_robot_hard_cap_one_batch_as_before()
+    public void Within_the_default_robot_load_one_batch()
     {
         var plan = new CollectThenDeliverJobBatchPlanner().Plan(Request((A, D), (B, E), (A, D)));
 
@@ -123,10 +123,42 @@ public sealed class JobBatchSplitTests
         Assert.Empty(WaroTrans.WorkflowExecution.Validation.JobBatchPlanValidator.Validate(request, plan));
     }
 
+    [Theory]
+    [InlineData(2, new[] { 2, 2, 2, 1 })]
+    [InlineData(3, new[] { 3, 3, 1 })]
+    [InlineData(5, new[] { 5, 2 })]
+    public void A_trip_is_as_large_as_the_largest_robot_carries(int largest, int[] expected)
+    {
+        var request = Request(Enumerable.Repeat((A, D), 7).ToArray());
+
+        var plan = new CollectThenDeliverJobBatchPlanner().Plan(
+            request, new JobPlanLimits(largest, null, new Dictionary<Guid, decimal>()));
+
+        Assert.Equal(expected, plan.Select(b => b.ContainerIds.Count));
+    }
+
+    [Fact]
+    public void The_configured_limit_only_makes_trips_smaller()
+    {
+        var request = Request(Enumerable.Repeat((A, D), 5).ToArray());
+        var robots = new JobPlanLimits(3, null, new Dictionary<Guid, decimal>());
+
+        Assert.Equal([2, 2, 1], new CollectThenDeliverJobBatchPlanner(2).Plan(request, robots).Select(b => b.ContainerIds.Count));
+        Assert.Equal([3, 2], new CollectThenDeliverJobBatchPlanner(9).Plan(request, robots).Select(b => b.ContainerIds.Count));
+    }
+
+    [Theory]
+    [InlineData(null, 3)]
+    [InlineData(2, 2)]
+    [InlineData(5, 5)]
+    [InlineData(30, 10)]
+    public void A_robot_carries_its_own_capacity_or_three_when_nobody_entered_it(int? entered, int carries) =>
+        Assert.Equal(carries, WaroTrans.BuildingBlocks.RobotLoad.EffectiveMaxContainers(entered));
+
     [Fact]
     public void The_validator_refuses_a_trip_over_the_robot_load()
     {
-        var request = Request((A, D), (A, D), (A, D), (A, D));
+        var request = Request(Enumerable.Repeat((A, D), JobPlanningOptions.HardMaxContainersPerRobot + 1).ToArray());
         // Planning without a limit is not possible any more: build the over-full trip by hand.
         var single = new CollectThenDeliverJobBatchPlanner(3).Plan(Request((A, D)))[0];
         var overfull = single with
@@ -147,9 +179,9 @@ public sealed class JobBatchSplitTests
     [Fact]
     public void A_configured_limit_above_the_robot_hard_cap_is_capped()
     {
-        var request = Request((A, D), (A, D), (A, D), (A, D));
+        var request = Request(Enumerable.Repeat((A, D), JobPlanningOptions.HardMaxContainersPerRobot + 1).ToArray());
 
-        var plan = new CollectThenDeliverJobBatchPlanner(10).Plan(request);
+        var plan = new CollectThenDeliverJobBatchPlanner(50).Plan(request);
 
         Assert.Equal([JobPlanningOptions.HardMaxContainersPerRobot, 1], plan.Select(b => b.ContainerIds.Count));
     }

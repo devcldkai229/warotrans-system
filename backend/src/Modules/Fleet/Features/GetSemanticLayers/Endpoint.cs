@@ -25,12 +25,20 @@ public sealed record SemanticMaskLayer(
     int Height,
     string Data);
 
+/// <summary>One traffic zone of the bundle's partition (<c>traffic_zones.json</c>): what a robot holds in the Zones model.</summary>
+/// <param name="Ring">Outline in map metres, [x, y] pairs.</param>
+public sealed record SemanticTrafficZone(string Code, string Kind, IReadOnlyList<double[]> Ring);
+
 public sealed record SemanticLayersResponse(
     string? MapCode,
     string? MapVersionId,
     string? Fingerprint,
     double CellSizeMeters,
-    IReadOnlyList<SemanticMaskLayer> Layers);
+    IReadOnlyList<SemanticMaskLayer> Layers)
+{
+    /// <summary>The traffic zones (empty when the bundle has no partition), so the map can draw held zones, not cells.</summary>
+    public IReadOnlyList<SemanticTrafficZone> TrafficZones { get; init; } = [];
+}
 
 /// <summary>
 /// The static costmap layers the robots plan with (keepout, keepout for planning, speed), read from the semantic
@@ -238,7 +246,10 @@ public static class Endpoint
             }
         }
 
-        var body = new SemanticLayersResponse(code, id, fp, cellSize, layers);
+        var zones = TrafficZones.Load(Path.Combine(dir, "traffic_zones.json"))
+            .Select(z => new SemanticTrafficZone(z.Code, z.Kind.ToString(), z.Ring.Select(p => new[] { p.X, p.Y }).ToList()))
+            .ToList();
+        var body = new SemanticLayersResponse(code, id, fp, cellSize, layers) { TrafficZones = zones };
         lock (CacheLock)
         {
             _cache = (dir, stamp, body);

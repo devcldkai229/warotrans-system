@@ -11,7 +11,9 @@
  * system sans-serif, small radii, soft shadows.
  */
 @theme {
-  --font-sans: 'Segoe UI Historic', 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  /* Not 'Segoe UI Historic': it has no stacked Vietnamese letters (ấ, ề, ỗ …), and Vietnamese text (AI analyses, names,
+     notes) also appears while the interface is in English; the browser then drew the marks out of place. */
+  --font-sans: 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 
   --color-*: initial;
@@ -120,15 +122,6 @@
       opacity: 0.55;
     }
   }
-}
-
-/*
- * Segoe UI Historic has no glyphs for the stacked Vietnamese diacritics (ấ, ề, ỗ …), so the browser drew those letters
- * from another font one by one: uneven weight within a word and marks out of place. Vietnamese therefore starts from
- * Segoe UI, which has every Vietnamese letter. English keeps the stack above.
- */
-:root:lang(vi) {
-  --font-sans: 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
 }
 
 @layer base {

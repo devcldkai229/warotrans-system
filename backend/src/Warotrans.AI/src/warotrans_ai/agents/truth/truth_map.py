@@ -152,8 +152,11 @@ def classify(item: EvidenceItem) -> tuple[str, str] | None:
         reason = str(a.get("reason") or a.get("detail") or "")
         return f"quarantined:{reason.split(':')[0]}", f"traffic quarantine: {reason[:60]}"
     if ev in ("offline", "error", "gateway-restarted", "battery-low", "sensor-stale", "host-started", "scan",
-              "map-fingerprint", "localization.lost", "localization.jump", "deadlock-retreat"):
+              "map-fingerprint", "localization.lost", "localization.jump", "deadlock-retreat", "system.overload"):
         detail = a.get("code") or a.get("sensor") or a.get("reason") or ""
+        if ev == "system.overload":
+            return "system.overload:", (f"CPU of the robot's Pi overloaded: {a.get('cpu_percent')} % busy"
+                                        + (f" ({a.get('busiest')})" if a.get("busiest") else ""))
         return f"{ev}:{detail}", f"{ev} {detail}".strip()
     if sev in ("WARNING", "ERROR", "CRITICAL"):
         label = item.summary if len(item.summary) <= 90 else item.summary[:90] + "…"

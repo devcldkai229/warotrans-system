@@ -11,12 +11,12 @@ import { t } from '@/shared/i18n'
  */
 export function InventoryRowDialog({ row, onClose }: { row: InventoryStockView; onClose: () => void }) {
   return (
-    <Modal title={row.productName} subtitle={`${row.sku} · ${row.locationCode} · ${t('Level')} ${row.levelNo}`} onClose={onClose} width="w-[860px]">
+    <Modal title={row.productName} subtitle={`${row.sku} · ${row.locationCode}`} onClose={onClose} width="w-[860px]">
       <div className="px-6 py-5">
         <Facts
           items={[
             { label: t('Product'), value: `${row.productName} (${row.sku})` },
-            { label: t('Location'), value: `${row.locationCode} · ${t('Level')} ${row.levelNo}` },
+            { label: t('Location'), value: row.locationCode },
             { label: t('Containers'), value: row.containerCount },
             { label: t('Updated'), value: formatIsoDateTime(row.updatedAt) },
           ]}

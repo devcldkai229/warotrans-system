@@ -98,7 +98,7 @@ export function CreateStockVoucherScreen() {
       '';
     if (!raw) return null;
     const place = formatPlaceLabel(raw, t('Not on a shelf'));
-    return box.currentLevelNo != null ? `${place} · ${t('Level {level}', { level: box.currentLevelNo })}` : place;
+    return place;
   };
 
   useEffect(() => {

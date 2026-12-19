@@ -8,6 +8,10 @@ import { cameraState, correctDrift, mediaAt, type CameraState } from './replayMo
 
 interface CameraPlayerProps {
   robotCode: string
+  /** The Job this trip of the robot ran: a robot that did two Jobs of the request (or took one over) has two cameras. */
+  jobNo?: string | null
+  /** This trip took over another robot's Job (REASSIGN). */
+  takeover?: boolean
   spans: RecordingSpans | null
   hasRecording: boolean
   cursorMs: number
@@ -16,7 +20,7 @@ interface CameraPlayerProps {
   /** The secondary player starts at the lowest rendition (two streams at once on a modest browser). */
   secondary?: boolean
   /** Why there is no picture at the cursor (a warning with the reason), and where video resumes. */
-  hole?: { title: string; reason: string; jumpLabel?: string; onJump?: () => void } | null
+  hole?: { title: string; reason: string; pending?: boolean; jumpLabel?: string; onJump?: () => void } | null
 }
 
 const LOCAL_PLAYBACK = '/api/evidence/local-playback/'
@@ -44,7 +48,7 @@ const STATE_LABEL: Record<CameraState, string> = {
  * recording's measured spans to a media time; the player is sought or nudged back onto it. Where no span covers the
  * cursor the video is hidden and the reason shown — never a frozen last frame.
  */
-export function CameraPlayer({ robotCode, spans, hasRecording, cursorMs, playing, rate, secondary = false, hole = null }: CameraPlayerProps) {
+export function CameraPlayer({ robotCode, jobNo = null, takeover = false, spans, hasRecording, cursorMs, playing, rate, secondary = false, hole = null }: CameraPlayerProps) {
   const video = useRef<HTMLVideoElement>(null)
   const hls = useRef<Hls | null>(null)
   const [grant, setGrant] = useState<{ assetId: string; value: PlaybackGrant } | null>(null)
@@ -125,8 +129,17 @@ export function CameraPlayer({ robotCode, spans, hasRecording, cursorMs, playing
       <figcaption className={cx('absolute flex items-center gap-1.5', secondary ? 'left-1.5 top-1.5' : 'left-3 top-3')}>
         <span className={cx('rounded-sm bg-black/65 font-mono font-semibold text-white backdrop-blur-sm', secondary ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs')}>
           {robotCode}
+          {jobNo ? <span className="font-normal text-white/80"> · {jobNo}</span> : null}
           {spans?.nominalFovDegrees && !secondary ? <span className="font-normal text-white/70"> · {spans.nominalFovDegrees}°</span> : null}
         </span>
+        {takeover ? (
+          <span
+            className={cx('rounded-sm bg-amber-400/95 font-semibold text-black', secondary ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-1 text-xs')}
+            title={t("This robot took over another robot's Job")}
+          >
+            {t('Took over')}
+          </span>
+        ) : null}
         {position && !secondary ? (
           <span className="rounded-sm bg-black/65 px-2 py-1 font-mono text-xs text-white/80 backdrop-blur-sm" title={t('Time sync of this frame')}>
             ±{Math.round(position.errorMs)} ms
@@ -136,7 +149,7 @@ export function CameraPlayer({ robotCode, spans, hasRecording, cursorMs, playing
       {state === 'SYNC_UNCERTAIN' ? (
         <span className="absolute right-3 top-3 rounded-sm bg-amber-400/95 px-2 py-1 text-xs font-semibold text-black">{STATE_LABEL.SYNC_UNCERTAIN}</span>
       ) : null}
-      {!showVideo && hole && !error && state !== 'PROCESSING' ? (
+      {!showVideo && hole && !error ? (
         <div
           role="status"
           data-testid="video-hole"
@@ -144,9 +157,9 @@ export function CameraPlayer({ robotCode, spans, hasRecording, cursorMs, playing
         >
           <span
             className={cx('inline-flex items-center justify-center rounded-full', secondary ? 'size-7' : 'size-11')}
-            style={{ background: 'rgb(251 191 36 / 0.15)', color: '#fcd34d' }}
+            style={hole.pending ? { background: 'rgb(96 165 250 / 0.18)', color: '#93c5fd' } : { background: 'rgb(251 191 36 / 0.15)', color: '#fcd34d' }}
           >
-            <Icon name="alert" size={secondary ? 15 : 22} />
+            <Icon name={hole.pending ? 'refresh' : 'alert'} size={secondary ? 15 : 22} className={hole.pending ? 'animate-spin' : undefined} />
           </span>
           <span className={cx('font-semibold text-white', secondary ? 'text-[11px]' : 'text-sm')}>{hole.title}</span>
           {!secondary ? <span className="max-w-md text-xs text-white/70">{hole.reason}</span> : null}

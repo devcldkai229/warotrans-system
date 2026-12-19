@@ -189,7 +189,7 @@ export function autoAllocateStorageSlots(zone: WarehouseZoneCode, count: number,
     location.shelfSlots.filter(slot => slot.status === 'AVAILABLE' && !excluded.has(`${location.id}:${slot.levelNo}`)).map(slot => ({
       storageLocationId: location.id, storageLocationCode: location.code, storageLocationName: location.name,
       endpointId: location.endpointId, endpointCode: location.endpointCode, levelNo: slot.levelNo,
-      zone: location.zone, zoneLabel: location.zoneLabel, displayLabel: `${location.code} · Level ${slot.levelNo}`,
+      zone: location.zone, zoneLabel: location.zoneLabel, displayLabel: location.code,
     }))).slice(0, count);
 }
 export interface CreateContainerBody {

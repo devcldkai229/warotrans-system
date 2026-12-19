@@ -195,6 +195,8 @@ export interface SemanticLayers {
   fingerprint?: string | null
   cellSizeMeters: number
   layers: SemanticMaskLayer[]
+  /** The traffic zones of the bundle (Zones model): what a robot holds, drawn instead of its 10 cm cells. */
+  trafficZones?: { code: string; kind: string; ring: [number, number][] }[]
 }
 
 /** Keep-out / speed masks of the bundle traffic is bound to, and its cell size (admin costmap overlay). */

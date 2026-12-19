@@ -52,7 +52,7 @@ scripts/prod-deploy.sh apply dns               # certificates; wait for ISSUED
 scripts/prod-deploy.sh apply evidence
 scripts/prod-deploy.sh apply persistent
 scripts/prod-deploy.sh apply edge              # publish_dns=false first; set true when verified
-scripts/upload-semantic-bundle.sh              # map_one_v032 (fingerprint = prod.env MAP_FINGERPRINT)
+scripts/upload-semantic-bundle.sh              # map_one_v039 (fingerprint = prod.env MAP_FINGERPRINT)
 scripts/prod-deploy.sh publish                 # images + release manifest (release branch / v* tag, clean tree)
 scripts/prod-start.sh                          # databases on, runtime, services, /health
 scripts/prod-bootstrap.sh db --rotate          # new RDS passwords (runs inside the VPC)
@@ -65,7 +65,7 @@ scripts/prod-verify.sh                         # automated A-items; then the man
 Robots need these steps, run per robot:
 
 1. `scripts/prod-bootstrap.sh robot-cert RBT-00x` issues the certificate. Copy it to the robot with scp into `~/.config/warotrans/iot/` (chmod 600), then deactivate the robot's old certificate.
-2. Set up `~/.config/warotrans/cloud.env` from `tools/cloud.env.example` (MODE=cloud, `WARO_DEPLOYMENT_GENERATION=g1`, `WARO_MAP_CODE=MAP-ONE-V032`).
+2. Set up `~/.config/warotrans/cloud.env` from `tools/cloud.env.example` (MODE=cloud, `WARO_DEPLOYMENT_GENERATION=g1`, `WARO_MAP_CODE=MAP-ONE-V039`).
 3. Run `tools/harden_pi.sh --apply --lab-subnet <cidr>`.
 
 ## Day to day

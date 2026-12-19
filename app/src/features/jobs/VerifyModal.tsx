@@ -98,7 +98,6 @@ export function VerifyModal({
   // N7: at a shelf drop-off the person may scan the shelf; when the planned shelf is full, the one they used + why.
   const [shelfOpen, setShelfOpen] = useState(false);
   const [shelfCode, setShelfCode] = useState('');
-  const [shelfLevel, setShelfLevel] = useState('');
   const [shelfReason, setShelfReason] = useState<PutawayReason | null>(null);
   const [isShelfScannerOpen, setIsShelfScannerOpen] = useState(false);
   const isDropoff = step?.operationCode === 'DROPOFF_CONFIRM';
@@ -133,7 +132,6 @@ export function VerifyModal({
       setFailCode([]);
       setShelfOpen(false);
       setShelfCode('');
-      setShelfLevel('');
       setShelfReason(null);
       setIsShelfScannerOpen(false);
     }
@@ -170,7 +168,6 @@ export function VerifyModal({
         if (attempt !== submissionVersion.current) return;
         const resolvedContainerId = targetIsUuid ? targetContainerId! : resolved?.id || targetContainerId || code;
         // containerId carries only the UUID; what was scanned goes as scannedBarcode and the server compares it too.
-        const level = Number.parseInt(shelfLevel, 10);
         const res = await confirmHandover({
           jobStepId,
           scannedContainerBarcode: code,
@@ -178,7 +175,7 @@ export function VerifyModal({
           note: `Handover confirmed for ${code} on ${robotCode}`,
           ...(isDropoff && shelfOpen && shelfCode.trim() ? {
             locationCode: shelfCode.trim(),
-            levelNo: Number.isFinite(level) && level >= 1 ? level : null,
+            levelNo: null, // shelf levels are not used
             putawayReason: shelfReason,
           } : {}),
         });
@@ -340,18 +337,11 @@ export function VerifyModal({
                   showVerifyButton={false}
                   disabled={isSubmitting}
                 />
-                <TextField
-                  placeholder="Level (empty: the planned level)"
-                  value={shelfLevel}
-                  onChangeText={(val) => setShelfLevel(val.replace(/[^0-9]/g, ''))}
-                  keyboardType="number-pad"
-                  editable={!isSubmitting}
-                />
                 <Text variant="caption" color="textSecondary">
                   Why not the planned place?
                 </Text>
                 <View style={styles.shelfReasonRow}>
-                  {(['SHELF_FULL', 'LEVEL_FULL', 'SHELF_BLOCKED'] as PutawayReason[]).map((reason) => (
+                  {(['SHELF_FULL', 'SHELF_BLOCKED'] as PutawayReason[]).map((reason) => (
                     <Button
                       key={reason}
                       title={PUTAWAY_REASON_LABEL[reason]}
@@ -370,7 +360,6 @@ export function VerifyModal({
                   onPress={() => {
                     setShelfOpen(false);
                     setShelfCode('');
-                    setShelfLevel('');
                     setShelfReason(null);
                   }}
                 />

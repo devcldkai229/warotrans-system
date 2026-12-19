@@ -283,7 +283,7 @@ internal static partial class RecordingEndpoints
 
     private static async Task<IResult> GrantAsync(
         Guid segmentId, ClaimsPrincipal robot, EvidenceDbContext db, IObjectStore store, EvidenceStorageOptions storage,
-        TimeProvider clock, CancellationToken ct)
+        TimeProvider clock, HttpContext http, CancellationToken ct)
     {
         var code = robot.RobotCode();
         var segment = await db.Segments
@@ -321,7 +321,8 @@ internal static partial class RecordingEndpoints
 
         await db.SaveChangesAsync(ct);
         _ = clock;
-        return Results.Ok(new UploadGrantResponse(segment.Id, key, grant.Url, grant.Method, grant.Headers, grant.ExpiresAtUtc));
+        var url = store is LocalObjectStore ? LocalObjectStore.ReachableFrom(grant.Url, http.Request.Scheme, http.Request.Host.Value ?? "") : grant.Url;
+        return Results.Ok(new UploadGrantResponse(segment.Id, key, url, grant.Method, grant.Headers, grant.ExpiresAtUtc));
     }
 
     private static async Task<IResult> FinalizeAsync(

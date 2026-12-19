@@ -9,6 +9,8 @@ export interface JobContainerItem {
   containerId?: string; status?: string; isTarget?: boolean; code: string; slot: string;
   action: 'UNLOAD' | 'KEEP ONBOARD' | 'PICKUP' | 'DELIVERED' | 'FAILED' | 'CANCELLED';
   location: string; product: string; qty: number;
+  /** Where this container is picked up and where it goes (endpoint codes). */
+  fromEndpointCode?: string; toEndpointCode?: string;
   failureCode?: string | null; failureMessage?: string | null;
 }
 export interface AppJobItem extends JobSummary {
@@ -105,6 +107,18 @@ export function formatPlaceDisplayName(
     return /^EP-/i.test(resolved.trim()) ? humanizeEndpointCode(resolved, fallback) : resolved;
   }
   return humanizeEndpointCode(resolved || code, fallback);
+}
+
+/** Shelf names a container moves from and to. A delivered or loaded container keeps its planned route. */
+export function containerRoute(
+  container: JobContainerItem,
+  places: { name(key: string | null | undefined, fallback?: string): string },
+): { from: string; to: string } {
+  const known = (code?: string) => (code && !/^Unknown /i.test(code) ? code : '');
+  return {
+    from: formatPlaceDisplayName(places, known(container.fromEndpointCode) || known(container.location)),
+    to: formatPlaceDisplayName(places, known(container.toEndpointCode)),
+  };
 }
 
 export function formatJobDuration(

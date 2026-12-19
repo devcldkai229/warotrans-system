@@ -33,7 +33,7 @@ public sealed class EvidenceOutboxPublisher(
             {
                 await PublishOnceAsync(stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Evidence outbox publish failed");
             }
@@ -73,7 +73,7 @@ public sealed class EvidenceOutboxPublisher(
                 row.PublishedAtUtc = now;
                 row.LastError = null;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 row.NextAttemptAtUtc = now.AddSeconds(Math.Min(300, Math.Pow(2, Math.Min(row.AttemptCount, 8))));
                 row.LastError = ex.Message.Length <= 2000 ? ex.Message : ex.Message[..2000];

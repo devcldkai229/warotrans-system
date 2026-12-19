@@ -4,6 +4,7 @@ import { Button } from '@/shared/ui/Button'
 import { fmtTime, OWNER_LABEL } from '../model/labels'
 import { VerificationPanel } from '../panels/VerificationPanel'
 import { LinkedIssueStatus, ticketAvailability, type TicketDraftState } from './ticketDraft'
+import { AiText } from '../components/AiText'
 
 interface Props {
   view: CaseView
@@ -32,40 +33,40 @@ export function ActionCenter({ view, ticket, onDraftOpened }: Props) {
               {t('The AI gave no plan for this anomaly; the system built these checks from the hypotheses. Review them before use.')}
             </p>
           )}
-          <p className="mb-3 text-sm">{res.summary}</p>
+          <p className="mb-3 text-sm"><AiText>{res.summary}</AiText></p>
           {res.technician && (
             <div className="mb-3">
-              <h3 className="text-xs font-semibold text-ink-2">{res.technician.title} · {res.technician.robot}</h3>
+              <h3 className="text-xs font-semibold text-ink-2"><AiText>{res.technician.title}</AiText> · {res.technician.robot}</h3>
               <ol className="mt-1 grid gap-1.5 text-sm">
                 {res.technician.checklist.map((s) => (
                   <li key={s.order} className="grid grid-cols-[24px_1fr] gap-1 rounded-sm bg-container px-3 py-2">
                     <span className="font-semibold">{s.order}.</span>
                     <div>
-                      {s.safety_precondition && <p className="text-xs font-medium text-red-ink">⚠ {t('Before')}: {s.safety_precondition}</p>}
-                      <p>{s.instruction}</p>
-                      <p className="text-xs text-ink-2">{t('Expect')}: {s.expected_observation}</p>
+                      {s.safety_precondition && <p className="text-xs font-medium text-red-ink">⚠ {t('Before')}: <AiText>{s.safety_precondition}</AiText></p>}
+                      <p><AiText>{s.instruction}</AiText></p>
+                      <p className="text-xs text-ink-2">{t('Expect')}: <AiText>{s.expected_observation}</AiText></p>
                     </div>
                   </li>
                 ))}
               </ol>
-              <p className="mt-1 text-xs text-ink-2">{t('Escalate if')}: {res.technician.escalate_if}</p>
+              <p className="mt-1 text-xs text-ink-2">{t('Escalate if')}: <AiText>{res.technician.escalate_if}</AiText></p>
             </div>
           )}
           {res.engineering && (
             <div className="mb-3 rounded-sm border border-outline p-3 text-sm">
-              <h3 className="font-semibold">{t('Engineering defect draft')}: {res.engineering.title}</h3>
+              <h3 className="font-semibold">{t('Engineering defect draft')}: <AiText>{res.engineering.title}</AiText></h3>
               <p className="text-xs text-ink-2">{t('Suspected module')}: <span className="font-mono">{res.engineering.suspected_module}</span></p>
-              <p className="mt-1"><span className="font-medium">{t('Expected')}:</span> {res.engineering.expected_behaviour}</p>
-              <p><span className="font-medium">{t('Observed')}:</span> {res.engineering.observed_behaviour}</p>
+              <p className="mt-1"><span className="font-medium">{t('Expected')}:</span> <AiText>{res.engineering.expected_behaviour}</AiText></p>
+              <p><span className="font-medium">{t('Observed')}:</span> <AiText>{res.engineering.observed_behaviour}</AiText></p>
               <p className="mt-1 font-medium">{t('Reproduction')}</p>
-              <ol className="list-inside list-decimal text-xs">{res.engineering.reproduction.map((r, i) => <li key={i}>{r}</li>)}</ol>
-              <p className="mt-1 text-xs"><span className="font-medium">{t('Regression test')}:</span> {res.engineering.regression_test}</p>
+              <ol className="list-inside list-decimal text-xs">{res.engineering.reproduction.map((r, i) => <li key={i}><AiText>{r}</AiText></li>)}</ol>
+              <p className="mt-1 text-xs"><span className="font-medium">{t('Regression test')}:</span> <AiText>{res.engineering.regression_test}</AiText></p>
             </div>
           )}
           <div className="rounded-sm bg-teal-soft px-3 py-2 text-xs text-teal-ink">
-            <p className="font-semibold">{t('How we will know it is fixed')}: {res.verification.method}</p>
-            <ul className="list-inside list-disc">{res.verification.pass_criteria.map((c, i) => <li key={i}>{c}</li>)}</ul>
-            <p>{t('Monitoring')}: {res.verification.monitoring_window}</p>
+            <p className="font-semibold">{t('How we will know it is fixed')}: <AiText>{res.verification.method}</AiText></p>
+            <ul className="list-inside list-disc">{res.verification.pass_criteria.map((c, i) => <li key={i}><AiText>{c}</AiText></li>)}</ul>
+            <p>{t('Monitoring')}: <AiText>{res.verification.monitoring_window}</AiText></p>
           </div>
         </section>
       )}

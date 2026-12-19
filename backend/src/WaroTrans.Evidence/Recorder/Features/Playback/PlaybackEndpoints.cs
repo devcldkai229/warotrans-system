@@ -93,7 +93,12 @@ internal static class PlaybackEndpoints
         {
             // Still being transcoded, or still coming from a robot that has not finished recording (video is cut into
             // ~1 min chunks and processed as it arrives): not a hole in the evidence.
+            // A trip that ended while its segments still wait on the robot (Recorder unreachable for uploads, robot off
+            // the LAN …) is neither "still recording" nor lost: say so, the video appears once the robot uploads it.
+            var waitingUpload = recording.EndedAtUtc is not null && await db.Segments.AsNoTracking().AnyAsync(
+                s => s.RecordingId == recordingId && (s.UploadStatus == SegmentUploadStatus.REGISTERED || s.UploadStatus == SegmentUploadStatus.UPLOAD_PENDING), ct);
             var tail = assets.Any(a => a.Status is MediaAssetStatus.QUEUED or MediaAssetStatus.PROCESSING or MediaAssetStatus.PENDING) ? "PROCESSING"
+                : waitingUpload ? "UPLOAD_PENDING"
                 : recording.FinalizedAtUtc is null ? "RECORDING"
                 : "NO_VIDEO";
             gaps.Add(new GapResponse(cursor, end, tail));

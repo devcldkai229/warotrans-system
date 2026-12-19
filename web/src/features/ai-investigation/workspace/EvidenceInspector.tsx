@@ -26,7 +26,7 @@ export function EvidenceInspector({ id, journalId, series, onClose }: { id: stri
         <h2 className="text-sm font-semibold">{t('Evidence')}</h2>
         <span className="font-mono text-[11px] text-muted">{id}</span>
         {item && journalId && (
-          <Link to={replayAt(journalId, item.at)} className="ml-auto flex items-center gap-1 text-xs text-ink-2 hover:text-ink">
+          <Link to={replayAt(journalId, item.at, item.robot)} className="ml-auto flex items-center gap-1 text-xs text-ink-2 hover:text-ink">
             <Icon name="play" size={12} /> {t('Open the replay at this moment')}
           </Link>
         )}

@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using WaroTrans.Identity.Enums;
 using WaroTrans.IntegrationTests.Identity;
 using WaroTrans.IntegrationTests.Infrastructure;
+using WaroTrans.IntegrationTests.Transportation;
 using WaroTrans.Navigation.Entities;
 using WaroTrans.Navigation.Enums;
 using WaroTrans.Navigation.Persistence;
@@ -259,6 +261,85 @@ public sealed class StockVoucherEndpointTests(WaroTransWebApplicationFactory fac
         var again = await client.SendWithTokenAsync(HttpMethod.Post, url, token, body);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Equal("container_not_recoverable", await again.ReadErrorCodeAsync());
+    }
+
+    [Fact]
+    public async Task Containers_put_away_by_hand_come_off_what_the_inbound_voucher_waits_for()
+    {
+        const string url = "/api/warehouse/containers/put-away";
+        var (client, token) = await SignInAsync(AccountRole.ADMIN, "ada");
+        var (warehouse, product, shelf) = await SeedAsync();
+        var voucher = await ReadAsync<VoucherDto>(
+            await client.SendWithTokenAsync(HttpMethod.Post, "/api/warehouse/stock-vouchers", token,
+                new { warehouseId = warehouse.Id, type = "INBOUND" }),
+            HttpStatusCode.Created);
+        var batch = await ReadAsync<CreateContainerBatchResponse>(
+            await client.SendWithTokenAsync(HttpMethod.Post, "/api/warehouse/containers", token,
+                new CreateContainerRequest(WarehouseId: warehouse.Id, StockVoucherId: voucher.Id, RequestId: Guid.NewGuid(),
+                    ContainerCount: 3, Groups: [new("boxes", product.Id, 3, 12)])));
+        var ids = batch.Items.Select(c => c.Id).ToArray();
+        object Body(params Guid[] containerIds) => new { containerIds, storageLocationId = shelf.Id, note = "carried by hand" };
+
+        // Not before the voucher is confirmed.
+        var early = await client.SendWithTokenAsync(HttpMethod.Post, url, token, Body(ids[0]));
+        Assert.Equal(HttpStatusCode.Conflict, early.StatusCode);
+        Assert.Equal("put_away_voucher_required", await early.ReadErrorCodeAsync());
+        await ReadAsync<VoucherDto>(await client.SendWithTokenAsync(
+            HttpMethod.Post, $"/api/warehouse/stock-vouchers/{voucher.Id}/confirm", token));
+
+        // Only an Administrator.
+        var (staff, staffToken) = await SignInAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.SendWithTokenAsync(HttpMethod.Post, url, staffToken, Body(ids[0]))).StatusCode);
+
+        // Two of three: both on the shelf, one left on the voucher.
+        var placed = await ReadAsync<JsonElement>(await client.SendWithTokenAsync(HttpMethod.Post, url, token, Body(ids[0], ids[1])));
+        Assert.Equal(2, placed.GetProperty("stored").GetInt32());
+        Assert.Equal(1, placed.GetProperty("vouchers")[0].GetProperty("remaining").GetInt32());
+        Assert.Equal(2, await StockAsync(product.Id, shelf.Id));
+        var after = await ReadAsync<VoucherDto>(await client.GetWithTokenAsync($"/api/warehouse/stock-vouchers/{voucher.Id}", token));
+        Assert.Equal(("CONFIRMED", 2, 3), (after.Status, after.DoneCount, after.ContainerCount));
+
+        // All or none: one already on the shelf refuses the other, and nothing is counted twice.
+        var mixed = await client.SendWithTokenAsync(HttpMethod.Post, url, token, Body(ids[1], ids[2]));
+        Assert.Equal("container_not_awaiting_put_away", await mixed.ReadErrorCodeAsync());
+        Assert.Equal(2, await StockAsync(product.Id, shelf.Id));
+
+        // The last one completes the voucher.
+        await ReadAsync<JsonElement>(await client.SendWithTokenAsync(HttpMethod.Post, url, token, Body(ids[2])));
+        after = await ReadAsync<VoucherDto>(await client.GetWithTokenAsync($"/api/warehouse/stock-vouchers/{voucher.Id}", token));
+        Assert.Equal(("COMPLETED", 3), (after.Status, after.DoneCount));
+        Assert.Equal(3, await StockAsync(product.Id, shelf.Id));
+        Assert.Equal(3, await WithDbAsync(db => db.ContainerMovements.CountAsync(m =>
+            m.Type == ContainerMovementType.PUT_AWAY && m.ActorAccountId != null && m.ToStorageLocationId == shelf.Id)));
+    }
+
+    [Fact]
+    public async Task A_container_a_robot_is_sent_for_cannot_be_put_away_by_hand()
+    {
+        var seed = await TransportRequestScenario.SeedAsync(Factory.Services, Client, "CTN-" + Guid.NewGuid().ToString("N")[..8]);
+        var workflowId = await TransportRequestScenario.CreatePublishedWorkflowAsync(Client);
+        await TransportRequestScenario.SubmitAsync(Client, seed, workflowId);
+        // The same Container, as received on a confirmed inbound voucher and not put away yet.
+        await WithDbAsync(async db =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var box = await db.Containers.FirstAsync(c => c.Id == seed.ContainerId);
+            (box.Status, box.CurrentStorageLocationId, box.CurrentLevelNo) = (ContainerStatus.CREATED, null, null);
+            (box.InventoryStorageLocationId, box.InventoryLevelNo, box.WarehouseId) = (null, null, seed.WarehouseId);
+            var voucher = StockVoucher.Create("PN-TEST-1", StockVoucherType.INBOUND, seed.WarehouseId, null, null, Guid.NewGuid(), now);
+            voucher.AddLine(box, now);
+            voucher.Confirm(Guid.NewGuid(), now);
+            db.StockVouchers.Add(voucher);
+            await db.SaveChangesAsync();
+            box.InboundStockVoucherId = voucher.Id;
+            return await db.SaveChangesAsync();
+        });
+
+        var refused = await Client.PostAsJsonAsync("/api/warehouse/containers/put-away",
+            new { containerIds = new[] { seed.ContainerId }, storageLocationId = seed.DestinationLocationId });
+
+        Assert.Equal("voucher_container_in_transport", await refused.ReadErrorCodeAsync());
+        Assert.Equal(ContainerStatus.CREATED, await WithDbAsync(db => db.Containers.Where(c => c.Id == seed.ContainerId).Select(c => c.Status).FirstAsync()));
     }
 
     [Fact]

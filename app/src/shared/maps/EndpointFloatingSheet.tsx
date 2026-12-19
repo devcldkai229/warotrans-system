@@ -504,7 +504,7 @@ export function EndpointFloatingSheet({
                     <View style={styles.slotRowLeft}>
                       <View style={[styles.dot, { backgroundColor: dotColor }]} />
                       <Text variant="caption" mono fontWeight="600" color="textSecondary">
-                        {`L${slot.levelNo}`}
+                        {`#${idx + 1}`}
                       </Text>
                     </View>
                     <Text

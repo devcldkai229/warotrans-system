@@ -105,6 +105,8 @@ interface Props {
   robots: RobotResponse[];
   selectedRobot: string;
   onSelectRobot: (code: string) => void;
+  /** The selected robot's current Job, shown in its details sheet instead of the generic Job link. */
+  robotJobCard?: React.ReactNode;
   contentInsets?: { top: number; bottom: number };
   title?: string;
   updateMode?: MapUpdateMode;
@@ -328,6 +330,7 @@ function MapCanvas({
   onReportHazard,
   floatingSheetBottom,
   onEndpointSheetOpenChange,
+  robotJobCard,
 }: Omit<Props, 'contentInsets' | 'title'> & {
   frame: MapFrame;
   horizontal: boolean;
@@ -1350,6 +1353,7 @@ function MapCanvas({
           state={state}
           map={map}
           jobContext={jobContext}
+          jobCard={robotJobCard}
           active={active}
           following={following}
           bottomOffset={endpointBottom}

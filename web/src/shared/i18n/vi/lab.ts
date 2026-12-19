@@ -46,6 +46,17 @@ export const vi_lab: Record<string, string> = {
   'Wrong map: it proposes its plans with another map fingerprint, traffic refuses them (MAP_FINGERPRINT_MISMATCH).':
     'Sai bản đồ: robot gửi kế hoạch với fingerprint bản đồ khác, traffic từ chối (MAP_FINGERPRINT_MISMATCH).',
   'Broken since': 'Hỏng từ lúc',
+  'Robot loses its network': 'Robot mất mạng',
+  'Press it while the robot is driving a trip. The robot stops, shows Offline, and the trip waits. Repair gives the network back; after 15 minutes it comes back by itself.':
+    'Bấm khi robot đang chạy một chuyến. Robot dừng lại, hiện Offline, chuyến đứng chờ. Bấm Sửa để trả mạng lại; sau 15 phút mạng tự có lại.',
+  'Repaired within 2 minutes, containers on the robot: the same robot carries on with the trip.':
+    'Sửa trong vòng 2 phút, robot đang chở thùng: chính robot đó chạy tiếp chuyến.',
+  'Nothing on the robot yet: the trip goes back to the queue at once and the next free robot takes it (the same one if no other is free).':
+    'Robot chưa chở gì: chuyến quay lại hàng đợi ngay, robot rảnh kế tiếp sẽ nhận (vẫn là robot cũ nếu không có robot nào khác rảnh).',
+  'Longer than 2 minutes with containers on the robot: a payload recovery opens and a person decides.':
+    'Quá 2 phút mà robot đang chở thùng: hệ thống mở payload recovery để người xử lý.',
+  'No network since': 'Mất mạng từ lúc',
+  'Cut the network': 'Ngắt mạng',
   'Repair': 'Sửa',
   'Break down': 'Làm hỏng',
   'No robot yet.': 'Chưa có robot nào.',
@@ -74,11 +85,11 @@ export const vi_lab: Record<string, string> = {
   'The AI should find': 'AI cần phát hiện',
   'How long the fault lasts, from the moment you press Inject. When the time is up the Lab removes it by itself: the robot undoes its own fault, the backend removes what it added; for faults you do yourself it only closes the recorded window. Press Stop in the list below to end it earlier.':
     'Lỗi kéo dài bao lâu, tính từ lúc bấm Tạo lỗi. Hết giờ, Lab tự gỡ lỗi: robot tự bỏ lỗi của nó, backend bỏ thứ nó đã thêm; còn lỗi do bạn tự làm thì Lab chỉ đóng khoảng thời gian đã ghi. Muốn dừng sớm, bấm Dừng ở danh sách bên dưới.',
-  'The robot disconnects from the MQTT broker and stays off it. The backend stops hearing from it: no telemetry, no command results; its trip waits and it shows Offline.':
-    'Robot ngắt kết nối khỏi MQTT broker và không nối lại. Backend không còn nghe thấy robot: không có telemetry, không có kết quả lệnh; chuyến đi phải chờ và robot hiện Ngoại tuyến.',
+  'The robot loses its network: the backend hears nothing from it (no telemetry, no command results) and it hears no command. It stops where it is, shows Offline, and its trip waits.':
+    'Robot mất mạng: backend không nghe được gì từ robot (không telemetry, không kết quả lệnh) và robot không nhận được lệnh. Robot dừng tại chỗ, hiện Ngoại tuyến, chuyến đứng chờ.',
   'Choose a robot that is running a trip, then inject.': 'Chọn một robot đang chạy chuyến rồi bấm Tạo lỗi.',
-  'When the time is up the robot reconnects to the broker by itself and the trip carries on.':
-    'Hết giờ, robot tự nối lại broker và chuyến đi chạy tiếp.',
+  'On Repair, or when the time is up, the robot reconnects by itself. Back within 2 minutes, the trip carries on.':
+    'Bấm Sửa hoặc hết giờ, robot tự kết nối lại. Có mạng lại trong vòng 2 phút thì chuyến chạy tiếp.',
   'The lidar driver on the robot is paused: /scan goes silent, Nav2 no longer sees obstacles and the robot usually stops.':
     'Driver lidar trên robot bị tạm dừng: /scan không còn dữ liệu, Nav2 không thấy vật cản nữa và robot thường sẽ dừng lại.',
   'Best on a robot that is driving a trip.': 'Nên chọn robot đang chạy chuyến.',

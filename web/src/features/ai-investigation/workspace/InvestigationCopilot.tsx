@@ -10,6 +10,7 @@ import { useAsk, useInvestigate } from '../api/hooks'
 import { EvidenceChip } from '../components/EvidenceChip'
 import { fmtTime } from '../model/labels'
 import { ticketAvailability, TicketDraftCard, type TicketDraftState } from './ticketDraft'
+import { AiText } from '../components/AiText'
 
 const QUICK = [
   t('What happened first, and when?'),
@@ -146,17 +147,23 @@ function ChatMessage({ m, view, selected, onSelectEvidence }: { m: Message; view
       <p className="mb-0.5 text-[10px] text-muted">{user ? m.actor : 'AI'} · {fmtTime(m.at)}</p>
       {user ? <p className="whitespace-pre-wrap">{m.text}</p> : (
         <>
+          {m.understood && m.intent === 'ANSWER' && (
+            <p className="mb-1.5 border-l-2 border-outline pl-2 text-[11px] italic text-ink-2">
+              {t('Understood as')}: <AiText>{m.understood}</AiText>
+            </p>
+          )}
           {chatBlocks(m.sentences ?? []).map((b, j) => b.steps ? (
             <ul key={j} className="mb-1.5 grid list-disc gap-0.5 pl-5">
-              {b.sentences.map((s, k) => <li key={k}>{s.text} {chips(s)}</li>)}
+              {b.sentences.map((s, k) => <li key={k}><AiText>{s.text}</AiText> {chips(s)}</li>)}
             </ul>
           ) : (
             <p key={j} className="mb-1.5 leading-relaxed">
-              {b.sentences.map((s, k) => <span key={k}>{s.text} {chips(s)}{' '}</span>)}
+              {b.sentences.map((s, k) => <span key={k}><AiText>{s.text}</AiText> {chips(s)}{' '}</span>)}
             </p>
           ))}
           {m.intent === 'DRAFT_TICKET' && <TicketNote view={view} />}
           {m.insufficient && <p className="text-xs text-amber-ink">{t('The evidence does not answer this fully.')}</p>}
+          {!!m.tool_calls && <p className="text-[10px] text-muted">{t('Checked {count} more piece(s) of evidence before answering', { count: m.tool_calls })}</p>}
           {!!m.dropped && <p className="text-[10px] text-muted">{t('Unsupported sentences removed')}: {m.dropped}</p>}
         </>
       )}

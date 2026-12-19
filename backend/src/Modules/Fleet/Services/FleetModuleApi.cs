@@ -101,7 +101,7 @@ public sealed class FleetModuleApi(
             .Select(r => new { r.MaxContainers, r.MaxPayloadKg })
             .ToListAsync(cancellationToken);
         return new FleetCapacity(
-            robots.Count > 0 && robots.All(r => r.MaxContainers is not null) ? robots.Max(r => r.MaxContainers) : null,
+            robots.Count > 0 ? robots.Max(r => WaroTrans.BuildingBlocks.RobotLoad.EffectiveMaxContainers(r.MaxContainers)) : null,
             robots.Count > 0 && robots.All(r => r.MaxPayloadKg is not null) ? robots.Max(r => r.MaxPayloadKg) : null);
     }
 

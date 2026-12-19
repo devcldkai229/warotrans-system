@@ -96,7 +96,7 @@ def _out(hyps: list[Any], layers: list[LayerCheckOut] | None = None, anomalous: 
                                       missing_evidence=[], ordering_notes=""),
         diagnosis=DiagnosticianOut(hypotheses=hyps, severity=Severity.S3_FUNCTIONAL, owner=Owner.TECHNICIAN,
                                    needs_more_evidence=False, reasoning_summary="r"),
-        resolution=None, layers=layers or [], accounting=[], knowledge_used=[])
+        resolution=None, layers=layers or [], accounting=[], knowledge_used=[], predictions=[], causal_chain=[], depth=None)
 
 
 def test_a_layer_ruled_out_without_evidence_is_only_not_checkable() -> None:

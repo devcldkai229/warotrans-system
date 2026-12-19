@@ -17,6 +17,8 @@ T = TypeVar("T")
 # HH:MM:SS or HH:MM, not part of a longer number, a timestamp (2026-12-05T05:02:29, 2026-12-05 05:02), a zone offset
 # (+07:00) or a duration like 1:05:02.
 _CLOCK = re.compile(r"(?<![\dT:+])(?<!\d{4}-\d{2}-\d{2} )([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?![\d:])")
+# "14:19:44..14:20:02 UTC" after the times were moved to local: the zone word is then wrong, and is dropped with them.
+_ZONE = re.compile(r"\x00(\s*\(?(?:UTC|GMT)(?:[+\-]0+(?::?00)?)?\)?(?![\w+\-]))?")
 _MARGIN = timedelta(minutes=2)
 _MAX_WINDOW = timedelta(hours=6)   # longer, and a local time could also be read as a UTC time of the window
 
@@ -46,9 +48,9 @@ class LocalClock:
             at = self._in_window(int(m.group(1)), int(m.group(2)), ss)
             if at is None:
                 return m.group(0)
-            return (at + self.offset).strftime("%H:%M:%S" if ss is not None else "%H:%M")
+            return (at + self.offset).strftime("%H:%M:%S" if ss is not None else "%H:%M") + "\x00"
 
-        return _CLOCK.sub(local, value)
+        return _ZONE.sub("", _CLOCK.sub(local, value))
 
     def data(self, value: Any) -> Any:
         """Every string inside dicts and lists, moved to local time."""

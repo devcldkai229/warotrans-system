@@ -59,7 +59,9 @@ export function describeEvent(e: EvidenceEvent): string {
       const position = typeof core.stepPosition === 'number' && typeof core.stepCount === 'number' ? `${core.stepPosition}/${core.stepCount} ` : ''
       const target = str(core.targetEndpointName) ?? str(core.targetEndpointCode)
       const status = str(core.status) ?? str(top.sourceStatusCode) ?? ''
-      return `${t('Step')} ${position}· ${name}${target ? ` → ${target}` : ''} — ${t(STEP_STATUS[status] ?? humanize(status))}`
+      const waitsForRoad = status === 'WAITING' && core.stepType === 'MOVE'
+      const state = waitsForRoad ? 'waiting for its turn on the road' : (STEP_STATUS[status] ?? humanize(status))
+      return `${t('Step')} ${position}· ${name}${target ? ` → ${target}` : ''} — ${t(state)}`
     }
     case 'robot.command-lifecycle': {
       const type = str(core.type) ?? ''
@@ -78,6 +80,14 @@ export function describeEvent(e: EvidenceEvent): string {
       const status = str(core.status) ?? str(top.sourceStatusCode) ?? ''
       return `${t('Container')} ${t(CONTAINER_STATUS[status] ?? humanize(status))}`
     }
+    case 'nav2.cancel.requested':
+      return str(core.reason) === 'REPLAN'
+        ? t('The robot stops this route to ask for a new one')
+        : t('The robot cancels its route ({reason})', { reason: str(core.reason) ?? '' })
+    case 'system.overload':
+      return t('The robot computer is overloaded: CPU {percent} %', { percent: String(core.cpuPercent ?? '?') })
+    case 'system.load-normal':
+      return t('The robot computer is back to normal load')
     case 'nav2.goal.succeeded':
       return t('Navigation finished on the robot')
     case 'recording.gap':

@@ -28,6 +28,7 @@ interface Props {
   fleet: RobotDto[];
   selectedRobotId: string;
   onSelectRobot: (code: string) => void;
+  robotJobCard?: React.ReactNode;
   bottomInset: number;
   updateMode?: MapUpdateMode;
   jobContext?: MapJobContext;
@@ -41,7 +42,7 @@ interface Props {
 /** A read-only operational view. All business geometry and robot identity come from this map version. */
 export function OperationalMap(props: Props) {
   return interactiveMapEnabled ? <MapViewport active={props.active} map={props.map} robots={props.fleet} selectedRobot={props.selectedRobotId}
-    onSelectRobot={props.onSelectRobot} updateMode={props.updateMode} contentInsets={{top:0,bottom:props.bottomInset}} showHeader={false} fullBleed={true}
+    onSelectRobot={props.onSelectRobot} robotJobCard={props.robotJobCard} updateMode={props.updateMode} contentInsets={{top:0,bottom:props.bottomInset}} showHeader={false} fullBleed={true}
     jobContext={props.jobContext} onLocalizeRobot={props.onLocalizeRobot} onManualDrive={props.onManualDrive} onReportHazard={props.onReportHazard}
     floatingSheetBottom={props.floatingSheetBottom} onEndpointSheetOpenChange={props.onEndpointSheetOpenChange}/> : <LegacyOperationalMap {...props}/>;
 }

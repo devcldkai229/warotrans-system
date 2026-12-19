@@ -20,8 +20,8 @@ from warotrans_ai.domain.evidence import EvidenceItem, EvidenceManifest
 from warotrans_ai.domain.timeutil import parse_utc
 from warotrans_ai.evidence.retrieval import ManifestRetriever
 
-MAX_RESULT_CHARS = 5500
-MAX_ROWS = 40
+MAX_RESULT_CHARS = 9000
+MAX_ROWS = 60
 
 
 def _fn(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:

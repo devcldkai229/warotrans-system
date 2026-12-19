@@ -73,6 +73,19 @@ public class SemanticTrackingTests
         Assert.Throws<ValidationException>(() => MqttSubscriberHostedService.MatchTopicRobotCode("RBT-001", "RBT-002"));
 
     [Theory]
+    [InlineData("HandleHeartbeatAsync")]
+    [InlineData("HandleTelemetryAsync")]
+    public async Task Heartbeat_and_telemetry_naming_another_robot_are_rejected(string handler)
+    {
+        // RBT-002 may publish only on its own topics (IoT policy), but the body is its own: it must not speak for RBT-001.
+        var method = typeof(MqttSubscriberHostedService).GetMethod(
+            handler, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        await Assert.ThrowsAsync<ValidationException>(() => (Task)method.Invoke(null,
+            [default(Microsoft.Extensions.DependencyInjection.AsyncServiceScope), null, """{"robotCode":"RBT-001"}""",
+                "warotrans/v1/robots/RBT-002/uplink", "RBT-002", CancellationToken.None])!);
+    }
+
+    [Theory]
     [InlineData("""{"x":1,"y":2,"yaw":0,"frameId":"map","route":null,"authority":null,"timeoutSeconds":60}""")]
     [InlineData("""{"route":{"edgeIds":null}}""")]
     [InlineData("null")]

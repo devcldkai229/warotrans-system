@@ -322,12 +322,8 @@ export function InventoryLookupScreen() {
     () => groupInventoryByProduct(inventoryQuery.data?.pages.flatMap(page => page.items) || []),
     [inventoryQuery.data],
   );
-  const levelOptions: { value: LevelFilterKey; label: string }[] = [
-    { value: 'ALL', label: 'All Levels' },
-    ...[...new Set(containers.flatMap(container => container.currentLevelNo == null ? [] : [container.currentLevelNo]))]
-      .sort((a, b) => a - b)
-      .map(value => ({ value, label: `Level ${value}` })),
-  ];
+  // Shelf levels are not used: only "all", so the level filter never shows.
+  const levelOptions: { value: LevelFilterKey; label: string }[] = [{ value: 'ALL', label: 'All Levels' }];
   const activeQuery = inventoryTab === 'containers' ? containersQuery : inventoryQuery;
   const loading = operatingQuery.isPending || (Boolean(activeWarehouseId) && activeQuery.isPending);
   const loadError = operatingQuery.error || (activeWarehouseId ? activeQuery.error : null);
@@ -600,9 +596,7 @@ export function InventoryLookupScreen() {
             </Text>
             <Text variant="caption" color="textSecondary">
               {verifiedContainer.currentStorageLocationCode
-                ? `${shelfName(verifiedContainer.currentStorageLocationCode)}${
-                    verifiedContainer.currentLevelNo ? ` · ${t('Level {level}', { level: verifiedContainer.currentLevelNo })}` : ''
-                  }`
+                ? shelfName(verifiedContainer.currentStorageLocationCode)
                 : verifiedContainer.currentEndpointCode
                   ? formatPlaceLabel(verifiedContainer.currentEndpointCode, verifiedContainer.currentEndpointCode)
                   : t('Not on a shelf')}
@@ -655,7 +649,7 @@ export function InventoryLookupScreen() {
           {canRecoverVerified ? (
             <View style={styles.recoverBlock}>
               <Text variant="caption" color="textSecondary">
-                This container lost its place. Which shelf is it on now? (level 1)
+                This container lost its place. Which shelf is it on now?
               </Text>
               {recoverLocations.isPending ? (
                 <ActivityIndicator color={colors.textPrimary} />
@@ -901,9 +895,6 @@ export function InventoryLookupScreen() {
                   : c.status === 'ISSUED'
                     ? t('Issued')
                     : t('Not on a shelf');
-              const levelSuffix = c.currentStorageLocationCode && c.currentLevelNo
-                ? ` · ${t('Level {level}', { level: c.currentLevelNo })}`
-                : '';
 
               const showMove = Boolean(canMove && isStored && c.currentStorageLocationId && !c.inActiveTransport);
 
@@ -958,7 +949,6 @@ export function InventoryLookupScreen() {
                           style={styles.locationText}
                         >
                           {placeText}
-                          {levelSuffix}
                         </Text>
                       </View>
                     </Pressable>
@@ -1077,7 +1067,7 @@ export function InventoryLookupScreen() {
                     <MapPin size={13} color={colors.textSecondary} />
                     <View style={styles.startpointInfo}>
                       <Text variant="caption" fontWeight="600" numberOfLines={1} style={styles.tabularValue}>
-                        {shelfName(sp.storageLocationCode)} · {t('Level {level}', { level: sp.levelNo })}
+                        {shelfName(sp.storageLocationCode)}
                       </Text>
                     </View>
                     <Text variant="caption" color="textSecondary" style={styles.tabularValue}>

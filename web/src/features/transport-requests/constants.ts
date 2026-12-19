@@ -13,5 +13,5 @@ export const REQUEST_STATUS_GROUPS: TransportRequestStatus[] = [
   'REJECTED',
 ]
 
-/** Backend RobotLoad.MaxContainers: the most a robot carries at once (one trip). */
-export const MAX_CONTAINERS_PER_TRIP = 3
+/** Backend RobotLoad.DefaultMaxContainers: what a robot carries while nobody has entered its capacity. */
+export const DEFAULT_CONTAINERS_PER_TRIP = 3

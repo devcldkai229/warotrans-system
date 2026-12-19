@@ -81,7 +81,7 @@ export function printVoucher(voucher: StockVoucherDetail) {
       (line) =>
         `<tr><td>${line.lineNo}</td><td>${escapeHtml(line.containerBarcode)}</td><td>${escapeHtml(line.productSku)}</td>` +
         `<td>${escapeHtml(line.productName)}</td><td>${escapeHtml(line.currentStorageLocationCode ?? '—')}` +
-        `${line.currentLevelNo ? ` / L${line.currentLevelNo}` : ''}</td></tr>`,
+        `</td></tr>`,
     )
     .join('')
   const summary = voucher.products

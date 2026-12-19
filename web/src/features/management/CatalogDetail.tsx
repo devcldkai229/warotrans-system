@@ -96,7 +96,6 @@ export function ContainerList({
               <Th align="right">{t('Quantity')}</Th>
               <Th>{t('Status')}</Th>
               <Th>{t('Location')}</Th>
-              <Th>{t('Level')}</Th>
               <Th align="right">{t('Updated')}</Th>
             </tr>
           </thead>
@@ -117,7 +116,6 @@ export function ContainerList({
                   {item.inActiveTransport ? <span className="ml-2 text-xs text-muted">{t('Moving')}</span> : null}
                 </Td>
                 <Td tone="faint">{item.locationCode ?? '—'}</Td>
-                <Td tone="faint">{item.currentLevelNo ?? '—'}</Td>
                 <Td align="right" tone="faint">
                   {formatIsoDateTime(item.updatedAt)}
                 </Td>

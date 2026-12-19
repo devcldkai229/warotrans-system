@@ -351,7 +351,7 @@ interface GapLike {
  * Not missing evidence: the robot is still recording (video arrives in ~1 min chunks, processed as it comes) or the
  * Recorder is still transcoding. Shown on the camera, never counted as a hole in the record.
  */
-export const PENDING_HOLE_REASONS: ReadonlySet<string> = new Set(['RECORDING', 'PROCESSING'])
+export const PENDING_HOLE_REASONS: ReadonlySet<string> = new Set(['RECORDING', 'PROCESSING', 'UPLOAD_PENDING'])
 
 /** Holes shorter than this are a frame or two at a boundary: not worth a warning. */
 export const MIN_HOLE_MS = 300
@@ -360,15 +360,17 @@ export const MIN_HOLE_MS = 300
  * Every stretch of a run with no picture, from the run's start to its end: before the camera started, between two
  * pieces of video (the server's reason when it knows one, else "the robot stopped recording" between recordings), after
  * the last frame. A run with no video at all is one NO_RECORDING hole (RECORDING / PROCESSING while it is still coming).
+ * `stillRunning`: the trip is not over, so what is missing at its end (or all of it, before the first piece arrives) is
+ * on its way, whatever the recordings say.
  */
-export function videoHoles(spans: SpanLike[], gaps: GapLike[], runStartMs: number, runEndMs: number): VideoHole[] {
+export function videoHoles(spans: SpanLike[], gaps: GapLike[], runStartMs: number, runEndMs: number, stillRunning = false): VideoHole[] {
   if (runEndMs <= runStartMs) return []
   const sorted = spans.map((s) => [Date.parse(s.utcStart), Date.parse(s.utcEnd)] as const).sort((a, b) => a[0] - b[0])
   const known = gaps.map((g) => ({ from: Date.parse(g.fromUtc), to: Date.parse(g.toUtc), reason: g.reason }))
   if (sorted.length === 0) {
     // Nothing playable yet is not "no video" while the robot is still sending it or it is being processed.
     const pending = known.find((g) => PENDING_HOLE_REASONS.has(g.reason))?.reason
-    return [{ fromMs: runStartMs, toMs: runEndMs, reason: pending ?? 'NO_RECORDING', nextVideoMs: null }]
+    return [{ fromMs: runStartMs, toMs: runEndMs, reason: pending ?? (stillRunning ? 'RECORDING' : 'NO_RECORDING'), nextVideoMs: null }]
   }
   const reasonFor = (from: number, to: number, fallback: HoleReason): HoleReason =>
     known.find((g) => g.from < to && g.to > from && g.reason !== 'NO_VIDEO' && g.reason !== 'NOT_YET_RECORDED')?.reason ?? fallback
@@ -383,9 +385,30 @@ export function videoHoles(spans: SpanLike[], gaps: GapLike[], runStartMs: numbe
     first = false
   }
   if (runEndMs - covered >= MIN_HOLE_MS) {
-    holes.push({ fromMs: covered, toMs: runEndMs, reason: reasonFor(covered, runEndMs, 'AFTER_RECORDING'), nextVideoMs: null })
+    holes.push({ fromMs: covered, toMs: runEndMs, reason: reasonFor(covered, runEndMs, stillRunning ? 'RECORDING' : 'AFTER_RECORDING'), nextVideoMs: null })
   }
   return holes
+}
+
+/** The end of the last piece of video that has arrived, or null when none has. */
+export function lastVideoMs(spans: SpanLike[]): number | null {
+  return spans.length === 0 ? null : Math.max(...spans.map((s) => Date.parse(s.utcEnd)))
+}
+
+/**
+ * The run whose camera shows a moment, for a link that names a robot (an AI case, an incident list): that robot's run
+ * covering the moment, else its run nearest to it, else null.
+ */
+export function runOfRobotAt(runs: { id: string; robotCode: string; startedAtUtc: string | null; endedAtUtc: string | null }[], robotCode: string | null, atMs: number | null): string | null {
+  if (!robotCode) return null
+  const distance = (r: { startedAtUtc: string | null; endedAtUtc: string | null }) => {
+    if (atMs == null) return 0
+    const start = r.startedAtUtc ? Date.parse(r.startedAtUtc) : Number.NEGATIVE_INFINITY
+    const end = r.endedAtUtc ? Date.parse(r.endedAtUtc) : Number.POSITIVE_INFINITY
+    return atMs < start ? start - atMs : atMs > end ? atMs - end : 0
+  }
+  const mine = runs.filter((r) => r.robotCode === robotCode)
+  return mine.length === 0 ? null : mine.reduce((best, r) => (distance(r) < distance(best) ? r : best)).id
 }
 
 /** The hole the cursor is in, if any. */
@@ -489,4 +512,83 @@ export function tickerPosition(times: number[], t: number): number {
     if (t < b) return b === a ? i + 1 : i + (t - a) / (b - a)
   }
   return times.length - 1
+}
+
+// ---- Event filtering, repeat folding and incident clips (journal replay) ----
+
+/** How much of the journal's event list to show: only failures, every warning and failure, or everything. */
+export type EventLevel = 'errors' | 'incidents' | 'all'
+
+interface LeveledEvent extends TimedEvent {
+  eventType: string
+  runId: string | null
+  message: string | null
+}
+
+/** Failures: ERROR / CRITICAL, plus an injected Lab fault (recorded as a warning, but it is the fault under test). */
+export function isFailure(e: Pick<LeveledEvent, 'severity' | 'eventType'>): boolean {
+  return e.severity === 'ERROR' || e.severity === 'CRITICAL' || e.eventType === 'lab.fault-injected'
+}
+
+/** The events a level and an optional run keep (null run = every robot, and the system's own events). */
+export function filterEvents<T extends LeveledEvent>(events: T[], level: EventLevel, runId: string | null): T[] {
+  return events.filter(
+    (e) => (level === 'all' || (level === 'errors' ? isFailure(e) : e.severity !== 'INFO')) && (runId == null || e.runId === runId),
+  )
+}
+
+export interface FoldedEvent<T> {
+  event: T
+  /** How many times the same thing was reported in a row (1 = once). */
+  count: number
+  lastAtMs: number
+}
+
+/**
+ * The same report repeated (a gate re-checked every 10 s, the same refused plan, the same Nav2 line) becomes one row
+ * with a count: the 127 "gate" warnings of one journal buried the single drive fault. Same robot, type, severity and
+ * text (numbers ignored), each repeat within `windowMs` of the previous one. Rows keep the time of the first report.
+ */
+export function foldRepeats<T extends LeveledEvent>(events: T[], windowMs = 60_000): FoldedEvent<T>[] {
+  const rows: FoldedEvent<T>[] = []
+  const open = new Map<string, FoldedEvent<T>>()
+  const sorted = [...events].sort((a, b) => Date.parse(a.occurredAtUtc) - Date.parse(b.occurredAtUtc))
+  for (const e of sorted) {
+    const at = Date.parse(e.occurredAtUtc)
+    const key = `${e.runId ?? '-'}|${e.eventType}|${e.severity}|${(e.message ?? '').replace(/\d+(\.\d+)?/g, '#')}`
+    const row = open.get(key)
+    if (row && at - row.lastAtMs <= windowMs) {
+      row.count += 1
+      row.lastAtMs = at
+      continue
+    }
+    const fresh = { event: e, count: 1, lastAtMs: at }
+    rows.push(fresh)
+    open.set(key, fresh)
+  }
+  return rows
+}
+
+/** The next / previous event of a list from the cursor (a few seconds lead, the one being looked at skipped). */
+export function eventJump<T extends TimedEvent>(events: T[], cursorMs: number, direction: 1 | -1, leadMs = 3000): T | null {
+  const sorted = [...events].sort((a, b) => Date.parse(a.occurredAtUtc) - Date.parse(b.occurredAtUtc))
+  if (direction === 1) return sorted.find((e) => Date.parse(e.occurredAtUtc) - leadMs > cursorMs + 500) ?? null
+  return [...sorted].reverse().find((e) => Date.parse(e.occurredAtUtc) - leadMs < cursorMs - 500) ?? null
+}
+
+export const CLIP_BEFORE_MS = 10_000
+export const CLIP_AFTER_MS = 10_000
+
+/** The stretch played around an incident: 10 s before to 10 s after, kept inside the journal. */
+export function clipWindow(atMs: number, fromMs: number, toMs: number): { startMs: number; endMs: number } {
+  return { startMs: Math.max(fromMs, atMs - CLIP_BEFORE_MS), endMs: Math.min(toMs, atMs + CLIP_AFTER_MS) }
+}
+
+/**
+ * A run that never really drove: no camera recording and shorter than 10 s (an assignment taken back at once). Its
+ * camera tile only said "no video"; it stays on the timeline and in the trip details.
+ */
+export function isFleetingRun(run: { recordings: unknown[]; startedAtUtc: string | null; endedAtUtc: string | null }): boolean {
+  if (run.recordings.length > 0 || !run.startedAtUtc || !run.endedAtUtc) return false
+  return Date.parse(run.endedAtUtc) - Date.parse(run.startedAtUtc) < 10_000
 }

@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "Host settings of production = the lab robots' RealRobot launch profile (Semantic, Zones, V032 queue points and",
+    "Host settings of production = the lab robots' RealRobot launch profile (Semantic, Zones, V039 queue points and",
     "corridors, robot homes). scripts/check-system-settings.py compares this file with the profile (CI job terraform).",
     "Lab__Enabled stays false: the Host refuses to start in Production with it on (ProductionConfiguration)."
   ],
@@ -10,6 +10,7 @@
     "FleetIdle__GoalCorridors": "EP-INBOUND=1.00,2.05,2.45,2.90;EP-OUTBOUND=3.70,1.82,4.50,2.90;EP-QUALITY-INSPECTION=3.75,0.72,4.50,1.76",
     "FleetIdle__GoalQueueEndpoints": "EP-INBOUND=EP-QUEUE-A,EP-OUTBOUND=EP-QUEUE-B,EP-QUALITY-INSPECTION=EP-QUEUE-B",
     "FleetIdle__IdleSeconds": "3",
+    "HumanTasks__EnableHandoverStopButton": "true",
     "ManualDrive__AllowMotionWhileJobPaused": "true",
     "Traffic__Footprint__LengthMeters": "0.32",
     "Traffic__Footprint__PaddingMeters": "0.0",

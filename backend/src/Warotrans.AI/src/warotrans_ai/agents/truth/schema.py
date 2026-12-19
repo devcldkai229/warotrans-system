@@ -36,6 +36,46 @@ class LayerCheckOut(BaseModel):
     evidence_ids: list[str]
 
 
+class PredictionOutcome(StrEnum):
+    CONFIRMED = "CONFIRMED"          # the evidence shows what the hypothesis predicts (cite it)
+    VIOLATED = "VIOLATED"            # the evidence shows the opposite (cite it): the hypothesis cannot be H1
+    NOT_TESTABLE = "NOT_TESTABLE"    # the system did not record what would decide it (say what is missing)
+
+
+class PredictionOut(BaseModel):
+    """A consequence the hypothesis REQUIRES, written as a test: "if H is true, the evidence must show X" — and what
+    the evidence actually shows. Predictions that could fail are what separate a diagnosis from a story."""
+    hypothesis_id: str               # H1, H2 …
+    expectation: str                 # what must appear (or must not appear) if the hypothesis is true
+    outcome: PredictionOutcome
+    evidence_ids: list[str]          # the items that confirm or violate it ([] for NOT_TESTABLE)
+
+
+class CausalRole(StrEnum):
+    TRIGGER = "TRIGGER"              # the first thing that went wrong (the root cause's first trace)
+    MECHANISM = "MECHANISM"          # how it propagated (one step of the failure path)
+    EFFECT = "EFFECT"                # what the system did / suffered because of it
+    CONTAINMENT = "CONTAINMENT"      # a protection or recovery that acted (or should have and did not)
+    IMPACT = "IMPACT"                # the business outcome (job failed, containers late, request partial …)
+
+
+class CausalLinkOut(BaseModel):
+    """One step of the failure path, from the trigger to the business impact, in time order."""
+    order: int                       # 1, 2, 3 …
+    role: CausalRole
+    what: str                        # one sentence: what happened at this step
+    evidence_ids: list[str]          # the items that show this step
+    inferred: bool                   # true when no item shows the step directly (it is reasoned, not observed)
+
+
+class RootCauseDepthOut(BaseModel):
+    """Why, not only what: the answer to the next "why?" after the proximate cause, and what failed to stop it."""
+    proximate_cause: str             # what directly produced the failure (e.g. "the right wheel stalled")
+    underlying_cause: str            # why that happened (or "unknown: <the data that would tell>")
+    contributing_factors: list[str]  # conditions that made it worse or more likely
+    why_not_prevented: str           # why no check, protection or recovery prevented or shortened it
+
+
 class TruthOut(BaseModel):
     investigation: InvestigatorOut
     diagnosis: DiagnosticianOut
@@ -43,6 +83,9 @@ class TruthOut(BaseModel):
     layers: list[LayerCheckOut]            # differential diagnosis: every layer gets a verdict
     accounting: list[AccountOut]           # one entry per Truth Map node
     knowledge_used: list[str]              # knowledge card ids actually relied on
+    predictions: list[PredictionOut]       # testable consequences of H1 and H2, each checked against the evidence
+    causal_chain: list[CausalLinkOut]      # trigger → mechanism → effects → containment → impact ([] when no anomaly)
+    depth: RootCauseDepthOut | None        # null when there is no anomaly
 
 
 class ObjectionSeverity(StrEnum):

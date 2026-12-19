@@ -14,9 +14,9 @@ export interface LabGuide {
 
 export const LAB_GUIDE: Record<string, LabGuide> = {
   'IOT-01': {
-    what: msg('The robot disconnects from the MQTT broker and stays off it. The backend stops hearing from it: no telemetry, no command results; its trip waits and it shows Offline.'),
+    what: msg('The robot loses its network: the backend hears nothing from it (no telemetry, no command results) and it hears no command. It stops where it is, shows Offline, and its trip waits.'),
     how: msg('Choose a robot that is running a trip, then inject.'),
-    ends: msg('When the time is up the robot reconnects to the broker by itself and the trip carries on.'),
+    ends: msg('On Repair, or when the time is up, the robot reconnects by itself. Back within 2 minutes, the trip carries on.'),
   },
   'IOT-02': {
     what: msg('The lidar driver on the robot is paused: /scan goes silent, Nav2 no longer sees obstacles and the robot usually stops.'),

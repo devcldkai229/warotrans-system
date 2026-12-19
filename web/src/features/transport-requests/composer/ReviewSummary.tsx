@@ -1,4 +1,4 @@
-import { MAX_CONTAINERS_PER_TRIP } from '../constants'
+import { useMaxContainersPerTrip } from '../useMaxContainersPerTrip'
 import { Button } from '@/shared/ui/Button'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { containerById, shortPlace } from './labels'
@@ -18,6 +18,7 @@ export function ReviewSummary({ data, draft, submitting, onBack, onCreate }: Rev
   const map = data.maps.find((item) => item.id === draft.mapVersionId)
   const workflow = data.workflows.find((item) => item.id === draft.workflowId)
   const params = data.staffInputFields
+  const maxPerTrip = useMaxContainersPerTrip(draft.mapVersionId)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -53,8 +54,8 @@ export function ReviewSummary({ data, draft, submitting, onBack, onCreate }: Rev
           <p className="mb-2 text-xs text-muted">
             {t('{count} containers → {trips} trip(s), at most {max} per robot', {
               count: draft.movements.length,
-              trips: Math.ceil(draft.movements.length / MAX_CONTAINERS_PER_TRIP),
-              max: MAX_CONTAINERS_PER_TRIP,
+              trips: Math.ceil(draft.movements.length / maxPerTrip),
+              max: maxPerTrip,
             })}
           </p>
           <ul className="space-y-2">

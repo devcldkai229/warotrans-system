@@ -13,7 +13,7 @@ import { Icon } from '@/shared/ui/Icon'
 import { Meter } from '@/shared/ui/Meter'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { JOB_STATUS_TONE, REQUEST_DETAIL_STATUS_TONE, REQUEST_STATUS_TONE } from '@/shared/ui/statusTones'
-import { MAX_CONTAINERS_PER_TRIP } from './constants'
+import { useMaxContainersPerTrip } from './useMaxContainersPerTrip'
 import { detailProgress } from './derive'
 import { Drawer, DrawerHeading, FailureNote, LineItem, MetaList, MetaRow } from './panelParts'
 import { t } from '@/shared/i18n'
@@ -111,6 +111,8 @@ interface RequestDetailPanelProps {
 export function RequestDetailPanel({ request, selectedJobNo, onSelectJob, onClose, actions }: RequestDetailPanelProps) {
   const paths = usePaths()
   const progress = detailProgress(request)
+  // Trips planned before a capacity change keep their size.
+  const maxPerTrip = Math.max(useMaxContainersPerTrip(), ...request.jobs.map((job) => job.containers?.length ?? 0))
   const elapsed = secondsBetween(request.submittedAt, request.completedAt)
   // Which trip carries each container, for the movement plan.
   const tripOf = new Map<string, number>()
@@ -162,7 +164,7 @@ export function RequestDetailPanel({ request, selectedJobNo, onSelectJob, onClos
       ) : (
         <>
           <p className="mb-2 text-xs text-muted">
-            {t('A robot carries at most {max} containers per trip: it collects them all, then delivers them.', { max: MAX_CONTAINERS_PER_TRIP })}
+            {t('A robot carries at most {max} containers per trip: it collects them all, then delivers them.', { max: maxPerTrip })}
           </p>
           <ul className="flex flex-col gap-2">
             {request.jobs.map((job, index) => (

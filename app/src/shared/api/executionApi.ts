@@ -124,7 +124,14 @@ async function hydrateJobs(rawJobs: RuntimeJob[]): Promise<JobDetailResponse[]> 
     const containerMeta = raw.containers.map((allocation, index) => {
       const container = containers.find(item => item?.id === allocation.containerId);
       const isTarget = Boolean(waitingContainerId && waitingContainerId === allocation.containerId);
+      // This container's own stops (one Job may collect from, and deliver to, several shelves).
+      const stopCode = (action: string, fallback: string) => {
+        const id = tasks.find(task => task.contextValues?.stopAction === action
+          && task.contextValues?.containerId === allocation.containerId && task.contextValues?.stopEndpointId)?.contextValues?.stopEndpointId;
+        return id ? endpointCode(id) : fallback;
+      };
       return {
+        fromEndpointCode: stopCode('PICKUP', source), toEndpointCode: stopCode('DROPOFF', destination),
         containerId: allocation.containerId, status: allocation.status, code: container?.barcode || allocation.containerId,
         slot: `Bay ${index + 1}`, action: allocation.status === 'FAILED' ? 'FAILED'
           : allocation.status === 'CANCELLED' ? 'CANCELLED'

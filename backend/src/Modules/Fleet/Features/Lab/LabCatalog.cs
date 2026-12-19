@@ -52,7 +52,7 @@ public static class LabCatalog
 
     public static readonly IReadOnlyList<LabScenario> All =
     [
-        new("IOT-01", "MQTT link lost", "The robot's gateway drops its MQTT connection and stays off the broker.",
+        new("IOT-01", "MQTT link lost", "The robot loses its network: nothing it sends arrives, nothing sent to it is heard, until the fault is stopped.",
             LabExecutors.Robot, 75, ["ROBOT_OFFLINE_DURING_TRIP", "CONNECTIVITY_CHURN"], None),
         new("IOT-02", "Lidar stopped", "The gateway stops the lidar motor: /scan goes silent.",
             LabExecutors.Robot, 25, ["SENSOR_STALE"], None),

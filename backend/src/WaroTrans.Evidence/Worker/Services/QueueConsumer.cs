@@ -79,7 +79,7 @@ public sealed class QueueConsumer<THandler>(
                     await HandleOneAsync(message, stoppingToken);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Evidence worker: receiving from {Queue} failed", name);
                 await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
@@ -95,7 +95,7 @@ public sealed class QueueConsumer<THandler>(
             await using var scope = scopes.CreateAsyncScope();
             outcome = await scope.ServiceProvider.GetRequiredService<THandler>().HandleAsync(message, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Evidence worker: {Queue} message {MessageId} failed (receive {Count})", message.Queue, message.MessageId, message.ReceiveCount);
             outcome = MessageOutcome.Retry;

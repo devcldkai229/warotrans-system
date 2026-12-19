@@ -988,14 +988,8 @@ export function TransportRequestDetailScreen() {
                     detail.destinationEndpointCode || detail.destinationEndpointName || detail.destinationEndpointId,
                     t('Drop-off'),
                   );
-                  const sourceFull =
-                    detail.sourceLevelNo != null
-                      ? `${sourceName} · ${t('Level {level}', { level: detail.sourceLevelNo })}`
-                      : sourceName;
-                  const destFull =
-                    detail.destinationLevelNo != null
-                      ? `${destName} · ${t('Level {level}', { level: detail.destinationLevelNo })}`
-                      : destName;
+                  const sourceFull = sourceName;
+                  const destFull = destName;
                   const pendingSyncEntries = detailWarehouseSyncEntries(detail).filter(
                     ({ posting }) => posting.status !== 'POSTED',
                   );

@@ -166,6 +166,26 @@ public sealed class RobotCapacityEndpointTests(WaroTransWebApplicationFactory fa
     }
 
     [Fact]
+    public async Task The_trip_size_follows_the_largest_robot_and_a_typing_mistake_is_refused()
+    {
+        var (seed, _) = await RequestAsync();
+        var large = await SeedRobotAsync(seed);
+        await SeedRobotAsync(seed); // nobody entered what this one carries
+
+        Assert.Equal(3, await TripSizeAsync(seed.MapVersionId));
+        Assert.Equal(HttpStatusCode.OK, (await SetCapacityAsync(large, new { maxContainers = 5 })).StatusCode);
+        Assert.Equal(5, await TripSizeAsync(seed.MapVersionId));
+        Assert.Equal("robot_capacity_above_limit", await (await SetCapacityAsync(large, new { maxContainers = 30 })).ReadErrorCodeAsync());
+        Assert.Equal(5, await TripSizeAsync(seed.MapVersionId));
+    }
+
+    private async Task<int?> TripSizeAsync(Guid mapVersionId)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<WaroTrans.Fleet.Contracts.IFleetModule>().GetCapacityAsync(mapVersionId)).LargestMaxContainers;
+    }
+
+    [Fact]
     public async Task Values_below_zero_are_refused()
     {
         var (seed, _) = await RequestAsync();

@@ -1333,15 +1333,6 @@ export function PayloadRecoveryScreen() {
                               disabled={!!busy}
                               accessibilityLabel={t('Shelf Label (Return to Storage)')}
                             />
-                            <TextField
-                              label={t('Shelf Level (Optional)')}
-                              value={placeLevel}
-                              onChangeText={(text) => setPlaceLevel(text.replace(/[^0-9]/g, '').replace(/^0+/, ''))}
-                              placeholder={t('Empty: its own level on its own shelf, else 1')}
-                              keyboardType="number-pad"
-                              maxLength={2}
-                              editable={!busy}
-                            />
                             <Button
                               title={t('Return to Storage')}
                               variant="secondary"

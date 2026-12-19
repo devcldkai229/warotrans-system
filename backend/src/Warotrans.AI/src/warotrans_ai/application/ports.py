@@ -14,17 +14,17 @@ T = TypeVar("T", bound=BaseModel)
 
 class ModelGateway(Protocol):
     def structured(self, *, system: str, user: str, schema: type[T], purpose: str, budget: RunBudget,
-                   model: str | None = None) -> T: ...
+                   model: str | None = None, effort: str | None = None) -> T: ...
 
 
 class AgentGateway(ModelGateway, Protocol):
     """A gateway the tool-using investigator can drive (multi-message structured output and tool turns)."""
 
     def structured_chat(self, *, messages: list[dict[str, Any]], schema: type[T], purpose: str, budget: RunBudget,
-                        model: str | None = None) -> T: ...
+                        model: str | None = None, effort: str | None = None) -> T: ...
 
     def tool_turn(self, *, messages: list[dict[str, Any]], tools: list[dict[str, Any]], purpose: str,
-                  budget: RunBudget, model: str | None = None) -> dict[str, Any]: ...
+                  budget: RunBudget, model: str | None = None, effort: str | None = None) -> dict[str, Any]: ...
 
 
 class FleetContext(Protocol):

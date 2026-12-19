@@ -1,5 +1,5 @@
 import { endpointHasHeading } from '@/shared/map/endpointHeading'
-import type { MapCellSet, MapCostmapImage } from './costmap'
+import type { MapCellSet, MapCostmapImage, MapTrafficZone, MapZoneHold } from './costmap'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { Edge, EdgeDirection, Endpoint, Point, RobotStatus, Zone } from '@/shared/api/contracts'
 import { cx } from '@/shared/lib/cx'
@@ -176,8 +176,12 @@ export interface WarehouseMapProps {
   drawing?: { points: Point[]; direction: EdgeDirection }
   /** Costmap masks (keep-out, speed) drawn over the occupancy image, in map metres. */
   costmapImages?: MapCostmapImage[]
-  /** Traffic cells per robot (held = solid tint, granted = outline). */
+  /** Traffic cells per robot (held = solid tint, granted = outline). Debug only: hundreds of 10 cm squares. */
   cellSets?: MapCellSet[]
+  /** The traffic zones each robot holds, in its colour: the readable view of the reservations. */
+  zoneHolds?: MapZoneHold[]
+  /** The traffic partition (the units the Zones model reserves), drawn faint with their names. */
+  trafficZones?: MapTrafficZone[]
   /** Occupancy preview PNG (MapVersion.previewImageUri), stretched to map bounds. */
   occupancyImageUrl?: string | null
   /**
@@ -236,6 +240,16 @@ function ottoTagInnerTransform(placement: RobotTagPlacement, offsetPx: number): 
 }
 
 /** One map for every screen: an SVG map in metres plus an HTML overlay in the same frame. */
+/** Zone labels stay this far (m) inside the scanned map, clear of the outer wall band. */
+const LABEL_INSET_M = 0.15
+
+/** Bounding box of a ring in map metres. */
+function ringBox(ring: readonly { x: number; y: number }[]) {
+  const xs = ring.map((p) => p.x)
+  const ys = ring.map((p) => p.y)
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
+}
+
 export function WarehouseMap({
   zones = [],
   edges = [],
@@ -270,6 +284,8 @@ export function WarehouseMap({
   floorTileMeters = null,
   costmapImages = [],
   cellSets = [],
+  zoneHolds = [],
+  trafficZones = [],
   className,
   children,
   renderOverlay,
@@ -842,6 +858,100 @@ export function WarehouseMap({
                   />
                 )),
               )}
+            </g>
+          ) : null}
+
+          {/* Traffic partition: the zones robots reserve, one robot per zone. Faint grey outline + name; a held zone is
+              drawn again below in its robot's colour. */}
+          {trafficZones.length > 0 ? (
+            <g pointerEvents="none">
+              {trafficZones.map((z, i) => (
+                <polygon
+                  key={`tz-${z.code}-${i}`}
+                  points={z.ring.map((p) => `${X(p.x)},${Y(p.y)}`).join(' ')}
+                  fill="none"
+                  stroke="#64748b"
+                  strokeOpacity={0.55}
+                  strokeWidth={1.2 * ottoStrokeUnit}
+                  strokeDasharray={`${3 * ottoStrokeUnit} ${3 * ottoStrokeUnit}`}
+                />
+              ))}
+              {trafficZones
+                .filter((z) => !zoneHolds.some((h) => h.zoneCode === z.code && h.state !== 'waiting'))
+                .map((z, i) => {
+                  const b = ringBox(z.ring)
+                  return (
+                    <text
+                      key={`tz-label-${z.code}-${i}`}
+                      x={X((Math.max(b.minX, bounds.minX) + Math.min(b.maxX, bounds.maxX)) / 2)}
+                      y={Y(Math.min(b.maxY, bounds.maxY - LABEL_INSET_M)) + 3 * ottoStrokeUnit}
+                      textAnchor="middle"
+                      dominantBaseline="hanging"
+                      fontSize={10 * ottoStrokeUnit}
+                      fontWeight={600}
+                      fill="#475569"
+                      fillOpacity={0.85}
+                      stroke="#ffffff"
+                      strokeWidth={3 * ottoStrokeUnit}
+                      paintOrder="stroke"
+                    >
+                      {z.code.replace(/^ZONE-/, '')}
+                    </text>
+                  )
+                })}
+            </g>
+          ) : null}
+
+          {/* Reservations: each zone a robot holds, in that robot's colour. Solid = its body is in it, dashed = held on
+              its way, red dashed = it waits for it. The label (top edge, clear of the robot icon) names robot and zone. */}
+          {zoneHolds.length > 0 ? (
+            <g pointerEvents="none">
+              {zoneHolds.map((h, i) => {
+                const pts = h.ring.map((p) => `${X(p.x)},${Y(p.y)}`).join(' ')
+                const waiting = h.state === 'waiting'
+                const stroke = waiting ? MAP_RED : h.color
+                return (
+                  <polygon
+                    key={`hold-${h.robotCode}-${h.zoneCode}-${i}`}
+                    points={pts}
+                    fill={h.color}
+                    fillOpacity={h.state === 'here' ? 0.3 : waiting ? 0 : 0.14}
+                    stroke={stroke}
+                    strokeOpacity={0.95}
+                    strokeWidth={(h.state === 'here' ? 3 : 2.5) * ottoStrokeUnit}
+                    strokeDasharray={h.state === 'here' ? undefined : `${8 * ottoStrokeUnit} ${5 * ottoStrokeUnit}`}
+                    strokeLinejoin="round"
+                  />
+                )
+              })}
+              {zoneHolds.map((h, i) => {
+                const b = ringBox(h.ring)
+                const name = h.zoneCode.replace(/^ZONE-/, '')
+                const waiting = h.state === 'waiting'
+                // Held: just inside the top edge. Waiting: just inside the bottom edge, so it never sits on the label
+                // of the robot that holds the zone.
+                return (
+                  <text
+                    key={`hold-label-${h.robotCode}-${h.zoneCode}-${i}`}
+                    x={X((Math.max(b.minX, bounds.minX) + Math.min(b.maxX, bounds.maxX)) / 2)}
+                    y={
+                      waiting
+                        ? Y(Math.max(b.minY, bounds.minY + LABEL_INSET_M)) - 4 * ottoStrokeUnit
+                        : Y(Math.min(b.maxY, bounds.maxY - LABEL_INSET_M)) + 4 * ottoStrokeUnit
+                    }
+                    textAnchor="middle"
+                    dominantBaseline={waiting ? 'auto' : 'hanging'}
+                    fontSize={13 * ottoStrokeUnit}
+                    fontWeight={700}
+                    fill={waiting ? MAP_RED : h.color}
+                    stroke="#ffffff"
+                    strokeWidth={4 * ottoStrokeUnit}
+                    paintOrder="stroke"
+                  >
+                    {`${waiting ? '⏳ ' : ''}${h.robotCode} · ${name}`}
+                  </text>
+                )
+              })}
             </g>
           ) : null}
 

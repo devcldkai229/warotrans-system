@@ -24,6 +24,61 @@ export interface MapCellSet {
   cells: { x: number; y: number }[]
 }
 
+/**
+ * One traffic zone a robot holds (Zones model), drawn in that robot's colour:
+ * `here` = its body is in it, `ahead` = granted on its way, `waiting` = it asked for it and waits.
+ */
+export interface MapZoneHold {
+  robotCode: string
+  color: string
+  zoneCode: string
+  state: 'here' | 'ahead' | 'waiting'
+  ring: { x: number; y: number }[]
+}
+
+/** One zone of the bundle's traffic partition: the unit the Zones model reserves (one robot per zone). */
+export interface MapTrafficZone {
+  code: string
+  ring: { x: number; y: number }[]
+}
+
+/** How far (m) a robot's body reaches from its pose: a zone this close counts as one it stands in (body + margin). */
+export const BODY_REACH_METERS = 0.2
+
+/** Distance from (x, y) to the ring's edge (0 when the ring has fewer than 2 points). */
+export function distanceToRing(x: number, y: number, ring: readonly { x: number; y: number }[]): number {
+  let best = Number.POSITIVE_INFINITY
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[j]
+    const b = ring[i]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const len2 = dx * dx + dy * dy
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len2)) : 0
+    best = Math.min(best, Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy)))
+  }
+  return Number.isFinite(best) ? best : 0
+}
+
+/** One clearly different colour per robot (by code order), so two robots' reservations never look alike. */
+export const ROBOT_COLORS = ['#2563eb', '#ea580c', '#16a34a', '#9333ea', '#db2777']
+
+export function robotColor(code: string, codes: readonly string[]): string {
+  const i = Math.max(0, [...codes].sort().indexOf(code))
+  return ROBOT_COLORS[i % ROBOT_COLORS.length]
+}
+
+/** Ray casting: is (x, y) inside the ring. */
+export function pointInRing(x: number, y: number, ring: readonly { x: number; y: number }[]): boolean {
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]
+    const b = ring[j]
+    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside
+  }
+  return inside
+}
+
 export type MaskStyle = 'keepout' | 'speed'
 
 /** RGBA for one mask pixel; transparent where the mask says "nothing here". */

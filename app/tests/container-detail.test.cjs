@@ -24,7 +24,7 @@ const places = {
   },
 };
 
-test('formatContainerLocation resolves shelf name, level, endpoint fallback, and areas', () => {
+test('formatContainerLocation resolves shelf name (no level), endpoint fallback, and areas', () => {
   const shelved = formatContainerLocation({
     status: 'STORED',
     currentStorageLocationCode: 'SHELF-A-1',
@@ -32,7 +32,7 @@ test('formatContainerLocation resolves shelf name, level, endpoint fallback, and
     currentEndpointId: null,
     currentLevelNo: 2,
   }, places);
-  assert.equal(shelved.primary, 'Shelf A1 · Level 2');
+  assert.equal(shelved.primary, 'Shelf A1');
   assert.equal(shelved.shelfCode, 'SHELF-A-1');
   assert.equal(shelved.isOnShelf, true);
   assert.equal(shelved.areas.length, 1);

@@ -70,7 +70,7 @@ internal sealed class RobotVisibility(CoreApiClient core, IMemoryCache cache, IL
             cache.Set(key, scope, CacheFor);
             return scope;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Evidence: could not read the robot scope of {User}; showing nothing", context.User.FindFirstValue("sub"));
             return Scope.Nothing;

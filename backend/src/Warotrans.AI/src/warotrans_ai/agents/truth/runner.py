@@ -20,8 +20,11 @@ from typing import Any
 
 from warotrans_ai.agents.context import render_series, system_rules
 from warotrans_ai.agents.truth import prompts
-from warotrans_ai.agents.truth.checks import blocking_failures, check_report, rerank
+from warotrans_ai.agents.truth.checks import blocking_failures, check_report, rerank, weight
+from warotrans_ai.agents.truth.consistency import fix_destinations
 from warotrans_ai.agents.truth.derived import intervals, measured_block
+from warotrans_ai.agents.truth.loop import tool_rounds
+from warotrans_ai.agents.truth.probes import GATE_MESSAGE, coverage_gaps, run_probes
 from warotrans_ai.agents.truth.qualify import hypothesis_status, qualify
 from warotrans_ai.agents.truth.schema import CritiqueOut, ObjectionOut, ObjectionSeverity, TruthOut
 from warotrans_ai.agents.truth.tools import TOOLS, ToolBox, item_line
@@ -35,8 +38,9 @@ from warotrans_ai.domain.errors import BudgetExceeded
 from warotrans_ai.domain.evidence import EvidenceManifest
 from warotrans_ai.domain.visualization import Marker, MarkerRole, TimeSeriesSpec
 
-MAX_CALLS_PER_ROUND = 6
-MAX_REWRITES = 2
+MAX_CALLS_PER_ROUND = 10
+MAX_REWRITES = 3             # revise, fix what the revision broke, repair for the validator
+MAX_COVERAGE_NUDGES = 2      # the coverage gate sends the model back twice at most
 KEY_TIMELINE_ROWS = 80
 NOISE_EVENTS = {"snapshot", "plan", "plan-granted", "route-complete", "clock-anchor", "recording"}
 
@@ -59,6 +63,10 @@ class TruthRun:
     measurements: list[dict[str, Any]] = field(default_factory=list)   # intervals the code measured
     hypothesis_status: dict[str, str] = field(default_factory=dict)    # H1 → POSSIBLE | SUPPORTED | CONTRADICTED
     resolution_by_code: bool = False                                   # the plan was built by code, not the model
+    probes: int = 0                                                    # standard questions answered by code first
+    coverage_nudges: int = 0                                           # times the gate sent the model back
+    rechecks: int = 0                                                  # tool calls made to test the critic's alternative
+    unchecked: list[str] = field(default_factory=list)                 # what was still unchecked at the end
 
 
 def key_timeline(manifest: EvidenceManifest) -> str:
@@ -123,7 +131,7 @@ def system_block(fleet: Any) -> str:
 
 
 def overview(manifest: EvidenceManifest, occurrences: list[Occurrence], tm: TruthMap,
-             cards: list[Any] | None = None, system: str = "", timeline: bool = True) -> str:
+             cards: list[Any] | None = None, system: str = "", timeline: bool = True, probes: str = "") -> str:
     lines = [
         f"WINDOW (UTC) {manifest.window_from.isoformat()} .. {manifest.window_to.isoformat()}",
         f"ROBOTS {', '.join(manifest.robots) or '-'}",
@@ -145,6 +153,8 @@ def overview(manifest: EvidenceManifest, occurrences: list[Occurrence], tm: Trut
     measured = measured_block(manifest)
     if measured:
         lines.append(measured)
+    if probes:
+        lines.append(probes)
     if cards:
         lines.append("HOW THE SYSTEM WORKS (knowledge cards for the signals above; reference, not evidence):")
         lines += [h.render(1100) for h in cards]
@@ -233,6 +243,10 @@ def resolve_citations(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap) -
         out.resolution.engineering.evidence_ids = fix(out.resolution.engineering.evidence_ids)
     for layer in out.layers:
         layer.evidence_ids = fix(layer.evidence_ids)
+    for p in out.predictions:
+        p.evidence_ids = fix(p.evidence_ids)
+    for link in out.causal_chain:
+        link.evidence_ids = fix(link.evidence_ids)
     out.knowledge_used = [k.removeprefix("knowledge:") for k in out.knowledge_used]
     return changed
 
@@ -252,6 +266,10 @@ def _validate(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap | None = N
     known = manifest.ids()
     for layer in out.layers:
         layer.evidence_ids = [e for e in layer.evidence_ids if e in known]
+    for p in out.predictions:
+        p.evidence_ids = [e for e in p.evidence_ids if e in known or e.startswith("series:")]
+    for link in out.causal_chain:
+        link.evidence_ids = [e for e in link.evidence_ids if e in known or e.startswith("series:")]
     return report
 
 
@@ -306,7 +324,7 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
                     budget: RunBudget, *, knowledge: Any = None, fleet: FleetContext | None = None,
                     language: str = "en", max_turns: int = 7, max_tool_calls: int = 25,
                     max_seconds: float = 120.0, deadline_reserve: float = 0.35,
-                    critic_model: str | None = None) -> TruthRun:
+                    critic_model: str | None = None, max_recheck_turns: int = 0) -> TruthRun:
     started = time.monotonic()
     run = TruthRun()
     tm = build_truth_map(manifest, occurrences)
@@ -315,7 +333,9 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
     cards = prefetch_knowledge(knowledge, occurrences, tm)
     box.knowledge_refs.extend(h.card.id for h in cards)
     system = system_block(fleet)
-    view = overview(manifest, occurrences, tm, cards, system)
+    probes = run_probes(box, tm, manifest)
+    run.probes = sum(1 for t in box.trace if t.get("probe"))
+    view = overview(manifest, occurrences, tm, cards, system, probes=probes)
     rules_text = system_rules(language)
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": rules_text + "\n" + prompts.EXPLORE.format(turns=max_turns)},
@@ -342,6 +362,14 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
         run.rounds = turn + 1
         tool_calls = msg.get("tool_calls") or []
         if not tool_calls:
+            # The coverage gate: finishing with the main errors' evidence never opened is sent back once.
+            gaps = coverage_gaps(box, tm)
+            if (gaps and run.coverage_nudges < MAX_COVERAGE_NUDGES and turn < max_turns - 1
+                    and calls < max_tool_calls):
+                run.coverage_nudges += 1
+                messages.append({"role": "user", "content": GATE_MESSAGE.format(
+                    gaps="\n".join(f"- {g}" for g in gaps))})
+                continue
             run.stop_reason = "agent finished"
             break
         new_info = False
@@ -358,11 +386,15 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
             run.stop_reason = "tool call limit"
             break
         stale = 0 if new_info else stale + 1
-        if stale >= 2:
+        if stale >= 3:
             run.stop_reason = "no progress"
             break
     run.trace = box.trace
     run.knowledge_refs = box.knowledge_refs
+    run.unchecked = coverage_gaps(box, tm)
+    if run.unchecked:
+        run.issues.append(f"coverage: {len(run.unchecked)} item(s) still unchecked when the exploration ended: "
+                          + "; ".join(g.split(':')[0] for g in run.unchecked))
 
     # ---------------------------------------------------------------- 2. report
     node_ids = ", ".join(n.id for n in tm.nodes) or "(none: accounting = [])"
@@ -374,6 +406,7 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
 
     # ---------------------------------------------------------------- 3. code checks + critic (once)
     resolve_citations(out, manifest, tm)
+    out, corrected = fix_destinations(out, manifest)
     auto = check_report(out, manifest, tm)
     critique: CritiqueOut | None = None
     try:
@@ -383,8 +416,18 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
         critic_view = overview(manifest, occurrences, tm, cards, system, timeline=False)
         critic_user = (critic_view + "\n\nEVIDENCE CITED BY THE REPORT:\n" + _cited_lines(out, manifest)
                        + "\n\nCODE CHECKS:\n" + checks_text + "\n\nREPORT:\n" + out.model_dump_json())
-        critique = gateway.structured(system=rules_text + "\n" + prompts.CRITIC, user=critic_user, schema=CritiqueOut,
-                                      purpose="truth-critic", budget=budget, model=critic_model)
+        try:
+            critique = gateway.structured(system=rules_text + "\n" + prompts.CRITIC, user=critic_user,
+                                          schema=CritiqueOut, purpose="truth-critic", budget=budget, model=critic_model)
+        except BudgetExceeded:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the judge model failing must not lose the run: review with ours
+            if not critic_model:
+                raise
+            run.issues.append(f"critic model {critic_model} failed ({type(exc).__name__}); reviewed with the "
+                              "investigator's model")
+            critique = gateway.structured(system=rules_text + "\n" + prompts.CRITIC, user=critic_user,
+                                          schema=CritiqueOut, purpose="truth-critic", budget=budget)
     except BudgetExceeded as exc:
         run.issues.append(f"critic skipped: {exc}")
     objections: list[ObjectionOut] = list(auto) + [o for o in (critique.objections if critique else [])
@@ -402,20 +445,50 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
             if critique is not None and critique.strongest_alternative:
                 text += (f"\nStrongest alternative ({critique.alternative_layer}): {critique.strongest_alternative}. "
                          f"Discriminating evidence: {critique.discriminating_evidence}")
-            revise_msgs = [*compose_msgs, {"role": "assistant", "content": out.model_dump_json()},
-                           {"role": "user", "content": prompts.REVISE.format(objections=text)}]
+            revise_msgs = [*compose_msgs, {"role": "assistant", "content": out.model_dump_json()}]
+            if max_recheck_turns > 0 and hasattr(gateway, "tool_turn") and calls < max_tool_calls:
+                # The objections are tested with the tools before anything changes: an alternative is decided by
+                # the evidence it predicts, not by how well it is argued.
+                revise_msgs.append({"role": "user", "content": prompts.RECHECK.format(objections=text,
+                                                                                     turns=max_recheck_turns)})
+                loop = tool_rounds(gateway, revise_msgs, box, budget, max_rounds=max_recheck_turns,
+                                   purpose="truth-recheck", max_calls=max(0, max_tool_calls - calls))
+                run.rechecks = loop.calls
+                revise_msgs.append({"role": "user", "content": prompts.REVISE_AFTER_RECHECK})
+            else:
+                revise_msgs.append({"role": "user", "content": prompts.REVISE.format(objections=text)})
             revised = gateway.structured_chat(messages=revise_msgs, schema=TruthOut, purpose="truth-revise",
                                               budget=budget)
             run.rewrites += 1
             # The code arbitrates: a revision that adds a mistake the code can prove (lab 2026-12-05: the critic's
             # alternative "revokes cause the aborts" / "an MQTT race" with no evidence became H1) is not taken.
             resolve_citations(revised, manifest, tm)
-            added = _check_keys(check_report(revised, manifest, tm)) - _check_keys(auto)
+            revised, revised_fixes = fix_destinations(revised, manifest)
+            revised_checks = check_report(revised, manifest, tm)
+            added = _check_keys(revised_checks) - _check_keys(auto)
+            if added and run.rewrites < MAX_REWRITES:
+                # Keep what the revision fixed (smoke 2026-12-18: a revision answering three MAJOR objections was
+                # thrown away for one chain-order slip): ask once to fix only what it broke, then judge again.
+                broke = "\n".join(f"- {o.target}: {o.problem} Fix: {o.fix}" for o in revised_checks
+                                   if f"{o.target}: {o.problem.removeprefix('(code check) ')[:48]}" in added)
+                fix_msgs = [*revise_msgs, {"role": "assistant", "content": revised.model_dump_json()},
+                            {"role": "user", "content": prompts.FIX_REVISION.format(problems=broke)}]
+                fixed = gateway.structured_chat(messages=fix_msgs, schema=TruthOut, purpose="truth-revise-fix",
+                                                budget=budget)
+                run.rewrites += 1
+                resolve_citations(fixed, manifest, tm)
+                fixed, fixed_fixes = fix_destinations(fixed, manifest)
+                if not _check_keys(check_report(fixed, manifest, tm)) - _check_keys(auto):
+                    revised, added, revised_fixes = fixed, set(), fixed_fixes
+            if added and weight(check_report(revised, manifest, tm))[0] < weight(auto)[0]:
+                run.issues.append("revision kept although it added " + "; ".join(sorted(added))
+                                  + ": the first report's H1 was impossible")
+                added = set()
             if added:
                 run.issues.append("revision rejected (kept the first report): it added " + "; ".join(sorted(added)))
                 run.revision_rejected = True
             else:
-                out = revised
+                out, corrected = revised, revised_fixes
         except BudgetExceeded as exc:
             run.issues.append(f"revision skipped: {exc}")
 
@@ -428,11 +501,12 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
                            {"role": "user", "content": prompts.REPAIR.format(feedback=feedback)}]
             fixed = gateway.structured_chat(messages=repair_msgs, schema=TruthOut, purpose="truth-repair", budget=budget)
             run.rewrites += 1
+            fixed, corrected = fix_destinations(fixed, manifest)
             report2 = _validate(fixed, manifest, tm)
             out, report = fixed, report2
         except BudgetExceeded as exc:
             run.issues.append(f"repair skipped: {exc}")
-    run.issues += report.issues
+    run.issues += report.issues + corrected
     # Deterministic qualification (no model call): absence-only rule-outs, self-refuting citations, a missing plan.
     notes, run.resolution_by_code = qualify(out, manifest, language)
     if run.resolution_by_code and out.resolution is not None:

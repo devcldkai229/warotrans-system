@@ -26,6 +26,15 @@ public sealed class AuthorizationBaselineTests(WaroTransWebApplicationFactory fa
         ["GET /api/workflow-execution/jobs/{id:guid}/recovery/candidates"] = "ADMIN",
         // 2026-12-06: per-robot minimum battery and speed, set by Admins and the robot's Technicians.
         ["PUT /api/fleet/robots/{id:guid}/operating-limits"] = "ADMIN+TECHNICIAN",
+        // 2026-12-09, production: live camera relay (robot scope), container reset, and the deployment guard, which is
+        // anonymous to the role check only: AdminOrDeployTokenFilter asks for an Admin or the operator token.
+        ["GET /api/fleet/robots/{id:guid}/camera/live-frame"] = "AUTHENTICATED",
+        ["POST /api/fleet/robots/{id:guid}/camera/live-lease"] = "AUTHENTICATED",
+        ["POST /api/admin/containers/reset"] = "ADMIN",
+        // 2026-12-19: received Containers put on a shelf by hand.
+        ["POST /api/warehouse/containers/put-away"] = "ADMIN",
+        ["GET /api/system/deployment/readiness"] = "ANONYMOUS",
+        ["POST /api/system/deployment/freeze"] = "ANONYMOUS",
         ["GET /api/workflow-execution/recovery/cases"] = "AUTHENTICATED",
         ["GET /api/workflow-execution/recovery/cases/{caseId:guid}/history"] = "ADMIN+TECHNICIAN",
         ["GET /api/workflow-execution/recovery/people"] = "ADMIN",

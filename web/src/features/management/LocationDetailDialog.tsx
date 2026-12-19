@@ -185,7 +185,6 @@ export function LocationDetailDialog({
                   <tr>
                     <Th>{t('SKU')}</Th>
                     <Th>{t('Product')}</Th>
-                    <Th>{t('Level')}</Th>
                     <Th align="right">{t('Containers')}</Th>
                   </tr>
                 </thead>
@@ -194,7 +193,6 @@ export function LocationDetailDialog({
                     <Tr key={`${row.productId}-${row.levelNo}`}>
                       <Td className="font-mono text-xs">{row.sku}</Td>
                       <Td tone="strong">{row.productName}</Td>
-                      <Td tone="faint">{row.levelNo}</Td>
                       <Td align="right" tone="strong">
                         {row.containerCount}
                       </Td>

@@ -52,7 +52,9 @@ import { homeFleetOnMap } from './homeFleet';
 import { listJobs, localizeRobot } from '../../shared/api';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { AppJobItem, formatPlaceDisplayName, JOB_STATUS_PRESENTATION, mapJobDetailToAppJobItem, EMPTY_JOB } from '../jobs/jobData';
+import { ContainerRoutes } from '../jobs/ContainerRoutes';
 import { HomeMapPanel } from './HomeMapPanel';
+import { RobotJobCard } from './RobotJobCard';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
@@ -130,6 +132,9 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const onlineFleet = useMemo(() => rawFleet.filter(robot => robot.isOnline), [rawFleet]);
   const [selectedRobotId, setSelectedRobotId] = useState<string>('');
   const [selectedJobId, setSelectedJobId] = useState<string>('');
+  // A robot tapped on the map: the card shows only that robot's current Job (none: says so). It stays while the robot
+  // is followed and after its sheet closes; "Show all Jobs" or deselecting the robot clears it.
+  const [robotFocus, setRobotFocus] = useState<string>('');
   const [isFleetExpanded, setIsFleetExpanded] = useState<boolean>(false);
   const [isSheetExpanded, setIsSheetExpanded] = useState<boolean>(false);
   const [endpointSheetOpen, setEndpointSheetOpen] = useState<boolean>(false);
@@ -161,19 +166,29 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
     return mapped.sort((a, b) => priority(a) - priority(b));
   }, [jobsQuery.data, session?.id]);
 
+  // The Jobs the card may show: every active Job, or only the focused robot's.
+  const shownJobs = useMemo(() => {
+    if (!robotFocus) return activeJobs;
+    const robot = rawFleet.find(r => r.code === robotFocus || r.id === robotFocus);
+    return activeJobs.filter(
+      job => (job.robot && job.robot === robotFocus) || (robot != null && job.assignedRobotId === robot.id),
+    );
+  }, [activeJobs, robotFocus, rawFleet]);
+
   const activeJobIndex = useMemo(() => {
-    if (!activeJobs.length) return -1;
+    if (!shownJobs.length) return -1;
     if (selectedJobId) {
-      const idx = activeJobs.findIndex(job => job.id === selectedJobId);
+      const idx = shownJobs.findIndex(job => job.id === selectedJobId);
       if (idx >= 0) return idx;
     }
     return 0;
-  }, [activeJobs, selectedJobId]);
+  }, [shownJobs, selectedJobId]);
 
-  const activeJob = activeJobIndex >= 0 ? activeJobs[activeJobIndex] : INITIAL_JOB;
+  const activeJob = activeJobIndex >= 0 ? shownJobs[activeJobIndex] : INITIAL_JOB;
 
   const handleSelectRobot = useCallback((code: string) => {
     setSelectedRobotId(code);
+    setRobotFocus(code);
     if (!code) return;
     const matched = onlineFleet.find(r => r.code === code || r.id === code);
     const robotJob = activeJobs.find(
@@ -181,21 +196,24 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
         (job.robot && job.robot === code)
         || (matched && job.assignedRobotId === matched.id),
     );
-    if (robotJob) {
-      setSelectedJobId(robotJob.id);
-    }
+    setSelectedJobId(robotJob?.id ?? '');
   }, [onlineFleet, activeJobs]);
 
-  const stepActiveJob = useCallback((delta: -1 | 1) => {
-    if (activeJobs.length <= 1 || activeJobIndex < 0) return;
+  const clearRobotFocus = useCallback(() => {
     triggerHaptic('tap');
-    const nextIndex = (activeJobIndex + delta + activeJobs.length) % activeJobs.length;
-    const nextJob = activeJobs[nextIndex];
+    setRobotFocus('');
+  }, []);
+
+  const stepActiveJob = useCallback((delta: -1 | 1) => {
+    if (shownJobs.length <= 1 || activeJobIndex < 0) return;
+    triggerHaptic('tap');
+    const nextIndex = (activeJobIndex + delta + shownJobs.length) % shownJobs.length;
+    const nextJob = shownJobs[nextIndex];
     setSelectedJobId(nextJob.id);
-    if (nextJob.robot && nextJob.robot !== 'Unassigned' && onlineFleet.some(r => r.code === nextJob.robot)) {
+    if (!robotFocus && nextJob.robot && nextJob.robot !== 'Unassigned' && onlineFleet.some(r => r.code === nextJob.robot)) {
       setSelectedRobotId(nextJob.robot);
     }
-  }, [activeJobs, activeJobIndex, onlineFleet]);
+  }, [shownJobs, activeJobIndex, onlineFleet, robotFocus]);
 
   const fleetUpdateMode = fleetQuery.isError || fleetQuery.isPaused ? 'unavailable' : fleetQuery.updateMode;
   const fleetStatusCurrent = fleetUpdateMode !== 'unavailable' && fleetUpdateMode !== 'paused';
@@ -206,6 +224,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   useEffect(() => {
     if (selectedRobotId && !onlineFleet.some(robot => robot.code === selectedRobotId)) {
       setSelectedRobotId('');
+      setRobotFocus('');
     }
   }, [onlineFleet, selectedRobotId]);
 
@@ -247,13 +266,18 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
       ? '#30D158'
       : '#34C759'
     : colors.textMuted;
+  const focusedIdle = Boolean(robotFocus) && !jobsQuery.isPending && !jobsQuery.isError;
   const emptyHeadline = jobsQuery.isPending
     ? 'Loading Jobs…'
     : jobsQuery.isError
     ? 'Jobs Unavailable'
+    : focusedIdle
+    ? t('No current Job')
     : 'No Active Jobs';
   const emptySubtitle = jobsQuery.isError
     ? jobsQuery.error.message
+    : focusedIdle
+    ? robotFocus
     : jobsQuery.isPending
     ? 'Checking active tasks…'
     : !fleetStatusCurrent
@@ -393,6 +417,17 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
         onEndpointSheetOpenChange={setEndpointSheetOpen}
         selectedRobotId={selectedRobotId}
         onSelectRobot={handleSelectRobot}
+        robotJobCard={robotFocus ? (
+          <RobotJobCard
+            job={activeJob.id ? activeJob : null}
+            loading={jobsQuery.isPending}
+            error={jobsQuery.isError}
+            onOpenJob={jobId => {
+              triggerHaptic('tap');
+              navigate('job_detail', { jobId });
+            }}
+          />
+        ) : undefined}
         style={styles.mapCanvas}
       />
 
@@ -426,6 +461,14 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
           </GestureDetector>
         ) : null}
         {fleetQuery.isError ? <Text variant="caption" color={colors.dangerText}>Fleet could not be refreshed. Showing last reported positions.</Text> : null}
+
+        {robotFocus ? (
+          <View style={styles.focusRow}>
+            <Pressable onPress={clearRobotFocus} accessibilityRole="button" hitSlop={10}>
+              <Text variant="caption" color="primaryText" fontWeight="600">{t('Show all Jobs')}</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {!hasActiveJob ? (
           <View style={styles.collapsedRow}>
@@ -514,7 +557,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                     {activeJob.jobNo || activeJob.id}
                   </Text>
                 </Pressable>
-                {activeJobs.length > 1 ? (
+                {shownJobs.length > 1 ? (
                   <View style={styles.jobSwitcher}>
                     <Pressable
                       onPress={() => stepActiveJob(-1)}
@@ -526,7 +569,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                       <ChevronLeft size={13} color={colors.textPrimary} />
                     </Pressable>
                     <Text mono color="textSecondary" style={styles.jobSwitcherCount}>
-                      {`${activeJobIndex + 1}/${activeJobs.length}`}
+                      {`${activeJobIndex + 1}/${shownJobs.length}`}
                     </Text>
                     <Pressable
                       onPress={() => stepActiveJob(1)}
@@ -622,7 +665,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
               <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.jobCode}>
                 {activeJob.jobNo || activeJob.id}
               </Text>
-              {activeJobs.length > 1 ? (
+              {shownJobs.length > 1 ? (
                 <View style={styles.jobSwitcher}>
                   <Pressable
                     onPress={() => stepActiveJob(-1)}
@@ -634,7 +677,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                     <ChevronLeft size={14} color={colors.textPrimary} />
                   </Pressable>
                   <Text mono color="textSecondary" style={styles.jobSwitcherCount}>
-                    {`${activeJobIndex + 1}/${activeJobs.length}`}
+                    {`${activeJobIndex + 1}/${shownJobs.length}`}
                   </Text>
                   <Pressable
                     onPress={() => stepActiveJob(1)}
@@ -660,12 +703,9 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
 
               <View style={styles.insetDivider} />
 
-              <View style={styles.detailRow}>
+              <View style={styles.cargoRow}>
                 <Text variant="caption" color={colors.textSecondary} style={styles.detailLabel}>Cargo</Text>
-                <Text variant="body" color={colors.textSecondary} style={styles.detailValue}>
-                  <Text style={styles.boldMono}>{activeJob.containers[0]?.code || 'Unknown Container'}</Text>
-                  {activeJob.containers.length > 1 ? ` (+${activeJob.containers.length - 1} more totes)` : ''}
-                </Text>
+                <ContainerRoutes key={activeJob.id} containers={activeJob.containers} />
               </View>
 
               <View style={styles.insetDivider} />
@@ -982,6 +1022,12 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   fleetToggleText: {
     fontWeight: '600',
   },
+  focusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
   insetBox: {
     backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(18, 19, 23, 0.035)',
     borderRadius: 12,
@@ -1011,6 +1057,11 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
   detailValue: {
     flex: 1,
     textAlign: 'right',
+  },
+  cargoRow: {
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9.5,
   },
   targetValue: {
     fontWeight: '700',

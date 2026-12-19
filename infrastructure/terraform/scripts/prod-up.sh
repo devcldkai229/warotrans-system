@@ -7,7 +7,7 @@
 # Every step uses the guarded scripts (saved plan + plan_guard; no `|| true` where it matters). Resumable:
 #   FROM=<step> scripts/prod-up.sh      steps: docker edge publish start restore migrate services web dns verify unfreeze
 # restore (owner decision 2026-12-09): the laptop data (Postgres warotrans + warotrans_evidence, Mongo operations, map
-# files incl. MAP-ONE-V032) REPLACES the old demo data on RDS/MongoDB; an RDS snapshot is taken first. SKIP_RESTORE=1 skips it.
+# files incl. the published MAP_CODE of prod.env) REPLACES the old demo data on RDS/MongoDB; an RDS snapshot is taken first. SKIP_RESTORE=1 skips it.
 # Hourly cost starts at the "start" step (~0.25 USD/h). Stop after the lab: scripts/prod-stop.sh
 #
 #   cd infrastructure/terraform && bash scripts/prod-up.sh
@@ -71,7 +71,7 @@ if run start; then
 fi
 
 if run restore && [[ -z "${SKIP_RESTORE:-}" ]]; then
-  step "5/11 restore the laptop data (current DB + map V032) onto RDS / MongoDB"
+  step "5/11 restore the laptop data (current DB + map $MAP_CODE) onto RDS / MongoDB"
   for c in warotrans-postgres warotrans-mongodb; do docker start "$c" >/dev/null || die "laptop container $c not found"; done
   for _ in $(seq 1 30); do docker exec warotrans-postgres pg_isready -U warotrans -d warotrans >/dev/null 2>&1 && break; sleep 2; done
   v032="$(docker exec warotrans-postgres psql -U warotrans -d warotrans -Atc "select status from navigation.map_versions where code = '$MAP_CODE'" | tr -d '\r')"

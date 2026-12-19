@@ -12,6 +12,7 @@ just as common in healthy periods (e.g. a REPLAN revoke) is not taken as the cau
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -248,8 +249,71 @@ def measured_block(manifest: EvidenceManifest, ivs: list[Interval] | None = None
             "duration yourself; keep different spans apart):\n" + "\n".join(rows) + more)
 
 
+# What a ROS node prints when it does not get to run in time.
+MISSED_RATE = re.compile(r"failed to meet update rate|missed its desired rate|control loop missed|"
+                         r"loop (?:rate|time) (?:was )?(?:exceeded|too)", re.I)
+LATE_TOGETHER = timedelta(seconds=120)
+
+
+def nodes_late_together(manifest: EvidenceManifest) -> list[DerivedFact]:
+    """Two or more different nodes of one robot missing their own rate within LATE_TOGETHER. One late node may have a
+    fault; several unrelated ones share what they run on: the Pi's CPU (lab 2026-12-19: EKF 42 ms for one update and
+    the controller below its rate — a fault in either did not explain the other)."""
+    facts: list[DerivedFact] = []
+    for robot in sorted({i.robot for i in manifest.items if i.robot}):
+        mine = sorted((i for i in manifest.items if i.robot == robot), key=lambda i: i.at)
+        late = [i for i in mine if _event(i) == "robot.log" and MISSED_RATE.search(i.untrusted_text or "")]
+        groups: list[list[EvidenceItem]] = []
+        for i in late:
+            if groups and i.at - groups[-1][-1].at <= LATE_TOGETHER:
+                groups[-1].append(i)
+            else:
+                groups.append([i])
+        for g in groups:
+            nodes = sorted({str(i.attributes.get("logger")) for i in g})
+            if len(nodes) < 2:
+                continue
+            load = [i for i in mine if i.attributes.get("cpu_percent") is not None
+                    and g[0].at - LATE_TOGETHER <= i.at <= g[-1].at + LATE_TOGETHER]
+            top = max(load, key=lambda i: float(i.attributes["cpu_percent"]), default=None)
+            cpu = (f"measured CPU up to {top.attributes['cpu_percent']} % in those minutes" if top is not None
+                   else "the CPU load was not recorded on this trip, so an overload is likely, not proven")
+            facts.append(DerivedFact(
+                first=g[0].at, last=g[-1].at, robot=robot, signature="derived:nodes-late-together",
+                label=f"{len(nodes)} different nodes of {robot} missed their own update rate ({', '.join(nodes)}): a "
+                      f"sign of an overloaded CPU on the robot rather than a fault of each node; {cpu}",
+                severity="WARNING", evidence_ids=[i.id for i in g[:5]] + ([top.id] if top is not None else []),
+                count=len(g)))
+    return facts
+
+
+def goals_cancelled_by_the_robot(manifest: EvidenceManifest) -> list[DerivedFact]:
+    """Goals the robot's own gateway cancelled while one command ran: Nav2 did not fail, it was told to stop."""
+    by_cmd: dict[tuple[str | None, str], list[EvidenceItem]] = {}
+    for i in sorted(manifest.items, key=lambda i: i.at):
+        if _event(i) == "nav2.goal.canceled":
+            by_cmd.setdefault((i.robot, str(i.attributes.get("command_id") or "")), []).append(i)
+    facts: list[DerivedFact] = []
+    for (robot, cid), goals in by_cmd.items():
+        why = [f"{g.at:%H:%M:%S} {g.attributes.get('cancel_reason') or 'reason not recorded'}"
+               + (f" ({g.attributes['detail']})" if g.attributes.get("detail") else "") for g in goals]
+        end = next((i for i in manifest.items if _event(i) == "command" and i.attributes.get("command_id") == cid
+                    and i.attributes.get("status") == "RESULT"), None)
+        step = next((i.attributes for i in manifest.items if _event(i) == "command"
+                     and i.attributes.get("command_id") == cid and i.attributes.get("step")), {})
+        where = f" of {step['step']}" + (f" → {step['target']}" if step.get("target") else "") if step else ""
+        facts.append(DerivedFact(
+            first=goals[0].at, last=goals[-1].at, robot=robot, signature="derived:goal-cancelled",
+            label=f"{robot}: {len(goals)} Nav2 goal(s){where} cancelled from outside Nav2 while the command went on: "
+                  + "; ".join(why) + (f"; the command then ended {end.attributes.get('outcome')}" if end is not None
+                                      and end.attributes.get("outcome") else ""),
+            severity="WARNING", evidence_ids=[g.id for g in goals[:4]] + ([end.id] if end is not None else [])))
+    return facts
+
+
 def derive_facts(manifest: EvidenceManifest) -> list[DerivedFact]:
-    return commands_not_started(manifest) + resume_delayed(manifest)
+    return (commands_not_started(manifest) + resume_delayed(manifest) + goals_cancelled_by_the_robot(manifest)
+            + nodes_late_together(manifest))
 
 
 # ------------------------------------------------------------------ signal rates (healthy vs incident)

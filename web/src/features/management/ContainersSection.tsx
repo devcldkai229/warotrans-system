@@ -20,8 +20,11 @@ import { EmptyRow, Table, Td, Th, Tr } from '@/shared/ui/Table'
 import { listManagedContainers, resetAllContainers, type ManagedContainer } from './api'
 import { evidenceApi } from '@/shared/api/evidence'
 import { ContainerPhysicalDialog } from './ContainerPhysicalDialog'
+import { putAwayBlock } from './putAway'
+import { PutAwayDialog } from './PutAwayDialog'
 import { RecoverContainerDialog } from './RecoverContainerDialog'
 import { SectionHead } from './SectionHead'
+import { VOUCHERS_KEY } from './stockVouchers'
 import { t } from '@/shared/i18n'
 
 const STATUSES: ContainerStatus[] = [
@@ -39,8 +42,9 @@ const PAGE_SIZE = 50
 
 /**
  * warehouse.containers: Containers are created by the receiving flow and their status changes only through the
- * Container lifecycle (CREATED -> PACKED -> RESERVED -> IN_TRANSIT -> STORED, rules/02). The one action here is naming the
- * shelf of a Container that lost its place after a failed or cancelled Job (WH-01). The server searches, filters by
+ * Container lifecycle (CREATED -> PACKED -> RESERVED -> IN_TRANSIT -> STORED, rules/02). Two actions name a shelf: for a
+ * Container that lost its place after a failed or cancelled Job (WH-01), and, by an Administrator, for several received
+ * ones put away by hand against their confirmed inbound voucher. The server searches, filters by
  * status and pages, so every Container can be reached.
  */
 export function ContainersSection({ locations, onChanged }: { locations: StorageLocationView[]; onChanged: () => void }) {
@@ -48,6 +52,7 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
   const mayRecover = hasRole(capabilities, ROLES.adminOrStaff)
   const mayCreate = hasRole(capabilities, ROLES.adminOrStaff)
   const mayReset = hasRole(capabilities, ROLES.admin)
+  const mayPutAway = hasRole(capabilities, ROLES.admin)
   const [resetting, setResetting] = useState(false)
   // Pre-printed labels: codes are reserved now; each becomes a container when the phone scans it with a product.
   const printBlankLabels = async () => {
@@ -59,6 +64,10 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
   }
   const [recovering, setRecovering] = useState<ManagedContainer | null>(null)
   const [measuring, setMeasuring] = useState<ManagedContainer | null>(null)
+  // Chosen for a put-away by hand; kept while paging and searching.
+  const [chosen, setChosen] = useState<Map<string, ManagedContainer>>(() => new Map())
+  const [placing, setPlacing] = useState(false)
+  const [placed, setPlaced] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
   const { params, page, setParam, setPage } = usePagedSearchParams()
@@ -107,6 +116,21 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
     }
   }
 
+  const choose = (items: ManagedContainer[], on: boolean) => {
+    setPlaced(null)
+    setChosen((current) => {
+      const next = new Map(current)
+      for (const item of items) {
+        if (on) next.set(item.id, item)
+        else next.delete(item.id)
+      }
+      return next
+    })
+  }
+  const choosable = mayPutAway ? containers.filter((item) => putAwayBlock(item) === null) : []
+  const allChosen = choosable.length > 0 && choosable.every((item) => chosen.has(item.id))
+  const columns = mayPutAway ? 9 : 8
+
   const warehouseName = listing.data?.warehouseName
   const filtered = Boolean(search || status)
 
@@ -142,16 +166,35 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
         ) : null}
       </SectionHead>
 
+      {chosen.size > 0 ? (
+        <div className="mb-3 flex items-center gap-3 rounded-md border border-outline-soft bg-container px-4 py-2 text-sm">
+          <span>{t('{count} containers chosen', { count: chosen.size })}</span>
+          <Button size="sm" variant="primary" onClick={() => setPlacing(true)}>{t('Put on shelf')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setChosen(new Map())}>{t('Clear')}</Button>
+        </div>
+      ) : null}
+      {placed ? <p className="mb-3 text-sm text-ink-2" role="status">{placed}</p> : null}
+
       <div className={cx('transition-opacity duration-200', listing.isPlaceholderData && 'opacity-60')}>
         <Table>
           <thead>
             <tr>
+              {mayPutAway ? (
+                <Th>
+                  <input
+                    type="checkbox"
+                    aria-label={t('Choose every container on this page that can be put on a shelf')}
+                    disabled={choosable.length === 0}
+                    checked={allChosen}
+                    onChange={(event) => choose(choosable, event.target.checked)}
+                  />
+                </Th>
+              ) : null}
               <Th>{t('Barcode')}</Th>
               <Th>{t('Product')}</Th>
               <Th align="right">{t('Quantity')}</Th>
               <Th>{t('Status')}</Th>
               <Th>{t('Location')}</Th>
-              <Th>{t('Level')}</Th>
               <Th>{t('Supplier package')}</Th>
               <Th align="right">{t('Updated')}</Th>
               <Th align="right">{mayRecover ? t('Action') : ''}</Th>
@@ -160,6 +203,19 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
           <tbody>
             {containers.map((item) => (
               <Tr key={item.id}>
+                {mayPutAway ? (
+                  <Td>
+                    <span title={putAwayBlock(item) ?? undefined}>
+                      <input
+                        type="checkbox"
+                        aria-label={t('Choose {barcode}', { barcode: item.barcode })}
+                        disabled={putAwayBlock(item) !== null}
+                        checked={chosen.has(item.id)}
+                        onChange={(event) => choose([item], event.target.checked)}
+                      />
+                    </span>
+                  </Td>
+                ) : null}
                 <Td className="font-mono text-xs">{item.barcode}</Td>
                 <Td>
                   <span className="font-medium text-ink">{item.productName}</span>{' '}
@@ -170,7 +226,6 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
                   <StatusBadge tone={CONTAINER_STATUS_TONE[item.status]}>{item.status}</StatusBadge>
                 </Td>
                 <Td tone="faint">{item.locationCode ?? '—'}</Td>
-                <Td tone="faint">{item.currentLevelNo ?? '—'}</Td>
                 <Td tone="faint" className="font-mono text-xs">
                   {item.supplierPackageBarcode ?? '—'}
                 </Td>
@@ -190,7 +245,7 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
               </Tr>
             ))}
             {containers.length === 0 ? (
-              <EmptyRow colSpan={8}>
+              <EmptyRow colSpan={columns}>
                 {listing.isPending
                   ? t('Loading containers…')
                   : listing.isError
@@ -216,6 +271,28 @@ export function ContainersSection({ locations, onChanged }: { locations: Storage
       ) : null}
 
       {measuring ? <ContainerPhysicalDialog container={measuring} onClose={() => setMeasuring(null)} /> : null}
+      {placing && chosen.size > 0 ? (
+        <PutAwayDialog
+          containers={[...chosen.values()]}
+          locations={locations}
+          onClose={() => setPlacing(false)}
+          onDone={(result) => {
+            setPlacing(false)
+            setChosen(new Map())
+            setPlaced([
+              t('{count} containers are on {shelf}.', { count: result.stored, shelf: result.storageLocationCode }),
+              ...result.vouchers.map((voucher) =>
+                voucher.remaining > 0
+                  ? t('{code}: {done}/{total} received, {remaining} left.', { code: voucher.code, done: voucher.done, total: voucher.total, remaining: voucher.remaining })
+                  : t('{code}: everything received.', { code: voucher.code }),
+              ),
+            ].join(' '))
+            void queryClient.invalidateQueries({ queryKey: VOUCHERS_KEY })
+            void queryClient.invalidateQueries({ queryKey: ['management-inventory'] })
+            changed()
+          }}
+        />
+      ) : null}
       {recovering ? (
         <RecoverContainerDialog
           container={recovering}

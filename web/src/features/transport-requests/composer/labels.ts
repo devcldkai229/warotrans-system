@@ -40,10 +40,9 @@ export function shortPlace(
   levelNo: number | null,
 ): string {
   const location = locationById(data, storageLocationId)
-  if (location) {
-    const level = levelNo != null ? ` / L${levelNo}` : ''
-    return `${location.code}${level}`
-  }
+  // Shelf only: levels are not used.
+  void levelNo
+  if (location) return location.code
   const endpoint = endpointById(data, endpointId)
   return endpoint?.name ?? '—'
 }

@@ -65,6 +65,8 @@ interface RobotFloatingSheetProps {
   state: MapRobotState;
   map: MapVersionDetailDto;
   jobContext?: MapJobContext;
+  /** Replaces the generic Job link with the robot's current Job. */
+  jobCard?: React.ReactNode;
   active: boolean;
   following: boolean;
   bottomOffset: number;
@@ -88,6 +90,7 @@ export function RobotFloatingSheet({
   state,
   map,
   jobContext,
+  jobCard,
   active,
   following,
   bottomOffset,
@@ -307,7 +310,7 @@ export function RobotFloatingSheet({
         nestedScrollEnabled
       >
         {/* Active Job Pill */}
-        {hasAssignedJob ? (
+        {jobCard ?? (hasAssignedJob ? (
           <Pressable
             onPress={() => {
               triggerHaptic('tap');
@@ -325,7 +328,7 @@ export function RobotFloatingSheet({
             </Text>
             <ArrowUpRight size={14} color={colors.primaryText} />
           </Pressable>
-        ) : null}
+        ) : null)}
 
         {/* Compact Telemetry Inset Card */}
         <View style={styles.statsCard}>

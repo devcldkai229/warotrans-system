@@ -927,7 +927,7 @@ export interface TransportRequestView extends TransportRequest {
     sourceLabel: string
     destinationLabel: string
   })[]
-  /** One per trip: a robot load of at most 3 containers, collected first, then delivered. */
+  /** One per trip: at most what the largest robot carries, collected first, then delivered. */
   jobs: TransportRequestTripView[]
   /** Server-decided (BOTH-04); the endpoint re-checks with the same rule. */
   availableActions: ActionAvailability<TransportRequestAction>[]

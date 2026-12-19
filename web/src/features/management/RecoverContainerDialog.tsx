@@ -17,7 +17,6 @@ interface RecoverContainerDialogProps {
 export function RecoverContainerDialog({ container, locations, onClose, onRecovered }: RecoverContainerDialogProps) {
   const active = locations.filter((location) => location.isActive)
   const [locationId, setLocationId] = useState(active[0]?.id ?? '')
-  const [level, setLevel] = useState('1')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -33,7 +32,7 @@ export function RecoverContainerDialog({ container, locations, onClose, onRecove
     try {
       await recoverContainer(container.id, {
         storageLocationId: locationId,
-        levelNo: Number(level) || 1,
+        levelNo: 1, // shelves have no levels in use
         note: note.trim() || undefined,
       })
       onRecovered()
@@ -54,15 +53,6 @@ export function RecoverContainerDialog({ container, locations, onClose, onRecove
             </option>
           ))}
         </select>
-      </Field>
-      <Field label="Level">
-        <input
-          className={controlClass()}
-          type="number"
-          min={1}
-          value={level}
-          onChange={(event) => setLevel(event.target.value)}
-        />
       </Field>
       <Field label="Note">
         <input className={controlClass()} value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} />

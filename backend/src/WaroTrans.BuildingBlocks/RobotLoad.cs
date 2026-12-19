@@ -7,10 +7,16 @@ namespace WaroTrans.BuildingBlocks;
 /// </summary>
 public static class RobotLoad
 {
-    /// <summary>The hard cap for every robot, whatever its own capacity says.</summary>
-    public const int MaxContainers = 3;
+    /// <summary>
+    /// The most that can be entered as a robot's capacity. It only guards against a typing mistake (30 for 3): the real
+    /// limit is each robot's own capacity.
+    /// </summary>
+    public const int MaxContainers = 10;
 
-    /// <summary>What one robot carries: its own capacity when set, never above <see cref="MaxContainers"/>.</summary>
+    /// <summary>What a robot carries while nobody has entered its capacity.</summary>
+    public const int DefaultMaxContainers = 3;
+
+    /// <summary>What one robot carries: its own capacity when set, else <see cref="DefaultMaxContainers"/>; never above <see cref="MaxContainers"/>.</summary>
     public static int EffectiveMaxContainers(int? robotMaxContainers) =>
-        Math.Min(robotMaxContainers is > 0 ? robotMaxContainers.Value : MaxContainers, MaxContainers);
+        Math.Min(robotMaxContainers is > 0 ? robotMaxContainers.Value : DefaultMaxContainers, MaxContainers);
 }

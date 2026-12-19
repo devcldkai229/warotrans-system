@@ -52,26 +52,31 @@ function resolveMetroHost(): string | null {
   }
 }
 
+/** The host in the browser's address bar, or null when the page is opened on the dev machine itself. */
+function resolvePageHost(): string | null {
+  if (typeof window === 'undefined') return null;
+  const host = window.location?.hostname;
+  return host && !LOOPBACK_HOSTS.has(host.toLowerCase()) ? host : null;
+}
+
 /**
  * Base URL of the WaroTrans API.
  *
- * Web runs on the dev machine, so the configured URL is used verbatim. On a real
- * device `localhost` resolves to the phone, so a loopback host is swapped for
- * Metro's host while the scheme, port and path are kept. An explicitly
+ * `localhost` means the device showing the app, not the dev machine, so a loopback
+ * host is swapped for the host that served the app: Metro's on a real device, the
+ * page's own on web. The scheme, port and path are kept. An explicitly
  * non-loopback URL is a real deployment target and is never rewritten.
  */
 export function getApiBaseUrl(): string {
   const configured = resolveConfiguredApiUrl().replace(/\/+$/, '');
-  if (Platform.OS === 'web') return configured;
-
   const match = /^(https?):\/\/([^/:]+)(?::(\d+))?(.*)$/.exec(configured);
   if (!match || !LOOPBACK_HOSTS.has(match[2].toLowerCase())) return configured;
 
-  const metroHost = resolveMetroHost();
-  if (!metroHost) return configured;
+  const servingHost = Platform.OS === 'web' ? resolvePageHost() : resolveMetroHost();
+  if (!servingHost) return configured;
 
   const [, scheme, , port, path] = match;
-  return `${scheme}://${metroHost}${port ? `:${port}` : ''}${path ?? ''}`;
+  return `${scheme}://${servingHost}${port ? `:${port}` : ''}${path ?? ''}`;
 }
 
 export interface ProblemError {

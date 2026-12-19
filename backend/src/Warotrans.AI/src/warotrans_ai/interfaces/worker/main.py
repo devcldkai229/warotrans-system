@@ -1,5 +1,8 @@
 """Detector worker: watch the Recorder's journals, run the rules, open cases, start budget-capped investigations.
 
+By default it does none of that: people start an investigation from the trip's page. It then only frees the cases a dead
+process left INVESTIGATING. AI_AUTO_DETECT=true turns the rules on, AI_AUTO_INVESTIGATE=true the paid analysis as well.
+
     python -m warotrans_ai.interfaces.worker.main [--interval 30] [--once] [--no-investigate]
 Runs as the read-only service account (AI_SVC_USER / AI_SVC_PASSWORD, Technician scoped to its robots). A journal is
 looked at again only when it has new events; a case is never opened twice (fingerprint), only re-counted.
@@ -81,11 +84,13 @@ class Worker:
         return self.investigate and len(self._runs) < MAX_INVESTIGATIONS_PER_HOUR
 
     def pass_once(self) -> list[dict[str, object]]:
-        token = self.token()
         for case in self.svc.recover_interrupted(timedelta(minutes=10)):
-            log.warning("case %s was left INVESTIGATING by a process that ended; investigating it again", case.id)
+            log.warning("case %s was left INVESTIGATING by a process that ended; it can be investigated again", case.id)
             if case.journal_id:
                 self._pending[case.journal_id] = case.id
+        if not self.settings.auto_detect:
+            return []
+        token = self.token()
         since = datetime.now(UTC) - self.lookback
         report = []
         for j in self.recorder.journals(token, page_size=50):
@@ -136,7 +141,10 @@ def main() -> None:
     ap.add_argument("--lookback-hours", type=float, default=6)
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    w = Worker(not args.no_investigate, args.lookback_hours)
+    s = get_settings()
+    w = Worker(s.auto_investigate and not args.no_investigate, args.lookback_hours)
+    log.info("automatic detection %s, automatic investigation %s", "on" if s.auto_detect else "off",
+             "on" if s.auto_detect and w.investigate else "off")
     while True:
         try:
             for row in w.pass_once():

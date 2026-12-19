@@ -58,7 +58,6 @@ export function InventorySection() {
               <Th>{t('SKU')}</Th>
               <Th>{t('Product')}</Th>
               <Th>{t('Location')}</Th>
-              <Th>{t('Level')}</Th>
               <Th align="right">{t('Containers')}</Th>
               <Th align="right">{t('Updated')}</Th>
             </tr>
@@ -69,7 +68,6 @@ export function InventorySection() {
                 <Td className="font-mono text-xs">{row.sku}</Td>
                 <Td tone="strong">{row.productName}</Td>
                 <Td tone="faint">{row.locationCode}</Td>
-                <Td tone="faint">{row.levelNo}</Td>
                 <Td align="right" tone="strong">
                   {row.containerCount}
                 </Td>

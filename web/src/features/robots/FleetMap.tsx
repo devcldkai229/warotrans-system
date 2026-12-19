@@ -207,6 +207,8 @@ export function FleetMap({
         }
         costmapImages={costmap.costmapImages}
         cellSets={costmap.cellSets}
+        zoneHolds={costmap.zoneHolds}
+        trafficZones={costmap.trafficZones}
         callouts={[]}
         selected={{ robotCode: detail ? (selectedCode ?? undefined) : (previewCode ?? undefined) }}
         onRobotClick={(code) => (detail ? onSelect(code) : onPreview?.(previewCode === code ? null : code))}

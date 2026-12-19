@@ -27,9 +27,8 @@ export function formatContainerLocation(
 
   if (shelfCode) {
     const shelfName = matchingLocation?.name ?? container.currentStorageLocationName ?? shelfCode;
-    const primary = container.currentLevelNo != null
-      ? `${shelfName} · ${t('Level {level}', { level: container.currentLevelNo })}`
-      : shelfName;
+    // Shelf only: shelf levels are not used.
+    const primary = shelfName;
     return {
       primary,
       shelfCode,

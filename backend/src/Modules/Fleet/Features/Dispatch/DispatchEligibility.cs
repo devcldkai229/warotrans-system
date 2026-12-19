@@ -170,7 +170,7 @@ public static class DispatchEligibility
             return;
         }
 
-        // A robot without its own capacity still carries at most the hard cap (RobotLoad).
+        // A robot without its own capacity still carries at most the default (RobotLoad).
         if (count > WaroTrans.BuildingBlocks.RobotLoad.EffectiveMaxContainers(robot.MaxContainers))
         {
             reasons.Add(DispatchReasons.ContainerLimitExceeded);

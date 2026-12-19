@@ -11,6 +11,9 @@ public enum ContainerMovementType
     /// <summary>A person said where a Container that lost its place really is.</summary>
     RECOVERED,
 
+    /// <summary>An Administrator put a received Container on a shelf by hand, without a robot.</summary>
+    PUT_AWAY,
+
     /// <summary>Held while an issue about it is open (or flagged to be held once delivered).</summary>
     HELD,
 

@@ -185,7 +185,6 @@ export function ProductDetailDialog({
                 <thead>
                   <tr>
                     <Th>{t('Location')}</Th>
-                    <Th>{t('Level')}</Th>
                     <Th align="right">{t('Containers')}</Th>
                   </tr>
                 </thead>
@@ -195,7 +194,6 @@ export function ProductDetailDialog({
                       <Td>
                         {row.storageLocationName} <span className="font-mono text-xs text-muted">{row.storageLocationCode}</span>
                       </Td>
-                      <Td tone="faint">{row.levelNo}</Td>
                       <Td align="right" tone="strong">
                         {row.containerCount}
                       </Td>

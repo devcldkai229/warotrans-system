@@ -22,10 +22,15 @@ import { EventTicker } from './replay/EventTicker'
 import { JourneyTimeline, NOTE_COLOR, SEVERITY_COLOR, STEP_OTHER_COLOR, STEP_TYPE_COLOR, stepColor, stepsOfRun } from './replay/JourneyTimeline'
 import {
   cameraState,
+  clipWindow,
   currentEventId,
+  eventJump,
+  filterEvents,
+  foldRepeats,
   formatElapsed,
-  incidentJump,
   incidents,
+  isFailure,
+  isFleetingRun,
   mediaAt,
   ms,
   pathUntil,
@@ -33,12 +38,16 @@ import {
   poseAt,
   activityAt,
   holeAt,
+  lastVideoMs,
+  runOfRobotAt,
   stepAt,
   stepJump,
   stepTimeline,
   videoHoles,
   PENDING_HOLE_REASONS,
   type Activity,
+  type EventLevel,
+  type FoldedEvent,
   type StepSpan,
   type VideoHole,
 } from './replay/replayModel'
@@ -46,6 +55,12 @@ import {
 const COLORS = ['#2563eb', '#db2777', '#059669', '#d97706', '#7c3aed']
 const RATES = [0.5, 1, 2, 4]
 const SKIP_MS = 5000
+/** How often an unfinished journal is read again: the replay follows a trip that is still running. */
+const LIVE_MS = 10_000
+/** Video normally arrives about a minute behind; later than this, the robot or its network has a problem. */
+const LATE_MS = 180_000
+const HOLE_LATE =
+  'This part is late: the robot is offline or its network is slow. The recording is kept on the robot and is sent when it is connected again.'
 
 interface Camera {
   run: ReplayRun
@@ -74,7 +89,12 @@ export function JournalByRequestRedirect() {
 /**
  * Journey Replay (spec §11.3–11.5): every robot of a transport request on one UTC timeline. One global cursor drives
  * the main camera, the map (path so far, plan of the moment, the robot where it really was) and the event list.
- * Keyboard: Space plays / pauses, ← → move 5 s, [ ] jump to the previous / next incident. Deep link: ?t=<ms>&run=<id>.
+ * Keyboard: Space plays / pauses, ← → move 5 s, [ ] jump to the previous / next incident.
+ * Deep link: ?t=<ms>&run=<id>, or &robot=<code> when the link does not know the run; &play=1 starts playing.
+ *
+ * It works while the request is still open: robots send video in pieces of about a minute, and the path, events and
+ * video are read again every few seconds. When the cursor reaches a part that has not arrived yet, the clock waits there
+ * and goes on by itself once the video is in.
  */
 export function JournalReplayPage() {
   const { journalId = '' } = useParams()
@@ -82,16 +102,27 @@ export function JournalReplayPage() {
   const { capabilities } = useAuth()
   const paths = usePaths()
   const queryClient = useQueryClient()
-  const manifestQuery = useQuery({ queryKey: ['evidence-replay', journalId], queryFn: () => evidenceApi.replay(journalId), refetchInterval: 15_000 })
+  const manifestQuery = useQuery({ queryKey: ['evidence-replay', journalId], queryFn: () => evidenceApi.replay(journalId), refetchInterval: (q) => (stillArriving(q.state.data) ? LIVE_MS : 60_000) })
   const manifest = manifestQuery.data
+  const live = stillArriving(manifest)
+  const refetchInterval = live ? LIVE_MS : (false as const)
   const runs = useMemo(() => manifest?.runs ?? [], [manifest])
   const fromMs = ms(manifest?.fromUtc) ?? 0
   const toMs = Math.max(ms(manifest?.toUtc) ?? 0, fromMs + 1000)
 
   const [cursor, setCursor] = useState<number | null>(() => (params.get('t') ? Number(params.get('t')) : null))
-  const [playing, setPlaying] = useState(false)
+  const [playing, setPlaying] = useState(params.get('play') === '1')
   const [rate, setRate] = useState(1)
-  const [mainRun, setMainRun] = useState<string | null>(params.get('run'))
+  const [pickedRun, setMainRun] = useState<string | null>(params.get('run'))
+  // The link's own moment and robot, read once: the address bar is rewritten as the cursor moves.
+  const [link] = useState(() => ({ robot: params.get('robot'), atMs: params.get('t') ? Number(params.get('t')) : null }))
+  const mainRun = pickedRun ?? runOfRobotAt(runs, link.robot, link.atMs)
+  // An incident clip being watched: 10 s before to 10 s after one event, on that robot's camera; play stops at its end.
+  const [clip, setClip] = useState<{ eventId: string; atMs: number; startMs: number; endMs: number; label: string } | null>(null)
+  const clipEnd = useRef<number | null>(null)
+  useEffect(() => {
+    clipEnd.current = clip?.endMs ?? null
+  }, [clip])
   const [tab, setTab] = useState<Tab>('events')
   const trajectories = useQueries({
     queries: runs.map((run) => ({
@@ -99,14 +130,16 @@ export function JournalReplayPage() {
       queryFn: () => evidenceApi.trajectory(run.id),
       enabled: run.trajectoryAvailable,
       staleTime: 60_000,
+      // A run that is over and settled is not read again.
+      refetchInterval,
     })),
   })
   const plans = useQueries({
-    queries: runs.map((run) => ({ queryKey: ['evidence-plans', run.id], queryFn: () => evidenceApi.plans(run.id), enabled: run.planCount > 0, staleTime: 60_000 })),
+    queries: runs.map((run) => ({ queryKey: ['evidence-plans', run.id], queryFn: () => evidenceApi.plans(run.id), enabled: run.planCount > 0, staleTime: 60_000, refetchInterval })),
   })
   const recordings = runs.flatMap((run) => run.recordings)
   const spans = useQueries({
-    queries: recordings.map((r) => ({ queryKey: ['evidence-spans', r.id], queryFn: () => evidenceApi.spans(r.id), refetchInterval: 15_000 })),
+    queries: recordings.map((r) => ({ queryKey: ['evidence-spans', r.id], queryFn: () => evidenceApi.spans(r.id), refetchInterval: live ? LIVE_MS : 60_000 })),
   })
   const spansByRecording = useMemo(() => {
     const out: Record<string, RecordingSpans | undefined> = {}
@@ -122,10 +155,34 @@ export function JournalReplayPage() {
   }, [spansByRecording, fromMs, toMs])
   const cursorMs = Math.min(Math.max(cursor ?? firstFootageMs, fromMs), toMs)
 
+  // Every stretch of a run without picture, with its reason (camera late, robot stopped recording, no video at all…).
+  // Unknown while a recording's spans are still loading: no warning rather than a wrong one.
+  const holesByRun = useMemo(() => {
+    const out: Record<string, VideoHole[]> = {}
+    for (const run of runs) {
+      const runStart = ms(run.startedAtUtc)
+      if (runStart == null) continue
+      const loaded = run.recordings.map((rec) => spansByRecording[rec.id])
+      if (loaded.some((x) => !x)) continue
+      out[run.id] = videoHoles(
+        loaded.flatMap((x) => x!.spans),
+        loaded.flatMap((x) => x!.gaps),
+        runStart,
+        ms(run.endedAtUtc) ?? toMs,
+        run.endedAtUtc == null,
+      )
+    }
+    return out
+  }, [runs, spansByRecording, toMs])
+  const selectedRunId = mainRun ?? runs[0]?.id ?? null
+  const cursorHole = holeAt(holesByRun[selectedRunId ?? ''] ?? [], cursorMs)
+  // Playing has reached video that is still on its way: the clock stands still until it arrives, then goes on.
+  const waitingForVideo = playing && cursorHole != null && PENDING_HOLE_REASONS.has(cursorHole.reason)
+
   // The global clock: real time × rate while playing. It belongs to the page, never to a video player.
   const last = useRef<number | null>(null)
   useEffect(() => {
-    if (!playing) {
+    if (!playing || waitingForVideo) {
       last.current = null
       return
     }
@@ -134,9 +191,16 @@ export function JournalReplayPage() {
       const before = last.current ?? now
       last.current = now
       setCursor((c) => {
-        const next = (c ?? firstFootageMs) + (now - before) * rate
-        if (next >= toMs) {
+        const current = c ?? firstFootageMs
+        const next = current + (now - before) * rate
+        const stopAt = clipEnd.current
+        if (stopAt != null && current < stopAt && next >= stopAt) {
           setPlaying(false)
+          return stopAt
+        }
+        if (next >= toMs) {
+          // The end of what is known so far is not the end of a trip that still runs: wait there for the rest.
+          if (!live) setPlaying(false)
           return toMs
         }
         return next
@@ -145,7 +209,7 @@ export function JournalReplayPage() {
     }
     frame = requestAnimationFrame(step)
     return () => cancelAnimationFrame(frame)
-  }, [playing, rate, fromMs, toMs, firstFootageMs])
+  }, [playing, waitingForVideo, live, rate, fromMs, toMs, firstFootageMs])
 
   // Deep link kept current (rounded to 100 ms, written at most twice a second).
   useEffect(() => {
@@ -155,6 +219,8 @@ export function JournalReplayPage() {
           const next = new URLSearchParams(current)
           next.set('t', String(Math.round(cursorMs / 100) * 100))
           if (mainRun) next.set('run', mainRun)
+          next.delete('robot')
+          next.delete('play')
           return next
         },
         { replace: true },
@@ -163,7 +229,7 @@ export function JournalReplayPage() {
     return () => clearTimeout(id)
   }, [cursorMs, mainRun, setParams])
 
-  const eventsQuery = useQuery({ queryKey: ['evidence-events', journalId], queryFn: () => evidenceApi.events(journalId), enabled: Boolean(manifest) })
+  const eventsQuery = useQuery({ queryKey: ['evidence-events', journalId], queryFn: () => evidenceApi.events(journalId), enabled: Boolean(manifest), refetchInterval })
   const notesQuery = useQuery({ queryKey: ['evidence-notes', journalId], queryFn: () => evidenceApi.annotations(journalId), enabled: Boolean(manifest) })
   const mapVersionId = runs.find((r) => r.mapVersionId)?.mapVersionId ?? null
   const mapQuery = useQuery({ queryKey: ['map-detail', mapVersionId], queryFn: () => getMapVersionDetail(mapVersionId!), enabled: Boolean(mapVersionId), staleTime: 300_000 })
@@ -172,12 +238,33 @@ export function JournalReplayPage() {
   const steps = useMemo(() => stepTimeline(events), [events])
 
   const seek = useCallback((time: number) => setCursor(Math.min(Math.max(time, fromMs), toMs)), [fromMs, toMs])
+  const [eventLevel, setEventLevel] = useState<EventLevel>('incidents')
+  const [eventRun, setEventRun] = useState<string | null>(null)
+  // [ ] and the incident buttons go through what the list shows (only failures when "Errors" is picked), never INFO.
+  const jumpable = useMemo(() => filterEvents(events, eventLevel === 'all' ? 'incidents' : eventLevel, eventRun), [events, eventLevel, eventRun])
+  const showEventRobot = useCallback((runId: string | null) => {
+    if (runId && runs.some((r) => r.id === runId)) setMainRun(runId)
+  }, [runs])
   const jump = useCallback(
     (direction: 1 | -1) => {
-      const target = incidentJump(events, cursorMs, direction)
-      if (target != null) seek(target)
+      const target = eventJump(jumpable, cursorMs, direction)
+      if (!target) return
+      showEventRobot(target.runId)
+      seek(Date.parse(target.occurredAtUtc) - 3000)
     },
-    [events, cursorMs, seek],
+    [jumpable, cursorMs, seek, showEventRobot],
+  )
+  const playClip = useCallback(
+    (e: EvidenceEvent) => {
+      const atMs = Date.parse(e.occurredAtUtc)
+      const window = clipWindow(atMs, fromMs, toMs)
+      showEventRobot(e.runId)
+      setClip({ eventId: e.id, atMs, ...window, label: e.message ?? humanize(e.eventType) })
+      setRate(1)
+      seek(window.startMs)
+      setPlaying(true)
+    },
+    [fromMs, toMs, seek, showEventRobot],
   )
   const jumpStep = useCallback(
     (direction: 1 | -1, among: StepSpan[] = steps) => {
@@ -213,7 +300,6 @@ export function JournalReplayPage() {
   })
   const [noteText, setNoteText] = useState('')
   const [noteCategory, setNoteCategory] = useState('OBSERVATION')
-  const [showAllEvents, setShowAllEvents] = useState(false)
 
   const robots: MapRobot[] = []
   const trails: MapTrail[] = []
@@ -236,7 +322,6 @@ export function JournalReplayPage() {
     }
   })
 
-  const selectedRunId = mainRun ?? runs[0]?.id ?? null
   const selectedIndex = Math.max(0, runs.findIndex((r) => r.id === selectedRunId))
   const selectedRun = runs[selectedIndex]
   const cameras: Camera[] = runs.flatMap((run): Camera[] => (run.recordings.length > 0 ? run.recordings.map((rec) => ({ run, rec })) : [{ run, rec: null }]))
@@ -245,40 +330,32 @@ export function JournalReplayPage() {
     const options = cameras.filter((c) => c.run.id === runId && c.rec)
     return options.find((c) => c.rec && spansByRecording[c.rec.id] && mediaAt(spansByRecording[c.rec.id]!.spans, cursorMs)) ?? options[0] ?? null
   }
-  const others = runs.filter((run) => run.id !== selectedRunId)
-  // Every stretch of a run without picture, with its reason (camera late, robot stopped recording, no video at all…).
-  // Unknown while a recording's spans are still loading: no warning rather than a wrong one.
-  const holesByRun: Record<string, VideoHole[]> = {}
-  for (const run of runs) {
-    const runStart = ms(run.startedAtUtc)
-    if (runStart == null) continue
-    const runEnd = ms(run.endedAtUtc) ?? toMs
-    const loaded = run.recordings.map((rec) => spansByRecording[rec.id])
-    if (loaded.some((x) => !x)) continue
-    holesByRun[run.id] = videoHoles(
-      loaded.flatMap((x) => x!.spans),
-      loaded.flatMap((x) => x!.gaps),
-      runStart,
-      runEnd,
-    )
-  }
-  const holeFor = (run: ReplayRun): { title: string; reason: string; jumpLabel?: string; onJump?: () => void } | null => {
+  const others = runs.filter((run) => run.id !== selectedRunId && !isFleetingRun(run))
+  const holeFor = (run: ReplayRun): { title: string; reason: string; pending: boolean; jumpLabel?: string; onJump?: () => void } | null => {
     const hole = holeAt(holesByRun[run.id] ?? [], cursorMs)
     if (!hole) return null
     const span = hole.reason === 'NO_RECORDING' || PENDING_HOLE_REASONS.has(hole.reason) ? '' : ` · ${clockOf(hole.fromMs)} → ${clockOf(hole.toMs)} (${formatElapsed(Math.round((hole.toMs - hole.fromMs) / 1000) * 1000)})`
-    const title = PENDING_HOLE_REASONS.has(hole.reason) ? 'Video not here yet' : hole.reason === 'NO_RECORDING' ? 'No video for this trip' : 'No video at this moment'
+    const pending = PENDING_HOLE_REASONS.has(hole.reason)
+    // For video still on its way the useful place to go is the newest piece that is here.
+    const newest = pending ? lastVideoMs(run.recordings.flatMap((rec) => spansByRecording[rec.id]?.spans ?? [])) : null
+    const latestMs = newest != null ? Math.max(newest - 20_000, ms(run.startedAtUtc) ?? fromMs) : null
+    const title = pending ? (playing && run.id === selectedRunId ? 'Waiting for the video: it starts here by itself' : 'Video not here yet') : hole.reason === 'NO_RECORDING' ? 'No video for this trip' : 'No video at this moment'
     return {
       title: `${t(title)}${span}`,
-      reason: t(HOLE_REASON[hole.reason] ?? 'No video was received for this part'),
-      jumpLabel: hole.nextVideoMs != null ? t('Go to the next video ({time})', { time: clockOf(hole.nextVideoMs) }) : undefined,
-      onJump: hole.nextVideoMs != null ? () => seek(hole.nextVideoMs!) : undefined,
+      reason: t(pending && manifestQuery.dataUpdatedAt - cursorMs > LATE_MS ? HOLE_LATE : HOLE_REASON[hole.reason] ?? 'No video was received for this part'),
+      pending,
+      jumpLabel: latestMs != null && newest != null
+        ? t('Watch the newest video (up to {time})', { time: clockOf(newest) })
+        : hole.nextVideoMs != null ? t('Go to the next video ({time})', { time: clockOf(hole.nextVideoMs) }) : undefined,
+      onJump: latestMs != null ? () => seek(latestMs) : hole.nextVideoMs != null ? () => seek(hole.nextVideoMs!) : undefined,
     }
   }
   const selectedSteps = selectedRun ? stepsOfRun(steps, selectedRun, runs.length) : []
   const currentStep = stepAt(selectedSteps, cursorMs)
   const activeEvent = currentEventId(events, cursorMs)
-  const visibleEvents = showAllEvents ? events : events.filter((e) => e.severity !== 'INFO')
+  const visibleRows = foldRepeats(filterEvents(events, eventLevel, eventRun))
   const incidentCount = incidents(events).length
+  const failureCount = events.filter(isFailure).length
   const notes = notesQuery.data ?? []
 
   if (manifestQuery.isError) return <div className="p-10 text-sm text-red-ink">{(manifestQuery.error as Error).message}</div>
@@ -332,6 +409,24 @@ export function JournalReplayPage() {
           ) : null}
         </header>
 
+        {live && runs.length > 0 ? (
+          <LiveNotice
+            rows={runs.filter((run) => !isFleetingRun(run)).map((run) => ({
+              id: run.id,
+              robot: run.robotCode,
+              job: run.sourceJobNo,
+              running: run.endedAtUtc == null,
+              newestMs: lastVideoMs(run.recordings.flatMap((rec) => spansByRecording[rec.id]?.spans ?? [])),
+              pending: (holesByRun[run.id] ?? []).some((h) => PENDING_HOLE_REASONS.has(h.reason)),
+            }))}
+            onWatch={(runId, newest) => {
+              setMainRun(runId)
+              seek(newest - 20_000)
+              setPlaying(true)
+            }}
+          />
+        ) : null}
+
         <EvidenceNotice status={manifest.evidenceStatus} runs={runs} holesByRun={holesByRun} onSeek={seek} />
 
         {runs.length === 0 ? (
@@ -341,9 +436,23 @@ export function JournalReplayPage() {
             {/* Camera + map */}
             <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
               <section className="flex flex-col gap-3">
+                {clip ? (
+                  <ClipBar
+                    clip={clip}
+                    cursorMs={cursorMs}
+                    playing={playing}
+                    onReplay={() => {
+                      seek(clip.startMs)
+                      setPlaying(true)
+                    }}
+                    onClose={() => setClip(null)}
+                  />
+                ) : null}
                 {selectedRun ? (
                   <CameraPlayer
                     robotCode={selectedRun.robotCode}
+                    jobNo={selectedRun.sourceJobNo}
+                    takeover={selectedRun.startReason === 'REASSIGN'}
                     spans={selectedSpans}
                     hasRecording={Boolean(selectedCam?.rec)}
                     cursorMs={cursorMs}
@@ -371,6 +480,8 @@ export function JournalReplayPage() {
                         <button key={run.id} type="button" className="text-left" onClick={() => setMainRun(run.id)} title={t('Show this camera large')}>
                           <CameraPlayer
                             robotCode={run.robotCode}
+                            jobNo={run.sourceJobNo}
+                            takeover={run.startReason === 'REASSIGN'}
                             spans={cam?.rec ? spansByRecording[cam.rec.id] ?? null : null}
                             hasRecording={Boolean(cam?.rec)}
                             cursorMs={cursorMs}
@@ -455,8 +566,8 @@ export function JournalReplayPage() {
                 </button>
                 <ControlButton icon="redo" label={t('Forward 5 s')} shortcut="→" onClick={() => seek(cursorMs + SKIP_MS)} />
                 <div className="mx-1 h-6 w-px bg-outline-variant" />
-                <ControlButton icon="chevronLeft" label={t('Previous incident')} shortcut="[" onClick={() => jump(-1)} disabled={incidentJump(events, cursorMs, -1) == null} />
-                <ControlButton icon="chevronRight" label={t('Next incident')} shortcut="]" onClick={() => jump(1)} disabled={incidentJump(events, cursorMs, 1) == null} />
+                <ControlButton icon="chevronLeft" label={t('Previous incident')} shortcut="[" onClick={() => jump(-1)} disabled={eventJump(jumpable, cursorMs, -1) == null} />
+                <ControlButton icon="chevronRight" label={t('Next incident')} shortcut="]" onClick={() => jump(1)} disabled={eventJump(jumpable, cursorMs, 1) == null} />
                 <div className="ml-1 flex items-baseline gap-2">
                   <span className="font-mono text-sm font-semibold tabular-nums">{formatElapsed(cursorMs - fromMs)}</span>
                   <span className="font-mono text-xs text-muted tabular-nums">/ {formatElapsed(duration)}</span>
@@ -540,16 +651,64 @@ export function JournalReplayPage() {
                   </button>
                 ))}
                 {tab === 'events' ? (
-                  <label className="ml-auto flex items-center gap-2 pb-1 text-xs text-ink-2">
-                    <input type="checkbox" checked={showAllEvents} onChange={(e) => setShowAllEvents(e.target.checked)} />
-                    {t('Show info events too')}
-                  </label>
+                  <div className="ml-auto flex flex-wrap items-center gap-2 pb-1.5">
+                    <div className="flex items-center rounded-full bg-surface p-0.5" role="radiogroup" aria-label={t('Show')}>
+                      {(
+                        [
+                          ['errors', t('Errors'), failureCount],
+                          ['incidents', t('Warnings & errors'), incidentCount],
+                          ['all', t('Everything'), null],
+                        ] as [EventLevel, string, number | null][]
+                      ).map(([key, label, count]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          role="radio"
+                          aria-checked={eventLevel === key}
+                          onClick={() => setEventLevel(key)}
+                          className={cx(
+                            'h-7 rounded-full px-3 text-xs transition-colors',
+                            eventLevel === key ? 'bg-primary text-white' : 'text-ink-2 hover:text-ink',
+                          )}
+                        >
+                          {label}
+                          {count != null ? <span className="ml-1 tabular-nums opacity-80">{count}</span> : null}
+                        </button>
+                      ))}
+                    </div>
+                    {runs.length > 1 ? (
+                      <select
+                        className={cx(controlClass(), 'h-8 w-auto py-0 text-xs')}
+                        aria-label={t('Robot / Job')}
+                        value={eventRun ?? ''}
+                        onChange={(e) => setEventRun(e.target.value || null)}
+                      >
+                        <option value="">{t('All robots')}</option>
+                        {runs.map((run) => (
+                          <option key={run.id} value={run.id}>
+                            {`${run.robotCode} · ${run.sourceJobNo ?? '—'}${run.startReason === 'REASSIGN' ? ` (${t('took over')})` : ''}`}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
 
               <div className="p-3 sm:p-4">
                 {tab === 'events' ? (
-                  <EventList events={visibleEvents} runs={runs} activeId={activeEvent} onSeek={seek} empty={showAllEvents ? t('Nothing recorded.') : t('No warnings or errors on this journey.')} />
+                  <EventList
+                    rows={visibleRows}
+                    runs={runs}
+                    activeId={activeEvent}
+                    clipEventId={clip?.eventId ?? null}
+                    onSeek={(e) => {
+                      showEventRobot(e.runId)
+                      seek(Date.parse(e.occurredAtUtc) - 3000)
+                    }}
+                    onClip={playClip}
+                    empty={eventLevel === 'all' ? t('Nothing recorded.') : eventLevel === 'errors' ? t('No errors on this journey.') : t('No warnings or errors on this journey.')}
+                  />
                 ) : null}
 
                 {tab === 'notes' ? (
@@ -611,7 +770,10 @@ export function JournalReplayPage() {
                           <span className="font-mono">{run.robotCode}</span>
                         </dt>
                         <dt className="text-ink-2">{t('Trip')}</dt>
-                        <dd>{run.sourceJobNo ?? '—'}</dd>
+                        <dd>
+                          {run.sourceJobNo ?? '—'}
+                          {run.startReason === 'REASSIGN' ? <span className="ml-1.5 text-xs text-amber-ink">{t('took over')}</span> : null}
+                        </dd>
                         <dt className="text-ink-2">{t('Trip status')}</dt>
                         <dd>{run.sourceRunStatus ? humanize(run.sourceRunStatus) : '—'}</dd>
                         <dt className="text-ink-2">{t('Containers')}</dt>
@@ -668,6 +830,41 @@ function ControlButton({ icon, label, shortcut, onClick, disabled }: { icon: Ico
   )
 }
 
+/** Evidence may still arrive: the request is open, or its last pieces are being uploaded and processed. */
+function stillArriving(manifest: { evidenceStatus: string } | undefined): boolean {
+  return manifest?.evidenceStatus === 'OPEN' || manifest?.evidenceStatus === 'FINALIZING'
+}
+
+/** While the request is open: how far each robot's video has come, and a way to watch the newest piece now. */
+function LiveNotice({
+  rows,
+  onWatch,
+}: {
+  rows: { id: string; robot: string; job: string | null; running: boolean; newestMs: number | null; pending: boolean }[]
+  onWatch: (runId: string, newestMs: number) => void
+}) {
+  const shown = rows.filter((r) => r.running || r.pending)
+  if (shown.length === 0) return null
+  return (
+    <div role="status" data-testid="live-notice" className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg bg-blue-soft px-4 py-2.5 text-sm">
+      <span className="font-semibold text-blue-ink">{t('This request is still recording. You can watch what has arrived.')}</span>
+      {shown.map((r) => (
+        <span key={r.id} className="inline-flex items-center gap-2">
+          <span className="font-mono font-semibold">{r.robot}</span>
+          {r.job ? <span className="text-xs text-ink-2">{r.job}</span> : null}
+          {r.newestMs != null ? (
+            <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => onWatch(r.id, r.newestMs!)}>
+              {t('video up to {time}', { time: clockOf(r.newestMs) })}
+            </button>
+          ) : (
+            <span className="text-ink-2">{t('first video in about a minute')}</span>
+          )}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 const clockOf = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
@@ -677,6 +874,7 @@ const HOLE_REASON: Record<string, string> = {
   NO_VIDEO: 'No video was received for this part.',
   PROCESSING: 'This part of the video is still being processed.',
   RECORDING: 'The robot is still recording: video arrives in one-minute pieces and appears here by itself.',
+  UPLOAD_PENDING: 'The robot recorded this part and is sending it. It appears here by itself; nothing is lost if the network is slow or down.',
   FRAME_GAP: 'The robot was too busy to keep recording, frames were skipped.',
   CAMERA_LOST: 'The camera stopped sending pictures.',
   REBOOT: 'The robot restarted.',
@@ -886,16 +1084,20 @@ function CurrentStepBar({
 }
 
 function EventList({
-  events,
+  rows,
   runs,
   activeId,
+  clipEventId,
   onSeek,
+  onClip,
   empty,
 }: {
-  events: EvidenceEvent[]
+  rows: FoldedEvent<EvidenceEvent>[]
   runs: ReplayRun[]
   activeId: string | null
-  onSeek: (t: number) => void
+  clipEventId: string | null
+  onSeek: (e: EvidenceEvent) => void
+  onClip: (e: EvidenceEvent) => void
   empty: string
 }) {
   const list = useRef<HTMLOListElement>(null)
@@ -910,33 +1112,116 @@ function EventList({
     if (row.top < frame.top) box.scrollTop += row.top - frame.top
     else if (row.bottom > frame.bottom) box.scrollTop += row.bottom - frame.bottom
   }, [activeId])
-  const robotOf = (runId: string | null) => runs.find((r) => r.id === runId)?.robotCode ?? null
+  const runOf = (runId: string | null) => runs.find((r) => r.id === runId) ?? null
 
-  if (events.length === 0) return <p className="text-sm text-ink-2">{empty}</p>
+  if (rows.length === 0) return <p className="text-sm text-ink-2">{empty}</p>
   return (
-    <ol ref={list} className="flex max-h-[320px] flex-col gap-0.5 overflow-auto text-sm">
-      {events.map((e) => (
-        <li key={e.id} data-event={e.id}>
-          <button
-            type="button"
-            onClick={() => onSeek(Date.parse(e.occurredAtUtc) - 3000)}
+    <ol ref={list} className="flex max-h-[360px] flex-col gap-0.5 overflow-auto text-sm">
+      {rows.map(({ event: e, count, lastAtMs }) => {
+        const run = runOf(e.runId)
+        const failure = isFailure(e)
+        return (
+          <li
+            key={e.id}
+            data-event={e.id}
             className={cx(
-              'grid w-full grid-cols-[72px_88px_minmax(0,1fr)] items-start gap-3 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-surface sm:grid-cols-[72px_88px_96px_minmax(0,1fr)]',
+              'group flex items-start gap-1 rounded-sm transition-colors hover:bg-surface',
               e.id === activeId && 'bg-primary/10 ring-1 ring-primary/30',
+              e.id === clipEventId && 'ring-1 ring-amber',
             )}
           >
-            <span className="font-mono text-xs text-ink-2 tabular-nums">{new Date(e.occurredAtUtc).toLocaleTimeString(undefined, { hour12: false })}</span>
-            <span>
-              <StatusBadge tone={SEVERITY_TONE[e.severity] ?? 'grey'}>{t(SEVERITY_LABEL[e.severity] ?? e.severity)}</StatusBadge>
-            </span>
-            <span className="hidden truncate font-mono text-xs text-ink-2 sm:inline">{robotOf(e.runId) ?? humanize(e.sourceSystem)}</span>
-            <span className="min-w-0">
-              <span className="block truncate">{e.message ?? humanize(e.eventType)}</span>
-              <span className="block truncate text-xs text-muted">{e.eventType}</span>
-            </span>
-          </button>
-        </li>
-      ))}
+            <button
+              type="button"
+              onClick={() => onSeek(e)}
+              className="grid min-w-0 flex-1 grid-cols-[72px_88px_minmax(0,1fr)] items-start gap-3 px-2 py-1.5 text-left sm:grid-cols-[72px_88px_128px_minmax(0,1fr)]"
+            >
+              <span className="font-mono text-xs text-ink-2 tabular-nums">{new Date(e.occurredAtUtc).toLocaleTimeString(undefined, { hour12: false })}</span>
+              <span>
+                <StatusBadge tone={failure && e.severity === 'WARNING' ? 'red' : SEVERITY_TONE[e.severity] ?? 'grey'}>
+                  {failure && e.severity === 'WARNING' ? t('Fault') : t(SEVERITY_LABEL[e.severity] ?? e.severity)}
+                </StatusBadge>
+              </span>
+              <span className="hidden min-w-0 truncate font-mono text-xs text-ink-2 sm:inline" title={run ? `${run.robotCode} · ${run.sourceJobNo ?? ''}` : undefined}>
+                {run ? (
+                  <>
+                    {run.robotCode}
+                    {run.sourceJobNo ? <span className="text-muted"> · {run.sourceJobNo}</span> : null}
+                  </>
+                ) : (
+                  humanize(e.sourceSystem)
+                )}
+              </span>
+              <span className="min-w-0">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate">{e.message ?? humanize(e.eventType)}</span>
+                  {count > 1 ? (
+                    <span
+                      className="shrink-0 rounded-full bg-container-high px-1.5 text-[11px] tabular-nums text-ink-2"
+                      title={t('Reported {count} times until {time}', { count, time: new Date(lastAtMs).toLocaleTimeString(undefined, { hour12: false }) })}
+                    >
+                      ×{count}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="block truncate text-xs text-muted">{e.eventType}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onClip(e)}
+              className="mt-1 mr-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs text-ink-2 opacity-70 transition hover:bg-container-high hover:text-ink group-hover:opacity-100"
+              title={t('Play 10 s before to 10 s after this event on its robot camera')}
+            >
+              <Icon name="play" size={12} />
+              ±10 s
+            </button>
+          </li>
+        )
+      })}
     </ol>
+  )
+}
+
+/** The incident clip being watched: where it is, a progress bar, replay and close. */
+function ClipBar({
+  clip,
+  cursorMs,
+  playing,
+  onReplay,
+  onClose,
+}: {
+  clip: { atMs: number; startMs: number; endMs: number; label: string }
+  cursorMs: number
+  playing: boolean
+  onReplay: () => void
+  onClose: () => void
+}) {
+  const span = Math.max(1, clip.endMs - clip.startMs)
+  const progress = Math.min(1, Math.max(0, (cursorMs - clip.startMs) / span))
+  const marker = (clip.atMs - clip.startMs) / span
+  const offset = Math.round((cursorMs - clip.atMs) / 1000)
+  const done = !playing && cursorMs >= clip.endMs - 50
+  return (
+    <div className="flex flex-col gap-1.5 rounded-lg border border-amber/60 bg-amber-soft px-3 py-2 text-xs text-amber-ink" role="status">
+      <div className="flex items-center gap-2">
+        <Icon name="alert" size={14} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-semibold">{t('Incident clip')}</span>
+          {` · ${clockOf(clip.atMs)} · ${clip.label}`}
+        </span>
+        <span className="shrink-0 font-mono tabular-nums">{offset === 0 ? '0 s' : `${offset > 0 ? '+' : ''}${offset} s`}</span>
+        <button type="button" onClick={onReplay} className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 hover:bg-amber/20">
+          <Icon name={done ? 'refresh' : 'undo'} size={12} />
+          {t('Replay')}
+        </button>
+        <button type="button" onClick={onClose} className="inline-flex size-6 shrink-0 items-center justify-center rounded-full hover:bg-amber/20" aria-label={t('Close')}>
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+      <div className="relative h-1.5 overflow-hidden rounded-full bg-amber/20">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-amber" style={{ width: `${progress * 100}%` }} />
+        <div className="absolute inset-y-[-2px] w-0.5 bg-red-600" style={{ left: `${marker * 100}%` }} title={t('Moment of the event')} />
+      </div>
+    </div>
   )
 }

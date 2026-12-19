@@ -23,12 +23,12 @@ export function EvidenceTab({ view, selected, cursor, onCursor, onSelectEvidence
   const graphs = specs.filter((s): s is StateDiagramSpec => s.kind === 'STATE_DIAGRAM')
   const charts = specs.filter((s): s is TimeSeriesSpec => s.kind === 'TIME_SERIES' && s.series_ids.length > 0)
   const moments = specs.filter((s): s is MapMomentSpec => s.kind === 'MAP_MOMENT')
-  const selectedAt = view.evidence.items.find((i) => i.id === selected)?.at ?? null
+  const selectedItem = view.evidence.items.find((i) => i.id === selected)
   const { windowFrom, windowTo } = view.evidence
 
   return (
     <div className="grid gap-4">
-      <VideoMoments view={view} selectedAt={selectedAt} />
+      <VideoMoments view={view} selectedAt={selectedItem?.at ?? null} selectedRobot={selectedItem?.robot} />
 
       {lanes.map((spec, i) => (
         <StateSwimlane key={`lane-${i}`} spec={spec} windowFrom={windowFrom} windowTo={windowTo} cursor={cursor} onCursor={onCursor} onSelectEvidence={onSelectEvidence} />

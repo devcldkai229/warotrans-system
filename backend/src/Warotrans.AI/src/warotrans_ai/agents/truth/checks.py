@@ -12,8 +12,9 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from warotrans_ai.agents.diagnostician.schema import HypothesisOut
+from warotrans_ai.agents.truth.consistency import false_all_clear, late_cause
 from warotrans_ai.agents.truth.derived import MUST_EXPLAIN, signal_key, signal_rates
-from warotrans_ai.agents.truth.schema import ObjectionOut, ObjectionSeverity, TruthOut
+from warotrans_ai.agents.truth.schema import ObjectionOut, ObjectionSeverity, PredictionOutcome, TruthOut
 from warotrans_ai.agents.truth.truth_map import TruthMap
 from warotrans_ai.domain.evidence import EvidenceManifest
 
@@ -176,6 +177,19 @@ def check_report(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap) -> lis
                                    f"Find what explains {first.id} (node_context before it) or account it as a "
                                    "consequence of an earlier node."))
 
+    # 3b. The mechanism H1 blames must show before the failure it explains, not only be cited next to it. Lab
+    #     2026-12-19: H1 "localization/EKF made Nav2 cancel" — localization was lost 7 s after the cancel.
+    late = late_cause(out, manifest, affirmed(h1.title)) if h1 is not None else None
+    if late is not None:
+        what, sign, effect = late
+        objections.append(_obj("H1", f"H1 blames {what}, but its first sign ({sign.at:%H:%M:%S}) comes after the "
+                               f"failure it should explain ({effect.at:%H:%M:%S}, {effect.summary[:90]}) by "
+                               f"{(sign.at - effect.at).total_seconds():.0f} s; an effect cannot start first.",
+                               [sign.id, effect.id],
+                               "Look for what happened before that failure (who cancelled the goal and why is written "
+                               "on the item); make that H1 and put the later sign down as a consequence or a separate "
+                               "anomaly."))
+
     # 4. H1 must not rest on (or name as its cause) signals that are just as common while the robot worked normally.
     if h1 is not None and errors:
         start = min(n.first for n in errors) - CONTEXT_BEFORE
@@ -206,7 +220,8 @@ def check_report(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap) -> lis
     # 5. H1 must not claim a mechanism that nothing in the evidence mentions.
     if h1 is not None:
         text = affirmed(f"{h1.title}. {h1.mechanism}".lower())    # "…không phải do lỗi phần cứng" rules it out
-        hay = _haystack(manifest)
+        # What the code derived from the raw log lines (several nodes late at once: an overloaded Pi) counts as shown.
+        hay = _haystack(manifest) + "\n" + "\n".join(n.label.lower() for n in tm.nodes if n.source == "derived")
         for what, (claim, needs) in CLAIMS.items():
             if re.search(claim, text) and not re.search(needs, hay):
                 objections.append(_obj("H1", f"H1 claims {what}, but no evidence item mentions it.", [],
@@ -265,11 +280,100 @@ def check_report(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap) -> lis
                                    f"only signals of {int(longest_explained)} s or less.", n.evidence_ids,
                                    f"Make the mechanism {n.id} names H1, or show with evidence which earlier node "
                                    f"causes {n.id} (CONSEQUENCE)."))
+    # 8. "The other robot was fine" is a claim about evidence like any other.
+    for robot, sentence, bad in false_all_clear(out, manifest):
+        shown = "; ".join(f"{i.at:%H:%M:%S} {i.summary[:100]}" for i in bad[:3])
+        objections.append(_obj("facts", f"the report calls {robot} fine (\"{sentence[:120]}\"), but it had: {shown}.",
+                               [i.id for i in bad], f"Say what {robot} did have and how it differs; a finished trip "
+                               "does not show that nothing happened, nor that the Host was right."))
+
+    objections += check_depth(out, manifest)
+    return objections
+
+
+def check_depth(out: TruthOut, manifest: EvidenceManifest) -> list[ObjectionOut]:
+    """Depth of the reasoning, checked by code: predictions that could have failed, a causal chain that runs forward
+    in time and rests on evidence, and an answer to "why" beyond the proximate cause. Only for an anomaly."""
+    objections: list[ObjectionOut] = []
+    h1 = _h1(out)
+    if not out.investigation.is_anomalous or h1 is None:
+        return objections
+
+    # Predictions of H1: one the evidence violates means H1 is contradicted by its own logic.
+    preds = [p for p in out.predictions if p.hypothesis_id == h1.id]
+    for p in preds:
+        ids = sorted(_valid(p.evidence_ids, manifest))
+        if p.outcome == PredictionOutcome.VIOLATED and ids:
+            objections.append(_obj("H1", "H1's own prediction is violated by the evidence: "
+                                         f"\"{p.expectation[:140]}\".", ids,
+                                   "Rank first a hypothesis whose predictions hold, or show with evidence why these "
+                                   "items do not contradict H1."))
+        elif p.outcome == PredictionOutcome.CONFIRMED and not ids:
+            objections.append(_obj("predictions", f"a prediction of H1 is marked CONFIRMED with no valid evidence id: "
+                                                  f"\"{p.expectation[:120]}\".", [],
+                                   "Cite the items that show it, or mark it NOT_TESTABLE and say what is missing."))
+    if not [p for p in preds if p.outcome != PredictionOutcome.NOT_TESTABLE]:
+        objections.append(_obj("predictions", "H1 has no prediction checked against the evidence: nothing in the "
+                                              "report could have shown H1 wrong.", [],
+                               "Give at least two consequences H1 requires (\"if H1, the evidence must show X\") and "
+                               "what the evidence shows for each: CONFIRMED or VIOLATED with the item ids."))
+
+    # The causal chain: present, observed steps cite evidence, and it never runs backwards in time.
+    if not out.causal_chain:
+        objections.append(_obj("causal_chain", "the report has no causal chain from the trigger to the impact.", [],
+                               "List the failure path in time order — TRIGGER → MECHANISM → EFFECT/CONTAINMENT → "
+                               "IMPACT — each step with the evidence that shows it (inferred=true where none does)."))
+    else:
+        cited: set[str] = set()
+        prev_t: datetime | None = None
+        prev_order = 0
+        for link in sorted(out.causal_chain, key=lambda x: x.order):
+            link_ids = _valid(link.evidence_ids, manifest)
+            if not link.inferred and not link_ids:
+                objections.append(_obj("causal_chain", f"step {link.order} (\"{link.what[:100]}\") is given as "
+                                                       "observed but cites no evidence.", [],
+                                       "Cite the items that show this step, or mark it inferred."))
+                continue
+            # A step's time: its own items (an item an earlier step already cited is context, not this step's time).
+            own = [it.at for it in (manifest.item(e) for e in link_ids - cited) if it is not None]
+            cited |= link_ids
+            if not own:
+                continue
+            t = min(own)
+            if prev_t is not None and t + EARLY_SLACK < prev_t:
+                objections.append(_obj("causal_chain", f"the chain runs back in time: step {link.order} "
+                                                       f"(\"{link.what[:80]}\") is at {t:%H:%M:%S}, before step "
+                                                       f"{prev_order} at {prev_t:%H:%M:%S}; an effect cannot come "
+                                                       f"before its cause.", sorted(link_ids),
+                                       "Put the steps in the order they happened, or show that the later one is not "
+                                       "caused by the earlier."))
+            if prev_t is None or t > prev_t:
+                prev_t, prev_order = t, link.order
+
+    if out.depth is None or not out.depth.underlying_cause.strip() or not out.depth.why_not_prevented.strip():
+        objections.append(_obj("depth", "the report stops at the proximate cause: it does not say why that happened "
+                                        "(underlying cause) or why nothing prevented or shortened it.", [],
+                               "Fill depth: proximate_cause; underlying_cause (or \"unknown: <the data that would "
+                               "tell>\"); contributing_factors; why_not_prevented (which check, protection or recovery "
+                               "should have acted and what it did)."))
     return objections
 
 
 # H1 failures that mean "the evidence does not carry this mechanism" (not wording problems).
-BLOCKING = ("claims ", "rests on signals", "rules out", "cites only evidence after", "not explained by H1")
+BLOCKING = ("claims ", "rests on signals", "rules out", "cites only evidence after", "not explained by H1",
+            "prediction is violated", "an effect cannot start first")
+# …and those that make H1 impossible, not only weakly supported.
+IMPOSSIBLE = ("rules out", "cites only evidence after", "prediction is violated", "an effect cannot start first")
+
+
+def weight(objections: list[ObjectionOut]) -> tuple[int, int, int]:
+    """How wrong a report is, worst first: H1 impossible, H1 not carried by the evidence, everything else. Compares a
+    revision with the report it replaces: lab 2026-12-19, a revision that put the cause back before its effect was
+    thrown away for a weaker problem, and the report with the impossible cause was kept."""
+    h1 = [o.problem for o in objections if o.target == "H1"]
+    impossible = sum(any(b in p for b in IMPOSSIBLE) for p in h1)
+    weak = sum(any(b in p for b in BLOCKING) for p in h1) - impossible
+    return impossible, weak, len(objections) - impossible - weak
 
 
 def _blocking(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap) -> list[str]:
@@ -289,6 +393,9 @@ def _promote(out: TruthOut, hid: str) -> TruthOut:
     for a in cand.accounting:
         if a.hypothesis_id in rename:
             a.hypothesis_id = rename[a.hypothesis_id]
+    for p in cand.predictions:
+        if p.hypothesis_id in rename:
+            p.hypothesis_id = rename[p.hypothesis_id]
     return cand
 
 

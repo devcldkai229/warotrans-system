@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Hand, MapPin, ScanLine, Truck, X } from 'lucide-react-native';
 import {
@@ -12,7 +12,7 @@ import { localizeServerMessage, t } from '../../shared/i18n';
 import { Scanner, type ScanFeedback } from '../../shared/scan/Scanner';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { useModalSlot } from '../../shared/ui/useModalSlot';
-import { Button, SharpMinus, SharpPlus, StatusPill, Text } from '../../shared/ui';
+import { Button, StatusPill, Text } from '../../shared/ui';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
@@ -501,15 +501,13 @@ interface UnloadByScanSheetProps {
 function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: UnloadByScanSheetProps) {
   const { styles, colors } = useThemedStyles(createStyles);
   const [shelfId, setShelfId] = useState<string | null>(null);
-  const [level, setLevel] = useState('1');
   const [scanning, setScanning] = useState(false);
   const modalSlot = useModalSlot<'sheet' | 'scanner'>(scanning ? 'scanner' : 'sheet');
   const shelves = useQuery({
     queryKey: ['storage-locations', warehouseId, 'active'],
     queryFn: () => listStorageLocations({ warehouseId, activeOnly: true }),
   });
-  const levelNo = Number.parseInt(level, 10) || 0;
-  const setLevelNumber = (next: number) => setLevel(String(Math.max(1, Math.min(99, next))));
+  const levelNo = 1; // shelf levels are not used
   const shelf = shelves.data?.items.find(location => location.id === shelfId);
   const remaining = cargoStillOnRobot(item).length;
 
@@ -528,11 +526,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
         containerId: match.containerId, scannedBarcode: match.barcode, storageLocationId: shelfId!, levelNo,
       });
       onScanned();
-      const doneMessage = t('{code} unloaded to {shelf} level {level}.', {
-        code: match.barcode,
-        shelf: shelf?.code ?? '',
-        level: levelNo,
-      });
+      const doneMessage = t('{code} unloaded to {shelf}.', { code: match.barcode, shelf: shelf?.code ?? '' });
       if (remaining <= 1) {
         triggerHaptic('success');
         toast.success(doneMessage);
@@ -587,7 +581,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
             showsVerticalScrollIndicator={false}
           >
             <Text variant="caption" color="textSecondary">
-              {t('Select destination shelf and level, then scan each container as you unload it.')}
+              {t('Select the destination shelf, then scan each container as you unload it.')}
             </Text>
 
             <View style={styles.sectionBlock}>
@@ -653,57 +647,6 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
               </View>
             </View>
 
-            <View style={styles.groupedSurface}>
-              <View style={styles.inlineRow}>
-                <Text variant="bodyMedium" fontWeight="600" style={styles.flex}>
-                  Level
-                </Text>
-                <View style={styles.compactStepper}>
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.stepperBtn,
-                      levelNo <= 1 && styles.disabled,
-                      pressed && styles.pressed,
-                    ]}
-                    hitSlop={6}
-                    disabled={levelNo <= 1}
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      setLevelNumber(levelNo - 1);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('Fewer')}
-                  >
-                    <SharpMinus size={15} color={levelNo <= 1 ? colors.textMuted : colors.textPrimary} />
-                  </Pressable>
-                  <TextInput
-                    style={[styles.stepperValue, styles.tabularNums]}
-                    value={level}
-                    onChangeText={(text) => setLevel(text.replace(/[^0-9]/g, '').slice(0, 2))}
-                    keyboardType="number-pad"
-                    selectTextOnFocus
-                    accessibilityLabel={t('Level')}
-                  />
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.stepperBtn,
-                      levelNo >= 99 && styles.disabled,
-                      pressed && styles.pressed,
-                    ]}
-                    hitSlop={6}
-                    disabled={levelNo >= 99}
-                    onPress={() => {
-                      triggerHaptic('tap');
-                      setLevelNumber(levelNo + 1);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('More')}
-                  >
-                    <SharpPlus size={15} color={levelNo >= 99 ? colors.textMuted : colors.textPrimary} />
-                  </Pressable>
-                </View>
-              </View>
-            </View>
           </ScrollView>
 
           <View style={styles.stickyFooter}>
@@ -712,7 +655,7 @@ function UnloadByScanSheet({ requestId, warehouseId, item, onScanned, onDone }: 
               icon={ScanLine}
               size="lg"
               onPress={() => setScanning(true)}
-              disabled={!shelfId || !(levelNo >= 1) || remaining === 0}
+              disabled={!shelfId || remaining === 0}
               fullWidth
             />
           </View>

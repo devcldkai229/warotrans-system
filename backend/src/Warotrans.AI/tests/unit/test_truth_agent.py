@@ -13,9 +13,14 @@ from warotrans_ai.agents.truth.runner import run_truth_agent
 from warotrans_ai.agents.truth.schema import (
     AccountOut,
     AccountStatus,
+    CausalLinkOut,
+    CausalRole,
     CritiqueOut,
     ObjectionOut,
     ObjectionSeverity,
+    PredictionOut,
+    PredictionOutcome,
+    RootCauseDepthOut,
     TruthOut,
 )
 from warotrans_ai.agents.truth.tools import ToolBox
@@ -130,7 +135,15 @@ def _report(supports: list[str]) -> TruthOut:
         resolution=ResolutionOut(owner=Owner.TECHNICIAN, severity=Severity.S3_FUNCTIONAL, summary="s", technician=None,
                                  engineering=None, verification=VerificationOut(method="m", pass_criteria=["p"],
                                                                                 monitoring_window="1 h")),
-        layers=[], accounting=[_acc("A1", AccountStatus.ROOT, "H1")], knowledge_used=[])
+        layers=[], accounting=[_acc("A1", AccountStatus.ROOT, "H1")], knowledge_used=[],
+        # A report that reasons in depth: a checked prediction, a causal chain on its evidence, the "why" filled.
+        predictions=[PredictionOut(hypothesis_id="H1", expectation="the robot reports offline before the job halts",
+                                   outcome=PredictionOutcome.CONFIRMED, evidence_ids=supports[:1])],
+        causal_chain=[CausalLinkOut(order=1, role=CausalRole.TRIGGER, what="first trace", evidence_ids=supports[:1],
+                                    inferred=False),
+                      CausalLinkOut(order=2, role=CausalRole.IMPACT, what="job halted", evidence_ids=[], inferred=True)],
+        depth=RootCauseDepthOut(proximate_cause="p", underlying_cause="unknown: link logs", contributing_factors=[],
+                                why_not_prevented="w"))
 
 
 class FakeGateway:
@@ -169,19 +182,20 @@ class FakeGateway:
 def test_a_looping_model_is_stopped_and_the_critic_runs_once() -> None:
     gw = FakeGateway()
     run = run_truth_agent(manifest(), [], gw, RunBudget(max_usd=1, max_tokens=10**7), max_turns=7)
-    # Round 1 is new, round 2 repeats (stale 1), round 3 repeats (stale 2) → stop. Never 7 rounds.
+    # The pre-run probes already opened these items: three rounds in a row bring nothing new → stop. Never 7 rounds.
     assert gw.turns == 3 and run.stop_reason == "no progress"
+    assert run.probes >= 1 and any(t.get("probe") for t in run.trace)
     assert gw.purposes.count("truth-critic") == 1
     assert gw.purposes.count("truth-revise") == 1
     assert run.status == "DIAGNOSED"
     assert run.truth_map is not None and run.truth_map.node("A1").status == Accounting.ROOT
 
 
-def test_rewrites_are_capped_at_two() -> None:
+def test_rewrites_are_capped_at_three() -> None:
     gw = FakeGateway(critic_verdict="REVISE", bad_first_report=True)
     run_truth_agent(manifest(), [], gw, RunBudget(max_usd=1, max_tokens=10**7), max_turns=2)
-    rewrites = sum(gw.purposes.count(p) for p in ("truth-revise", "truth-repair"))
-    assert rewrites <= 2
+    rewrites = sum(gw.purposes.count(p) for p in ("truth-revise", "truth-revise-fix", "truth-repair"))
+    assert rewrites <= 3
 
 
 def test_an_accepting_critic_causes_no_rewrite() -> None:
@@ -231,7 +245,9 @@ def test_citations_of_nodes_and_short_ids_are_resolved_to_evidence() -> None:
     out = _report(["A1", "3f9a1c2e", "nope"])
     out.investigation.facts[0].evidence_ids = ["A1"]
     out.knowledge_used = ["knowledge:traffic.quarantine"]
-    assert resolve_citations(out, m, tm) == 3
+    # 3 in the hypothesis and the fact, plus the node id A1 cited by the prediction and the chain's trigger.
+    assert resolve_citations(out, m, tm) == 5
+    assert "e2" in out.predictions[0].evidence_ids and "e2" in out.causal_chain[0].evidence_ids
     sup = out.diagnosis.hypotheses[0].supports
     assert "e2" in sup and "rec:3f9a1c2e-1111-2222-3333-444455556666" in sup and "nope" in sup
     assert out.investigation.facts[0].evidence_ids[0] == "e2"
@@ -373,7 +389,7 @@ class ArbitrationGateway(FakeGateway):
     def structured_chat(self, *, messages: Any, schema: Any, purpose: str, budget: RunBudget,
                         model: str | None = None) -> Any:
         self.purposes.append(purpose)
-        if purpose == "truth-revise":
+        if purpose in ("truth-revise", "truth-revise-fix"):     # stubborn: the fix keeps the unsupported claim
             return _h1_report("An obstacle blocked the robot", ["k2", "g0", "k3"],
                               [_acc("F1", AccountStatus.ROOT, "H1")])
         return _h1_report("Gateway accepted the MOVE but never started it", ["k2", "g0", "k3"],

@@ -94,7 +94,9 @@ export function labelSheetHtml(labels: PrintLabel[], heading = 'WaroTrans labels
   .qr { width: 38mm; height: 38mm; flex: none; }
   .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1.5mm; }
   .code { font: 700 5.2mm/1.1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.1mm; word-break: break-all; }
-  .title { font-size: 3.6mm; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The whole product name on up to 3 lines ("Geared DC Motor with Encoder" needs 2); longer names end in an ellipsis. */
+  .title { font-size: 3.6mm; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .sub { font-size: 3mm; color: #555; }
   .bars { width: 100%; height: 11mm; flex: none; }
 </style></head><body><div class="sheet">

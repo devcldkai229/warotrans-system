@@ -7,7 +7,7 @@ namespace WaroTrans.WorkflowExecution.Planning;
 /// V1 deterministic "collect first, deliver after" planner.
 /// <list type="bullet">
 /// <item>A batch is one trip of one robot. One batch per request while its Containers fit the limit
-/// (<see cref="JobPlanningOptions.MaxContainersPerJob"/>, at most <see cref="JobPlanningOptions.HardMaxContainersPerRobot"/>).
+/// (what the largest robot carries, or less when <see cref="JobPlanningOptions.MaxContainersPerJob"/> is set).
 /// Above it (WH-08) trips are filled in pickup-stop order, then dropoff-stop order, then Detail order, mixing routes:
 /// INBOUND takes up to the limit at the pickup point and delivers them to several shelves.
 /// Keys and contents depend only on the Details, so planning again gives the same batches.</item>
@@ -40,7 +40,7 @@ public sealed class CollectThenDeliverJobBatchPlanner(int? maxContainersPerJob =
         IReadOnlyList<TransportRequestDetailSnapshot> details,
         JobPlanLimits? limits)
     {
-        // The smallest of the configured limit, what the largest robot carries (FL-03) and the hard cap of a robot load.
+        // What the largest robot carries (FL-03), or the configured limit when that is smaller.
         int count = Math.Min(
             JobPlanningOptions.HardMaxContainersPerRobot,
             (maxContainersPerJob, limits?.MaxContainers) switch
@@ -48,7 +48,7 @@ public sealed class CollectThenDeliverJobBatchPlanner(int? maxContainersPerJob =
                 ({ } configured, { } robots) => Math.Min(configured, robots),
                 ({ } configured, null) => configured,
                 (null, { } robots) => robots,
-                _ => JobPlanningOptions.HardMaxContainersPerRobot
+                _ => WaroTrans.BuildingBlocks.RobotLoad.DefaultMaxContainers
             });
         var payload = limits?.MaxPayloadKg;
         decimal WeightOf(TransportRequestDetailSnapshot d) => limits?.WeightsKg.GetValueOrDefault(d.ContainerId) ?? 0;

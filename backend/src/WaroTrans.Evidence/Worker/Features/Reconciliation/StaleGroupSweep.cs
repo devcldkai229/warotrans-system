@@ -25,7 +25,7 @@ public sealed class StaleGroupSweep(IServiceScopeFactory scopes, TimeProvider cl
                     logger.LogInformation("Sealed {Count} video chunk(s) whose robot stopped sending", sealedCount);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Stale video chunk sweep failed");
             }

@@ -358,6 +358,21 @@ export function recoverContainer(id: string, body: { storageLocationId: string; 
   return apiRequest<unknown>(`/api/warehouse/containers/${id}/recover`, { method: 'POST', body: JSON.stringify(body) })
 }
 
+export interface PutAwayResult {
+  stored: number
+  storageLocationCode: string
+  /** `remaining`: containers of the voucher still waiting to be put away. */
+  vouchers: { id: string; code: string; status: string; done: number; total: number; remaining: number }[]
+}
+
+/**
+ * Admin: puts received containers on a shelf by hand, without a robot. Each must be CREATED on a CONFIRMED inbound
+ * voucher and on no active request; they count as done on it. All of them or none.
+ */
+export function putAwayContainers(body: { containerIds: string[]; storageLocationId: string; note?: string }) {
+  return apiRequest<PutAwayResult>('/api/warehouse/containers/put-away', { method: 'POST', body: JSON.stringify(body) })
+}
+
 /** FL-03: measured weight and size. A field left null means not known. */
 export interface ContainerPhysical {
   weightKg: number | null

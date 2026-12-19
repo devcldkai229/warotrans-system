@@ -4,6 +4,7 @@ import { cx } from '@/shared/lib/cx'
 import { StatusBadge } from '@/shared/ui/StatusBadge'
 import { EvidenceChip } from '../components/EvidenceChip'
 import { fmtTime } from '../model/labels'
+import { AiText } from '../components/AiText'
 
 const STATUS_TONE: Record<TruthStatus, 'red' | 'amber' | 'green' | 'grey' | 'purple' | 'rose'> = {
   ROOT: 'red', CONSEQUENCE: 'amber', EXPECTED: 'green', SECONDARY_ANOMALY: 'rose', UNRELATED: 'grey', UNEXPLAINED: 'purple',
@@ -65,7 +66,7 @@ export function TruthMapPanel({ result, selected, onSelectEvidence }: Props) {
                       <StatusBadge tone={STATUS_TONE[n.status]}>{t(STATUS_LABEL[n.status])}</StatusBadge>
                       {n.hypothesis_id && <span className="ml-1 font-mono">{n.hypothesis_id}</span>}
                       {cause && <span className="ml-1">← {cause.id}</span>}
-                      {n.note && <p className="mt-0.5 text-ink-2">{n.note}</p>}
+                      {n.note && <p className="mt-0.5 text-ink-2"><AiText>{n.note}</AiText></p>}
                     </td>
                     <td className="py-2">
                       <div className="flex flex-wrap gap-1">
@@ -90,7 +91,7 @@ export function TruthMapPanel({ result, selected, onSelectEvidence }: Props) {
                   <span className="font-medium">{l.layer}</span>
                   <StatusBadge tone={VERDICT_TONE[l.verdict] ?? 'grey'}>{t(VERDICT_LABEL[l.verdict] ?? l.verdict)}</StatusBadge>
                 </p>
-                <p className="mt-0.5 text-ink-2">{l.reason}</p>
+                <p className="mt-0.5 text-ink-2"><AiText>{l.reason}</AiText></p>
               </li>
             ))}
           </ul>
@@ -109,10 +110,10 @@ export function TruthMapPanel({ result, selected, onSelectEvidence }: Props) {
           </h3>
           {result.critique.strongest_alternative && (
             <p className="mb-1 text-ink-2">
-              <span className="font-medium text-ink">{t('Strongest alternative')}:</span> {result.critique.strongest_alternative}
+              <span className="font-medium text-ink">{t('Strongest alternative')}:</span> <AiText>{result.critique.strongest_alternative}</AiText>
               {result.critique.alternative_layer && <span> ({result.critique.alternative_layer})</span>}
               {result.critique.discriminating_evidence && (
-                <span className="block"><span className="font-medium text-ink">{t('Separated by')}:</span> {result.critique.discriminating_evidence}</span>
+                <span className="block"><span className="font-medium text-ink">{t('Separated by')}:</span> <AiText>{result.critique.discriminating_evidence}</AiText></span>
               )}
             </p>
           )}
@@ -123,7 +124,7 @@ export function TruthMapPanel({ result, selected, onSelectEvidence }: Props) {
                 return (
                   <li key={i}>
                     <span className={cx('font-medium', o.severity === 'MAJOR' && 'text-red-ink')}>{o.severity}</span>
-                    {byCode && <span className="ml-1 font-medium">[{t('Code check')}]</span>} {o.target}: {byCode ? o.problem.slice('(code check) '.length) : o.problem}
+                    {byCode && <span className="ml-1 font-medium">[{t('Code check')}]</span>} {o.target}: <AiText>{byCode ? o.problem.slice('(code check) '.length) : o.problem}</AiText>
                   </li>
                 )
               })}
@@ -140,9 +141,19 @@ export function TruthMapPanel({ result, selected, onSelectEvidence }: Props) {
               rounds: result.exploration.rounds, tools: result.tool_trace?.length ?? 0, reason: result.exploration.stop_reason,
             })}</p>
           )}
+          {result.exploration?.probes ? (
+            <p className="mt-1">{t('{count} standard checks run by code before the AI started', { count: result.exploration.probes })}
+              {result.exploration.coverage_nudges ? ` · ${t('sent back {count} time(s) to check what it had skipped', { count: result.exploration.coverage_nudges })}` : ''}</p>
+          ) : null}
+          {result.exploration?.rechecks ? (
+            <p className="mt-1">{t("{count} extra evidence checks to test the reviewer's alternative before revising", { count: result.exploration.rechecks })}</p>
+          ) : null}
+          {result.exploration?.unchecked && result.exploration.unchecked.length > 0 && (
+            <p className="mt-1 text-amber-ink">{t('Still unchecked')}: {result.exploration.unchecked.join(' · ')}</p>
+          )}
           {result.tool_trace && result.tool_trace.length > 0 && (
             <ol className="mt-1 list-inside list-decimal font-mono text-[11px]">
-              {result.tool_trace.map((c, i) => <li key={i} className={cx(c.repeat && 'text-muted line-through')}>{c.tool} {c.args}</li>)}
+              {result.tool_trace.map((c, i) => <li key={i} className={cx(c.repeat && 'text-muted line-through')}>{c.probe ? `[${t('code')}] ` : ''}{c.tool} {c.args}</li>)}
             </ol>
           )}
           {result.knowledge_refs && result.knowledge_refs.length > 0 && (

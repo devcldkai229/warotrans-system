@@ -20,7 +20,7 @@ import { JOB_STATUS_TONE } from '@/shared/ui/statusTones'
 import { EmptyRow, Table, Td, Th, Tr } from '@/shared/ui/Table'
 
 import { t } from '@/shared/i18n'
-import { MAX_CONTAINERS_PER_TRIP } from '@/features/transport-requests/constants'
+import { useMaxContainersPerTrip } from '@/features/transport-requests/useMaxContainersPerTrip'
 import { explainJobProblem, type ProblemTone } from './failureCatalog'
 const PAGE_SIZE = 50
 /** The Jobs endpoint turns at most 100 request ids into codes at a time; smaller chunks also stay cached page by page. */
@@ -226,6 +226,8 @@ interface JobRowProps {
 
 function JobRow({ job, robotCode, requestCodes, onOpen }: JobRowProps) {
   const problem = explainJobProblem(job)
+  // A Job planned before a capacity change keeps its size.
+  const maxPerTrip = Math.max(useMaxContainersPerTrip(job.mapVersionId), job.containerCount)
   const progress = job.totalSteps > 0 ? Math.round((job.completedSteps / job.totalSteps) * 100) : 0
   const shownRequests = job.transportRequestIds.slice(0, 2)
   const hidden = job.transportRequestIds.length - shownRequests.length
@@ -274,8 +276,8 @@ function JobRow({ job, robotCode, requestCodes, onOpen }: JobRowProps) {
       </Td>
       <Td align="right">
         {job.tripCount ? (
-          <span title={t('{count}/{max} per trip', { count: job.containerCount, max: MAX_CONTAINERS_PER_TRIP })}>
-            {job.containerCount}/{MAX_CONTAINERS_PER_TRIP}
+          <span title={t('{count}/{max} per trip', { count: job.containerCount, max: maxPerTrip })}>
+            {job.containerCount}/{maxPerTrip}
           </span>
         ) : (
           job.containerCount

@@ -98,13 +98,32 @@ export interface InvestigationResult {
   layers?: LayerCheck[]
   critique?: Critique | null
   knowledge_refs?: string[]
-  tool_trace?: { tool: string; args: string; chars?: number; new?: boolean; repeat?: boolean }[]
-  exploration?: { rounds: number; stop_reason: string; rewrites: number; revision_rejected?: boolean; reranked?: boolean; resolution_by_code?: boolean; knowledge_mode: string | null } | null
+  tool_trace?: { tool: string; args: string; chars?: number; new?: boolean; repeat?: boolean; probe?: boolean }[]
+  exploration?: {
+    rounds: number; stop_reason: string; rewrites: number; revision_rejected?: boolean; reranked?: boolean; resolution_by_code?: boolean
+    knowledge_mode: string | null
+    /** Standard questions the code answered before the model started; times the coverage gate sent it back; still unchecked. */
+    probes?: number; coverage_nudges?: number; unchecked?: string[]
+    /** Tool calls made to test the reviewer's strongest alternative before revising. */
+    rechecks?: number
+  } | null
   /** Spans the code measured from the evidence timestamps (UTC ISO): outages, sensor stalls, quarantines, job halts. */
   measurements?: Measurement[]
   /** Epistemic status per hypothesis, computed by code; never CONFIRMED (that needs a person's test). */
   hypothesis_status?: Record<string, HypothesisStatus>
+  /** "If H is true, the evidence must show X", and what the evidence showed. */
+  predictions?: Prediction[]
+  /** The failure path in time order: trigger → mechanism → effects / containment → impact. */
+  causal_chain?: CausalLink[]
+  /** Why, beyond the proximate cause. */
+  depth?: RootCauseDepth | null
 }
+
+export interface Prediction { hypothesis_id: string; expectation: string; outcome: 'CONFIRMED' | 'VIOLATED' | 'NOT_TESTABLE'; evidence_ids: string[] }
+export interface CausalLink {
+  order: number; role: 'TRIGGER' | 'MECHANISM' | 'EFFECT' | 'CONTAINMENT' | 'IMPACT'; what: string; evidence_ids: string[]; inferred: boolean
+}
+export interface RootCauseDepth { proximate_cause: string; underlying_cause: string; contributing_factors: string[]; why_not_prevented: string }
 
 export type HypothesisStatus = 'POSSIBLE' | 'SUPPORTED' | 'CONTRADICTED'
 export interface Measurement {
@@ -145,6 +164,13 @@ export interface ChatMessage {
   /** DRAFT_TICKET: the person asked for a ticket; the page opens the draft for them to review (nothing is created).
    *  OFF_TOPIC: the question was outside the incident and the system; the answer is a fixed refusal. */
   intent?: 'ANSWER' | 'DRAFT_TICKET' | 'OFF_TOPIC'
+  /** What the AI understood the person to ask (its gatekeeper's reading), shown so a misreading can be corrected. */
+  understood?: string
+  question_type?: string
+  /** Evidence lookups the AI made beyond what it was handed, before answering. */
+  tool_calls?: number
+  /** Who refused an out-of-scope or rule-changing message: the code screen, the model gatekeeper, or the output check. */
+  blocked_by?: '' | 'code' | 'model' | 'output'
 }
 
 export interface CaseView {

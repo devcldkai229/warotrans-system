@@ -83,6 +83,7 @@ public static class WarehouseModule
         services.AddScoped<IContainerMovementRecorder>(sp => sp.GetRequiredService<ContainerMovementRecorder>());
         services.AddScoped<WaroTrans.BuildingBlocks.Abstractions.IContainerHolds>(sp => sp.GetRequiredService<ContainerMovementRecorder>());
         services.AddScoped<RecoverContainerHandler>();
+        services.AddScoped<Features.PutAwayContainers.PutAwayContainersHandler>();
 
         return services;
     }
@@ -95,6 +96,7 @@ public static class WarehouseModule
         group.MapCreateWarehouse();
         group.MapListContainers();
         group.MapRecoverContainer();
+        Features.PutAwayContainers.PutAwayContainersEndpoint.MapPutAwayContainers(group);
         Features.ContainerPhysical.ContainerPhysicalEndpoint.MapContainerPhysical(group);
         Features.ContainerContents.ContainerContentsEndpoint.MapContainerContents(group);
         group.MapListStorageLocations();

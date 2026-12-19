@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from warotrans_ai.domain.evidence import ClockQuality, EvidenceItem, EvidenceKind, EvidenceManifest, Series, SeriesPoint
+from warotrans_ai.evidence.enrich import enrich
 
 _TERMINAL_RUN = {"COMPLETED", "CANCELLED", "FAILED"}
 # Fault Injection Lab events say which fault was injected: kept for grading and the replay, never given to the AI.
@@ -36,6 +37,12 @@ def _inner(e: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     env = e.get("payload") if isinstance(e.get("payload"), dict) else {}
     inner = env.get("payload") if isinstance(env.get("payload"), dict) else {}
     return env, inner
+
+
+def _load(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    return {"cpu_percent": raw.get("cpuPercent"), "load1": raw.get("load1"), "temp_c": raw.get("tempC")}
 
 
 def _unlab(reason: str) -> str:
@@ -84,7 +91,8 @@ def map_event(e: dict[str, Any]) -> EvidenceItem | None:
     elif etype == "robot.command-lifecycle":
         kind = EvidenceKind.COMMAND
         attrs.update(event="command", command_id=p.get("commandId"), type=p.get("type"), status=status,
-                     outcome=p.get("outcome"), error=p.get("errorCode"))
+                     outcome=p.get("outcome"), error=p.get("errorCode"),
+                     step_id=p.get("jobStepId") or env.get("jobStepId"))
     elif etype == "robot.connectivity-changed":
         kind = EvidenceKind.ROBOT_STATE
         attrs.update(event="offline" if status == "OFFLINE" else "online")
@@ -146,7 +154,21 @@ def map_event(e: dict[str, Any]) -> EvidenceItem | None:
         kind = EvidenceKind.ROBOT_STATE
         rp = e.get("payload") if isinstance(e.get("payload"), dict) else {}
         attrs.update(event="clock-anchor", offset_ms=rp.get("offsetMs"), error_bound_ms=rp.get("errorBoundMs"),
-                     synchronized=rp.get("synchronized"))
+                     synchronized=rp.get("synchronized"), **_load(rp.get("load")))
+        robot = robot or str(e.get("sourceSystem"))[6:]
+    elif etype in ("system.overload", "system.load-normal") and str(e.get("sourceSystem", "")).startswith("robot:"):
+        # The Pi's own load: an overload makes several nodes late at once, which looks like a fault of each of them.
+        kind = EvidenceKind.ROBOT_STATE
+        rp = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        top = rp.get("top") if isinstance(rp.get("top"), list) else []
+        attrs.update(event=etype, **_load(rp), lasted_s=rp.get("lastedS"), peak_percent=rp.get("peakPercent"),
+                     busiest=", ".join(f"{t.get('process')} {t.get('cpuPercentOfOneCore')}% of a core"
+                                       for t in top if isinstance(t, dict)) or None)
+        robot = robot or str(e.get("sourceSystem"))[6:]
+    elif etype == "nav2.cancel.requested" and str(e.get("sourceSystem", "")).startswith("robot:"):
+        kind = EvidenceKind.ROBOT_STATE
+        rp = e.get("payload") if isinstance(e.get("payload"), dict) else {}
+        attrs.update(event=etype, command_id=rp.get("commandId"), reason=rp.get("reason"), detail=rp.get("detail"))
         robot = robot or str(e.get("sourceSystem"))[6:]
     elif etype.startswith("nav2.goal.") and str(e.get("sourceSystem", "")).startswith("robot:"):
         # The goal Nav2 really got, next to the step's endpoint: a goal far from the endpoint is a wrong goal, not a
@@ -299,7 +321,7 @@ def build_manifest(journal_id: str, replay: dict[str, Any], events: list[dict[st
     for it in items:
         if not it.robot and it.attributes.get("run_id") and str(it.attributes["run_id"]) in run_robot:
             it.robot = run_robot[str(it.attributes["run_id"])]
-    items = collapse_oscillations(fold_repeats(items))
+    items = collapse_oscillations(fold_repeats(enrich(items)))
     series: list[Series] = []
     missing: list[str] = []
     worst_sync = 0.0

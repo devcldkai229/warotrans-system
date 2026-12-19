@@ -486,7 +486,6 @@ function VoucherDetailModal({
                   </Td>
                   <Td tone="faint">
                     {line.currentStorageLocationCode ?? '—'}
-                    {line.currentLevelNo ? ` · L${line.currentLevelNo}` : ''}
                   </Td>
                   <Td align="right">
                     {draft ? (
@@ -720,7 +719,7 @@ function ContainerPicker({
                 ) : (
                   <span className="shrink-0 text-muted">
                     {container.currentStorageLocationCode
-                      ? `${container.currentStorageLocationCode}${container.currentLevelNo ? ` · L${container.currentLevelNo}` : ''}`
+                      ? container.currentStorageLocationCode
                       : t('Not on a shelf')}
                   </span>
                 )}

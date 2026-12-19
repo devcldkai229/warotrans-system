@@ -1004,9 +1004,7 @@ export function StockVoucherDetailScreen() {
                     const locationText = voucherLineLocation(line, endpointLabelById, locationLabelByCode);
                     const displayLocation = locationText === 'None' ? 'Not on a shelf' : locationText;
                     const fullLocation = displayLocation
-                      ? `${t(displayLocation)}${
-                          line.currentLevelNo != null ? ` · ${t('Level {level}', { level: line.currentLevelNo })}` : ''
-                        }`
+                      ? t(displayLocation)
                       : null;
 
                     return (

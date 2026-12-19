@@ -45,7 +45,7 @@ variable "images" {
 variable "semantic_bundle_s3_uri" {
   description = "Semantic bundle of the map the robots run (same files and fingerprint as the robots' BUNDLE)."
   type        = string
-  default     = "s3://warotrans-ob-storage/semantic/map_one_v032/" # scripts/upload-semantic-bundle.sh
+  default     = "s3://warotrans-ob-storage/semantic/map_one_v039/" # scripts/upload-semantic-bundle.sh
 }
 
 variable "enable_ai" {
@@ -193,14 +193,14 @@ locals {
   # in step with the profile.
   system_lab_settings = jsondecode(file("${path.module}/system-settings.json")).settings
   system_environment = merge(local.system_lab_settings, local.production, {
-    ASPNETCORE_FORWARDEDHEADERS_ENABLED        = "true"
+    ASPNETCORE_FORWARDEDHEADERS_ENABLED = "true"
     # Fault Injection Lab on production: owner decision 2026-12-09 (defence demo). Both flags are needed.
-    Lab__Enabled                               = "true"
-    Lab__AllowInProduction                     = "true"
+    Lab__Enabled           = "true"
+    Lab__AllowInProduction = "true"
     # A robot that boots (systemd autostart) comes online unlocalized: the Host asks it to scan-match itself against
     # its last pose / home / endpoints, standing still (no spin); an unsure match is left to a person.
-    FleetLocalization__AutoOnConnect = "true"
-    FleetLocalization__AutoAllowSpin = "false"
+    FleetLocalization__AutoOnConnect           = "true"
+    FleetLocalization__AutoAllowSpin           = "false"
     LiveCamera__Provider                       = "CloudRelay"
     ReverseProxy__TrustCloudFrontProto         = "true"
     ReverseProxy__TrustCloudFrontViewerAddress = "true"
@@ -336,9 +336,22 @@ locals {
     AI_TOTAL_USD_BUDGET = var.ai_total_usd_budget
     AI_MAX_USD_PER_RUN  = "0"
     AI_MAX_TOKENS       = "0"
-    AI_MAX_RUN_SECONDS  = "900"
+    AI_MAX_RUN_SECONDS  = "3600"
     AI_MAX_TOOL_CALLS   = "200"
-    AI_MAX_AGENT_TURNS  = "12"
+    AI_MAX_AGENT_TURNS  = "14"
+    # Same models as the laptop (2026-12-19, about 0.5 USD per investigation; gpt-5.5 + pro cost 6). Without them the defaults (gpt-4.1-mini) run.
+    AI_MODEL_FAST            = "gpt-4.1-mini"
+    AI_MODEL_REASONING       = "gpt-5.4-mini"
+    AI_MODEL_JUDGE           = "gpt-5.4-mini"
+    AI_REASONING_EFFORT      = "medium"
+    AI_MODEL_TIMEOUT_SECONDS = "900"
+    AI_MAX_RECHECK_TURNS     = "3"
+    # Nothing is examined or paid for until a person presses "Investigate with AI" on a trip.
+    AI_AUTO_DETECT      = "false"
+    AI_AUTO_INVESTIGATE = "false"
+    # A chat answer is one HTTP request: CloudFront gives up after 60 s (origin_read_timeout), the ALB after 120 s.
+    AI_CHAT_REASONING_EFFORT = "low"
+    AI_CHAT_MAX_TURNS        = "4"
   }
   ai_secrets = {
     OPENAI_API_KEY  = format(local.ref["ai"], "openai_api_key")

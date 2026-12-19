@@ -304,9 +304,7 @@ export function OutboundVoucherSelection({
                     {group.items.map((item) => {
                       const checked = !!value.selected[item.id];
                       const place = shelfLabel(item.currentStorageLocationCode, item.currentEndpointCode);
-                      const rightMeta = item.currentLevelNo != null
-                        ? `${place} · ${t('Level {level}', { level: item.currentLevelNo })}`
-                        : place;
+                      const rightMeta = place;
                       const detailLine = item.contentsQuantity != null
                         ? `${item.productName} · ${t('Qty {quantity}', { quantity: item.contentsQuantity })}`
                         : item.productName;

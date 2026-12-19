@@ -348,10 +348,8 @@ public sealed class MqttSubscriberHostedService(
             throw new InvalidOperationException($"Invalid heartbeat JSON on {topic}");
         }
 
-        if (string.IsNullOrWhiteSpace(message.RobotCode))
-        {
-            message.RobotCode = robotCodeFromTopic;
-        }
+        // IoT Core ties a robot's certificate to its topic, not to the body: a body naming another robot is refused.
+        message.RobotCode = MatchTopicRobotCode(message.RobotCode, robotCodeFromTopic);
 
         var validator = scope.ServiceProvider.GetRequiredService<IValidator<RobotHeartbeatMessage>>();
         await validator.ValidateAndThrowAsync(message, cancellationToken).ConfigureAwait(false);
@@ -372,10 +370,8 @@ public sealed class MqttSubscriberHostedService(
             throw new InvalidOperationException($"Invalid telemetry JSON on {topic}");
         }
 
-        if (string.IsNullOrWhiteSpace(message.RobotCode))
-        {
-            message.RobotCode = robotCodeFromTopic;
-        }
+        // IoT Core ties a robot's certificate to its topic, not to the body: a body naming another robot is refused.
+        message.RobotCode = MatchTopicRobotCode(message.RobotCode, robotCodeFromTopic);
 
         var validator = scope.ServiceProvider.GetRequiredService<IValidator<RobotTelemetryMessage>>();
         await validator.ValidateAndThrowAsync(message, cancellationToken).ConfigureAwait(false);

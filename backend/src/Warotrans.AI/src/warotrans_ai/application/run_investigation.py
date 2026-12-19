@@ -70,6 +70,9 @@ class InvestigationResult(BaseModel):
     exploration: dict[str, Any] | None = None
     measurements: list[dict[str, Any]] = Field(default_factory=list)   # intervals measured by code (UTC ISO)
     hypothesis_status: dict[str, str] = Field(default_factory=dict)    # H1 → POSSIBLE | SUPPORTED | CONTRADICTED
+    predictions: list[dict[str, Any]] = Field(default_factory=list)    # "if H, the evidence must show X" + outcome
+    causal_chain: list[dict[str, Any]] = Field(default_factory=list)   # trigger → mechanism → effects → impact
+    depth: dict[str, Any] | None = None                                # proximate / underlying cause, why not prevented
 
 
 def run_investigation(manifest: EvidenceManifest, gateway: ModelGateway, *, max_usd: float = 0.10,
@@ -105,7 +108,8 @@ def run_investigation(manifest: EvidenceManifest, gateway: ModelGateway, *, max_
 def run_truth_investigation(manifest: EvidenceManifest, gateway: Any, *, knowledge: Any = None, fleet: Any = None,
                             max_usd: float = 0.0, max_tokens: int = 0, language: str = "en",
                             utc_offset: float = 0.0, max_turns: int = 7, max_tool_calls: int = 25,
-                            max_seconds: float = 120.0, critic_model: str | None = None) -> InvestigationResult:
+                            max_seconds: float = 120.0, critic_model: str | None = None,
+                            max_recheck_turns: int = 0) -> InvestigationResult:
     """The truth agent (agents.truth): tools over the evidence, Truth Map accounting, one critic pass."""
     from warotrans_ai.agents.truth.runner import run_truth_agent  # noqa: PLC0415
 
@@ -117,7 +121,8 @@ def run_truth_investigation(manifest: EvidenceManifest, gateway: Any, *, knowled
     try:
         tr = run_truth_agent(manifest, occurrences, gateway, budget, knowledge=knowledge, fleet=fleet,
                              language=language, max_turns=max_turns, max_tool_calls=max_tool_calls,
-                             max_seconds=max_seconds, critic_model=critic_model)
+                             max_seconds=max_seconds, critic_model=critic_model,
+                             max_recheck_turns=max_recheck_turns)
     except BudgetExceeded as exc:
         return InvestigationResult(
             run_id=run_id, manifest_id=manifest.id, manifest_sha256=manifest.sha256(), status="ANALYSIS_INCOMPLETE",
@@ -141,7 +146,13 @@ def run_truth_investigation(manifest: EvidenceManifest, gateway: Any, *, knowled
         knowledge_refs=list(dict.fromkeys(k.removeprefix("knowledge:") for k in [*(out.knowledge_used if out else []), *tr.knowledge_refs])),
         tool_trace=tr.trace,
         measurements=tr.measurements, hypothesis_status=tr.hypothesis_status,
+        predictions=[local.data(p.model_dump(mode="json")) for p in (out.predictions if out else [])],
+        causal_chain=[local.data(c.model_dump(mode="json")) for c in sorted(out.causal_chain if out else [],
+                                                                             key=lambda c: c.order)],
+        depth=local.data(out.depth.model_dump(mode="json")) if out and out.depth else None,
         exploration={"rounds": tr.rounds, "stop_reason": tr.stop_reason, "rewrites": tr.rewrites,
+                     "probes": tr.probes, "coverage_nudges": tr.coverage_nudges, "unchecked": tr.unchecked,
+                     "rechecks": tr.rechecks,
                      "revision_rejected": tr.revision_rejected,
                      "reranked": tr.reranked,
                      "resolution_by_code": tr.resolution_by_code,

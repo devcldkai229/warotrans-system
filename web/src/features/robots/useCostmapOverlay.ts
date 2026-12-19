@@ -1,8 +1,19 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRobotLiveCostmap, getSemanticLayers, getStaticCostmap, type TrafficSnapshot } from '@/shared/api/fleet'
-import { cellCorner, COSTMAP_ALPHA, liveCostmapToDataUrl, type MapCellSet, type MapCostmapImage } from '@/shared/map/costmap'
-import { PLAN_COLORS } from './useTrafficOverlay'
+import {
+  cellCorner,
+  COSTMAP_ALPHA,
+  liveCostmapToDataUrl,
+  BODY_REACH_METERS,
+  distanceToRing,
+  pointInRing,
+  robotColor,
+  type MapCellSet,
+  type MapCostmapImage,
+  type MapTrafficZone,
+  type MapZoneHold,
+} from '@/shared/map/costmap'
 
 /** What the Fleet map shows besides robots and endpoints (endpoints always stay). */
 export interface MapViewState {
@@ -15,14 +26,25 @@ export interface MapViewState {
   local: boolean
   zones: boolean
   lanes: boolean
-  /** Plans, granted edges, traffic cells, quarantine alerts. */
+  /** Plans, granted edges, the zones each robot holds, quarantine alerts. */
   traffic: boolean
+  /** Debug: also every 10 cm traffic cell of those zones (hundreds of squares; off by default). */
+  trafficCells: boolean
   /** The 35 cm floor tiles, to see where a robot stands and check it is drawn at its real size. */
   floorGrid: boolean
 }
 
 const STORAGE_KEY = 'warotrans.fleetMap.view'
-const DEFAULT_VIEW: MapViewState = { costmapRobot: null, keepout: false, local: false, zones: true, lanes: true, traffic: true, floorGrid: false }
+const DEFAULT_VIEW: MapViewState = {
+  costmapRobot: null,
+  keepout: false,
+  local: false,
+  zones: true,
+  lanes: true,
+  traffic: true,
+  trafficCells: false,
+  floorGrid: false,
+}
 
 function readSaved(): MapViewState {
   try {
@@ -94,13 +116,13 @@ export function useCostmapOverlay(
   }, [robot?.code, globalStamp, localStamp, view.local, view.costmapRobot, view.keepout, staticMap.data])
 
   const cellSets = useMemo<MapCellSet[]>(() => {
-    if (!view.traffic || !snap) return []
+    if (!view.traffic || !view.trafficCells || !snap) return []
     const size = layers.data?.cellSizeMeters ?? 0.1
-    const codes = robots.map((r) => r.code).sort()
+    const codes = robots.map((r) => r.code)
     return snap.robots.flatMap((r) => {
       const rb = robots.find((item) => item.id === r.robotId)
       if (!rb) return []
-      const color = PLAN_COLORS[codes.indexOf(rb.code) % PLAN_COLORS.length]
+      const color = robotColor(rb.code, codes)
       const held = new Set(r.occupiedResourceIds ?? [])
       const granted = (r.authority?.resourceIds ?? []).filter((id) => !held.has(id))
       const toCells = (ids: Iterable<string>) => [...ids].flatMap((id) => (cellCorner(id, size) ? [cellCorner(id, size)!] : []))
@@ -109,7 +131,56 @@ export function useCostmapOverlay(
         { robotCode: rb.code, color, kind: 'granted' as const, size, cells: toCells(granted) },
       ].filter((set) => set.cells.length > 0)
     })
-  }, [view.traffic, snap, robots, layers.data?.cellSizeMeters])
+  }, [view.traffic, view.trafficCells, snap, robots, layers.data?.cellSizeMeters])
+
+  // What a robot holds, as whole traffic zones in its own colour (the Zones model reserves zones, not cells).
+  const zoneHolds = useMemo<MapZoneHold[]>(() => {
+    const zones = layers.data?.trafficZones ?? []
+    if (!view.traffic || !snap || zones.length === 0) return []
+    const rings = new Map<string, { x: number; y: number }[][]>()
+    for (const z of zones) {
+      const ring = z.ring.map(([x, y]) => ({ x, y }))
+      rings.set(z.code, [...(rings.get(z.code) ?? []), ring])
+    }
+    const codes = robots.map((r) => r.code)
+    const out: MapZoneHold[] = []
+    for (const r of snap.robots) {
+      const rb = robots.find((item) => item.id === r.robotId)
+      if (!rb) continue
+      const color = robotColor(rb.code, codes)
+      const held = new Set(
+        [...(r.occupiedResourceIds ?? []), ...(r.authority?.resourceIds ?? [])]
+          .filter((id) => id.startsWith('zone:'))
+          .map((id) => id.slice('zone:'.length))
+          .filter((code) => rings.has(code)),
+      )
+      for (const code of held) {
+        for (const ring of rings.get(code)!) {
+          // Its body (not only its centre) is in the zone: a robot straddling an edge holds both zones where it stands.
+          const here =
+            r.x != null && r.y != null && (pointInRing(r.x, r.y, ring) || distanceToRing(r.x, r.y, ring) <= BODY_REACH_METERS)
+          out.push({ robotCode: rb.code, color, zoneCode: code, state: here ? 'here' : 'ahead', ring })
+        }
+      }
+      for (const w of snap.waits.filter((item) => item.robotId === r.robotId && item.resourceId.startsWith('zone:'))) {
+        const code = w.resourceId.slice('zone:'.length)
+        if (held.has(code)) continue
+        for (const ring of rings.get(code) ?? []) out.push({ robotCode: rb.code, color, zoneCode: code, state: 'waiting', ring })
+      }
+    }
+    // Draw the zones a robot only waits for first, the zone it stands in last (on top).
+    const order = { waiting: 0, ahead: 1, here: 2 } as const
+    return out.sort((a, b) => order[a.state] - order[b.state])
+  }, [view.traffic, snap, robots, layers.data?.trafficZones])
+
+  // The whole partition, faint: the units robots reserve (what the map's own Zones layer draws is something else).
+  const trafficZones = useMemo<MapTrafficZone[]>(
+    () =>
+      view.traffic
+        ? (layers.data?.trafficZones ?? []).map((z) => ({ code: z.code, ring: z.ring.map(([x, y]) => ({ x, y })) }))
+        : [],
+    [view.traffic, layers.data?.trafficZones],
+  )
 
   const update = (patch: Partial<MapViewState>) =>
     setView((prev) => {
@@ -127,6 +198,8 @@ export function useCostmapOverlay(
     update,
     costmapImages,
     cellSets,
+    zoneHolds,
+    trafficZones,
     /** The chosen robot sends no costmap (gateway without uplink, offline, or older than 30 s). */
     noCostmap: robot != null && global.isFetched && !global.data,
     staticInfo: view.costmapRobot === 'MAP' ? staticMap.data ?? null : null,

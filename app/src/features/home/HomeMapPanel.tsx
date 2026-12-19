@@ -20,6 +20,7 @@ interface Props {
   updateMode: MapUpdateMode;
   selectedRobotId: string;
   onSelectRobot: (code: string) => void;
+  robotJobCard?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   bottomInset: number;
   onOpenJobs: () => void;
@@ -58,7 +59,7 @@ export function HomeMapPanel({ active: isTabActive = true, bottomInset, onOpenJo
 
   return <View style={style}>
     {map && !error ? <OperationalMap active={isTabActive} map={map} fleet={props.fleet || []} updateMode={props.updateMode} selectedRobotId={props.selectedRobotId}
-      onSelectRobot={props.onSelectRobot} bottomInset={bottomInset} jobContext={scopedJobContext} onLocalizeRobot={props.onLocalizeRobot} onManualDrive={props.onManualDrive} onReportHazard={props.onReportHazard}
+      onSelectRobot={props.onSelectRobot} robotJobCard={props.robotJobCard} bottomInset={bottomInset} jobContext={scopedJobContext} onLocalizeRobot={props.onLocalizeRobot} onManualDrive={props.onManualDrive} onReportHazard={props.onReportHazard}
       floatingSheetBottom={props.floatingSheetBottom} onEndpointSheetOpenChange={props.onEndpointSheetOpenChange} /> : <View style={[styles.state, { bottom: bottomInset }]}>
       {loading ? <><ActivityIndicator color={colors.primary} /><Text variant="body">Loading Warehouse Map…</Text></> : <>
         <View style={styles.icon}><MapPin size={22} color={colors.textSecondary} strokeWidth={1.9} /></View>

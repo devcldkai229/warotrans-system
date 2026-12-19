@@ -139,11 +139,8 @@ export function LocationEndpointPicker({
                 onChange({ storageLocationId: null, endpointId: '', levelNo: null })
                 return
               }
-              onChange({
-                storageLocationId: next.id,
-                endpointId: next.endpointId,
-                levelNo: value.levelNo ?? next.levelOptions[0] ?? 1,
-              })
+              // A container goes on a shelf; shelf levels are not used (the Host records level 1).
+              onChange({ storageLocationId: next.id, endpointId: next.endpointId, levelNo: null })
             }}
           >
             <option value="">{t('Select storage location…')}</option>
@@ -155,21 +152,6 @@ export function LocationEndpointPicker({
           </select>
           {location ? (
             <div className="flex items-center gap-2">
-              <select
-                className={controlClass('sm')}
-                value={value.levelNo ?? ''}
-                onChange={(event) =>
-                  onChange({
-                    ...value,
-                    levelNo: event.target.value ? Number(event.target.value) : null,
-                  })
-                }
-                aria-label={t('Level')}
-              >
-                {location.levelOptions.map((level) => (
-                  <option key={level} value={level}>{t('Level {level}', { level })}</option>
-                ))}
-              </select>
               <p className="truncate text-[11px] text-muted">{t('Endpoint:')}{' '}<span className="font-mono text-ink-2">{location.endpointCode}</span>
               </p>
             </div>

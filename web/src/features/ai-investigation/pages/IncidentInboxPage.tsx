@@ -24,7 +24,7 @@ export function IncidentInboxPage() {
         <header className="mb-5">
           <h1 className="text-xl font-semibold">{t('AI incident investigation')}</h1>
           <p className="mt-1.5 max-w-3xl text-sm text-ink-2">
-            {t('Detect → Investigate → Diagnose → Ticket → Resolve → Verify. Rules detect; AI agents order the evidence, rank hypotheses with evidence for and against, and draft a ticket that a person approves.')}
+            {t('Open a trip in Transport journals and press “Investigate with AI”: code checks the trip against the rules, then AI agents order the evidence, rank hypotheses for and against, and draft a ticket that a person approves. Nothing runs by itself.')}
           </p>
         </header>
         <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -46,7 +46,7 @@ export function IncidentInboxPage() {
         {cases.isLoading && <p className="text-sm text-muted">{t('Loading…')}</p>}
         {cases.error && <p className="rounded-sm bg-red-soft px-3 py-2 text-sm text-red-ink">{(cases.error as Error).message}</p>}
         <ul className="grid gap-2">
-          {cases.data?.items.length === 0 && <li className="text-sm text-muted">{t('No incidents.')}</li>}
+          {cases.data?.items.length === 0 && <li className="text-sm text-muted">{t('No incidents. An investigation starts when you press “Investigate with AI” on a trip.')}</li>}
           {cases.data?.items.map((c) => (
             <li key={c.id}>
               <Link to={c.id} className="grid grid-cols-[1fr_auto] gap-2 rounded-md border border-outline bg-surface p-3 hover:bg-container">

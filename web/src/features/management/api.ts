@@ -13,6 +13,7 @@ import {
   createStorageLocation,
   getStorageLocation,
   updateStorageLocation,
+  type ContainerVoucherRef,
   type StorageLocationDetail,
   listContainers,
   listInventory,
@@ -141,7 +142,7 @@ export async function setProductStatus(product: Product, isActive: boolean): Pro
 }
 
 /** What the Containers table shows. The API has no creation time, so it is not part of this shape. */
-export type ManagedContainer = { inActiveTransport?: boolean; contentsQuantity?: number | null } & Pick<
+export type ManagedContainer = { inActiveTransport?: boolean; voucher?: ContainerVoucherRef | null; contentsQuantity?: number | null } & Pick<
   ContainerView,
   'id' | 'barcode' | 'sku' | 'productName' | 'status' | 'locationCode' | 'currentLevelNo' | 'supplierPackageBarcode' | 'updatedAt'
 >
@@ -232,6 +233,7 @@ export async function listManagedContainers({
       contentsQuantity: item.contentsQuantity ?? null,
       updatedAt: item.updatedAt,
       inActiveTransport: item.inActiveTransport,
+      voucher: item.voucher ?? null,
     })),
   }
 }

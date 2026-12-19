@@ -71,6 +71,8 @@ public sealed class SensitiveRouteAuthorizationTests(WaroTransWebApplicationFact
         new("GET", "/api/fleet/robots/{id:guid}/pose-history", AppRoles.Everyone, true),
         new("GET", "/api/fleet/robots/{id:guid}/commands/catalog", AppRoles.Everyone, true),
         new("GET", "/api/fleet/robots/{id:guid}/camera/stream", AppRoles.Everyone, true),
+        new("GET", "/api/fleet/robots/{id:guid}/camera/live-frame", AppRoles.Everyone, true),
+        new("POST", "/api/fleet/robots/{id:guid}/camera/live-lease", AppRoles.Everyone, true),
         new("GET", "/api/fleet/statistics/robots", AdminOnly, false),
         new("GET", "/api/fleet/statistics/availability", AdminOnly, false),
         new("GET", "/api/fleet/traffic/snapshot", AppRoles.Everyone, false),

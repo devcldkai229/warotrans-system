@@ -25,9 +25,7 @@ const KIND_HINT: Record<string, string> = {
 
 function placeOf(item: ComposerContainer): string {
   if (item.currentLocationCode) {
-    return item.currentLevelNo != null
-      ? t('Shelf {shelf} · level {level}', { shelf: item.currentLocationCode, level: item.currentLevelNo })
-      : t('Shelf {shelf}', { shelf: item.currentLocationCode })
+    return t('Shelf {shelf}', { shelf: item.currentLocationCode })
   }
   return item.currentEndpointName ?? t('No place yet')
 }

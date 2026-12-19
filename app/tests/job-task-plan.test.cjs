@@ -56,3 +56,27 @@ test('hydration uses the current task endpoint for a check without a step target
   raw.tasks[0].stopAction = undefined;
   assert.equal((await getJobDetail('job')).contextValues.currentStop, '');
 });
+
+test('each container keeps its own pickup and drop-off shelf', async () => {
+  const perContainer = (id, sequenceNo, stopAction, stopEndpointId, containerId) => ({ ...task(id, sequenceNo, [step(`s-${id}`, 1)]), stopAction, stopEndpointId, containerId });
+  const raw = {
+    ...job([
+      perContainer('p1', 1, 'PICKUP', 'b1', 'c1'), perContainer('p2', 2, 'PICKUP', 'b2', 'c2'),
+      perContainer('d1', 3, 'DROPOFF', 'a1', 'c1'), perContainer('d2', 4, 'DROPOFF', 'a2', 'c2'),
+    ]),
+    containers: [{ containerId: 'c1', status: 'ASSIGNED' }, { containerId: 'c2', status: 'ASSIGNED' }], workflowId: 'workflow', mapVersionId: 'map',
+  };
+  const load = createLoader({
+    'src/shared/api/client.ts': { apiFetch: async () => raw },
+    'src/shared/api/navigationApi.ts': { getMapVersionDetail: async () => ({ id: 'map', endpoints: ['a1', 'a2', 'b1', 'b2'].map(id => ({ id, code: `EP-SHELF-${id}` })) }) },
+    'src/shared/api/workflowApi.ts': { getWorkflow: async () => ({ id: 'workflow', code: 'W', name: 'W' }) },
+    'src/shared/api/fleetApi.ts': { listRobots: async () => ({ items: [] }) },
+  });
+  const { containerRoute, mapJobDetailToAppJobItem: toItem } = load('src/features/jobs/jobData.ts');
+  const item = toItem(await load('src/shared/api/executionApi.ts').getJobDetail('job'));
+  const names = { 'EP-SHELF-a1': 'Shelf A1', 'EP-SHELF-a2': 'Shelf A2', 'EP-SHELF-b1': 'Shelf B1', 'EP-SHELF-b2': 'Shelf B2' };
+  const places = { name: (key, fallback) => names[key] ?? fallback ?? key };
+  assert.deepEqual(plain(item.containers.map(container => containerRoute(container, places))), [
+    { from: 'Shelf B1', to: 'Shelf A1' }, { from: 'Shelf B2', to: 'Shelf A2' },
+  ]);
+});

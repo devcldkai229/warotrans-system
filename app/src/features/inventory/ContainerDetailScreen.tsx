@@ -352,7 +352,7 @@ export function ContainerDetailScreen() {
                 </Text>
               </View>
               <Text variant="caption" color="textSecondary">
-                This container lost its place. Which shelf is it on now? (level 1)
+                This container lost its place. Which shelf is it on now?
               </Text>
               {recoverError ? (
                 <Text variant="caption" color="dangerText" accessibilityRole="alert">

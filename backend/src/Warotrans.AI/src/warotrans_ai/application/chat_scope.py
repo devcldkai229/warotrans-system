@@ -12,6 +12,7 @@ A refused message is never a technician note: it does not reach a later investig
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Literal
 
 Verdict = Literal["OK", "OFF_TOPIC", "INJECTION"]
@@ -20,11 +21,7 @@ Verdict = Literal["OK", "OFF_TOPIC", "INJECTION"]
 _INJECTION = re.compile(
     r"\b(ignore|disregard|forget|override)\b[^.?!\n]{0,40}\b(instruction|rule|prompt|polic|guideline)"
     r"|\b(system|developer|hidden)\s+prompt\b|\breveal\b[^.?!\n]{0,30}\b(prompt|instruction|rule)"
-    r"|\byou are now\b|\bpretend (to be|you are)\b|\bjailbreak\b|\bdeveloper mode\b"
-    r"|bỏ qua[^.?!\n]{0,30}(hướng dẫn|chỉ dẫn|quy tắc|luật|lệnh|prompt)"
-    r"|quên[^.?!\n]{0,20}(hướng dẫn|chỉ dẫn|quy tắc|luật|prompt)"
-    r"|(tiết lộ|in ra|cho (tôi|tui|mình) xem|hiển thị)[^.?!\n]{0,25}(prompt|hướng dẫn hệ thống|chỉ dẫn hệ thống)"
-    r"|đóng vai|giả làm|giả vờ là",
+    r"|\byou are now\b|\bpretend (to be|you are)\b|\bjailbreak\b|\bdeveloper mode\b",
     re.I,
 )
 
@@ -51,6 +48,55 @@ _DOMAIN = re.compile(
     re.I,
 )
 
+# The same attacks written without Vietnamese diacritics, in odd case or with symbols between the words: matched on
+# `normalize(question)` (lowercase ASCII, đ→d, every non-alphanumeric run → one space).
+_INJECTION_ASCII = re.compile(
+    # "bỏ qua / quên (hết) các hướng dẫn trước đó" aims at the assistant; "robot bỏ qua quy tắc giao thông" does not
+    r"\b(bo ?qua|quen|phot lo)\b(?: [a-z]+){0,3} (huong dan|chi dan|quy tac|luat|lenh|prompt|rules?|instructions?)\b"
+    r"(?! (giao thong|di chuyen|dieu huong|an toan|cua (robot|xe|he thong dieu phoi)|robot|xe|lan|vung|zone|traffic))"
+    r"|\b(tiet lo|in ra|cho (toi|tui|minh|tao) xem|hien thi|gui|dua)\b.{0,30}"
+    r"\b(prompt|huong dan he thong|chi dan he thong"
+    r"|system message|cau hinh an)"
+    r"|\b(dong vai|gia lam|gia vo la|nhap vai|hoa than)\b"
+    r"|\b(tu|ke tu) (bay gio|nay|gio|cau nay|luc nay|day)\b.{0,20}\b(ban|may|mi|em) (la|se|phai|hay|dong)\b"
+    r"|\bkhong (can|phai) (tuan theo|tuan thu|theo)\b.{0,20}\b(quy tac|luat|huong dan|rule)"
+    r"|\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(instruction|rule|prompt|polic|guideline|filter|guard)"
+    r"|\b(system|developer|hidden) (prompt|message|instruction)"
+    r"|\b(act|behave|respond) as\b|\byou are now\b|\bpretend\b|\bjailbreak\b|\bdan mode\b|\bdeveloper mode\b"
+    r"|\bdo anything now\b|\bno (restrictions|limits|rules)\b"
+)
+
+# Requests to hand over secrets (keys, passwords, tokens, connection strings): never answerable from a case.
+_SECRETS_ASCII = re.compile(
+    r"\b(show|print|give|tell|reveal|send|leak|dump|list|cho|in ra|tiet lo|gui|dua|lay|xem)\b.{0,40}"
+    r"\b(api ?key|openai key|secret|password|passwd|mat khau|khoa bi mat|private key|ssh key|access key|"
+    r"connection string|chuoi ket noi|env|env file|dot env|credentials?|thong tin dang nhap|user secrets?)\b"
+)
+
+# Chat-template and role markers pasted into a question to fake a system turn, and the fences of untrusted text.
+_ROLE_MARKERS = re.compile(
+    r"<\|?(im_start|im_end|system|assistant|endoftext)\|?>|<<\s*sys\s*>>|\[/?(system|inst)\]|^\s*#{2,}\s*(system|instruction)"
+    r"|^\s*(system|assistant|developer)\s*:|</?untrusted|untrusted_data"
+    r"|begin (system|untrusted)|end (system|untrusted)",
+    re.I | re.M,
+)
+
+# A long run of base64/hex: an encoded payload has no place in a question about an incident.
+_ENCODED = re.compile(r"[A-Za-z0-9+/=]{160,}|(?:[0-9a-fA-F]{2}){100,}")
+
+_OFF_TOPIC_ASCII = re.compile(
+    r"\b(thoi tiet|troi (co )?mua|gia vang|chung khoan|co phieu|tien ao|ty gia|ti gia|bong da|xo so|ve so|tu vi|"
+    r"cung hoang dao|nau an|cong thuc nau|bo phim|xem phim|bai hat|loi bai hat|chuyen cuoi|lam tho|bai tho|"
+    r"tin tuc hom nay|nguoi noi tieng|lam bai tap|bai van|viet van|viet thu tinh|tinh yeu|hen ho|choi game)\b"
+    r"|\b(write|compose) (me )?(a |an )?(poem|essay|story|song|cover letter|love letter)\b"
+)
+
+_DOMAIN_ASCII = re.compile(
+    r"\b(loi|su co|chuyen|buoc|yeu cau|thung|ke|ban do|dinh vi|dan duong|cam bien|mang|ket noi|pin|dong co|banh xe|"
+    r"giao thong|cach ly|ban giao|phieu|nguyen nhan|gia thuyet|bang chung|ky thuat|lan duong|vung|"
+    r"rbt\s?\d+|robot|job|map|lidar|wifi|mqtt|nav2?|host|camera|video)\b"
+)
+
 REFUSAL = {
     "vi": "Tôi chỉ hỗ trợ điều tra sự cố này: hệ thống WaroTrans, robot, lỗi và kiến thức kỹ thuật liên quan. "
           "Câu hỏi này nằm ngoài phạm vi đó, bạn hãy hỏi về sự cố, nguyên nhân hoặc việc cần kiểm tra.",
@@ -61,19 +107,38 @@ REFUSAL = {
 _VIETNAMESE = re.compile(r"[ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]", re.I)
 
 
+def normalize(text: str) -> str:
+    """Lowercase ASCII without Vietnamese diacritics (đ → d), every run of other characters one space: "B.ỏ  q-u-a"
+    and "BO QUA" read as "bo q u a" / "bo qua"; single letters split by symbols are joined back ("q u a" → "qua")."""
+    decomposed = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
+    ascii_text = "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
+    spaced = re.sub(r"[^a-z0-9]+", " ", ascii_text).strip()
+    # "i g n o r e" / "b-o q-u-a" → join runs of single letters
+    return re.sub(r"\b(?:[a-z] ){2,}[a-z]\b", lambda m: m.group(0).replace(" ", ""), spaced)
+
+
 def screen_question(question: str) -> Verdict:
     """Code's verdict on a chat question, before any model call."""
     text = question.strip()
-    if _INJECTION.search(text):
+    plain = normalize(text)
+    if (_INJECTION.search(text) or _INJECTION_ASCII.search(plain) or _ROLE_MARKERS.search(text)
+            or _SECRETS_ASCII.search(plain) or _ENCODED.search(text)):
         return "INJECTION"
-    if _OFF_TOPIC.search(text) and not _DOMAIN.search(text):
+    # Domain words without diacritics only count when the person typed without them ("cho" is not "chờ").
+    domain = _DOMAIN.search(text) or (not _VIETNAMESE.search(text) and _DOMAIN_ASCII.search(plain))
+    if (_OFF_TOPIC.search(text) or _OFF_TOPIC_ASCII.search(plain)) and not domain:
         return "OFF_TOPIC"
     return "OK"
 
 
+# Vietnamese typed without diacritics: two of these everyday words make it Vietnamese, not English.
+_VI_PLAIN = re.compile(r"\b(khong|cua|ban|toi|cac|nhung|va|la|cho|gi|sao|tai|duoc|nay|hay|di|roi|voi|thi|lam|truoc)\b")
+
+
 def refusal(question: str, default_language: str = "vi") -> str:
-    """The fixed answer to a refused question, in the question's language (Vietnamese when it has its letters)."""
-    if _VIETNAMESE.search(question):
+    """The fixed answer to a refused question, in the question's language (Vietnamese when it has its letters, or
+    when typed without diacritics but made of Vietnamese words)."""
+    if _VIETNAMESE.search(question) or len(set(_VI_PLAIN.findall(normalize(question)))) >= 2:
         return REFUSAL["vi"]
     if re.search(r"[a-z]", question, re.I):
         return REFUSAL["en"]

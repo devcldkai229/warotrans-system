@@ -35,7 +35,7 @@ public sealed class IngestReconciliation(
                     logger.LogInformation("Evidence reconciliation repaired {Count} item(s)", fixedCount);
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Evidence reconciliation failed");
             }
