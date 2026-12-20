@@ -129,7 +129,7 @@ def test_the_gate_never_loops() -> None:
     run = run_truth_agent(two_robot_manifest(late_error=True), [], gw, RunBudget(max_usd=1, max_tokens=10**7),
                           max_turns=7)
     assert gw.turns == 3 and run.coverage_nudges == 2           # sent back twice at most, then it stops
-    assert run.unchecked and any("coverage" in i for i in run.issues)      # reported, not looped on
+    assert run.auto_opened and not run.unchecked      # opened by code for the report, not looped on
 
 
 def _two_hypotheses(violated: bool) -> Any:

@@ -72,10 +72,14 @@ export async function removeStoredAccessToken(): Promise<void> {
   }
 }
 
+/** The newest refresh token of this run: a phone whose secure storage fails for a moment must not sign the person out. */
+let refreshTokenInMemory: string | null = null;
+
 /**
  * Persist refresh token for seamless background session renewal.
  */
 export async function saveStoredRefreshToken(token: string): Promise<boolean> {
+  if (Platform.OS !== 'web') refreshTokenInMemory = token;
   if (Platform.OS === 'web') {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
@@ -108,6 +112,7 @@ export async function getStoredRefreshToken(): Promise<string | null> {
       return null;
     }
   } else {
+    if (refreshTokenInMemory) return refreshTokenInMemory;
     try {
       return await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
     } catch {
@@ -117,6 +122,7 @@ export async function getStoredRefreshToken(): Promise<string | null> {
 }
 
 export async function removeStoredRefreshToken(): Promise<void> {
+  refreshTokenInMemory = null;
   if (Platform.OS === 'web') {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {

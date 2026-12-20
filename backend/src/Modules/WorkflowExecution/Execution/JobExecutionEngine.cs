@@ -2619,7 +2619,7 @@ public sealed partial class JobExecutionEngine(
         var physical = await PhysicallyBlockedAsync(snapshot, now, cancellationToken);
         foreach (var (blockedRobot, inFront) in physical)
         {
-            if (stuck.Add(blockedRobot))
+            if (stuck.Add(blockedRobot) && LogDeadlockNow($"behind:{blockedRobot}:{inFront}", now))
             {
                 logger.LogInformation("Deadlock: robot {Robot} stands still behind robot {Other} with its way granted (physically blocked)",
                     blockedRobot, inFront);
@@ -2652,8 +2652,11 @@ public sealed partial class JobExecutionEngine(
                 && stuck.Add(r.RobotId))
             {
                 trappedBy[r.RobotId] = owner;
-                logger.LogInformation("Deadlock: robot {Robot} waits for idle robot {Other}, both still {Seconds:F0} s",
-                    r.RobotId, owner, StillForSeconds(r.RobotId, now));
+                if (LogDeadlockNow($"idle:{r.RobotId}:{owner}", now))
+                {
+                    logger.LogInformation("Deadlock: robot {Robot} waits for idle robot {Other}, both still {Seconds:F0} s",
+                        r.RobotId, owner, StillForSeconds(r.RobotId, now));
+                }
             }
         }
         List<Guid> due;
@@ -2877,7 +2880,10 @@ public sealed partial class JobExecutionEngine(
 
             if (mine is null || theirs is null)
             {
-                continue; // an idle robot in the way is moved by RobotCareService instead
+                // An idle robot in the way is moved by RobotCareService instead; when that does not part them, someone is told.
+                var other = byId.GetValueOrDefault(partnerId);
+                await NoteNeitherDrivesAsync(robotId, partnerId, other?.X, other?.Y, now, cancellationToken);
+                continue;
             }
 
             // One of them is already backing off: give that retreat time to finish. Only for a while — a retreat that
@@ -3594,7 +3600,11 @@ public sealed partial class JobExecutionEngine(
 
         if (pose is null)
         {
-            logger.LogWarning("Deadlock: robot {Robot} has no free place to back off to", robot.Code);
+            if (LogDeadlockNow($"no-place:{robot.Code}", DateTimeOffset.UtcNow))
+            {
+                logger.LogWarning("Deadlock: robot {Robot} has no free place to back off to", robot.Code);
+            }
+
             return false;
         }
 

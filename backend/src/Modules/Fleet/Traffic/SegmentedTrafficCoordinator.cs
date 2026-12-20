@@ -196,6 +196,15 @@ public sealed class SegmentedTrafficCoordinator : ISegmentedTrafficCoordinator, 
             return result;
         }, ct);
 
+    public Task<TrafficOpResult> ReleaseClosedCommandAsync(
+        Guid robotId, Guid commandId, double poseX, double poseY, CancellationToken ct = default) =>
+        EnqueueAsync(s =>
+        {
+            var result = s.ReleaseClosedCommand(robotId, commandId, poseX, poseY);
+            PublishGranted(s);
+            return result;
+        }, ct);
+
     public Task<AcquireResult> AcquireAtomicAsync(
         RouteSegmentCandidate candidate,
         long? epoch = null,

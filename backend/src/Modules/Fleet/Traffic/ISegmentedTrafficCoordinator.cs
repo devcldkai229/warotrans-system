@@ -59,6 +59,14 @@ public interface ISegmentedTrafficCoordinator
         Guid robotId, bool succeeded, string? reason, Guid? authorityId = null, CancellationToken ct = default,
         Guid? commandId = null, double? poseX = null, double? poseY = null);
 
+    /// <summary>
+    /// A NAVIGATE / STEP_BACK the backend has closed gives back what it still holds (a no-op when it holds nothing).
+    /// Default: nothing (test doubles).
+    /// </summary>
+    Task<TrafficOpResult> ReleaseClosedCommandAsync(
+        Guid robotId, Guid commandId, double poseX, double poseY, CancellationToken ct = default) =>
+        Task.FromResult(TrafficOpResult.Fail("NOT_SUPPORTED"));
+
     Task<TrafficOpResult> RenewAuthorityAsync(Guid robotId, Guid authorityId, long epoch, CancellationToken ct = default);
 
     /// <summary>Active Mode: renew every robot that currently holds a segment authority.</summary>

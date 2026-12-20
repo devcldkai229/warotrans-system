@@ -10,6 +10,7 @@ import { detectorTitle, fmtTime, OWNER_LABEL } from '../model/labels'
 import { buildStory, finalStates, type StoryKind, unknowns } from '../model/workspace'
 import { replayAt } from '../panels/VideoMoments'
 import { AiText } from '../components/AiText'
+import { SeparateIncidents } from './SeparateIncidents'
 
 const KIND: Record<StoryKind, { label: string; className: string }> = {
   ONSET: { label: t('Onset'), className: 'bg-red-soft text-red-ink' },
@@ -74,6 +75,8 @@ export function IncidentOverview({ view, selected, onSelectEvidence, onOpenTab }
           </>
         ) : <p className="text-sm text-muted">{t('The evidence step did not finish; see the validator notes in Diagnosis.')}</p>}
       </Card>
+
+      <SeparateIncidents incidents={r.separate_incidents ?? []} mainTitle={top?.title} selected={selected} onSelectEvidence={onSelectEvidence} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={t('Known')}>

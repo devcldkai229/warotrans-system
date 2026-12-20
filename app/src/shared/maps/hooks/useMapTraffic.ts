@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { getTrafficSnapshot } from '../../api/fleetApi';
 import type { RobotResponse } from '../../types/contracts';
 import { buildPlannedPaths, type MapPlannedPath } from '../mapTraffic';
+
+const NO_PATHS: MapPlannedPath[] = [];
 
 /**
  * Polls the authoritative traffic coordinator snapshot ONLY when `enabled` is true
@@ -36,10 +38,15 @@ export function useMapTraffic({
     retry: false,
   });
 
-  const plannedPaths = useMemo(
-    () => (enabled ? buildPlannedPaths(query.data, robots, mapId) : []),
-    [enabled, query.data, robots, mapId],
-  );
+  // Only which robots are on the map matters here, not where they are: a new pose must not redraw every lane.
+  const robotsRef = useRef(robots);
+  robotsRef.current = robots;
+  const roster = robots.map(r => `${r.id}:${r.code}:${r.currentMapVersionId}:${r.isOnline}`).join('|');
+  const plannedPaths = useMemo(() => {
+    const paths = enabled ? buildPlannedPaths(query.data, robotsRef.current, mapId) : NO_PATHS;
+    return paths.length ? paths : NO_PATHS;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, query.data, roster, mapId]);
 
   return { plannedPaths, isFetching: query.isFetching };
 }

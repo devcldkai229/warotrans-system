@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const load = require('./load-module.cjs')({ 'react-native': { Platform: { OS: 'web' } } });
+const load = require('./load-module.cjs')({ 'react-native': { Platform: { OS: 'web' } }, 'expo-secure-store': {} });
 const {
   parseNavigationUrl,
   pushNavigationEntry,

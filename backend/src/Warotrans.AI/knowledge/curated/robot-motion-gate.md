@@ -2,7 +2,7 @@
 id: robot.motion-gate
 title: The robot's motion gate — which closures are waiting, protection, or a fault
 subsystem: robot-gate
-keys: [gate, cmd_vel, motion gate, _grant_block_reason, motion_block_reason, NO_GRANT, EXPIRED, AUTHORITY_SILENT, LINK_DOWN, STALE_EPOCH, OUTSIDE_RESERVATION, IN_RELEASED_RESOURCE, POSE_UNKNOWN, FINGERPRINT_MISMATCH, STALE_PLAN_REVISION, PLAN_HASH_MISMATCH, EXPIRED_ON_ARRIVAL, RENEW_NOT_APPLIED, SCAN_STALE, NO_SCAN, OBSTACLE_IN_FOOTPRINT, SPIN_NOT_CLEAR, REAR_NOT_CLEAR, GATE_BLOCK_WITH_GRANT, authority_loss_timeout_sec, DRIVE_FAULT, ROBOT_DRIVE_FAULT, ROBOT_REPORTED_FAULT, drive fault]
+keys: [gate, cmd_vel, motion gate, _grant_block_reason, motion_block_reason, NO_GRANT, EXPIRED, AUTHORITY_SILENT, LINK_DOWN, STALE_EPOCH, OUTSIDE_RESERVATION, IN_RELEASED_RESOURCE, POSE_UNKNOWN, FINGERPRINT_MISMATCH, STALE_PLAN_REVISION, PLAN_HASH_MISMATCH, EXPIRED_ON_ARRIVAL, RENEW_NOT_APPLIED, SCAN_STALE, NO_SCAN, OBSTACLE_IN_FOOTPRINT, SPIN_NOT_CLEAR, REAR_NOT_CLEAR, GATE_BLOCK_WITH_GRANT, authority_loss_timeout_sec, NOT_CURRENT_COMMAND, DRIVE_FAULT, ROBOT_DRIVE_FAULT, ROBOT_REPORTED_FAULT, drive fault]
 sources:
   - warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet/semantic_traffic_client.py (_grant_block_reason, motion_block_reason, recovery_block_reason)
   - warotrans/ros2_ws/src/warotrans_fleet/warotrans_fleet/cmd_vel_authority_gate.py
@@ -34,6 +34,13 @@ RBT-001 and RBT-002 run the same gateway code.
 - Plan-refusal reasons on the robot: `FINGERPRINT_MISMATCH` (robot's map bundle ≠ grant's), `STALE_PLAN_REVISION`,
   `PLAN_HASH_MISMATCH`, `NOT_CURRENT_COMMAND`, `DUPLICATE_OR_OLDER`, `NO_GEOMETRY`, `EXPIRED_ON_ARRIVAL` (the grant
   was already expired when it arrived — typical of a **clock offset** between robot and Host), `RENEW_NOT_APPLIED`.
+
+- `NOT_CURRENT_COMMAND` for more than a few seconds: the Host still grants (and renews) a command that is over, so the
+  robot is right to refuse. The robot, its link and its drive are fine; look at how that command closed. Known way
+  (Host, 2026-12-20): the deadlock breaker sends a CANCEL, the CANCEL's result arrives before the cancelled move's own
+  result, the move's result is then dropped, and the grant is never released; the other robot waits behind it. Owner
+  DEVELOPER (Host: command result handling / traffic coordinator). The fact `derived:grant-of-closed-command` (F*) names
+  the command. A Host deployed after 2026-12-20 18:00 UTC+7 releases such a grant itself, so on a newer Host look for another cause.
 
 Detector GATE_BLOCK_WITH_GRANT counts only group 3 (≥ 15 s), plus STALE_EPOCH lasting ≥ 60 s.
 

@@ -11,6 +11,8 @@ import {
 } from '../mapTrails';
 import type { MapPoint } from '../mapTransform';
 
+const NO_TRAIL: MapPoint[][] = [];
+
 /**
  * Fetches actual recorded robot movement poses (`robot.read`, available to Staff, Technician,
  * and Admin) for the active Job and turns them into map-filtered polyline trail segments.
@@ -72,7 +74,7 @@ export function useMapJobTrail({
     () =>
       enabled && query.data?.points?.length
         ? buildTrailSegments(filterTrailPointsForMap(query.data.points, mapCode))
-        : [],
+        : NO_TRAIL,
     [enabled, query.data?.points, mapCode],
   );
 

@@ -62,7 +62,9 @@ public sealed class HandoverStopsHandler(
         var now = clock.GetUtcNow();
         var stop = StopHandover.Read(job, operations);
         if (stop is null || stop.StopTask.Id != stopId || stop.MoveId != request.MoveId
-            || stop.StopTask.HandoverVersion != request.Version)
+            // A heartbeat only says "still here": it changes nothing the holder has to have seen, and the phone's copy is
+            // often one version behind its own last tap (13 refusals in an hour on prod 2026-12-20).
+            || (action != HandoverStopAction.Heartbeat && stop.StopTask.HandoverVersion != request.Version))
             throw new ConflictException("The handover stop changed. Refresh the queue.", "handover_stop_changed");
         if (now < stop.OfferOpensAt(Settings))
             throw new ConflictException("This handover is not open for claim yet.", "handover_stop_not_open");

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutAnimation, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { animateNextLayout } from '../../shared/motion/layoutTransition';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -691,7 +692,7 @@ export function JobStepsAccordion({
             <Pressable
               onPress={() => {
                 if (Platform.OS !== 'web' && !reducedMotion) {
-                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  animateNextLayout();
                 }
                 setOpen(previous => ({ ...previous, [stop.key]: !expanded }));
               }}

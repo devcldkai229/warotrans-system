@@ -1,6 +1,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking, Platform } from 'react-native';
 import { t } from '../../shared/i18n';
+import { withReturnPoint } from '../../shared/utils/returnPoint';
 import type { PickedPhoto } from '../../shared/api/inspectionApi';
 import { createIssuePhotoId, decodeBase64ToBytes, validatePhotoUploadBytes } from './issuePhotoData';
 
@@ -24,8 +25,8 @@ export async function pickPhoto(source: 'camera' | 'library'): Promise<PickedPho
   }
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], base64: true, quality: 0.35 };
   const result = source === 'camera'
-    ? await ImagePicker.launchCameraAsync(options)
-    : await ImagePicker.launchImageLibraryAsync(options);
+    ? await withReturnPoint(() => ImagePicker.launchCameraAsync(options))
+    : await withReturnPoint(() => ImagePicker.launchImageLibraryAsync(options));
   const asset = result.canceled ? undefined : result.assets?.[0];
   if (!asset) return null;
   const bytes = asset.base64

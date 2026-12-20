@@ -23,6 +23,9 @@ public sealed class ProcessRobotTelemetryHandler(
     Microsoft.Extensions.Options.IOptions<WaroTrans.Fleet.Features.Dispatch.BatteryOptions>? battery = null,
     WaroTrans.Fleet.Features.Charging.RobotChargingService? charging = null)
 {
+    /// <summary>How long after a RESUME (or a release the robot reported) an older "held" may still arrive.</summary>
+    public static readonly TimeSpan ResumeSettle = TimeSpan.FromSeconds(2);
+
     private decimal LowBattery => battery?.Value.LowPercent is { } low ? (decimal)low : GetRobotStatisticsHandler.LowBatteryPercent;
 
     public async Task HandleAsync(RobotTelemetryMessage message, CancellationToken cancellationToken)
@@ -87,8 +90,15 @@ public sealed class ProcessRobotTelemetryHandler(
 
         // RB-03: the robot is the truth about whether it holds motion. Older robots send no field: keep the value.
         var motionHeld = message.MotionHold ?? robot.MotionHeld;
+        // Except right after a RESUME: telemetry the robot sent before it handled the RESUME still says "held". Believed,
+        // the MOVE that follows the RESUME was refused and the Job paused at once (prod 2026-12-20 J201226023).
+        var releasedAfter = utcNow - ResumeSettle;
+        if (motionHeld && !robot.MotionHeld && robot.MotionHoldChangedAt > releasedAfter)
+        {
+            motionHeld = false;
+        }
+
         var holdChanged = motionHeld != robot.MotionHeld;
-        var holdChangedAt = holdChanged ? utcNow : robot.MotionHoldChangedAt;
 
         // Same concurrency-safe path as heartbeat: avoid stale UpdatedAt dropping liveness.
         await db.Robots
@@ -113,8 +123,10 @@ public sealed class ProcessRobotTelemetryHandler(
                     .SetProperty(r => r.MapVersionCode, robot.MapVersionCode)
                     .SetProperty(r => r.CurrentCommandId, robot.CurrentCommandId)
                     .SetProperty(r => r.ErrorCode, robot.ErrorCode)
-                    .SetProperty(r => r.MotionHeld, motionHeld)
-                    .SetProperty(r => r.MotionHoldChangedAt, holdChangedAt)
+                    // Decided on the row as it is now: the RESUME may have been written since it was read above.
+                    .SetProperty(r => r.MotionHeld, r => motionHeld && !(!r.MotionHeld && r.MotionHoldChangedAt > releasedAfter))
+                    .SetProperty(r => r.MotionHoldChangedAt, r =>
+                        r.MotionHeld == motionHeld || (motionHeld && r.MotionHoldChangedAt > releasedAfter) ? r.MotionHoldChangedAt : utcNow)
                     .SetProperty(r => r.UpdatedAt, robot.UpdatedAt),
                 cancellationToken);
         db.ChangeTracker.Clear();

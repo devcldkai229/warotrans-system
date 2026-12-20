@@ -184,6 +184,74 @@ public sealed partial class JobExecutionEngine
         };
     }
 
+    private static readonly Dictionary<string, DateTimeOffset> DeadlockLogged = [];
+
+    /// <summary>The breaker looks twice a second: the same line for as long as two robots stand is written every 10 s.</summary>
+    private static bool LogDeadlockNow(string line, DateTimeOffset now)
+    {
+        lock (DeadlockLogged)
+        {
+            if (DeadlockLogged.TryGetValue(line, out var last) && (now - last).TotalSeconds < 10)
+            {
+                return false;
+            }
+
+            if (DeadlockLogged.Count > 200)
+            {
+                DeadlockLogged.Clear();
+            }
+
+            DeadlockLogged[line] = now;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Two robots block each other and neither has a MOVE out: one waits to send its drive again, the other is only on its
+    /// way to park. Nothing here can part them and the breaker went on without a word (prod 2026-12-20 16:12). After
+    /// <see cref="BlockedBehindReportSeconds"/> a technician is told, once per episode.
+    /// </summary>
+    private async Task NoteNeitherDrivesAsync(Guid robotId, Guid partnerId, double? partnerX, double? partnerY, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var episode = NoteBlockedBehind(robotId, partnerId, partnerX, partnerY, now);
+        var age = (now - episode.Since).TotalSeconds;
+        if (age < BlockedBehindReportSeconds || !MarkBlockedBehindReported(robotId, partnerId))
+        {
+            return;
+        }
+
+        var job = await db.JobRobotAssignments.AsNoTracking()
+            .Where(a => (a.RobotId == robotId || a.RobotId == partnerId) && a.EndedAt == null)
+            .OrderByDescending(a => a.RobotId == robotId)
+            .Select(a => new { a.JobId, a.Job.JobNo })
+            .FirstOrDefaultAsync(cancellationToken);
+        var a1 = await fleet.GetRobotAsync(robotId, cancellationToken);
+        var b1 = await fleet.GetRobotAsync(partnerId, cancellationToken);
+        var what = $"{a1?.Code} {await BlockerStateAsync(robotId, cancellationToken)}; {b1?.Code} {await BlockerStateAsync(partnerId, cancellationToken)}. "
+                   + $"{a1?.Code} at ({a1?.PoseX:F2}, {a1?.PoseY:F2}), {b1?.Code} at ({b1?.PoseX:F2}, {b1?.PoseY:F2})";
+        logger.LogError("Deadlock: robots {Robot} and {Other} block each other for {Seconds:F0} s and neither has a drive out: {What}",
+            a1?.Code, b1?.Code, age, what);
+        if (issueReporter is null || job is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await issueReporter.ReportAsync(new SystemIssueDraft(
+                $"blocked-pair:{robotId:N}:{partnerId:N}:{now:yyyyMMddHHmm}",
+                job.JobId, job.JobNo, null, robotId, null,
+                $"{a1?.Code} and {b1?.Code} have blocked each other for {age:F0} s and neither is driving. {what}. Start a manual rescue on "
+                + "one of them (Robots > Manual drive > \"Manual rescue\") and drive it clear, then end the rescue.",
+                High: true), cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Deadlock: the technician issue could not be opened");
+        }
+    }
+
     private async Task ReportBlockedBehindAsync(OpenMove working, Guid blockerId, double ageSeconds, int goArounds, CancellationToken cancellationToken)
     {
         var a = await fleet.GetRobotAsync(working.RobotId, cancellationToken);

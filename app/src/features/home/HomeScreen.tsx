@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query';
 import {
   BackHandler,
-  LayoutAnimation,
   Platform,
   Pressable,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
+import { animateNextLayout } from '../../shared/motion/layoutTransition';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
@@ -298,7 +298,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
       if (isSheetExpandedRef.current === next) return;
       triggerHaptic('tap');
       if (!reducedMotion && Platform.OS !== 'web') {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        animateNextLayout();
       }
       setIsSheetExpanded(next);
     },
@@ -343,7 +343,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
     if (Platform.OS !== 'android' || !isFocused || !isSheetExpanded) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!reducedMotion && Platform.OS !== 'web') {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        animateNextLayout();
       }
       setIsSheetExpanded(false);
       return true;
@@ -354,7 +354,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
   const toggleFleetExpand = () => {
     triggerHaptic('tap');
     if (!reducedMotion && Platform.OS !== 'web') {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      animateNextLayout();
     }
     setIsFleetExpanded(!isFleetExpanded);
   };

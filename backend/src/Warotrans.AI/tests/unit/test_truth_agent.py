@@ -148,7 +148,8 @@ def _report(supports: list[str]) -> TruthOut:
                                     inferred=False),
                       CausalLinkOut(order=2, role=CausalRole.IMPACT, what="job halted", evidence_ids=[], inferred=True)],
         depth=RootCauseDepthOut(proximate_cause="p", underlying_cause="unknown: link logs", contributing_factors=[],
-                                why_not_prevented="w"))
+                                why_not_prevented="w"),
+        separate_incidents=[])
 
 
 class FakeGateway:

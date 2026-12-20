@@ -18,3 +18,4 @@ export { AnimatedCheckbox } from './AnimatedCheckbox';
 export type { AnimatedCheckboxProps } from './AnimatedCheckbox';
 export { LivePulseDot } from './LivePulseDot';
 export type { LivePulseDotProps } from './LivePulseDot';
+export { animateNextLayout } from './layoutTransition';

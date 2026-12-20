@@ -23,6 +23,10 @@ interface CameraPlayerProps {
   hole?: { title: string; reason: string; pending?: boolean; jumpLabel?: string; onJump?: () => void } | null
 }
 
+const RENEW_BEFORE_MS = 60_000
+/** 2, 4, 8 … 30 s between attempts to get the video back. */
+export const retryDelayMs = (attempt: number) => Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))
+
 const LOCAL_PLAYBACK = '/api/evidence/local-playback/'
 
 /**
@@ -58,30 +62,55 @@ export function CameraPlayer({ robotCode, jobNo = null, takeover = false, spans,
   const state = error ? null : cameraState(position, processing, hasRecording)
   const assetId = position?.assetId ?? null
 
-  // A grant per asset: short-lived, audited; renewed when the asset changes or the grant is about to expire.
+  // A grant per asset: short-lived (10 minutes), audited. Taken again a minute before it expires, so watching one video
+  // for longer does not end in "Video error", and again after a failure (a network drop is not the end of the video).
+  const [retry, setRetry] = useState(0)
+  const failures = useRef(0)
+  const signedQuery = useRef<string | null>(null)
   useEffect(() => {
-    if (!assetId || (grant?.assetId === assetId && Date.parse(grant.value.expiresAtUtc) - Date.now() > 60_000)) return
+    if (!assetId) return
     let cancelled = false
-    evidenceApi
-      .grant(assetId)
-      .then((value) => !cancelled && setGrant({ assetId, value }))
-      .catch((e: Error) => !cancelled && setError(e.message))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const again = (afterMs: number) => {
+      timer = setTimeout(() => !cancelled && setRetry((n) => n + 1), afterMs)
+    }
+    const left = grant?.assetId === assetId ? Date.parse(grant.value.expiresAtUtc) - Date.now() : 0
+    if (left > RENEW_BEFORE_MS) again(left - RENEW_BEFORE_MS)
+    else {
+      evidenceApi
+        .grant(assetId)
+        .then((value) => {
+          if (cancelled) return
+          signedQuery.current = value.query
+          setGrant({ assetId, value })
+        })
+        .catch((e: Error) => {
+          if (cancelled) return
+          setError(e.message)
+          again(retryDelayMs(++failures.current))
+        })
+    }
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
-  }, [assetId, grant])
+  }, [assetId, grant, retry])
 
+  // The player is built per video, not per grant: a renewed signature is used by the next requests, without a reload.
+  const masterUrl = grant?.value.masterUrl ?? null
+  const cookies = grant?.value.mode === 'cookie'
   useEffect(() => {
     const element = video.current
-    if (!element || !grant) return
+    if (!element || !masterUrl) return
     setError(null)
-    const query = grant.value.query
+    let timer: ReturnType<typeof setTimeout> | undefined
     if (Hls.isSupported()) {
       const instance = new Hls({
         // Every playlist and chunk request carries the signed policy (query mode); cookies travel by themselves.
         xhrSetup: (xhr, url) => {
+          const query = signedQuery.current
           if (query) xhr.open('GET', url + (url.includes('?') ? '&' : '?') + query, true)
-          xhr.withCredentials = grant.value.mode === 'cookie'
+          xhr.withCredentials = cookies
         },
         startLevel: secondary ? 0 : -1,
       })
@@ -91,20 +120,35 @@ export function CameraPlayer({ robotCode, jobNo = null, takeover = false, spans,
           instance.autoLevelCapping = lowest
         }
       })
-      instance.on(Hls.Events.ERROR, (_e, data) => data.fatal && setError(`${data.type}: ${data.details}`))
-      instance.loadSource(playbackUrl(grant.value.masterUrl))
+      instance.on(Hls.Events.FRAG_BUFFERED, () => {
+        failures.current = 0
+      })
+      instance.on(Hls.Events.ERROR, (_e, data) => {
+        if (!data.fatal) return
+        const attempt = ++failures.current
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && attempt <= 2) {
+          instance.recoverMediaError()
+          return
+        }
+        setError(`${data.type}: ${data.details}`)
+        // Dropping the grant takes a new one, which builds a new player: an expired signature or a short network loss
+        // heals by itself, slower each time.
+        timer = setTimeout(() => setGrant(null), retryDelayMs(attempt))
+      })
+      instance.loadSource(playbackUrl(masterUrl))
       instance.attachMedia(element)
       hls.current = instance
       return () => {
+        clearTimeout(timer)
         instance.destroy()
         hls.current = null
       }
     }
-    element.src = playbackUrl(grant.value.masterUrl) + (query ? `?${query}` : '')
+    element.src = playbackUrl(masterUrl) + (signedQuery.current ? `?${signedQuery.current}` : '')
     return () => {
       element.removeAttribute('src')
     }
-  }, [grant, secondary])
+  }, [masterUrl, cookies, secondary])
 
   // Follow the cursor: seek when far off, nudge the speed when slightly off, pause when there is nothing to show.
   useEffect(() => {

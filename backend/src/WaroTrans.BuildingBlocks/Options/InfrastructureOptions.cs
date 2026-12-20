@@ -27,6 +27,11 @@ public sealed class MqttOptions
     public int Port { get; set; } = 1883;
     /// <summary>Max wait to (re)connect the command publisher; a publish fails instead of hanging.</summary>
     public int ConnectTimeoutSeconds { get; set; } = 5;
+    /// <summary>
+    /// Max wait for the broker to take one message (QoS 1: its PUBACK). Then the connection is dropped and a command is
+    /// sent once more on a new one; without it one lost PUBACK silenced the Host for every robot (prod 2026-12-20).
+    /// </summary>
+    public int PublishTimeoutSeconds { get; set; } = 5;
     public string? Username { get; set; }
     public string? Password { get; set; }
     public string ClientId { get; set; } = "warotrans-host";

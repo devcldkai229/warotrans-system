@@ -4,7 +4,6 @@ import {
   BackHandler,
   Keyboard,
   KeyboardAvoidingView,
-  LayoutAnimation,
   Platform,
   Pressable,
   RefreshControl,
@@ -12,6 +11,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { animateNextLayout } from '../../shared/motion/layoutTransition';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowDownLeft, ArrowUpRight, MapPin } from 'lucide-react-native';
@@ -146,7 +146,7 @@ export function CreateStockVoucherScreen() {
 
   const animateLayout = () => {
     if (Platform.OS !== 'web') {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      animateNextLayout();
     }
   };
 

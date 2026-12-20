@@ -163,7 +163,10 @@ public sealed partial class JobExecutionEngine
                 return job;
             }
 
-            if (job.Status != JobStatus.PAUSED || job.FailureCode != CargoOnboardCancelCode)
+            // Also a Job whose recovery leg was already sent and did not get through (blocked on the way, refused): it is
+            // paused with that reason, and sending it again must not be refused (prod 2026-12-20 J201226023).
+            var legPaused = OrderedSteps(job).Any(x => RecoveryTarget(x.Step) is not null);
+            if (job.Status != JobStatus.PAUSED || (job.FailureCode != CargoOnboardCancelCode && !legPaused))
             {
                 throw new ConflictException(
                     $"Job {job.JobNo} is {job.Status}; only a Job held by a request cancel with cargo on board can be sent to a recovery point.",

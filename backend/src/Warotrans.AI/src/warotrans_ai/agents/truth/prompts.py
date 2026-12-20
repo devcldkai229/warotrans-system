@@ -39,6 +39,11 @@ Method:
    authority) point to what they share, the CPU of the robot's Pi, before a fault in each of them.
    Compare with normal operation: a signal that also happens on legs that went fine (e.g. REPLAN revokes, gate
    COMMAND_FINISHED, Nav2 replans) is routine and cannot explain why this time failed; look for what differs.
+   One window can hold SEVERAL INDEPENDENT INCIDENTS (two robots, minutes apart, different mechanisms). Being close in
+   time, or in the same trip, is not a cause. Before you connect two faults ask what would carry one into the other:
+   waiting for traffic does not change the fingerprint of a map bundle and does not break a motor; a map mismatch of one
+   robot does not stall the wheels of another. When nothing carries it, keep them apart and find each one's own cause.
+   get_evidence and node_context take Truth Map node ids (A3, D1) and evidence ids alike.
 5. You have at most {turns} rounds of tool calls; put independent calls in the same round. Stop when more calls would
    not change the conclusion. Do not write the report now: when done, reply with one plain line
    "DONE: <leading explanation>".
@@ -101,6 +106,12 @@ COMPOSE = """Now write the final report as JSON following the schema, using only
   retries, recovery — and whether each protection worked) → IMPACT (job failed, containers not delivered, how long the
   fleet was held). Each step cites its evidence; set inferred=true only for a step no item shows. Never put an effect
   before its cause.
+  The chain tells ONE incident, the one H1 explains: a fault with an origin of its own (a map bundle mismatch, a drive
+  fault, a backend restart) is never an EFFECT of a traffic hold; it goes to separate_incidents.
+- separate_incidents: every other incident of the window that H1 did not cause, each with its own nodes, cause, owner and
+  first action ([] when there is only one). Its nodes are ROOT of its own hypothesis (H2, H3 …) in the accounting, not
+  CONSEQUENCE of a node of the main incident. H1 explains the incident that disrupted the work longest;
+  investigation.anomaly says in one sentence how many incidents there were.
 - depth: proximate_cause (what directly produced the failure); underlying_cause (the next "why": why that happened —
   e.g. a wheel stalled BECAUSE the driver reported over-current after 40 s at the same spot; if the data cannot tell,
   write "unknown:" and the data that would tell); contributing_factors (conditions that made it worse or more likely:
@@ -142,9 +153,15 @@ Then check:
    show that the fix works on later trips, not which cause it was.
 7. Order and identity: H1's first sign is earlier than the failure it explains; each step, robot and destination is the
    one on the cited item; another robot called fine had no abnormal item in the window.
+8. One story or several: no link of the causal chain and no CONSEQUENCE joins two faults that nothing in the evidence
+   connects (other robot, other mechanism, minutes apart); such a fault belongs in separate_incidents.
 A MAJOR objection changes the conclusion and is shown with evidence ids; everything else is MINOR. Repeat every CODE
 CHECK as a MAJOR objection unless the report already answers it. verdict = REVISE when there is at least one MAJOR
 objection, else ACCEPT. Never ask for more investigation; judge what is there.
+"""
+
+AUTO_OPENED = """The exploration ended before these items were opened, so the code opened them for you. Read them before
+you write the report (a fault among them may be an incident of its own):
 """
 
 REVISE = """A reviewer checked your report and raised these objections:

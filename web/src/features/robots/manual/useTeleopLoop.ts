@@ -7,6 +7,9 @@ const REPEAT_MS = 200
 
 const errorText = (err: unknown) => (err instanceof ApiError || err instanceof Error ? err.message : String(err))
 
+/** These answers stay the same for the next setpoint (lease lost, motion held, not allowed); a lost request may not. */
+export const isRefusal = (err: unknown) => err instanceof ApiError && [400, 401, 403, 404, 409].includes(err.status)
+
 /**
  * One teleop stream for every input (joystick, arrow buttons, keyboard, gamepad): `set(linear, angular)` with the
  * latest command, `{0, 0}` to stop. While non-zero it is re-sent every 200 ms; the change to zero is sent at once.
@@ -15,6 +18,8 @@ const errorText = (err: unknown) => (err instanceof ApiError || err instanceof E
 export function useTeleopLoop(robotId: string | null, assist: boolean) {
   const target = useRef<[number, number]>([0, 0])
   const timer = useRef<number | null>(null)
+  /** The server refused this hold (lease lost, motion held…): nothing more is sent until the operator lets go. */
+  const refused = useRef(false)
   const assistRef = useRef(assist)
   const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -28,7 +33,17 @@ export function useTeleopLoop(robotId: string | null, assist: boolean) {
       if (!robotId) return
       teleopRobot(robotId, linear, angular, assistRef.current).then(
         () => setError(null),
-        (err) => setError(errorText(err)),
+        (err) => {
+          if (isRefusal(err) && (linear !== 0 || angular !== 0)) {
+            refused.current = true
+            if (timer.current !== null) {
+              window.clearInterval(timer.current)
+              timer.current = null
+            }
+            setMoving(false)
+          }
+          setError(errorText(err))
+        },
       )
     },
     [robotId],
@@ -44,10 +59,12 @@ export function useTeleopLoop(robotId: string | null, assist: boolean) {
           window.clearInterval(timer.current)
           timer.current = null
         }
-        if (prevLinear !== 0 || prevAngular !== 0) send(0, 0)
+        if (!refused.current && (prevLinear !== 0 || prevAngular !== 0)) send(0, 0)
+        refused.current = false
         setMoving(false)
         return
       }
+      if (refused.current) return
       if (linear !== prevLinear || angular !== prevAngular) send(linear, angular)
       if (timer.current === null) {
         timer.current = window.setInterval(() => send(...target.current), REPEAT_MS)

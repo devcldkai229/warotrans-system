@@ -247,6 +247,46 @@ function ConfirmReadyEmphasis({
   return <Animated.View style={animStyle}>{children}</Animated.View>;
 }
 
+/** The running clock of one deadline: only this line renders every second, not the whole card. */
+function DeadlineCountdown({
+  deadline,
+  reducedMotion,
+  shrink = false,
+}: {
+  deadline: string | null | undefined;
+  reducedMotion: boolean;
+  shrink?: boolean;
+}) {
+  const { styles, colors } = useThemedStyles(createStyles);
+  const { language } = useLanguage();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  const countdown = formatDeadlineCountdown(deadline, nowMs, language);
+  const clock = formatJobClockTime(deadline);
+  const urgent = Boolean(countdown?.urgent);
+  return (
+    <View style={[styles.deadlineMeta, shrink && styles.deadlineText]}>
+      <UrgentClockIcon
+        urgent={urgent}
+        color={urgent ? colors.dangerText : colors.warningText}
+        reducedMotion={reducedMotion}
+      />
+      <Text
+        variant="caption"
+        color={urgent ? 'dangerText' : 'warningText'}
+        fontWeight={urgent ? '600' : '500'}
+        style={[styles.deadlineText, styles.tabularNums]}
+      >
+        {countdown ? `${countdown.text}${clock ? ` · ${clock}` : ''}` : (clock ?? '—')}
+      </Text>
+    </View>
+  );
+}
+
 export function HandoverStopCard({
   stop,
   placeName,
@@ -271,16 +311,6 @@ export function HandoverStopCard({
   const [scanError, setScanError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [showOtherContainers, setShowOtherContainers] = useState(false);
-
-  const hasDeadline = Boolean(stop.beginDeadline || stop.workDeadline);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!hasDeadline) return;
-    setNowMs(Date.now());
-    const timer = setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [hasDeadline, stop.beginDeadline, stop.workDeadline]);
 
   useEffect(() => {
     setError(null);
@@ -425,10 +455,6 @@ export function HandoverStopCard({
     displayCode(stop.containers[0]?.barcode);
   const extraContainerCount = Math.max(0, stop.containers.length - 1);
 
-  const workCountdown = formatDeadlineCountdown(stop.workDeadline, nowMs, language);
-  const workClock = formatJobClockTime(stop.workDeadline);
-  const beginCountdown = formatDeadlineCountdown(stop.beginDeadline, nowMs, language);
-  const beginClock = formatJobClockTime(stop.beginDeadline);
   const startedClock = formatJobClockTime(stop.beganAt);
   const otherContainers = jobMeta?.otherContainers ?? [];
   const relativeRoute = formatRelativeRoute(jobMeta?.routeLabel, placeName);
@@ -571,23 +597,7 @@ export function HandoverStopCard({
         {stop.beganAt ? (
           stop.workDeadline ? (
             <View style={styles.deadlineRow}>
-              <View style={[styles.deadlineMeta, styles.deadlineText]}>
-                <UrgentClockIcon
-                  urgent={Boolean(workCountdown?.urgent)}
-                  color={workCountdown?.urgent ? colors.dangerText : colors.warningText}
-                  reducedMotion={reducedMotion}
-                />
-                <Text
-                  variant="caption"
-                  color={workCountdown?.urgent ? 'dangerText' : 'warningText'}
-                  fontWeight={workCountdown?.urgent ? '600' : '500'}
-                  style={[styles.deadlineText, styles.tabularNums]}
-                >
-                  {workCountdown
-                    ? `${workCountdown.text}${workClock ? ` · ${workClock}` : ''}`
-                    : (workClock ?? '—')}
-                </Text>
-              </View>
+              <DeadlineCountdown deadline={stop.workDeadline} reducedMotion={reducedMotion} shrink />
               {canExtend ? (
                 <Pressable
                   onPress={() => {
@@ -613,23 +623,7 @@ export function HandoverStopCard({
             </View>
           ) : null
         ) : stop.beginDeadline ? (
-          <View style={styles.deadlineMeta}>
-            <UrgentClockIcon
-              urgent={Boolean(beginCountdown?.urgent)}
-              color={beginCountdown?.urgent ? colors.dangerText : colors.warningText}
-              reducedMotion={reducedMotion}
-            />
-            <Text
-              variant="caption"
-              color={beginCountdown?.urgent ? 'dangerText' : 'warningText'}
-              fontWeight={beginCountdown?.urgent ? '600' : '500'}
-              style={[styles.deadlineText, styles.tabularNums]}
-            >
-              {beginCountdown
-                ? `${beginCountdown.text}${beginClock ? ` · ${beginClock}` : ''}`
-                : (beginClock ?? '—')}
-            </Text>
-          </View>
+          <DeadlineCountdown deadline={stop.beginDeadline} reducedMotion={reducedMotion} />
         ) : owner === 'mine' && !stop.robotReadyAt && !waitingForArrival ? (
           <Text variant="caption" color="textSecondary">
             Pre-arrival claim: begin window starts once robot arrives.

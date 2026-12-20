@@ -2046,6 +2046,30 @@ public sealed class TrafficState
         return TrafficOpResult.Success();
     }
 
+    /// <summary>
+    /// Gives back what a NAVIGATE / STEP_BACK still holds here although the backend closed it: its result was handled
+    /// without reaching <see cref="CompleteRoute"/> (the CANCEL result came first, the result was lost, the command timed
+    /// out). Until 2026-12-20 that grant stayed for good and every later move was refused AUTHORITY_ALREADY_HELD.
+    /// Does nothing (returns NOTHING_HELD) when the robot's plan or grant belongs to another command, and never lifts a
+    /// quarantine. The pose must be fresh and localized: only what is physically clear of it is released.
+    /// </summary>
+    public TrafficOpResult ReleaseClosedCommand(Guid robotId, Guid commandId, double poseX, double poseY)
+    {
+        if (!_robots.TryGetValue(robotId, out var robot) || robot.Phase == TrafficRobotPhase.Quarantined)
+        {
+            return TrafficOpResult.Fail("NOTHING_HELD");
+        }
+
+        var holder = robot.Authority?.CommandId ?? robot.ActiveCommandId;
+        if (holder != commandId || (robot.ActiveCommandId is Guid active && active != commandId))
+        {
+            return TrafficOpResult.Fail("NOTHING_HELD");
+        }
+
+        Log($"release-closed:{robotId}:cmd:{commandId}");
+        return CompleteRoute(robotId, true, "COMMAND_CLOSED", null, commandId, poseX, poseY);
+    }
+
     private readonly List<TrafficEvent> _pendingEvents = [];
 
     /// <summary>Grant/extend/renew events produced by mutations since the last drain (consumed by actor outbox).</summary>
@@ -3080,7 +3104,8 @@ public sealed class TrafficState
                     r.JobStepId,
                     r.PlanRevision,
                     plan.Path,
-                    plan.GrantedPoints);
+                    plan.GrantedPoints,
+                    r.ActiveCommandId ?? r.Authority?.CommandId);
             })
             .ToImmutableArray();
 

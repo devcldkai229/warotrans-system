@@ -24,7 +24,7 @@ import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import { formatBattery } from '../../shared/formatBattery';
 import { t } from '../../shared/i18n';
 import { robotStatusLabel } from '../../shared/maps/robotLabels';
-import { useRealtime } from '../../shared/realtime';
+import { useRealtimeEvents, useRobotLive } from '../../shared/realtime';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { radii } from '../../shared/theme/radii';
@@ -55,7 +55,7 @@ export function ManualDriveScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
   const { session } = useAuth();
   const { goBack, params, dockHeight } = useNavigation();
-  const { isConnected, robotTelemetry } = useRealtime();
+  const { isConnected } = useRealtimeEvents();
   const client = useQueryClient();
 
   const canDrivePermission = sessionIs(session, ROLES.adminOrTechnician);
@@ -110,6 +110,7 @@ export function ManualDriveScreen() {
   }, [robots, selectedRobotKey]);
 
   const selectedRobotId = selectedRobot?.id ?? '';
+  const live = useRobotLive(selectedRobot?.code, 200);
 
   const leaseQuery = useQuery({
     queryKey: ['manual-lease', session?.id, selectedRobotId],
@@ -492,7 +493,6 @@ export function ManualDriveScreen() {
     );
   }
 
-  const live = selectedRobot ? robotTelemetry[selectedRobot.code] : undefined;
   const speed = typeof live?.linearVelocity === 'number'
     ? live.linearVelocity
     : typeof selectedRobot?.linearVelocity === 'number'

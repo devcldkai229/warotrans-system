@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   BackHandler,
   KeyboardAvoidingView,
-  LayoutAnimation,
   Platform,
   Pressable,
   RefreshControl,
@@ -11,6 +10,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { animateNextLayout } from '../../shared/motion/layoutTransition';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -753,7 +753,7 @@ export function StockVoucherDetailScreen() {
                   onPress={() => {
                     triggerHaptic('tap');
                     if (Platform.OS !== 'web') {
-                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                      animateNextLayout();
                     }
                     setShowCode(value => !value);
                   }}
@@ -1137,7 +1137,7 @@ export function StockVoucherDetailScreen() {
                       disabled={acting}
                       onPress={() => {
                         if (Platform.OS !== 'web') {
-                          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                          animateNextLayout();
                         }
                         setClosingShort(false);
                         setCloseReason('');
@@ -1160,7 +1160,7 @@ export function StockVoucherDetailScreen() {
                   onPress={() => {
                     triggerHaptic('tap');
                     if (Platform.OS !== 'web') {
-                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                      animateNextLayout();
                     }
                     setActionError(null);
                     setClosingShort(true);
@@ -1195,7 +1195,7 @@ export function StockVoucherDetailScreen() {
                       disabled={acting}
                       onPress={() => {
                         if (Platform.OS !== 'web') {
-                          LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                          animateNextLayout();
                         }
                         setConfirmingCancel(false);
                       }}
@@ -1217,7 +1217,7 @@ export function StockVoucherDetailScreen() {
                   onPress={() => {
                     triggerHaptic('tap');
                     if (Platform.OS !== 'web') {
-                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                      animateNextLayout();
                     }
                     setActionError(null);
                     setConfirmingCancel(true);

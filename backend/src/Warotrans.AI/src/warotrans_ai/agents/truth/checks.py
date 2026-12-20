@@ -14,6 +14,7 @@ from typing import Any
 from warotrans_ai.agents.report_schema import HypothesisOut
 from warotrans_ai.agents.truth.consistency import false_all_clear, late_cause
 from warotrans_ai.agents.truth.derived import MUST_EXPLAIN, signal_key, signal_rates
+from warotrans_ai.agents.truth.incidents import WHAT, false_causes, false_links, node_family
 from warotrans_ai.agents.truth.schema import ObjectionOut, ObjectionSeverity, PredictionOutcome, TruthOut
 from warotrans_ai.agents.truth.truth_map import TruthMap
 from warotrans_ai.domain.evidence import EvidenceManifest
@@ -160,7 +161,8 @@ def check_report(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap) -> lis
     if first is not None:
         a = acc.get(first.id)
         status = getattr(getattr(a, "status", None), "value", getattr(a, "status", None))
-        if status in ("EXPECTED", "UNRELATED"):
+        apart = {nid for inc in out.separate_incidents for nid in inc.node_ids}     # explained as its own incident
+        if status in ("EXPECTED", "UNRELATED") and first.id not in apart:
             objections.append(_obj(first.id, f"{first.id} is the earliest error ({first.first:%H:%M:%S}: "
                                    f"{first.label}) but the report calls it {status}.", first.evidence_ids,
                                    f"Explain {first.id} as ROOT or as the CONSEQUENCE of an earlier node."))
@@ -287,7 +289,44 @@ def check_report(out: TruthOut, manifest: EvidenceManifest, tm: TruthMap) -> lis
                                [i.id for i in bad], f"Say what {robot} did have and how it differs; a finished trip "
                                "does not show that nothing happened, nor that the Host was right."))
 
+    # 9. Two faults with separate origins told as cause and effect (prod 2026-12-20, J201226014: a deadlock "caused" a
+    #    map mismatch on one robot and a drive fault on the other, 1 and 12 minutes later).
+    for node, cause in false_causes(out, tm):
+        fam, by = WHAT[node_family(node)], WHAT[node_family(cause)]
+        objections.append(_obj(node.id, f"{node.id} ({fam}, {node.first:%H:%M:%S} {node.robot or ''}) is called a "
+                               f"consequence of {cause.id} ({by}), which cannot cause it.", node.evidence_ids,
+                               f"Make {node.id} ROOT of its own hypothesis and put it in separate_incidents with its "
+                               "own cause, owner and first action."))
+    for order, fam_key, before, ids in false_links(out, manifest, tm):
+        objections.append(_obj("causal_chain", f"step {order} shows {WHAT[fam_key]}, which {WHAT[before]} cannot "
+                               "cause: it is a separate incident, not a link of this chain.", ids,
+                               f"Take step {order} out of the chain (the chain tells only H1's incident) and describe "
+                               "it in separate_incidents."))
+
+    # 10. A robot held behind another one waits because of that robot, not because of its own older trouble.
+    objections += check_held_behind(out, tm)
     objections += check_depth(out, manifest)
+    return objections
+
+
+def check_held_behind(out: TruthOut, tm: TruthMap) -> list[ObjectionOut]:
+    """The detector TRAFFIC_WAIT_TOO_LONG names who holds the cells. A gate closed on the waiting robot during that
+    span cannot be blamed on a fault of another kind that was already over when the wait began."""
+    objections: list[ObjectionOut] = []
+    waits = [n for n in tm.nodes if n.signature == "detector:TRAFFIC_WAIT_TOO_LONG"]
+    for a in out.accounting:
+        node, cause = tm.node(a.node_id), tm.node(a.cause_node_id)
+        if node is None or cause is None or "GATE_BLOCK_WITH_GRANT" not in node.signature:
+            continue
+        for w in waits:
+            inside = (min(node.last, w.last) - max(node.first, w.first)).total_seconds()
+            if (w.robot == node.robot and inside >= 0.8 * max((node.last - node.first).total_seconds(), 1.0)
+                    and cause.last < w.first and node_family(cause) not in ("", "TRAFFIC")):
+                objections.append(_obj(node.id, f"{node.id} is blamed on {cause.id}, which had ended at "
+                                       f"{cause.last:%H:%M:%S}, before the wait began; {w.id} shows why the robot "
+                                       f"stood: {w.label[:120]}.", node.evidence_ids,
+                                       f"Account {node.id} as a consequence of {w.id} or of what {w.id} follows from."))
+                break
     return objections
 
 

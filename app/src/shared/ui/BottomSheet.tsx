@@ -3,7 +3,6 @@ import {
   DimensionValue,
   Keyboard,
   KeyboardAvoidingView,
-  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -11,6 +10,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { animateNextLayout } from '../motion/layoutTransition';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -159,7 +159,7 @@ export function BottomSheet({
 
   const toggleExpanded = useCallback((next?: boolean) => {
     if (Platform.OS !== 'web' && !reducedMotion) {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      animateNextLayout();
     }
     setExpanded((prev) => (typeof next === 'boolean' ? next : !prev));
   }, [reducedMotion]);

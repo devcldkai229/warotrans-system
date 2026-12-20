@@ -115,6 +115,8 @@ export interface InvestigationResult {
   predictions?: Prediction[]
   /** The failure path in time order: trigger → mechanism → effects / containment → impact. */
   causal_chain?: CausalLink[]
+  /** Other faults of the same minutes that the main hypothesis did not cause, each with its own owner and first action. */
+  separate_incidents?: SeparateIncident[]
   /** Why, beyond the proximate cause. */
   depth?: RootCauseDepth | null
 }
@@ -122,6 +124,14 @@ export interface InvestigationResult {
 export interface Prediction { hypothesis_id: string; expectation: string; outcome: 'CONFIRMED' | 'VIOLATED' | 'NOT_TESTABLE'; evidence_ids: string[] }
 export interface CausalLink {
   order: number; role: 'TRIGGER' | 'MECHANISM' | 'EFFECT' | 'CONTAINMENT' | 'IMPACT'; what: string; evidence_ids: string[]; inferred: boolean
+}
+export interface SeparateIncident {
+  /** 1 is the incident the main hypothesis explains; these start at 2, in time order. */
+  number: number; title: string; cause: string; why_independent: string; owner: string; next_action: string
+  hypothesis_id: string
+  /** 'ai' = separated by the investigation; 'code' = found by a rule the report had missed. */
+  source: 'ai' | 'code'
+  start: string; end: string; robots: string[]; node_ids: string[]; evidence_ids: string[]
 }
 export interface RootCauseDepth { proximate_cause: string; underlying_cause: string; contributing_factors: string[]; why_not_prevented: string }
 

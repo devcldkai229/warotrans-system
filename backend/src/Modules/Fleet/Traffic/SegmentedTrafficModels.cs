@@ -64,7 +64,9 @@ public sealed record RobotTrafficView(
     long PlanRevision = 0,
     ImmutableArray<SemanticPlanPose> ProposedPath = default,
     /// <summary>How many leading points of <see cref="ProposedPath"/> lie inside the traffic grant (0 = still waiting).</summary>
-    int GrantedPathPoints = 0);
+    int GrantedPathPoints = 0,
+    /// <summary>The NAVIGATE / STEP_BACK the robot's plan, queue entry or grant belongs to (null = none).</summary>
+    Guid? ActiveCommandId = null);
 
 public sealed record ResourceTrafficView(
     string ResourceId,

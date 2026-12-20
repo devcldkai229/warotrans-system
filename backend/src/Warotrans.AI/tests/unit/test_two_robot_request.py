@@ -85,7 +85,8 @@ def _report(accounting: list[AccountOut]) -> TruthOut:
         diagnosis=DiagnosticianOut(hypotheses=[_hyp("H1", 1, ["o1", "o2"]), _hyp("H2", 2, ["w1", "w2"])],
                                    severity=Severity.S3_FUNCTIONAL, owner=Owner.TECHNICIAN,
                                    needs_more_evidence=False, reasoning_summary="r"),
-        resolution=None, layers=[], accounting=accounting, knowledge_used=[], predictions=[], causal_chain=[], depth=None)
+        resolution=None, layers=[], accounting=accounting, knowledge_used=[], predictions=[], causal_chain=[], depth=None,
+        separate_incidents=[])
 
 
 def test_both_robots_faults_and_the_knock_on_are_all_detected_and_measured() -> None:

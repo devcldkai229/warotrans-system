@@ -2,6 +2,7 @@ import { useAuth } from '../auth/authContext';
 import { SubScreenHeader } from '../../shared/components/SubScreenHeader';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   BackHandler,
   KeyboardAvoidingView,
   Platform,
@@ -80,6 +81,7 @@ import { localizeServerMessage, t } from '../../shared/i18n';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import type { JobDetailResponse } from '../../shared/types/contracts';
 import { useRealtime } from '../../shared/realtime/RealtimeContext';
+import { useRobotLive } from '../../shared/realtime/telemetryStore';
 import { InspectionSheet } from '../scan/ScanScreen';
 import { createJobRefresh } from './jobRefresh';
 import { displayCode } from '../../shared/displayCode';
@@ -95,7 +97,7 @@ export function JobDetailScreen() {
   const [isLoadingJob, setIsLoadingJob] = useState(true);
   const [jobError, setJobError] = useState<string | null>(null);
   const [jobRefreshError, setJobRefreshError] = useState<string | null>(null);
-  const { lastJobUpdate, lastHandoverStopsChange, lastTrafficUpdate, robotTelemetry, robotConnectivity } = useRealtime();
+  const { lastJobUpdate, lastHandoverStopsChange, lastTrafficUpdate, robotConnectivity } = useRealtime();
   const places = usePlaceDirectory();
 
   const initialModal = params?.modal;
@@ -188,7 +190,9 @@ export function JobDetailScreen() {
   const isTerminalPollStop = Boolean(job.id && isTerminalJobStatus(job.status));
   useEffect(() => {
     if (!jobId || isTerminalPollStop) return;
-    const poll = setInterval(() => { void refreshJob().catch(() => {}); }, 5000);
+    const poll = setInterval(() => {
+      if (AppState.currentState !== 'background') void refreshJob().catch(() => {});
+    }, 5000);
     return () => clearInterval(poll);
   }, [jobId, isTerminalPollStop, refreshJob]);
 
@@ -414,7 +418,7 @@ export function JobDetailScreen() {
     return localizeServerMessage(code, fallback);
   };
   const robotCode = robotQuery.data?.code ?? (job.robot !== 'Unassigned' ? job.robot : undefined);
-  const live = robotCode ? robotTelemetry[robotCode] : undefined;
+  const live = useRobotLive(robotCode);
   const connectivity = robotCode ? robotConnectivity[robotCode] : undefined;
   const liveOnline = connectivity ? connectivity.isOnline : robotQuery.data ? robotQuery.data.isOnline : null;
   const liveSpeed = typeof live?.linearVelocity === 'number' ? live.linearVelocity

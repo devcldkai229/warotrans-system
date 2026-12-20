@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -32,6 +32,7 @@ import { TransportComposerScreen } from '../../features/transport/TransportCompo
 import { TransportHistoryScreen } from '../../features/transport/TransportHistoryScreen';
 import { TransportRequestDetailScreen } from '../../features/transport/TransportRequestDetailScreen';
 import { TransportScreen } from '../../features/transport/TransportScreen';
+import { AppErrorBoundary } from '../ErrorBoundary';
 import { AppHeader } from '../shell/AppHeader';
 import { RealtimeStatusBanner } from '../shell/RealtimeStatusBanner';
 import { ScanScreen } from '../../features/scan/ScanScreen';
@@ -42,6 +43,7 @@ import type { UserSession } from '../../shared/types/contracts';
 import { BottomTabBar } from './BottomTabBar';
 import {
   AppScreen,
+  HiddenTabNavigation,
   isMainTabScreen,
   MainTab,
   TransitionKind,
@@ -242,7 +244,8 @@ function AnimatedSubScreen({
   return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
 }
 
-function renderMainTab(tab: MainTab, isFocused: boolean) {
+/** Memoized: a hidden tab renders for its own data only, not for every navigation. */
+const TabContent = memo(function TabContent({ tab, isFocused }: { tab: MainTab; isFocused: boolean }) {
   switch (tab) {
     case 'home':
       return <HomeScreen isFocused={isFocused} />;
@@ -251,7 +254,7 @@ function renderMainTab(tab: MainTab, isFocused: boolean) {
     case 'transport':
       return <TransportScreen />;
   }
-}
+});
 
 function AuthenticatedShell({
   session,
@@ -260,7 +263,7 @@ function AuthenticatedShell({
   session: UserSession;
   onLogout: () => void;
 }) {
-  const { currentScreen, params, transitionKind } = useNavigation();
+  const { currentScreen, params, transitionKind, goBack } = useNavigation();
   const styles = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotionPreference();
   const isMainTab = isMainTabScreen(currentScreen);
@@ -368,7 +371,11 @@ function AuthenticatedShell({
               visibleStyle={styles.tabLayerVisible}
               hiddenStyle={styles.tabLayerHidden}
             >
-              {renderMainTab(tab, isVisible)}
+              <HiddenTabNavigation visible={isVisible}>
+                <AppErrorBoundary>
+                  <TabContent tab={tab} isFocused={isVisible} />
+                </AppErrorBoundary>
+              </HiddenTabNavigation>
             </AnimatedTabLayer>
           );
         })}
@@ -381,7 +388,7 @@ function AuthenticatedShell({
             reducedMotion={reducedMotion}
             style={styles.subScreenLayer}
           >
-            {renderSubScreen()}
+            <AppErrorBoundary onReset={goBack}>{renderSubScreen()}</AppErrorBoundary>
           </AnimatedSubScreen>
         )}
       </View>

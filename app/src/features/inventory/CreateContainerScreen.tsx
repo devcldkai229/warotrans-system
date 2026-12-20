@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
   KeyboardAvoidingView,
-  LayoutAnimation,
   Platform,
   Pressable,
   RefreshControl,
@@ -12,6 +11,7 @@ import {
   type TextStyle,
   View,
 } from 'react-native';
+import { animateNextLayout } from '../../shared/motion/layoutTransition';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -712,7 +712,7 @@ export function CreateContainerScreen() {
                 onPress={() => {
                   triggerHaptic('tap');
                   if (Platform.OS !== 'web') {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    animateNextLayout();
                   }
                   setShowSupplierField(value => !value);
                 }}
@@ -810,7 +810,7 @@ export function CreateContainerScreen() {
                 onPress={() => {
                   triggerHaptic('tap');
                   if (Platform.OS !== 'web') {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    animateNextLayout();
                   }
                   setShowBlankPrint(value => !value);
                 }}

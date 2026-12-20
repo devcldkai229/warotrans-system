@@ -204,12 +204,12 @@ export function RobotManualPage() {
   const pickEndpoint = (endpoint: Endpoint) =>
     setTarget({ x: endpoint.x, y: endpoint.y, yawDeg: Math.round((endpoint.yaw * 180) / Math.PI), label: endpoint.name })
 
+  const code = restRobot?.code
+  const status = restRobot?.status
+  const { poseX, poseY, poseYaw } = pose ?? {}
   const mapRobots = useMemo(
-    () =>
-      restRobot && pose
-        ? [{ code: restRobot.code, status: restRobot.status, x: pose.poseX, y: pose.poseY, yaw: pose.poseYaw }]
-        : [],
-    [restRobot, pose],
+    () => (code && status && poseX !== undefined && poseY !== undefined && poseYaw !== undefined ? [{ code, status, x: poseX, y: poseY, yaw: poseYaw }] : []),
+    [code, status, poseX, poseY, poseYaw],
   )
   const callouts: MapCallout[] = target
     ? [{ x: target.x, y: target.y, lines: [target.label ?? t('Target'), `(${target.x.toFixed(2)}, ${target.y.toFixed(2)})`] }]

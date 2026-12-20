@@ -67,6 +67,7 @@ class InvestigationResult(BaseModel):
     hypothesis_status: dict[str, str] = Field(default_factory=dict)    # H1 → POSSIBLE | SUPPORTED | CONTRADICTED
     predictions: list[dict[str, Any]] = Field(default_factory=list)    # "if H, the evidence must show X" + outcome
     causal_chain: list[dict[str, Any]] = Field(default_factory=list)   # trigger → mechanism → effects → impact
+    separate_incidents: list[dict[str, Any]] = Field(default_factory=list)   # independent of H1's incident
     depth: dict[str, Any] | None = None                                # proximate / underlying cause, why not prevented
 
 
@@ -115,10 +116,12 @@ def run_investigation(manifest: EvidenceManifest, gateway: Any, *, knowledge: An
         causal_chain=[local.data(c.model_dump(mode="json")) for c in sorted(out.causal_chain if out else [],
                                                                              key=lambda c: c.order)],
         depth=local.data(out.depth.model_dump(mode="json")) if out and out.depth else None,
+        separate_incidents=local.data(tr.incidents),
         exploration={"rounds": tr.rounds, "stop_reason": tr.stop_reason, "rewrites": tr.rewrites,
                      "probes": tr.probes, "coverage_nudges": tr.coverage_nudges, "unchecked": tr.unchecked,
-                     "rechecks": tr.rechecks,
+                     "rechecks": tr.rechecks, "auto_opened": tr.auto_opened,
                      "revision_rejected": tr.revision_rejected,
                      "reranked": tr.reranked,
                      "resolution_by_code": tr.resolution_by_code,
-                     "knowledge_mode": getattr(knowledge, "mode", None)})
+                     "knowledge_mode": getattr(knowledge, "mode", None),
+                     "knowledge_cards": len(getattr(knowledge, "cards", None) or [])})

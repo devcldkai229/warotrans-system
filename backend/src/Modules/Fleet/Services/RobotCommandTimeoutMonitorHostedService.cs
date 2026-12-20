@@ -217,6 +217,66 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
         }
     }
 
+    /// <summary>A command closed this long ago whose traffic grant is still there: nobody is going to give it back.</summary>
+    public static readonly TimeSpan ClosedCommandGrantGrace = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Last line of defence behind the result handler: a traffic grant (or a place in a queue) that belongs to a NAVIGATE /
+    /// STEP_BACK this backend has closed is given back, whatever the reason it was left. Left there, every later move of
+    /// that robot is refused AUTHORITY_ALREADY_HELD and the other robot waits behind it (prod 2026-12-20, three times in an
+    /// afternoon; only a Host restart or a reboot of the robot ended it). Needs proof that the robot stands: online, fresh
+    /// localized telemetry, not navigating. A robot that still drives the closed command is sent CANCEL elsewhere
+    /// (<see cref="IssueCancelCommandHandler.CancelOrphanAsync"/>) and comes here once it stands.
+    /// </summary>
+    private async Task ReleaseGrantsOfClosedCommandsAsync(IServiceScope scope, DateTimeOffset utcNow, CancellationToken cancellationToken)
+    {
+        if (scope.ServiceProvider.GetService<ISegmentedTrafficCoordinator>() is not { } traffic)
+        {
+            return;
+        }
+
+        var holding = (await traffic.GetTrafficSnapshotAsync(cancellationToken)).Robots
+            .Where(r => r.ActiveCommandId is not null && r.Phase != TrafficRobotPhase.Quarantined)
+            .ToDictionary(r => r.ActiveCommandId!.Value, r => r.RobotId);
+        if (holding.Count == 0)
+        {
+            return;
+        }
+
+        var db = scope.ServiceProvider.GetRequiredService<FleetDbContext>();
+        var ids = holding.Keys.ToList();
+        var closedBefore = utcNow - ClosedCommandGrantGrace;
+        var closed = await db.RobotCommands.AsNoTracking()
+            .Where(c => ids.Contains(c.Id)
+                        && c.Status != RobotCommandStatus.SENT && c.Status != RobotCommandStatus.ACKED && c.Status != RobotCommandStatus.RUNNING
+                        && c.CompletedAt != null && c.CompletedAt < closedBefore)
+            .Select(c => new { c.Id, c.RobotId, c.Status, c.ErrorCode })
+            .ToListAsync(cancellationToken);
+        foreach (var command in closed)
+        {
+            var robot = await db.Robots.AsNoTracking().FirstOrDefaultAsync(r => r.Id == command.RobotId, cancellationToken);
+            if (robot is null || holding[command.Id] != robot.Id || !StandsWhereItSays(robot, utcNow))
+            {
+                continue;
+            }
+
+            var released = await traffic.ReleaseClosedCommandAsync(robot.Id, command.Id, robot.PoseX, robot.PoseY, cancellationToken);
+            if (released.Ok)
+            {
+                logger.LogWarning(
+                    "Robot {RobotCode}: command {CommandId} is closed ({Status}/{ErrorCode}) but its traffic grant was still held: given back",
+                    robot.Code, command.Id, command.Status, command.ErrorCode);
+            }
+        }
+    }
+
+    /// <summary>Online, localized, telemetry not older than 2 s, and not navigating: its pose is where its body stands.</summary>
+    public static bool StandsWhereItSays(WaroTrans.Fleet.Entities.Robot robot, DateTimeOffset utcNow) =>
+        robot.IsOnline
+        && robot.LocalizationStatus == LocalizationStatus.LOCALIZED
+        && robot.LastTelemetryAt is { } seen && utcNow - seen <= TimeSpan.FromSeconds(2)
+        && robot.NavigationStatus != NavigationStatus.NAVIGATING;
+
     private async Task TickAsync(CancellationToken cancellationToken)
     {
         if (!ingressGate.IsActive)
@@ -249,6 +309,7 @@ public sealed class RobotCommandTimeoutMonitorHostedService(
         }
 
         await EndResultsLostAcrossRestartAsync(scope, DateTimeOffset.UtcNow, cancellationToken);
+        await ReleaseGrantsOfClosedCommandsAsync(scope, DateTimeOffset.UtcNow, cancellationToken);
 
         // The robot has `timeout` to ACK from when the broker took the command, not from when the row was saved.
         var stale = await db.RobotCommands

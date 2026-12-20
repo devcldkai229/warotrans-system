@@ -38,7 +38,7 @@ import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { Button, EmptyState, StatusPill, Text } from '../../shared/ui';
-import { useRealtime } from '../../shared/realtime';
+import { useFleetLive, useRealtime } from '../../shared/realtime';
 import { emergencyStopRobot, getUserErrorMessage, listRobots, RobotDto } from '../../shared/api';
 import { formatBattery } from '../../shared/formatBattery';
 import { t } from '../../shared/i18n';
@@ -67,7 +67,8 @@ export function FleetRecallScreen() {
   const { goBack } = useNavigation();
   const { session } = useAuth();
   const { success: showToastSuccess, error: showToastError } = useToast();
-  const { robotTelemetry, robotConnectivity, isConnected } = useRealtime();
+  const { robotConnectivity, isConnected } = useRealtime();
+  const robotTelemetry = useFleetLive();
 
   const [appActive, setAppActive] = useState(
     AppState.currentState !== 'background' && AppState.currentState !== 'inactive',

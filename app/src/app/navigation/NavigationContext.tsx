@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useState, useRef, useEffect, useCallback, ReactNode } from 'react';
-import { BackHandler, Linking, Platform } from 'react-native';
+import React, { createContext, useContext, useMemo, useState, useRef, useEffect, useCallback, ReactNode } from 'react';
+import { BackHandler, Linking, Platform, ToastAndroid } from 'react-native';
+import { t } from '../../shared/i18n';
+import { registerReturnStack, takeReturnPoint } from '../../shared/utils/returnPoint';
 
 export type MainTab = 'home' | 'jobs' | 'transport';
 export type TransitionKind = 'initial' | 'push' | 'pop' | 'replace' | 'tab';
@@ -126,6 +128,16 @@ export function parseNavigationUrl(url: string): Entry {
   if (raw === 'mismatch-modal') params.modal = 'mismatch';
   return normalizeEntry(screen, params);
 }
+/** Two presses of Back on Home leave the app; one press only says so, so a spare press never closes it. */
+export const EXIT_PRESS_MS = 2_000;
+export function createExitGuard(now: () => number = Date.now) {
+  let last = Number.NEGATIVE_INFINITY;
+  return () => {
+    const leaves = now() - last <= EXIT_PRESS_MS;
+    last = leaves ? Number.NEGATIVE_INFINITY : now();
+    return leaves;
+  };
+}
 function initialEntry(): Entry {
   if (Platform.OS === 'web' && typeof window !== 'undefined') return parseNavigationUrl(window.location.href);
   return { screen: 'home', params: {} };
@@ -188,6 +200,10 @@ export function NavigationProvider({
     applyStack(popNavigationEntry(stackRef.current), 'replace', 'pop');
   }, [applyStack]);
   useEffect(() => {
+    registerReturnStack(() => stackRef.current);
+    return () => registerReturnStack(() => []);
+  }, []);
+  useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       applyStack(stackRef.current, 'replace', 'initial');
       const onPop = (event: PopStateEvent) =>
@@ -195,26 +211,52 @@ export function NavigationProvider({
       window.addEventListener('popstate', onPop);
       return () => window.removeEventListener('popstate', onPop);
     }
+    const mayLeave = createExitGuard();
     const hardware = hardwareBackEnabled
       ? BackHandler.addEventListener('hardwareBackPress', () => {
-          if (stackRef.current.length === 1 && stackRef.current[0].screen === 'home') return false;
+          if (stackRef.current.length === 1 && stackRef.current[0].screen === 'home') {
+            if (mayLeave()) return false;
+            if (Platform.OS === 'android') ToastAndroid.show(t('Press Back again to leave the app'), ToastAndroid.SHORT);
+            return true;
+          }
           goBack(); return true;
         })
       : null;
     let mounted = true;
+    if (hardwareBackEnabled) {
+      // Android closed the app behind the camera or the gallery: open the screen the person was on.
+      void takeReturnPoint().then(entries => {
+        const known = (entries ?? []).filter(entry => screens.has(entry.screen as AppScreen)) as Entry[];
+        const untouched = stackRef.current.length === 1 && stackRef.current[0].screen === 'home';
+        if (!mounted || !known.length || !untouched) return;
+        applyStack(known, false, 'replace');
+        if (Platform.OS === 'android') ToastAndroid.show(t('The phone closed the app to free memory. Take the photo again.'), ToastAndroid.LONG);
+      });
+    }
     const open = (url: string) => { try { applyStack([parseNavigationUrl(url)], false, 'replace'); } catch {} };
     void Linking.getInitialURL().then(url => { if (url && mounted) open(url); });
     const links = Linking.addEventListener('url', ({ url }) => open(url));
     return () => { mounted = false; hardware?.remove(); links.remove(); };
   }, [applyStack, goBack, hardwareBackEnabled]);
-  return (
-    <NavigationContext.Provider value={{
-      currentScreen: current.screen, activeTab: tabFor(current.screen), params: current.params,
-      navigate, replace, switchTab, goBack,
-      transitionKind: transition.kind, transitionSeq: transition.seq,
-      activeJobCount, setActiveJobCount, dockHeight, setDockHeight,
-    }}>{children}</NavigationContext.Provider>
-  );
+  const value = useMemo<NavigationContextType>(() => ({
+    currentScreen: current.screen, activeTab: tabFor(current.screen), params: current.params,
+    navigate, replace, switchTab, goBack,
+    transitionKind: transition.kind, transitionSeq: transition.seq,
+    activeJobCount, setActiveJobCount, dockHeight, setDockHeight,
+  }), [current, navigate, replace, switchTab, goBack, transition, activeJobCount, dockHeight]);
+  return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;
+}
+/**
+ * A tab that is not shown learns once that it was left, then keeps that state: opening and closing screens above it does
+ * not render the three tabs (map, Job list, requests) in the middle of the transition.
+ */
+export function HiddenTabNavigation({ visible, children }: { visible: boolean; children: ReactNode }) {
+  const live = useNavigation();
+  const kept = useRef(live);
+  const wasVisible = useRef(visible);
+  if (visible || wasVisible.current) kept.current = live;
+  wasVisible.current = visible;
+  return <NavigationContext.Provider value={kept.current}>{children}</NavigationContext.Provider>;
 }
 export function useNavigation() {
   const context = useContext(NavigationContext);

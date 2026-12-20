@@ -23,8 +23,9 @@ from warotrans_ai.agents.truth import prompts
 from warotrans_ai.agents.truth.checks import blocking_failures, check_report, rerank, weight
 from warotrans_ai.agents.truth.consistency import fix_destinations
 from warotrans_ai.agents.truth.derived import intervals, measured_block
+from warotrans_ai.agents.truth.incidents import separate_incidents
 from warotrans_ai.agents.truth.loop import tool_rounds
-from warotrans_ai.agents.truth.probes import GATE_MESSAGE, coverage_gaps, run_probes
+from warotrans_ai.agents.truth.probes import GATE_MESSAGE, coverage_gaps, important_nodes, run_probes
 from warotrans_ai.agents.truth.qualify import hypothesis_status, qualify
 from warotrans_ai.agents.truth.schema import CritiqueOut, ObjectionOut, ObjectionSeverity, TruthOut
 from warotrans_ai.agents.truth.tools import TOOLS, ToolBox, item_line
@@ -67,6 +68,8 @@ class TruthRun:
     coverage_nudges: int = 0                                           # times the gate sent the model back
     rechecks: int = 0                                                  # tool calls made to test the critic's alternative
     unchecked: list[str] = field(default_factory=list)                 # what was still unchecked at the end
+    auto_opened: list[str] = field(default_factory=list)               # nodes the code opened for the report
+    incidents: list[dict[str, Any]] = field(default_factory=list)      # other, independent incidents
 
 
 def key_timeline(manifest: EvidenceManifest) -> str:
@@ -192,6 +195,16 @@ def baseline_block(manifest: EvidenceManifest, tm: TruthMap, limit: int = 8) -> 
                                if r.common_when_healthy else "") for r in rates]
     return (f"BASELINE (incident = {start:%H:%M:%S}..{end:%H:%M:%S}, the rest of the window = normal operation):\n"
             + "\n".join(rows))
+
+
+def open_unseen(box: ToolBox, tm: TruthMap, max_nodes: int = 8) -> tuple[str, list[str]]:
+    """The important nodes nobody looked at when the rounds ran out, opened by code (no model call): the report must
+    not be written blind to them (prod 2026-12-20: 6 of 56 were never opened, the drive fault among them)."""
+    unseen = [n for n in important_nodes(tm) if n.evidence_ids and not set(n.evidence_ids) & box.seen_ids][:max_nodes]
+    if not unseen:
+        return "", []
+    blocks = [f"{n.line()}\n{box.get_evidence(n.evidence_ids[:2])}" for n in unseen]
+    return prompts.AUTO_OPENED + "\n".join(blocks)[:9000], [n.id for n in unseen]
 
 
 def _status(out: TruthOut, occurrences: list[Occurrence]) -> str:
@@ -391,6 +404,7 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
             break
     run.trace = box.trace
     run.knowledge_refs = box.knowledge_refs
+    opened, run.auto_opened = open_unseen(box, tm)
     run.unchecked = coverage_gaps(box, tm)
     if run.unchecked:
         run.issues.append(f"coverage: {len(run.unchecked)} item(s) still unchecked when the exploration ended: "
@@ -400,6 +414,8 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
     node_ids = ", ".join(n.id for n in tm.nodes) or "(none: accounting = [])"
     compose_msgs = [*messages, {"role": "user", "content": prompts.COMPOSE
                                 + f"\nTruth Map node ids to account for, each exactly once: {node_ids}"}]
+    if opened:
+        compose_msgs[-1]["content"] = opened + "\n\n" + str(compose_msgs[-1]["content"])
     if messages[-1].get("tool_calls"):        # the loop stopped mid-round: close the round before asking for the report
         compose_msgs.insert(-1, {"role": "assistant", "content": "DONE: exploration stopped by a limit."})
     out = gateway.structured_chat(messages=compose_msgs, schema=TruthOut, purpose="truth-report", budget=budget)
@@ -531,6 +547,7 @@ def run_truth_agent(manifest: EvidenceManifest, occurrences: list[Occurrence], g
     if unexplained:
         run.issues.append(f"truth map: {len(unexplained)} abnormal node(s) not explained: {', '.join(unexplained[:12])}")
     run.out = out
+    run.incidents = separate_incidents(out, manifest, tm, language)
     run.measurements = [iv.as_dict(manifest.window_to) for iv in intervals(manifest)]
     run.hypothesis_status = hypothesis_status(out, manifest, blocked_h1=bool(blocking_failures(out, manifest, tm)))
     run.status = _status(out, occurrences)

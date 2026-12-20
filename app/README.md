@@ -61,6 +61,16 @@ Xem [contract Transport Request và Job Runtime](../docs/transport-request-job-r
 - Home và Job Live dùng bản đồ theo phiên bản, calibration và pose thực. Follow yêu cầu pose còn mới và đúng map. Polling bản đồ tạm dừng ở nền, tải lại khi quay về. Map tương tác bật mặc định trên iOS, Android và web. Đặt `EXPO_PUBLIC_INTERACTIVE_MAP=false` để dùng fallback. [MapViewport](src/shared/maps/MapViewport.tsx)
 - Màn Manual Drive dùng quyền Technician, robot scope và manual lease để gửi lệnh theo thứ tự. Joystick chỉ phát lệnh khi giữ tay và ngắt khi nhả, rời màn hình, ra nền hoặc mất lease/kết nối. Trạng thái bật hiện tại nằm trong phần nghiệm thu bên dưới.
 
+### Độ mượt và chống thoát app
+
+- **Dữ liệu robot theo thời gian thực** nằm trong `telemetryStore`, không nằm trong React context. Màn hình cần số liệu sống dùng `useRobotLive(code, ms)` hoặc `useFleetLive(ms, enabled)` và chỉ vẽ lại theo nhịp đó. Bản đồ lấy vị trí robot qua `useLiveRobots`.
+- **Tab đang ẩn** không vẽ lại khi người dùng chuyển màn hình (`HiddenTabNavigation`).
+- **Lỗi JavaScript** ở bản release không đóng app nữa: `crashGuard` báo một dòng ngắn, mỗi tab và màn hình con có error boundary riêng.
+- **Hiệu ứng bố cục** luôn gọi `animateNextLayout()`. Không gọi thẳng `LayoutAnimation`, vì hiệu ứng thêm/xóa view trên Android có thể làm app thoát.
+- **Android đóng app khi đang mở camera:** bọc thao tác chọn ảnh bằng `withReturnPoint` để app mở lại đúng màn hình.
+- **Nút Back ở màn hình chính** cần bấm hai lần trong 2 giây để thoát.
+- `plugins/withStableAndroidActivity.js` giữ app sống khi đổi cấu hình màn hình và xin thêm bộ nhớ cho ảnh/bản đồ.
+
 ## Tài liệu theo công việc
 
 | Phần | Nguồn |

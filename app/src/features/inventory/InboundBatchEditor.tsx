@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { LayoutAnimation, Platform, Pressable, StyleSheet, TextInput, type TextStyle, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, type TextStyle, View } from 'react-native';
+import { animateNextLayout } from '../../shared/motion/layoutTransition';
 import { Box, Check, Trash2 } from 'lucide-react-native';
 import { t } from '../../shared/i18n';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -17,7 +18,7 @@ const webNoOutline: TextStyle | undefined =
 
 function animateLayout() {
   if (Platform.OS !== 'web') {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    animateNextLayout();
   }
 }
 

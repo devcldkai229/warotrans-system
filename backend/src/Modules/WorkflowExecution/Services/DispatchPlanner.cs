@@ -451,11 +451,20 @@ public sealed class DispatchPlanner(
         // The queue decides WHAT goes now (as much work as the robots can take, earlier work first); the matching only
         // decides WHO takes which (the least total). Lab 2026-11-30: ranked by total alone, the 1-container trip of a
         // request jumped the queue ahead of its 3-container trip because its pickup was nearer.
-        var ranked = all
+        // Equal totals (two trips from the same place cost the same either way round): the earlier trip, which starts first,
+        // goes to the robot nearest to it. Given to the robot behind, that one drove up to the robot standing in front of it,
+        // which waited for its turn, and the two had to be parted (prod 2026-12-20 16:39, INBOUND from PARKING-B and -A).
+        var order = all
             .OrderByDescending(m => m.Count)
             .ThenBy(Served, StringComparer.Ordinal)
-            .ThenBy(m => m.Total)
-            .ToList();
+            .ThenBy(m => m.Total);
+        for (var i = 0; i < window.Count; i++)
+        {
+            var at = i;
+            order = order.ThenBy(m => m.Robots[at] is { } r ? cost(window[at], r) ?? double.MaxValue : double.MaxValue);
+        }
+
+        var ranked = order.ToList();
         var best = ranked[0];
         var alternatives = ranked.Where(m => m.Count == best.Count && Served(m) == Served(best)).Take(3)
             .Select(m => new DispatchAlternative(

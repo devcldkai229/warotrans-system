@@ -22,6 +22,7 @@ from warotrans_ai.domain.evidence import EvidenceItem, EvidenceManifest
 MOTION_COMMANDS = ("NAVIGATE", "MOVE", "DOCK", "UNDOCK", "RETURN")
 SILENT_MIN = timedelta(seconds=20)      # an accepted motion command with no sign of execution for this long
 STILL_METERS = 0.10                     # "did not move": farthest distance from the start point
+STALE_GRANT_S = 20.0                    # a grant refused for a few seconds is normal while commands change
 FINISHED_GRACE = timedelta(seconds=3)   # a gate COMMAND_FINISHED this long after the ack is not the previous command's
 
 
@@ -117,7 +118,7 @@ JOB_GOES_ON = {"RUNNING", "COMPLETED", "FAILED", "CANCELLED"}
 RESUME_SLOW = timedelta(seconds=120)
 # Derived facts that must be explained by the cause (ROOT/CONSEQUENCE); the others may also be a secondary anomaly
 # or expected behaviour (a resume that waited for people on purpose).
-MUST_EXPLAIN = {"derived:command-not-started"}
+MUST_EXPLAIN = {"derived:command-not-started", "derived:grant-of-closed-command"}
 
 
 def duration_text(seconds: float) -> str:
@@ -311,8 +312,65 @@ def goals_cancelled_by_the_robot(manifest: EvidenceManifest) -> list[DerivedFact
     return facts
 
 
+def grants_of_closed_commands(manifest: EvidenceManifest) -> list[DerivedFact]:
+    """A traffic grant the robot refuses as NOT_CURRENT_COMMAND for long: the backend kept (or kept renewing) the grant
+    of a command that is over. Says which command it was, how it ended and whether its own result was ever recorded:
+    prod 2026-12-20, the CANCEL's result arrived before the movement's, the movement never got one, its grant stayed
+    for 513 s, and the report could only say "a deadlock"."""
+    facts: list[DerivedFact] = []
+    items = sorted(manifest.items, key=lambda i: i.at)
+    commands = [i for i in items if _event(i) == "command"]
+    moves = [c for c in commands if c.attributes.get("type") == "NAVIGATE_TO_POSE"
+             and c.attributes.get("status") == "ISSUED"]
+    results = [c for c in commands if c.attributes.get("status") == "RESULT"]
+    for robot in sorted({i.robot for i in items if i.robot}):
+        for group, end in _refused_grants(items, robot):
+            start = group[0].at
+            if (end - start).total_seconds() < STALE_GRANT_S:
+                continue
+            move = next((c for c in reversed(moves) if c.robot == robot and c.at <= start), None)
+            ids = [group[0].id]
+            how = "The command it belongs to is not in this window"
+            if move is not None:
+                cid = move.attributes.get("command_id")
+                own = next((c for c in results if c.attributes.get("command_id") == cid), None)
+                cancel = next((c for c in reversed(results) if c.robot == robot and move.at <= c.at <= start
+                               and c.attributes.get("type") == "CANCEL"), None)
+                ids = [i.id for i in (move, cancel, own, group[0]) if i is not None]
+                how = f"The last movement command {str(cid)[:8]} (issued {move.at:%H:%M:%S})"
+                if cancel is not None:
+                    how += f" was cancelled (result of the CANCEL at {cancel.at:%H:%M:%S}) and"
+                how += (f" ended {own.attributes.get('outcome')} at {own.at:%H:%M:%S}" if own is not None
+                        else " has no result of its own in the evidence")
+            later = sum(1 for c in moves if c.robot == robot and start < c.at < end)
+            facts.append(DerivedFact(
+                first=start, last=end, robot=robot, signature="derived:grant-of-closed-command",
+                label=(f"{robot}: for {duration_text((end - start).total_seconds())} the backend kept a traffic grant of "
+                       f"a command that was over; the robot refused it as NOT_CURRENT_COMMAND. {how}. Movement commands "
+                       f"the backend sent meanwhile: {later}. So the robot was not blocked by itself: the backend did "
+                       "not release the grant when the command closed"),
+                severity="WARNING", evidence_ids=ids, count=len(group)))
+    return facts
+
+
+def _refused_grants(items: list[EvidenceItem], robot: str) -> list[tuple[list[EvidenceItem], datetime]]:
+    """Stretches of gate samples that refuse a grant as NOT_CURRENT_COMMAND, with the time another state followed."""
+    spans: list[tuple[list[EvidenceItem], datetime]] = []
+    run: list[EvidenceItem] = []
+    for g in items:
+        if g.robot != robot or _event(g) != "gate":
+            continue
+        if (not g.attributes.get("open") and g.attributes.get("has_grant")
+                and str(g.attributes.get("reason") or "").startswith("NOT_CURRENT_COMMAND")):
+            run.append(g)
+        elif run:
+            spans.append((run, g.at))
+            run = []
+    return spans + ([(run, run[-1].at)] if run else [])
+
+
 def derive_facts(manifest: EvidenceManifest) -> list[DerivedFact]:
-    return (commands_not_started(manifest) + resume_delayed(manifest) + goals_cancelled_by_the_robot(manifest)
+    return (commands_not_started(manifest) + grants_of_closed_commands(manifest) + resume_delayed(manifest) + goals_cancelled_by_the_robot(manifest)
             + nodes_late_together(manifest))
 
 

@@ -398,11 +398,12 @@ async function performTokenRefresh(): Promise<string | null> {
     // A logout or another login must not be undone by an old refresh response.
     if (sessionEpoch !== epoch || tokenVersion !== version) return null;
     if (data && typeof data.accessToken === 'string' && data.accessToken) {
-      await saveStoredAccessToken(data.accessToken);
-      if (sessionEpoch !== epoch || tokenVersion !== version) return null;
+      // The old refresh token is already spent: keep the new one first, or an app closed here has to sign in again.
       if (typeof data.refreshToken === 'string' && data.refreshToken) {
         await saveStoredRefreshToken(data.refreshToken);
       }
+      if (sessionEpoch !== epoch || tokenVersion !== version) return null;
+      await saveStoredAccessToken(data.accessToken);
       if (sessionEpoch !== epoch || tokenVersion !== version) return null;
       setAccessTokenInternal(data.accessToken, true);
       return data.accessToken;

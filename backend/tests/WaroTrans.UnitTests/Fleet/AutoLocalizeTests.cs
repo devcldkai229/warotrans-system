@@ -45,6 +45,7 @@ public class AutoLocalizeTests
         var payload = JsonSerializer.Serialize(new { allowSpin = false, trigger = "AUTO", mapVersionId = mapId });
         var command = RobotCommand.CreateControl(robot.Id, Guid.NewGuid(), RobotCommandType.AUTO_LOCALIZE, payload, issuedAt);
         command.Status = status;
+        command.AckedAt = issuedAt.AddSeconds(1);
         return command;
     }
 
@@ -66,6 +67,25 @@ public class AutoLocalizeTests
         Assert.False(AutoLocalizeHostedService.Due(Run(robot, map, Now.AddSeconds(-120), RobotCommandStatus.FAILED), robot, Now, settings));
         Assert.True(AutoLocalizeHostedService.Due(Run(robot, map, Now.AddSeconds(-601), RobotCommandStatus.FAILED), robot, Now, settings));
         Assert.True(AutoLocalizeHostedService.Due(Run(robot, map, Now.AddSeconds(-61), RobotCommandStatus.COMPLETED), robot, Now, settings));
+    }
+
+    [Fact]
+    public void A_run_the_robot_never_took_up_is_tried_again_soon()
+    {
+        // Prod 2026-12-20: the Host could not send for 17 minutes; its unanswered runs then held a rebooted robot
+        // unlocalized for 10 minutes more.
+        var map = Guid.NewGuid();
+        var robot = RobotOnMap(map);
+        var settings = new AutoLocalizeOptions();
+        var unanswered = Run(robot, map, Now.AddSeconds(-20), RobotCommandStatus.SENT);
+        unanswered.AckedAt = null;
+        unanswered.TryMarkAckTimeout(Now.AddSeconds(-10));
+        Assert.True(AutoLocalizeHostedService.Due(unanswered, robot, Now, settings));
+
+        var cutShort = Run(robot, map, Now.AddSeconds(-20), RobotCommandStatus.FAILED);
+        Assert.False(AutoLocalizeHostedService.Due(cutShort, robot, Now, settings));
+        cutShort.ErrorCode = "ROBOT_RESTARTED";
+        Assert.True(AutoLocalizeHostedService.Due(cutShort, robot, Now, settings));
     }
 
     [Fact]

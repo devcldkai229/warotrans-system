@@ -14,6 +14,10 @@ RUN pip install --no-cache-dir . && useradd -u 10001 app
 # The synthetic scenarios the API serves (GET /v1/scenarios, cases from a scenario); not the reports.
 COPY evals/__init__.py ./evals/__init__.py
 COPY evals/scenarios ./evals/scenarios
+# How WaroTrans works (the cards lookup_knowledge answers from). The build fails when they cannot be read.
+COPY knowledge ./knowledge
+ENV AI_KNOWLEDGE_DIR=/app/knowledge
+RUN python -c "from warotrans_ai.knowledge.cards import load_cards; n = len(load_cards()); print(n, 'knowledge cards'); assert n > 50"
 USER app
 EXPOSE 8090
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

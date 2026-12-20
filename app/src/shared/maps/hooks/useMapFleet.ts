@@ -8,7 +8,8 @@ import { createMapRefreshQueue, isMapTelemetryEvent } from '../mapRefreshQueue';
 import type { MapUpdateMode } from '../mapTelemetry';
 
 const EMPTY_FLEET: RobotResponse[] = [];
-const TELEMETRY_PATCH_MS = 180;
+/** The screen around the map needs battery and state once a second; the map itself reads live poses (`useLiveRobots`). */
+const TELEMETRY_PATCH_MS = 1_000;
 
 /**
  * Merges live SignalR pose/battery/velocity deltas directly into the React Query snapshot cache

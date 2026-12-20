@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  LayoutAnimation,
   Platform,
   Pressable,
   RefreshControl,
@@ -9,6 +8,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { animateNextLayout } from '../../shared/motion/layoutTransition';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -384,7 +384,7 @@ export function ContainerDetailScreen() {
                   onPress={() => {
                     triggerHaptic('tap');
                     if (Platform.OS !== 'web') {
-                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                      animateNextLayout();
                     }
                     setRecoverError(null);
                     setShowRecoverPicker(true);
@@ -580,7 +580,7 @@ export function ContainerDetailScreen() {
                 onPress={() => {
                   triggerHaptic('tap');
                   if (Platform.OS !== 'web') {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    animateNextLayout();
                   }
                   setShowCode(value => !value);
                 }}

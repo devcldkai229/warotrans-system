@@ -8,6 +8,8 @@ import { tickerPosition } from './replayModel'
 
 const ROW = 30
 const VISIBLE_ROWS = 5
+/** Rows drawn on each side of the current one: a bad trip has over a thousand events, only five are seen. */
+const DRAWN = 15
 
 const clock = (time: number) =>
   new Date(time).toLocaleTimeString(undefined, { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -33,6 +35,8 @@ export function EventTicker({ events, cursorMs, onSeek }: { events: EvidenceEven
   })
   const middle = Math.floor(VISIBLE_ROWS / 2)
   const offset = (middle - position) * ROW
+  const first = Math.max(0, current - DRAWN)
+  const drawn = rows.slice(first, Math.max(current, 0) + DRAWN + 1)
 
   return (
     <section
@@ -45,9 +49,10 @@ export function EventTicker({ events, cursorMs, onSeek }: { events: EvidenceEven
       <div className="pointer-events-none absolute inset-x-0 z-0 bg-primary/8" style={{ top: 4 + middle * ROW, height: ROW }} />
       <ol
         className="relative z-1 transition-transform duration-300 ease-out motion-reduce:transition-none"
-        style={{ transform: `translateY(${4 + offset}px)` }}
+        style={{ transform: `translateY(${4 + offset}px)`, paddingTop: first * ROW }}
       >
-        {rows.map((r, i) => {
+        {drawn.map((r, k) => {
+          const i = first + k
           const past = i < current
           const now = i === current
           return (

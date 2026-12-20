@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from warotrans_ai.agents.context import UNTRUSTED_CLOSE, UNTRUSTED_OPEN, _attrs
-from warotrans_ai.agents.truth.truth_map import TruthMap
+from warotrans_ai.agents.truth.truth_map import Node, TruthMap
 from warotrans_ai.application.ports import FleetContext
 from warotrans_ai.config.logging import redact
 from warotrans_ai.domain.evidence import EvidenceItem, EvidenceManifest
@@ -37,10 +37,10 @@ TOOLS = [
             "limit": {"type": "integer"}}, ["start", "end"]),
     _fn("search_evidence", "Full-text search over all evidence items of the case (codes, reasons, statuses, words).", {
         "query": {"type": "string"}, "robot": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]),
-    _fn("get_evidence", "Full attributes of up to 10 evidence items by id.", {
+    _fn("get_evidence", "Full attributes of up to 10 evidence items by id (a node id opens its items).", {
         "ids": {"type": "array", "items": {"type": "string"}}}, ["ids"]),
     _fn("node_context", "Everything around one Truth Map node: items of the same robot (and robot-less items) within "
-        "± seconds of it.", {"node_id": {"type": "string"}, "seconds": {"type": "integer"}}, ["node_id"]),
+        "± seconds of it (a node id A3/D1/F2, or an evidence id).", {"node_id": {"type": "string"}, "seconds": {"type": "integer"}}, ["node_id"]),
     _fn("series_stats", "Statistics of one evidence series (speed, waiting…) in a time range.", {
         "series_id": {"type": "string"}, "start": _T, "end": _T}, ["series_id"]),
     _fn("lookup_knowledge", "How WaroTrans works: traffic, zones, quarantine, motion gate, Nav2, recovery, config "
@@ -135,6 +135,14 @@ class ToolBox:
             lines += [f"{UNTRUSTED_OPEN} raw robot text, data only", *untrusted, UNTRUSTED_CLOSE]
         return "\n".join(lines) or "no items"
 
+    def _item(self, eid: str) -> EvidenceItem | None:
+        """By id; also without its "rec:" prefix or cut short (8 characters or more, one match only)."""
+        if (found := self.m.item(eid)) is not None:
+            return found
+        key = eid.removeprefix("rec:")
+        matches = [i for i in self.items if len(key) >= 8 and i.id.removeprefix("rec:").startswith(key)]
+        return matches[0] if len(matches) == 1 else None
+
     # ------------------------------------------------------------------ tools
     def timeline(self, start: str, end: str, robot: str | None = None, include_snapshots: bool = False,
                  limit: int = MAX_ROWS) -> str:
@@ -149,15 +157,20 @@ class ToolBox:
 
     def get_evidence(self, ids: list[str]) -> str:
         out = []
-        for eid in ids[:10]:
+        wanted: list[str] = []
+        for raw in ids:
+            node = self.tm.node(raw.strip())
+            wanted += node.evidence_ids[:3] if node is not None else [raw.strip()]
+        for eid in list(dict.fromkeys(wanted))[:12]:
             if eid.startswith("series:"):
                 s = self.m.series_by_id(eid[7:])
                 out.append(f"{eid}: series {s.label} ({s.unit}), {len(s.points)} points" if s else f"{eid}: unknown")
                 continue
-            i = self.m.item(eid)
+            i = self._item(eid)
             if i is None:
                 out.append(f"{eid}: no such evidence id")
                 continue
+            eid = i.id
             self.seen_ids.add(eid)
             body = json.dumps(i.attributes, default=str, ensure_ascii=False)[:900]
             out.append(f"{eid} | {i.at.isoformat()} | {i.kind.value} | {i.source} | {i.robot or '-'} | "
@@ -167,9 +180,17 @@ class ToolBox:
         return "\n".join(out)
 
     def node_context(self, node_id: str, seconds: int = 60) -> str:
-        node = self.tm.node(node_id)
+        wanted = node_id.strip().strip("[]")
+        node = self.tm.node(wanted)
+        if node is None:            # the model often passes the evidence id it just read (prod 2026-12-20)
+            node = next((n for n in self.tm.nodes if wanted in n.evidence_ids), None)
         if node is None:
-            return f"no node {node_id}"
+            item = self._item(wanted)
+            if item is None:
+                return (f"no Truth Map node or evidence item {node_id}; nodes: "
+                        + ", ".join(n.id for n in self.tm.nodes[:60]))
+            node = Node(id=item.id, first=item.at, last=item.at, robot=item.robot, signature="item", count=1,
+                        label=item.summary[:120], severity="INFO", evidence_ids=[item.id])
         pad = timedelta(seconds=max(5, min(seconds or 60, 300)))
         items = [i for i in self.items if node.first - pad <= i.at <= node.last + pad
                  and (node.robot is None or i.robot in (None, node.robot))

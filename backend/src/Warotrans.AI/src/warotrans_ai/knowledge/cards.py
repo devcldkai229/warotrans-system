@@ -10,13 +10,26 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import os
 import re
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, Field
 
-KNOWLEDGE_ROOT = Path(__file__).resolve().parents[3] / "knowledge"
+log = logging.getLogger(__name__)
+
+
+def _find_root() -> Path:
+    """The repository's knowledge/ folder. In a container the package is installed in site-packages, far from it: the
+    image copies the folder and names it in AI_KNOWLEDGE_DIR (prod until 2026-12-20 had no card at all, silently)."""
+    if env := os.environ.get("AI_KNOWLEDGE_DIR", "").strip():
+        return Path(env)
+    return Path(__file__).resolve().parents[3] / "knowledge"
+
+
+KNOWLEDGE_ROOT = _find_root()
 _FRONT = re.compile(r"\A---\s*\n(.*?)\n---\s*\n(.*)\Z", re.S)
 
 
@@ -82,6 +95,8 @@ def load_cards(root: Path | None = None) -> list[Card]:
     for path in sorted((root / "curated").glob("*.md")):
         card = parse_markdown_card(path.read_text(encoding="utf-8"), path.stem)
         cards[card.id] = card                          # a curated card wins over a generated one with the same id
+    if not cards:
+        log.error("no knowledge card in %s: investigations run without knowing how the system works", root)
     return [_blind(c) for c in cards.values()]
 
 

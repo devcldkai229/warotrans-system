@@ -38,6 +38,20 @@ public sealed class DispatchPlannerTests
     }
 
     [Fact]
+    public void Two_trips_from_the_same_place_the_first_one_goes_to_the_robot_nearest_to_it()
+    {
+        // Prod 2026-12-20 16:39: both trips start at INBOUND, R2 stands in front of R1 on the only way there. Both pairings
+        // cost the same; with R1 on the first trip it drove up to R2, which waited for its turn.
+        var head = Item("J-9");
+        var next = Item("J-10");
+
+        var solution = DispatchPlanner.Solve([head, next], [R1, R2], (_, r) => r == R1 ? 4.2 : 3.1);
+
+        Assert.Equal([R2, R1], solution.Best!.Robots);
+        Assert.Equal(7.3, solution.Best.Total);
+    }
+
+    [Fact]
     public void With_one_robot_the_head_of_the_queue_gets_it_however_far_it_is()
     {
         var head = Item("J-1");

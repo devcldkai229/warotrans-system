@@ -16,12 +16,12 @@ import { getAccessToken, onSessionChange } from '../api/client';
 import { listRobots } from '../api/fleetApi';
 import { useNotificationInbox, type NotificationInboxState } from './useNotificationInbox';
 import { useHandoverStopHeartbeat } from './useHandoverStopHeartbeat';
+import { telemetryStore } from './telemetryStore';
 
 export type { HandoverStopsChangedEvent, JobUpdatedRealtimeEvent };
 
 interface RealtimeContextValue extends NotificationInboxState {
   isConnected: boolean;
-  robotTelemetry: Record<string, RobotTelemetryEvent>;
   robotConnectivity: Record<string, RobotConnectivityEvent>;
   lastTransportStatus: TransportStatusEvent | null;
   lastJobUpdate: JobUpdatedRealtimeEvent | null;
@@ -54,7 +54,6 @@ export function RealtimeProvider({
 }) {
   const client = useQueryClient();
   const [isConnected, setIsConnected] = useState(false);
-  const [robotTelemetry, setRobotTelemetry] = useState<Record<string, RobotTelemetryEvent>>({});
   const [robotConnectivity, setRobotConnectivity] = useState<Record<string, RobotConnectivityEvent>>({});
   const [robotHealth, setRobotHealth] = useState<Record<string, RobotHealthEvent>>({});
   const [lastTrafficUpdate, setLastTrafficUpdate] = useState<TrafficUpdatedEvent | null>(null);
@@ -93,22 +92,20 @@ export function RealtimeProvider({
       const fleet = await listRobots().catch(() => null);
       if (cancelled || getAccessToken() !== accessToken) return;
       if (fleet) {
-        setRobotTelemetry((prev) => {
-          const next = { ...prev };
-          fleet.items.forEach((robot) => {
-            // A SignalR update received during this fetch is newer than its snapshot.
-            if (telemetryVersions.current[robot.code] !== versions[robot.code]) return;
-            next[robot.code] = {
-              robotId: robot.id, robotCode: robot.code,
-              poseX: robot.poseX ?? 0, poseY: robot.poseY ?? 0, poseYaw: robot.poseYaw ?? 0,
-              batteryPercent: robot.batteryPercent ?? null,
-              navigationStatus: robot.navigationStatus,
-              localizationStatus: robot.localizationStatus,
-              lastTelemetryAt: robot.lastTelemetryAt,
-            };
-          });
-          return next;
+        const snapshot: Record<string, RobotTelemetryEvent> = {};
+        fleet.items.forEach((robot) => {
+          // A SignalR update received during this fetch is newer than its snapshot.
+          if (telemetryVersions.current[robot.code] !== versions[robot.code]) return;
+          snapshot[robot.code] = {
+            robotId: robot.id, robotCode: robot.code,
+            poseX: robot.poseX ?? 0, poseY: robot.poseY ?? 0, poseYaw: robot.poseYaw ?? 0,
+            batteryPercent: robot.batteryPercent ?? null,
+            navigationStatus: robot.navigationStatus,
+            localizationStatus: robot.localizationStatus,
+            lastTelemetryAt: robot.lastTelemetryAt,
+          };
         });
+        telemetryStore.patch(snapshot);
       }
     }
     hydrateLiveState().catch(() => {});
@@ -137,10 +134,8 @@ export function RealtimeProvider({
     const flushPendingTelemetry = () => {
       telemetryFlushTimerRef.current = null;
       const batch = pendingTelemetryRef.current;
-      const codes = Object.keys(batch);
-      if (!codes.length) return;
       pendingTelemetryRef.current = {};
-      setRobotTelemetry((prev) => ({ ...prev, ...batch }));
+      telemetryStore.patch(batch);
     };
 
     const unsubTelemetry = realtimeClient.onTelemetryUpdated((event) => {
@@ -196,7 +191,7 @@ export function RealtimeProvider({
         clearTimeout(telemetryFlushTimerRef.current);
         telemetryFlushTimerRef.current = null;
       }
-      setRobotTelemetry({});
+      telemetryStore.clear();
       setRobotConnectivity({});
       setRobotHealth({});
       setLastTransportStatus(null);
@@ -220,6 +215,7 @@ export function RealtimeProvider({
         telemetryFlushTimerRef.current = null;
       }
       pendingTelemetryRef.current = {};
+      telemetryStore.clear();
       unsubConnState();
       unsubTelemetry();
       unsubConnectivity();
@@ -264,7 +260,6 @@ export function RealtimeProvider({
   const fullValue = useMemo<RealtimeContextValue>(
     () => ({
       isConnected,
-      robotTelemetry,
       robotConnectivity,
       ...inbox,
       lastTransportStatus,
@@ -275,7 +270,6 @@ export function RealtimeProvider({
     }),
     [
       isConnected,
-      robotTelemetry,
       robotConnectivity,
       inbox,
       lastTransportStatus,
@@ -297,6 +291,7 @@ export function RealtimeProvider({
   );
 }
 
+/** Every live event except robot telemetry, which has its own hooks (`useRobotLive`, `useFleetLive`). */
 export function useRealtime() {
   const context = useContext(RealtimeContext);
   if (!context) throw new Error('useRealtime must be used within a RealtimeProvider');

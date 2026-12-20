@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using WaroTrans.Fleet.Entities;
 using WaroTrans.Fleet.Enums;
 using WaroTrans.Fleet.Persistence;
+using WaroTrans.Fleet.Services;
 
 namespace WaroTrans.Fleet.Features.RobotControl;
 
@@ -29,6 +30,13 @@ public sealed class AutoLocalizeOptions
 
     /// <summary>After a run that found nothing sure, wait this long (a person should look), unless the map changed.</summary>
     public int RetryAfterFailureSeconds { get; set; } = 600;
+
+    /// <summary>
+    /// After a run the robot never took up (no ACK: the Host could not send, the robot was restarting) or that its restart
+    /// cut short, wait only this long: nothing was looked for, so nobody has to look first. Until 2026-12-20 that counted
+    /// as a failed run and a rebooted robot stood unlocalized for 10 minutes.
+    /// </summary>
+    public int RetryUnheardSeconds { get; set; } = 15;
 
     /// <summary>The robot's telemetry must be this fresh (its gateway, scan and map are up).</summary>
     public int MaxTelemetryAgeSeconds { get; set; } = 10;
@@ -107,7 +115,10 @@ public sealed class AutoLocalizeHostedService(
         if (last.IsInFlight && now - last.IssuedAt < RobotControlService.AutoLocalizeStaleAfter) return false;
         if (!SameMap(last, robot)) return true; // a new map: try at once, whatever happened on the old one
         var failed = last.Status is not RobotCommandStatus.COMPLETED;
-        var wait = TimeSpan.FromSeconds(failed ? settings.RetryAfterFailureSeconds : settings.RetryAfterSeconds);
+        var unheard = failed && (last.AckedAt is null && last.RejectReasonCode is null
+                                 || last.ErrorCode is InFlightCommandAborter.RobotRestarted or InFlightCommandAborter.RobotOffline);
+        var wait = TimeSpan.FromSeconds(unheard ? settings.RetryUnheardSeconds
+            : failed ? settings.RetryAfterFailureSeconds : settings.RetryAfterSeconds);
         return now - last.IssuedAt >= wait;
     }
 

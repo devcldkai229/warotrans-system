@@ -39,19 +39,33 @@ import { Wifi } from 'lucide-react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useQueryClient } from '@tanstack/react-query';
+import { installCrashGuard, markAppMounted, type ErrorUtilsLike } from './src/app/crashGuard';
 import { AppErrorBoundary } from './src/app/ErrorBoundary';
+import { RootErrorBoundary } from './src/app/RootErrorBoundary';
 import { AppNavigator } from './src/app/navigation/AppNavigator';
 import { NavigationProvider, useNavigation } from './src/app/navigation/NavigationContext';
 import { QueryProvider } from './src/app/providers/QueryProvider';
 import { AuthProvider, useAuth } from './src/features/auth/authContext';
 import { AuthConnectionScreen } from './src/features/auth/AuthConnectionScreen';
-import { ToastProvider } from './src/shared/context/ToastContext';
+import { toast, ToastProvider } from './src/shared/context/ToastContext';
 import { RealtimeProvider } from './src/shared/realtime';
 import { ThemeColors } from './src/shared/theme/colors';
 import { SIMULATED_STATUS_BAR } from './src/shared/theme/layout';
 import { LanguageProvider } from './src/shared/i18n/LanguageContext';
 import { ThemeProvider, useTheme, useThemedStyles } from './src/shared/theme/ThemeContext';
 import { typography } from './src/shared/theme/typography';
+
+let lastErrorToastAt = 0;
+if (Platform.OS !== 'web') {
+  installCrashGuard((globalThis as { ErrorUtils?: ErrorUtilsLike }).ErrorUtils, {
+    dev: __DEV__,
+    onError: () => {
+      if (Date.now() - lastErrorToastAt < 10_000) return;
+      lastErrorToastAt = Date.now();
+      toast.error(t('That did not work. Please try again.'));
+    },
+  });
+}
 
 function NavigatorErrorBoundary({ children }: { children: React.ReactNode }) {
   const { currentScreen, switchTab } = useNavigation();
@@ -124,12 +138,15 @@ function AuthenticatedShell({ fontsReady }: { fontsReady: boolean }) {
 }
 
 export default function App() {
+  useEffect(markAppMounted, []);
   return (
-    <LanguageProvider>
-      <ThemeProvider>
-        <ThemedAppShell />
-      </ThemeProvider>
-    </LanguageProvider>
+    <RootErrorBoundary>
+      <LanguageProvider>
+        <ThemeProvider>
+          <ThemedAppShell />
+        </ThemeProvider>
+      </LanguageProvider>
+    </RootErrorBoundary>
   );
 }
 

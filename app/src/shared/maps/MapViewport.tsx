@@ -49,6 +49,7 @@ import { EndpointFloatingSheet } from './EndpointFloatingSheet';
 import { RobotFloatingSheet } from './RobotFloatingSheet';
 import { useMapCamera } from './hooks/useMapCamera';
 import { useMapEnvironment } from './hooks/useMapEnvironment';
+import { useLiveRobots } from './hooks/useLiveRobots';
 import { useMapJobTrail } from './hooks/useMapJobTrail';
 import { useMapPreviewSource } from './hooks/useMapPreviewSource';
 import { useMapTraffic } from './hooks/useMapTraffic';
@@ -153,6 +154,22 @@ const PRESET_OPTIONS = [
 ] as const;
 
 const MAX_ENDPOINT_SCALE = 2.6;
+/** A robot pushes labels aside only after it moved this far on screen; labels do not need every pose. */
+const LABEL_OBSTACLE_STEP_PX = 6;
+
+/** The same array until a point moved at least `stepPx`. */
+function useSettledPoints(points: MapPoint[], stepPx: number): MapPoint[] {
+  const ref = useRef(points);
+  const prev = ref.current;
+  if (
+    prev !== points
+    && (prev.length !== points.length
+      || points.some((p, i) => Math.hypot(p.x - prev[i].x, p.y - prev[i].y) >= stepPx))
+  ) {
+    ref.current = points;
+  }
+  return ref.current;
+}
 
 const WEB_HUD_GLASS_STYLE: ViewStyle | null =
   Platform.OS === 'web'
@@ -241,7 +258,8 @@ export function MapViewport({
   const styles = useThemedStyles(createStyles);
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const [headerHeight, setHeaderHeight] = useState(showHeader ? 68 : 0);
-  const { map, robots, selectedRobot, updateMode = 'polling' } = props;
+  const { map, selectedRobot, updateMode = 'polling' } = props;
+  const robots = useLiveRobots(props.robots, props.active !== false && updateMode === 'live');
   const onlineRobots = useMemo(() => robots.filter(r => r.isOnline), [robots]);
   const robot = onlineRobots.find(r => r.currentMapVersionId === map.id && r.code === selectedRobot);
   const effectiveHeaderHeight = showHeader ? headerHeight : 0;
@@ -587,14 +605,15 @@ function MapCanvas({
     [robots, map, frame],
   );
 
+  const obstaclePoints = useSettledPoints(robotPoints, LABEL_OBSTACLE_STEP_PX);
   const labelObstacles = useMemo(() => {
     const footprint = robotFootprintPx(map, frame);
     const tagOffsetY = footprint.length * 0.56 + 14 / Math.max(1, camera.settledZoom);
     return [
-      ...robotPoints.flatMap(p => [p, { x: p.x, y: p.y + tagOffsetY }]),
+      ...obstaclePoints.flatMap(p => [p, { x: p.x, y: p.y + tagOffsetY }]),
       ...visibleEndpoints.map(e => ({ x: e.x, y: e.y })),
     ];
-  }, [map, frame, robotPoints, visibleEndpoints, camera.settledZoom]);
+  }, [map, frame, obstaclePoints, visibleEndpoints, camera.settledZoom]);
 
   const visibleEndpointLabels = useMemo(
     () =>
@@ -730,6 +749,11 @@ function MapCanvas({
     }
   };
 
+  // The markers below are kept between renders, so they call the latest handlers through a ref.
+  const selectRef = useRef({ robot: selectRobot, endpoint: selectEndpoint });
+  selectRef.current = { robot: selectRobot, endpoint: selectEndpoint };
+  const onSelectRobotStable = useCallback((code: string) => selectRef.current.robot(code), []);
+
   const close = useCallback(() => {
     triggerHaptic('tap');
     setSheet(null);
@@ -858,6 +882,183 @@ function MapCanvas({
       ? bottomInset + 10
       : 12;
 
+  // A pose arrives several times a second; the up to ~100 station and label markers only change with the map, the zoom
+  // step or the selection, so they are built once and React skips them on every other render.
+  const markerCamera = useMemo(
+    () => ({ zoom: camera.zoom, x: camera.x, y: camera.y }),
+    [camera.zoom, camera.x, camera.y],
+  );
+  const markers = useMemo(
+    () => (
+      <>
+        {floorAreaLabels.map(area => (
+          <MapAnchor
+            key={`area-${area.key}`}
+            point={area.point}
+            camera={markerCamera}
+            width={96}
+            height={24}
+            passThrough
+          >
+            <View style={styles.floorAreaPill}>
+              <Text variant="caption" fontWeight="700" color="textSecondary" numberOfLines={1}>
+                {area.label}
+              </Text>
+            </View>
+          </MapAnchor>
+        ))}
+
+        {shelfLabels.map(rack => (
+          <MapAnchor
+            key={`rack-${rack.code}`}
+            point={rack.point}
+            camera={markerCamera}
+            width={76}
+            height={20}
+            passThrough
+          >
+            <View style={styles.shelfPill}>
+              <Text
+                variant="caption"
+                fontWeight="700"
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={styles.shelfText}
+              >
+                {rack.code}
+              </Text>
+            </View>
+          </MapAnchor>
+        ))}
+
+        {layers.stations
+          ? visibleEndpoints.map(({ x, y, endpoint: item }) => (
+              <MapAnchor key={item.id} point={{ x, y }} camera={markerCamera} width={44} height={44}>
+                <MapControl
+                  label={`${item.name}, ${item.code}, ${item.endpointType}`}
+                  onPress={() => selectRef.current.endpoint(item)}
+                  selected={endpointId === item.id}
+                  width={44}
+                  height={44}
+                  style={styles.station}
+                >
+                  <Animated.View pointerEvents="none" style={endpointZoomStyle}>
+                    <EndpointTile
+                      type={item.endpointType}
+                      code={item.code}
+                      name={item.name}
+                      selected={endpointId === item.id}
+                      isDark={isDark}
+                      surface={colors.surface}
+                      jobRole={endpointJobRole(item, jobContext)}
+                    />
+                  </Animated.View>
+                </MapControl>
+              </MapAnchor>
+            ))
+          : null}
+
+        {visibleEndpointLabels.map(({ x, y, endpoint: item, displayText, role, placement }) => {
+          const roleAccent = role ? JOB_HIGHLIGHT_COLOR[role] : null;
+          return (
+            <MapAnchor
+              key={`label-${item.id}`}
+              point={{ x, y }}
+              camera={markerCamera}
+              width={126}
+              height={66}
+              passThrough
+            >
+              <Animated.View
+                style={[
+                  placement === 'above' ? styles.stationLabelAbove : styles.stationLabelBelow,
+                  placement === 'above' ? labelAboveOffsetStyle : labelBelowOffsetStyle,
+                ]}
+              >
+                {role ? (
+                  <View style={[styles.jobRolePill, { backgroundColor: roleAccent! }]}>
+                    <Text
+                      variant="caption"
+                      fontWeight="700"
+                      maxFontSizeMultiplier={1.15}
+                      style={styles.jobRoleText}
+                    >
+                      {role === 'pickup' ? 'Pickup' : 'Destination'}
+                    </Text>
+                  </View>
+                ) : null}
+                <View
+                  style={[
+                    styles.stationLabelPill,
+                    roleAccent ? { borderColor: roleAccent } : null,
+                  ]}
+                >
+                  <Text
+                    variant="caption"
+                    fontWeight="600"
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.2}
+                    style={styles.stationLabelText}
+                  >
+                    {displayText}
+                  </Text>
+                </View>
+              </Animated.View>
+            </MapAnchor>
+          );
+        })}
+
+        {areaWatermarks.map(area => (
+          <MapAnchor
+            key={`watermark-${area.id}`}
+            point={{ x: area.x, y: area.y }}
+            camera={markerCamera}
+            width={108}
+            height={62}
+            passThrough
+          >
+            <View
+              style={
+                area.placement === 'above'
+                  ? styles.areaWatermarkAbove
+                  : styles.areaWatermarkBelow
+              }
+            >
+              <View style={styles.areaWatermarkPill}>
+                <Text
+                  variant="caption"
+                  fontWeight="600"
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
+                  style={styles.areaWatermarkText}
+                >
+                  {area.label}
+                </Text>
+              </View>
+            </View>
+          </MapAnchor>
+        ))}
+      </>
+    ),
+    [
+      floorAreaLabels,
+      shelfLabels,
+      layers.stations,
+      visibleEndpoints,
+      visibleEndpointLabels,
+      areaWatermarks,
+      endpointId,
+      jobContext,
+      markerCamera,
+      endpointZoomStyle,
+      labelAboveOffsetStyle,
+      labelBelowOffsetStyle,
+      isDark,
+      colors,
+      styles,
+    ],
+  );
+
   return (
     <>
       <View
@@ -954,153 +1155,7 @@ function MapCanvas({
 
             {layers.grid ? <GridLabels map={map} frame={frame} camera={camera} /> : null}
 
-            {floorAreaLabels.map(area => (
-              <MapAnchor
-                key={`area-${area.key}`}
-                point={area.point}
-                camera={camera}
-                width={96}
-                height={24}
-                passThrough
-              >
-                <View style={styles.floorAreaPill}>
-                  <Text variant="caption" fontWeight="700" color="textSecondary" numberOfLines={1}>
-                    {area.label}
-                  </Text>
-                </View>
-              </MapAnchor>
-            ))}
-
-            {shelfLabels.map(rack => (
-              <MapAnchor
-                key={`rack-${rack.code}`}
-                point={rack.point}
-                camera={camera}
-                width={76}
-                height={20}
-                passThrough
-              >
-                <View style={styles.shelfPill}>
-                  <Text
-                    variant="caption"
-                    fontWeight="700"
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.15}
-                    style={styles.shelfText}
-                  >
-                    {rack.code}
-                  </Text>
-                </View>
-              </MapAnchor>
-            ))}
-
-            {layers.stations
-              ? visibleEndpoints.map(({ x, y, endpoint: item }) => (
-                  <MapAnchor key={item.id} point={{ x, y }} camera={camera} width={44} height={44}>
-                    <MapControl
-                      label={`${item.name}, ${item.code}, ${item.endpointType}`}
-                      onPress={() => selectEndpoint(item)}
-                      selected={endpointId === item.id}
-                      width={44}
-                      height={44}
-                      style={styles.station}
-                    >
-                      <Animated.View pointerEvents="none" style={endpointZoomStyle}>
-                        <EndpointTile
-                          type={item.endpointType}
-                          code={item.code}
-                          name={item.name}
-                          selected={endpointId === item.id}
-                          isDark={isDark}
-                          surface={colors.surface}
-                          jobRole={endpointJobRole(item, jobContext)}
-                        />
-                      </Animated.View>
-                    </MapControl>
-                  </MapAnchor>
-                ))
-              : null}
-
-            {visibleEndpointLabels.map(({ x, y, endpoint: item, displayText, role, placement }) => {
-              const roleAccent = role ? JOB_HIGHLIGHT_COLOR[role] : null;
-              return (
-                <MapAnchor
-                  key={`label-${item.id}`}
-                  point={{ x, y }}
-                  camera={camera}
-                  width={126}
-                  height={66}
-                  passThrough
-                >
-                  <Animated.View
-                    style={[
-                      placement === 'above' ? styles.stationLabelAbove : styles.stationLabelBelow,
-                      placement === 'above' ? labelAboveOffsetStyle : labelBelowOffsetStyle,
-                    ]}
-                  >
-                    {role ? (
-                      <View style={[styles.jobRolePill, { backgroundColor: roleAccent! }]}>
-                        <Text
-                          variant="caption"
-                          fontWeight="700"
-                          maxFontSizeMultiplier={1.15}
-                          style={styles.jobRoleText}
-                        >
-                          {role === 'pickup' ? 'Pickup' : 'Destination'}
-                        </Text>
-                      </View>
-                    ) : null}
-                    <View
-                      style={[
-                        styles.stationLabelPill,
-                        roleAccent ? { borderColor: roleAccent } : null,
-                      ]}
-                    >
-                      <Text
-                        variant="caption"
-                        fontWeight="600"
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.2}
-                        style={styles.stationLabelText}
-                      >
-                        {displayText}
-                      </Text>
-                    </View>
-                  </Animated.View>
-                </MapAnchor>
-              );
-            })}
-
-            {areaWatermarks.map(area => (
-              <MapAnchor
-                key={`watermark-${area.id}`}
-                point={{ x: area.x, y: area.y }}
-                camera={camera}
-                width={108}
-                height={62}
-                passThrough
-              >
-                <View
-                  style={
-                    area.placement === 'above'
-                      ? styles.areaWatermarkAbove
-                      : styles.areaWatermarkBelow
-                  }
-                >
-                  <View style={styles.areaWatermarkPill}>
-                    <Text
-                      variant="caption"
-                      fontWeight="600"
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.15}
-                      style={styles.areaWatermarkText}
-                    >
-                      {area.label}
-                    </Text>
-                  </View>
-                </View>
-              </MapAnchor>
-            ))}
+            {markers}
 
             {!onPickEndpoint ? (
               <RobotLayer
@@ -1113,7 +1168,7 @@ function MapCanvas({
                 active={active}
                 reducedMotion={reducedMotion}
                 updateMode={updateMode}
-                onSelect={selectRobot}
+                onSelect={onSelectRobotStable}
               />
             ) : null}
           </View>

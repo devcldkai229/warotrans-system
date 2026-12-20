@@ -11,6 +11,7 @@ import type { IssueReportResponse } from '../../shared/types/contracts';
 import { Button, SharpPlus, Text } from '../../shared/ui';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
+import { withReturnPoint } from '../../shared/utils/returnPoint';
 import { AuthorizedEvidencePhoto } from './AuthorizedEvidencePhoto';
 import {
   createIssuePhotoId,
@@ -147,8 +148,8 @@ export function IssuePhotoSection({
       }
       const result =
         source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 });
+          ? await withReturnPoint(() => ImagePicker.launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 }))
+          : await withReturnPoint(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.45 }));
       if (!mountedRef.current || issueIdRef.current !== targetIssueId) return;
       if (result.canceled || !result.assets?.[0]) return;
 

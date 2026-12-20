@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { memo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Annotation, EvidenceEvent, RecordingSpans, ReplayRun } from '@/shared/api/evidence'
 import { t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
@@ -214,19 +214,7 @@ export function JourneyTimeline({
                 )
               })}
               {/* Incidents */}
-              {events
-                .filter((e) => e.runId === run.id && e.severity !== 'INFO')
-                .map((e) => (
-                  <button
-                    key={e.id}
-                    type="button"
-                    data-mark
-                    title={`${clock(Date.parse(e.occurredAtUtc))} · ${e.message ?? e.eventType}`}
-                    onClick={() => onSeek(Date.parse(e.occurredAtUtc) - 3000)}
-                    className="absolute bottom-0.5 size-2.5 -translate-x-1/2 rotate-45 rounded-[2px] ring-2 ring-container hover:scale-125"
-                    style={{ left: left(Date.parse(e.occurredAtUtc)), background: SEVERITY_COLOR[e.severity] ?? '#94a3b8' }}
-                  />
-                ))}
+              <IncidentMarks events={events} runId={run.id} fromMs={fromMs} toMs={toMs} onSeek={onSeek} />
             </div>
             {runSteps.length > 0 ? (
               <div className="relative h-7" data-testid="step-lane">
@@ -297,3 +285,20 @@ export function JourneyTimeline({
     </div>
   )
 }
+
+/** The incident diamonds of one robot: hundreds on a bad trip, so they are drawn again only when the events change. */
+const IncidentMarks = memo(function IncidentMarks({ events, runId, fromMs, toMs, onSeek }: Pick<JourneyTimelineProps, 'events' | 'fromMs' | 'toMs' | 'onSeek'> & { runId: string }) {
+  return events
+    .filter((e) => e.runId === runId && e.severity !== 'INFO')
+    .map((e) => (
+      <button
+        key={e.id}
+        type="button"
+        data-mark
+        title={`${clock(Date.parse(e.occurredAtUtc))} · ${e.message ?? e.eventType}`}
+        onClick={() => onSeek(Date.parse(e.occurredAtUtc) - 3000)}
+        className="absolute bottom-0.5 size-2.5 -translate-x-1/2 rotate-45 rounded-[2px] ring-2 ring-container hover:scale-125"
+        style={{ left: `${fraction(Date.parse(e.occurredAtUtc), fromMs, toMs) * 100}%`, background: SEVERITY_COLOR[e.severity] ?? '#94a3b8' }}
+      />
+    ))
+})

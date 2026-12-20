@@ -49,6 +49,10 @@ def _case_notes(run: dict[str, Any]) -> str:
     if chain:
         lines.append("Causal chain: " + " -> ".join(
             f"[{c.get('role')}{', inferred' if c.get('inferred') else ''}] {c.get('what', '')}" for c in chain[:8]))
+    for i in (run.get("separate_incidents") or [])[:5]:
+        lines.append(f"Independent incident {i.get('number')} (not caused by hypothesis 1), {', '.join(i.get('robots') or [])}: "
+                     f"{i.get('title', '')}. Cause: {i.get('cause') or 'not analysed'}. Owner {i.get('owner', '-')}; "
+                     f"first action: {i.get('next_action', '-')}")
     depth = run.get("depth") or {}
     if depth:
         lines.append(f"Why: proximate {depth.get('proximate_cause', '-')}; underlying {depth.get('underlying_cause', '-')}; "
@@ -157,6 +161,8 @@ class CaseService:
             case.transition(status, "ai-worker", detail)
             if result_sev := self._severity_from_run(case_id):
                 case.severity = result_sev
+            if status == CaseStatus.DIAGNOSED:
+                self._name_after_cause(case)
             self.repo.save_case(case)
 
     def investigate_manifest(self, manifest: EvidenceManifest, journal_id: str | None) -> Any:
@@ -178,6 +184,22 @@ class CaseService:
                                  max_turns=s.max_agent_turns, max_tool_calls=s.max_tool_calls,
                                  max_seconds=s.max_run_seconds, critic_model=s.model_judge or None,
                                  max_recheck_turns=s.max_recheck_turns)
+
+    def _name_after_cause(self, case: Case) -> None:
+        """Title and group from the main hypothesis. Prod 2026-12-20: a case about two robots deadlocked by the traffic
+        coordinator stayed "The robot reported a drive or safety fault / hardware", the last and least of its three
+        incidents, and its ticket was filed under hardware. What the rules found stays in detector_codes and audit."""
+        top = next(iter(sorted(((self.repo.latest_run(case.id) or {}).get("diagnosis") or {}).get("hypotheses") or [],
+                               key=lambda h: h.get("rank", 99))), None)
+        if not top or not str(top.get("title") or "").strip():
+            return
+        title = str(top["title"]).strip()[:200]
+        if title != case.title:
+            case.audit.append(AuditEntry(at=datetime.now(UTC), actor="ai-worker", action="RENAMED",
+                                         detail=f"{case.title} → {title}"[:300]))
+            case.title = title
+        if top.get("group"):
+            case.group = FaultGroup(top["group"])
 
     def _severity_from_run(self, case_id: str) -> Severity | None:
         run = self.repo.latest_run(case_id)
@@ -287,6 +309,9 @@ class CaseService:
                       "Reproduction: " + " / ".join(eng["reproduction"])]
         if res.get("verification"):
             lines += ["Verify: " + res["verification"]["method"]]
+        for i in (run.get("separate_incidents") or [])[:4]:       # other faults of the same minutes, with their own owner
+            lines.append(f"Separate incident ({', '.join(i.get('robots') or []) or '-'}, {i.get('owner', '-')}): "
+                         f"{i.get('title', '')} — {i.get('next_action', '')}")
         # What the person worked out with the AI before asking for the ticket: their notes and the last full answer.
         # They come after the diagnosis and are the first to be shortened, so the draft fits the Host's limit.
         extra: list[str] = []

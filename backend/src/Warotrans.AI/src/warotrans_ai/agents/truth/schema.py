@@ -7,6 +7,7 @@ from enum import StrEnum
 from pydantic import BaseModel
 
 from warotrans_ai.agents.report_schema import DiagnosticianOut, InvestigatorOut, ResolutionOut
+from warotrans_ai.domain.taxonomy import Owner
 
 
 class AccountStatus(StrEnum):
@@ -74,6 +75,17 @@ class RootCauseDepthOut(BaseModel):
     why_not_prevented: str           # why no check, protection or recovery prevented or shortened it
 
 
+class IncidentOut(BaseModel):
+    """Another incident of the same window that the main one (H1) did not cause: its own cause, owner and fix."""
+    title: str                       # what went wrong, one short line
+    hypothesis_id: str               # the hypothesis that explains it (H2, H3 …); '' when none does
+    node_ids: list[str]              # its Truth Map nodes (they give its time and robots)
+    cause: str                       # its own cause, or "unknown: <the data that would tell>"
+    why_independent: str             # why the main incident did not cause it
+    owner: Owner
+    next_action: str                 # the first concrete check or fix for this incident
+
+
 class TruthOut(BaseModel):
     investigation: InvestigatorOut
     diagnosis: DiagnosticianOut
@@ -84,6 +96,7 @@ class TruthOut(BaseModel):
     predictions: list[PredictionOut]       # testable consequences of H1 and H2, each checked against the evidence
     causal_chain: list[CausalLinkOut]      # trigger → mechanism → effects → containment → impact ([] when no anomaly)
     depth: RootCauseDepthOut | None        # null when there is no anomaly
+    separate_incidents: list[IncidentOut]  # other, independent incidents of the window ([] when only one)
 
 
 class ObjectionSeverity(StrEnum):

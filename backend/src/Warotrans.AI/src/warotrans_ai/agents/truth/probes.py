@@ -23,7 +23,7 @@ PROBE_CHARS = 3500
 MAX_GAP_LINES = 6
 
 
-def _important(tm: TruthMap) -> list[Node]:
+def important_nodes(tm: TruthMap) -> list[Node]:
     """The nodes a diagnosis must stand on: errors, code-derived facts and detector violations, in time order."""
     return sorted((n for n in tm.nodes if n.severity in ("ERROR", "CRITICAL") or n.source in ("derived", "detector")),
                   key=lambda n: n.first)
@@ -42,7 +42,7 @@ def _hhmmss(t: Any) -> str:
 
 def run_probes(box: ToolBox, tm: TruthMap, manifest: EvidenceManifest) -> str:
     """The standard questions, answered before the model starts. Returns the block for the overview ('' if nothing)."""
-    nodes = _important(tm)
+    nodes = important_nodes(tm)
     if not nodes:
         return ""
     onset = nodes[0]
@@ -95,7 +95,7 @@ def coverage_gaps(box: ToolBox, tm: TruthMap) -> list[str]:
     - the meaning of the error codes looked up, when a knowledge base is there and nothing was looked up yet.
     """
     gaps: list[str] = []
-    for n in _important(tm):
+    for n in important_nodes(tm):
         if n.evidence_ids and not set(n.evidence_ids) & box.seen_ids:
             gaps.append(f"open the evidence of {n.id} ({n.label[:90]}): get_evidence {n.evidence_ids[:2]} or "
                         f"node_context {n.id}")

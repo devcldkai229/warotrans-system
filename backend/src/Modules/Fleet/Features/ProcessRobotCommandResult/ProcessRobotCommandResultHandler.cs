@@ -24,6 +24,9 @@ public sealed class ProcessRobotCommandResultHandler(
     ISegmentedTrafficCoordinator? segmentedTraffic = null,
     IRobotWorkQuery? work = null)
 {
+    /// <summary>What the robot itself reports for a NAVIGATE ended by a CANCEL.</summary>
+    public const string NavigationCanceledCode = "NAVIGATION_CANCELED";
+
     public async Task HandleAsync(RobotCommandResultMessage message, CancellationToken cancellationToken)
     {
         var command = await db.RobotCommands
@@ -83,6 +86,20 @@ public sealed class ProcessRobotCommandResultHandler(
                     cancellationToken);
             }
 
+            // The drive was closed without this result (its CANCEL's result came first, a timeout): whatever grant it still
+            // holds goes back now, whichever message closed it (prod 2026-12-20: RBT-001 and RBT-002 could not drive again).
+            if (command.Type is RobotCommandType.NAVIGATE_TO_POSE or RobotCommandType.STEP_BACK
+                && robot is not null && segmentedTraffic is not null && TrafficOwnsDrives && PoseFresh(robot, utcNow))
+            {
+                var late = await segmentedTraffic.ReleaseClosedCommandAsync(
+                    robot.Id, command.Id, robot.PoseX, robot.PoseY, cancellationToken);
+                if (late.Ok)
+                {
+                    logger.LogWarning("Robot {RobotCode}: grant of closed command {CommandId} given back on its late result",
+                        message.RobotCode, command.Id);
+                }
+            }
+
             return;
         }
 
@@ -97,6 +114,7 @@ public sealed class ProcessRobotCommandResultHandler(
             assignment = await db.JobAssignments.FirstOrDefaultAsync(a => a.Id == assignmentId, cancellationToken);
         }
 
+        RobotCommand? closedTarget = null;
         if (command.Type == RobotCommandType.NAVIGATE_TO_POSE)
         {
             logger.LogInformation(
@@ -114,13 +132,18 @@ public sealed class ProcessRobotCommandResultHandler(
             assignment?.TryEnd(endReason, utcNow);
         }
         else if (command.Type == RobotCommandType.CANCEL
-                 && command.TargetCommandId is { } targetId)
+                 && command.TargetCommandId is { } targetId
+                 // A CANCEL that failed stopped nothing (the robot finished the target first, or refuses): the target's
+                 // own result says how it ended.
+                 && message.Outcome == RobotCommandOutcomes.Succeeded)
         {
-            // Ensure target navigate is closed if robot only reports cancel cmd result.
+            // Ensure target navigate is closed if robot only reports cancel cmd result. The robot sends both results
+            // within a millisecond and the broker may swap them: this one then ends the drive, traffic grant included.
             var target = await db.RobotCommands.FirstOrDefaultAsync(c => c.Id == targetId, cancellationToken);
             if (target is not null && target.IsInFlight)
             {
-                target.TryApplyResult(RobotCommandOutcomes.Canceled, message.ErrorCode, utcNow);
+                target.TryApplyResult(RobotCommandOutcomes.Canceled, message.ErrorCode ?? NavigationCanceledCode, utcNow);
+                closedTarget = target;
                 if (robot?.CurrentCommandId == target.Id)
                 {
                     var hasAssignedJob = work is not null && await work.HasAssignedJobAsync(robot.Id, cancellationToken);
@@ -141,48 +164,28 @@ public sealed class ProcessRobotCommandResultHandler(
 
         if (command.Type is RobotCommandType.NAVIGATE_TO_POSE or RobotCommandType.STEP_BACK)
         {
-            if (command.JobStepId is { } stepId)
-            {
-                trafficCoordinator.ReleaseByJobStep(stepId);
-            }
-            else
-            {
-                trafficCoordinator.ReleaseGrant(command.RobotId);
-            }
-
-            if (robot is not null)
-            {
-                shadowMoverGuard?.Exit(robot.CurrentMapVersionId, robot.Id);
-            }
-
-            if (trafficOptions?.Value.Mode is TrafficCoordinatorMode.Active or TrafficCoordinatorMode.Semantic
-                && segmentedTraffic is not null)
-            {
-                // Route finished: clear authority (stops RENEW) or quarantine on failure (fail-closed). Semantic grants
-                // are tied to this NAVIGATE; the pose is passed only when fresh and localized (else nothing is released).
-                // A NAVIGATE that ends CANCELED with a fresh localized pose is a clean stop, not a fault: the robot stood
-                // still where its pose says, so traffic keeps what its body covers instead of quarantining it. This holds
-                // whoever cancelled (the backend, an operator, Nav2 preempting the goal): only the pose evidence counts.
-                var maxAge = TimeSpan.FromSeconds(Math.Max(0.5, trafficOptions.Value.PoseMaxAgeSec));
-                var poseFresh = robot is { LocalizationStatus: LocalizationStatus.LOCALIZED, LastTelemetryAt: { } at }
-                                && utcNow - at <= maxAge;
-                // A STEP_BACK is a short guarded move: whatever its outcome (it refuses to move without a grant or with
-                // something behind it), a fresh localized pose says where the body is. Quarantined, it kept a grant it
-                // never drove into (lab V032 2026-12-04: RBT-001's step back waited for ZONE-QUEUE-B, got it after it
-                // gave up, and held it while RBT-002 stood waiting for it).
-                var cleanStop = message.Outcome == RobotCommandOutcomes.Succeeded
-                                || (message.Outcome == RobotCommandOutcomes.Canceled && poseFresh)
-                                || (command.Type == RobotCommandType.STEP_BACK && poseFresh);
-                await segmentedTraffic.CompleteRouteAsync(
-                    command.RobotId,
-                    cleanStop,
-                    message.ErrorCode ?? message.Outcome,
-                    NavigateAuthorityId(command.PayloadJson),
-                    cancellationToken,
-                    command.Id,
-                    poseFresh ? robot!.PoseX : null,
-                    poseFresh ? robot!.PoseY : null);
-            }
+            await EndDriveInTrafficAsync(command, robot, message.Outcome, message.ErrorCode, utcNow, cancellationToken);
+        }
+        else if (closedTarget is { Type: RobotCommandType.NAVIGATE_TO_POSE or RobotCommandType.STEP_BACK })
+        {
+            logger.LogInformation(
+                "{Type} {CommandId} robot {RobotCode} ended CANCELED by the result of its CANCEL {CancelId}",
+                closedTarget.Type, closedTarget.Id, message.RobotCode, command.Id);
+            await EndDriveInTrafficAsync(closedTarget, robot, RobotCommandOutcomes.Canceled, closedTarget.ErrorCode, utcNow, cancellationToken);
+            // The drive's own result is a repeat from now on: whoever waits for it is told here.
+            await events.PublishAsync(
+                new RobotCommandLifecycleChanged(
+                    closedTarget.Id,
+                    closedTarget.RobotId,
+                    message.RobotCode,
+                    closedTarget.Type.ToString(),
+                    closedTarget.Status.ToString(),
+                    closedTarget.JobAssignmentId,
+                    closedTarget.JobStepId,
+                    closedTarget.Outcome,
+                    closedTarget.ErrorCode,
+                    RobotCommandLifecycleChanged.Phases.Result),
+                cancellationToken);
         }
         else if (command.Type == RobotCommandType.CANCEL && command.TargetCommandId is { } targetCommandId)
         {
@@ -211,6 +214,57 @@ public sealed class ProcessRobotCommandResultHandler(
                 command.ErrorCode,
                 RobotCommandLifecycleChanged.Phases.Result),
             cancellationToken);
+    }
+
+    private bool TrafficOwnsDrives => trafficOptions?.Value.Mode is TrafficCoordinatorMode.Active or TrafficCoordinatorMode.Semantic;
+
+    private bool PoseFresh(Robot robot, DateTimeOffset utcNow) =>
+        robot is { LocalizationStatus: LocalizationStatus.LOCALIZED, LastTelemetryAt: { } at }
+        && utcNow - at <= TimeSpan.FromSeconds(Math.Max(0.5, trafficOptions?.Value.PoseMaxAgeSec ?? 0.5));
+
+    /// <summary>A NAVIGATE / STEP_BACK ended with <paramref name="outcome"/>: its traffic grant ends with it.</summary>
+    private async Task EndDriveInTrafficAsync(
+        RobotCommand command, Robot? robot, string outcome, string? errorCode, DateTimeOffset utcNow, CancellationToken cancellationToken)
+    {
+        if (command.JobStepId is { } stepId)
+        {
+            trafficCoordinator.ReleaseByJobStep(stepId);
+        }
+        else
+        {
+            trafficCoordinator.ReleaseGrant(command.RobotId);
+        }
+
+        if (robot is not null)
+        {
+            shadowMoverGuard?.Exit(robot.CurrentMapVersionId, robot.Id);
+        }
+
+        if (TrafficOwnsDrives && segmentedTraffic is not null)
+        {
+            // Route finished: clear authority (stops RENEW) or quarantine on failure (fail-closed). Semantic grants
+            // are tied to this NAVIGATE; the pose is passed only when fresh and localized (else nothing is released).
+            // A NAVIGATE that ends CANCELED with a fresh localized pose is a clean stop, not a fault: the robot stood
+            // still where its pose says, so traffic keeps what its body covers instead of quarantining it. This holds
+            // whoever cancelled (the backend, an operator, Nav2 preempting the goal): only the pose evidence counts.
+            var poseFresh = robot is not null && PoseFresh(robot, utcNow);
+            // A STEP_BACK is a short guarded move: whatever its outcome (it refuses to move without a grant or with
+            // something behind it), a fresh localized pose says where the body is. Quarantined, it kept a grant it
+            // never drove into (lab V032 2026-12-04: RBT-001's step back waited for ZONE-QUEUE-B, got it after it
+            // gave up, and held it while RBT-002 stood waiting for it).
+            var cleanStop = outcome == RobotCommandOutcomes.Succeeded
+                            || (outcome == RobotCommandOutcomes.Canceled && poseFresh)
+                            || (command.Type == RobotCommandType.STEP_BACK && poseFresh);
+            await segmentedTraffic.CompleteRouteAsync(
+                command.RobotId,
+                cleanStop,
+                errorCode ?? outcome,
+                NavigateAuthorityId(command.PayloadJson),
+                cancellationToken,
+                command.Id,
+                poseFresh ? robot!.PoseX : null,
+                poseFresh ? robot!.PoseY : null);
+        }
     }
 
     /// <summary>Active NAVIGATE payload carries <c>authority.authorityId</c>; null for plain NAVIGATE.</summary>

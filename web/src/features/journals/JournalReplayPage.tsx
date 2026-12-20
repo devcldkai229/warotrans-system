@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/features/auth/authContext'
-import { evidenceApi, type EvidenceEvent, type RecordingSpans, type ReplayRecording, type ReplayRun } from '@/shared/api/evidence'
+import { evidenceApi, type EvidenceEvent, type PlanResponse, type RecordingSpans, type ReplayRecording, type ReplayRun, type TrajectoryResponse } from '@/shared/api/evidence'
 import { getMapVersionDetail } from '@/shared/api/navigation'
 import { hasRole, ROLES } from '@/shared/auth/roles'
 import { t } from '@/shared/i18n'
@@ -62,6 +62,21 @@ const LATE_MS = 180_000
 const HOLE_LATE =
   'This part is late: the robot is offline or its network is slow. The recording is kept on the robot and is sent when it is connected again.'
 
+/**
+ * How often the playing clock redraws the page. The video plays on its own; 60 redraws a second of the whole page (map,
+ * timeline, hundreds of events) made long journeys stutter.
+ */
+const TICK_MS = 50
+
+/** The data of each query; the list itself only changes when some data does. */
+const dataOf = <T,>(results: { data: T | undefined }[]): (T | undefined)[] => results.map((r) => r.data)
+
+/** ?t= of a link, or null when it is missing or not a time. */
+function linkTime(value: string | null): number | null {
+  const time = value ? Number(value) : Number.NaN
+  return Number.isFinite(time) ? time : null
+}
+
 interface Camera {
   run: ReplayRun
   rec: ReplayRecording | null
@@ -110,12 +125,12 @@ export function JournalReplayPage() {
   const fromMs = ms(manifest?.fromUtc) ?? 0
   const toMs = Math.max(ms(manifest?.toUtc) ?? 0, fromMs + 1000)
 
-  const [cursor, setCursor] = useState<number | null>(() => (params.get('t') ? Number(params.get('t')) : null))
+  const [cursor, setCursor] = useState<number | null>(() => linkTime(params.get('t')))
   const [playing, setPlaying] = useState(params.get('play') === '1')
   const [rate, setRate] = useState(1)
   const [pickedRun, setMainRun] = useState<string | null>(params.get('run'))
   // The link's own moment and robot, read once: the address bar is rewritten as the cursor moves.
-  const [link] = useState(() => ({ robot: params.get('robot'), atMs: params.get('t') ? Number(params.get('t')) : null }))
+  const [link] = useState(() => ({ robot: params.get('robot'), atMs: linkTime(params.get('t')) }))
   const mainRun = pickedRun ?? runOfRobotAt(runs, link.robot, link.atMs)
   // An incident clip being watched: 10 s before to 10 s after one event, on that robot's camera; play stops at its end.
   const [clip, setClip] = useState<{ eventId: string; atMs: number; startMs: number; endMs: number; label: string } | null>(null)
@@ -133,17 +148,20 @@ export function JournalReplayPage() {
       // A run that is over and settled is not read again.
       refetchInterval,
     })),
+    combine: dataOf<TrajectoryResponse>,
   })
   const plans = useQueries({
     queries: runs.map((run) => ({ queryKey: ['evidence-plans', run.id], queryFn: () => evidenceApi.plans(run.id), enabled: run.planCount > 0, staleTime: 60_000, refetchInterval })),
+    combine: dataOf<PlanResponse[]>,
   })
-  const recordings = runs.flatMap((run) => run.recordings)
+  const recordings = useMemo(() => runs.flatMap((run) => run.recordings), [runs])
   const spans = useQueries({
     queries: recordings.map((r) => ({ queryKey: ['evidence-spans', r.id], queryFn: () => evidenceApi.spans(r.id), refetchInterval: live ? LIVE_MS : 60_000 })),
+    combine: dataOf<RecordingSpans>,
   })
   const spansByRecording = useMemo(() => {
     const out: Record<string, RecordingSpans | undefined> = {}
-    recordings.forEach((r, i) => (out[r.id] = spans[i]?.data))
+    recordings.forEach((r, i) => (out[r.id] = spans[i]))
     return out
   }, [recordings, spans])
   // Until the technician moves it (or a deep link sets it), the cursor sits on the first frame of video: the journal
@@ -189,6 +207,10 @@ export function JournalReplayPage() {
     let frame = 0
     const step = (now: number) => {
       const before = last.current ?? now
+      if (last.current != null && now - before < TICK_MS) {
+        frame = requestAnimationFrame(step)
+        return
+      }
       last.current = now
       setCursor((c) => {
         const current = c ?? firstFootageMs
@@ -306,9 +328,9 @@ export function JournalReplayPage() {
   const callouts: MapCallout[] = []
   runs.forEach((run, i) => {
     const color = COLORS[i % COLORS.length]
-    const points = trajectories[i]?.data?.points ?? []
+    const points = trajectories[i]?.points ?? []
     trails.push({ segments: pathUntil(points, cursorMs), color, joinGaps: false })
-    const plan = planAt(plans[i]?.data ?? [], cursorMs)
+    const plan = planAt(plans[i] ?? [], cursorMs)
     if (plan) trails.push({ segments: [plan.pathPoints.map(([x, y]) => ({ x, y }))], color, dashed: true })
     const pose = poseAt(points, cursorMs)
     const active = (ms(run.startedAtUtc) ?? 0) <= cursorMs && cursorMs <= (ms(run.endedAtUtc) ?? Number.POSITIVE_INFINITY)
@@ -353,17 +375,29 @@ export function JournalReplayPage() {
   const selectedSteps = selectedRun ? stepsOfRun(steps, selectedRun, runs.length) : []
   const currentStep = stepAt(selectedSteps, cursorMs)
   const activeEvent = currentEventId(events, cursorMs)
-  const visibleRows = foldRepeats(filterEvents(events, eventLevel, eventRun))
-  const incidentCount = incidents(events).length
-  const failureCount = events.filter(isFailure).length
+  const visibleRows = useMemo(() => foldRepeats(filterEvents(events, eventLevel, eventRun)), [events, eventLevel, eventRun])
+  const incidentCount = useMemo(() => incidents(events).length, [events])
+  const failureCount = useMemo(() => events.filter(isFailure).length, [events])
   const notes = notesQuery.data ?? []
+  const seekEvent = useCallback(
+    (e: EvidenceEvent) => {
+      showEventRobot(e.runId)
+      seek(Date.parse(e.occurredAtUtc) - 3000)
+    },
+    [seek, showEventRobot],
+  )
+  const exportPacket = useMutation({ mutationFn: (requestCode: string) => evidenceApi.exportPacket(journalId, requestCode) })
 
-  if (manifestQuery.isError) return <div className="p-10 text-sm text-red-ink">{(manifestQuery.error as Error).message}</div>
-  if (!manifest) return <div className="p-10 text-sm text-ink-2">{t('Loading…')}</div>
+  // One failed background read (every 10 s while the trip runs) must not throw away the page being watched.
+  if (!manifest) {
+    return manifestQuery.isError
+      ? <div className="p-10 text-sm text-red-ink">{(manifestQuery.error as Error).message}</div>
+      : <div className="p-10 text-sm text-ink-2">{t('Loading…')}</div>
+  }
 
-  const selectedPose = selectedRun ? poseAt(trajectories[selectedIndex]?.data?.points ?? [], cursorMs) : null
-  const selectedPlan = selectedRun ? planAt(plans[selectedIndex]?.data ?? [], cursorMs) : null
-  const legStart = currentStep && selectedRun ? poseAt(trajectories[selectedIndex]?.data?.points ?? [], currentStep.startMs + 300) : null
+  const selectedPose = selectedRun ? poseAt(trajectories[selectedIndex]?.points ?? [], cursorMs) : null
+  const selectedPlan = selectedRun ? planAt(plans[selectedIndex] ?? [], cursorMs) : null
+  const legStart = currentStep && selectedRun ? poseAt(trajectories[selectedIndex]?.points ?? [], currentStep.startMs + 300) : null
   const activity = activityAt(selectedSteps, currentStep, legStart, geometry.endpoints.map((e) => ({ code: e.code, name: e.name, x: e.x, y: e.y })))
   const selectedCam = selectedRun ? pickRecording(selectedRun.id) : null
   const selectedSpans = selectedCam?.rec ? spansByRecording[selectedCam.rec.id] ?? null : null
@@ -402,12 +436,13 @@ export function JournalReplayPage() {
           <span className="ml-auto" />
           {hasRole(capabilities, ROLES.adminOrTechnician) ? <InvestigateWithAiButton journalId={journalId} /> : null}
           {canExport ? (
-            <Button size="sm" variant="outline" onClick={() => void evidenceApi.exportPacket(journalId, manifest.requestCode)}>
+            <Button size="sm" variant="outline" disabled={exportPacket.isPending} onClick={() => exportPacket.mutate(manifest.requestCode)}>
               <Icon name="download" size={14} />
               {t('Export evidence')}
             </Button>
           ) : null}
         </header>
+        {exportPacket.isError ? <p role="alert" className="rounded-sm bg-red-soft px-3 py-2 text-sm text-red-ink">{exportPacket.error.message}</p> : null}
 
         {live && runs.length > 0 ? (
           <LiveNotice
@@ -702,10 +737,7 @@ export function JournalReplayPage() {
                     runs={runs}
                     activeId={activeEvent}
                     clipEventId={clip?.eventId ?? null}
-                    onSeek={(e) => {
-                      showEventRobot(e.runId)
-                      seek(Date.parse(e.occurredAtUtc) - 3000)
-                    }}
+                    onSeek={seekEvent}
                     onClip={playClip}
                     empty={eventLevel === 'all' ? t('Nothing recorded.') : eventLevel === 'errors' ? t('No errors on this journey.') : t('No warnings or errors on this journey.')}
                   />
@@ -753,6 +785,7 @@ export function JournalReplayPage() {
                           value={noteText}
                           onChange={(e) => setNoteText(e.target.value)}
                         />
+                        {addNote.isError ? <p role="alert" className="text-xs text-red-ink">{addNote.error.message}</p> : null}
                         <Button type="submit" size="sm" variant="primary" disabled={addNote.isPending || !noteText.trim()}>
                           {t('Add note at the cursor')}
                         </Button>
@@ -1083,7 +1116,7 @@ function CurrentStepBar({
   )
 }
 
-function EventList({
+const EventList = memo(function EventList({
   rows,
   runs,
   activeId,
@@ -1180,7 +1213,7 @@ function EventList({
       })}
     </ol>
   )
-}
+})
 
 /** The incident clip being watched: where it is, a progress bar, replay and close. */
 function ClipBar({
