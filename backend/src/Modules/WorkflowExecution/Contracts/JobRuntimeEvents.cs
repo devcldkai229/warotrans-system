@@ -23,6 +23,30 @@ public sealed record JobContainerStatusChanged(
     public short? PutawayLevelNo { get; init; }
     /// <summary>Why it is not the planned place: SHELF_FULL, LEVEL_FULL, SHELF_BLOCKED.</summary>
     public string? PutawayReason { get; init; }
+
+    /// <summary>FAILED at the quality inspection: the container is held there and its request waits for the report.</summary>
+    public InspectionFailure? Inspection { get; init; }
+
+    /// <summary>Whether a robot had loaded it in this Job (CANCELLED: false means it never left where it stood).</summary>
+    public bool Loaded { get; init; }
+}
+
+/// <summary>A container taken off its Job at the quality inspection point, by whom and for what.</summary>
+public sealed record InspectionFailure(
+    string JobNo,
+    Guid? JobStepId,
+    string? StepKey,
+    Guid? RobotId,
+    Guid? EndpointId,
+    IReadOnlyList<string> Defects,
+    string Reason,
+    Guid? ActorId);
+
+/// <summary>The issue of a container that failed the quality inspection exists now: photos can be added to it.</summary>
+public sealed record InspectionIssueFiled(Guid JobId, Guid ContainerId, Guid IssueId) : IIntegrationEvent
+{
+    public Guid EventId { get; } = Guid.NewGuid();
+    public DateTimeOffset OccurredAt { get; } = DateTimeOffset.UtcNow;
 }
 
 /// <summary>Job status changed (e.g. RUNNING, COMPLETED, FAILED). Consumed by realtime UI.</summary>

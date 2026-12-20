@@ -78,6 +78,7 @@ public static class NotificationRoutes
                 "REQUEST" => $"/monitor/requests?requestId={id}",
                 "ROBOT" => $"/monitor/fleet?robotId={id}",
                 "ISSUE" => $"/operations/issues/{id}",
+                "INSPECTION" => $"/operations/inspections/{id}",
                 "TICKET" => $"/operations/tickets/{id}",
                 _ => null
             };

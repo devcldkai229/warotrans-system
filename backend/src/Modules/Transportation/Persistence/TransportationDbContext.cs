@@ -12,6 +12,8 @@ public sealed class TransportationDbContext(DbContextOptions<TransportationDbCon
     public DbSet<TransportCancellation> TransportCancellations => Set<TransportCancellation>();
     public DbSet<TransportCancellationItem> TransportCancellationItems => Set<TransportCancellationItem>();
 
+    public DbSet<InspectionCase> InspectionCases => Set<InspectionCase>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("transportation");

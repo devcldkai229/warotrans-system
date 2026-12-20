@@ -1,4 +1,5 @@
 import type { AdminNotification } from '@/shared/api/contracts'
+import { outcomeResult, problemLabel } from '@/features/operations/containerProblems'
 import { failureTitle } from '@/features/jobs/failureCatalog'
 import { msg, t, type TranslationValues } from '@/shared/i18n'
 import { humanize } from '@/shared/lib/format'
@@ -88,6 +89,23 @@ const TEMPLATES: string[] = [
   msg('The command belongs to another Job than the robot is running.'),
   msg('Traffic control did not allow the move: the robot waits for its path to clear.'),
   msg('The command was malformed: report this to the developers.'),
+  // A package held at the quality inspection (InspectionNotificationProducer)
+  msg('{box} failed the quality inspection'),
+  msg('Problem: {problems}.'),
+  msg('It is held at {place} (request {request}).'),
+  msg('Deal with the goods there and file the report with photos.'),
+  msg('Note: {note}'),
+  msg('Approve the inspection report of {box}'),
+  msg('The report says {disposition}: the goods leave the stock (request {request}).'),
+  msg('Approve it or send it back.'),
+  msg('The inspection report of {box} was sent back'),
+  msg('Look at the goods again at {place} and file a new report.'),
+  msg('{box} may leave the inspection'),
+  msg('The report was accepted. Carry it to a shelf or ask for a robot at {place}.'),
+  msg('{box} still waits at the inspection'),
+  msg('The robot trip ended before it was loaded. Carry it to a shelf or ask for a robot again.'),
+  msg('{box} has waited long at the inspection'),
+  msg('It has been at {place} for {minutes} min with nobody moving it on (request {request}).'),
   // Issue (the content of these is what the person wrote, so it is left alone)
   msg('Issue {issue} reported ({severity})'),
   msg('Issue {issue} was assigned to you'),
@@ -137,6 +155,8 @@ function localizeLine(text: string): string {
   if (template === 'It holds Job {job} ({status}).' && typeof values.status === 'string') values.status = humanize(values.status)
   // A Job's failure reason is a machine code; say what it means (an operator's typed reason is left alone).
   if (template.endsWith(' Reason: {reason}.') && typeof values.reason === 'string') values.reason = failureTitle(values.reason)
+  if (typeof values.problems === 'string') values.problems = values.problems.split(', ').map(problemLabel).join(', ')
+  if (typeof values.disposition === 'string') values.disposition = outcomeResult(values.disposition) ?? values.disposition
   return t(template, values)
 }
 

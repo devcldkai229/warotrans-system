@@ -188,12 +188,16 @@ export async function reportWarehouseHazard(
   return created;
 }
 
+/** Of a container that failed the inspection: the problem, and the goods after they were dealt with. */
+export type IssuePhotoStage = 'BEFORE' | 'AFTER';
+
 export async function uploadIssuePhoto(
   issueId: string,
   photoId: string,
   expectedVersion: number,
   bytes: Uint8Array,
   mimeType?: IssuePhotoMimeType,
+  stage?: IssuePhotoStage,
 ): Promise<IssueReportResponse> {
   const trimmedPhotoId = typeof photoId === 'string' ? photoId.trim() : '';
   if (!trimmedPhotoId || !Number.isInteger(expectedVersion) || expectedVersion < 1) {
@@ -210,6 +214,7 @@ export async function uploadIssuePhoto(
     photoId: trimmedPhotoId,
     expectedVersion: String(expectedVersion),
   });
+  if (stage) query.set('stage', stage);
   const updated = await apiFetch<IssueReportResponse>(
     `/api/operations/issues/${encodeURIComponent(issueId)}/evidence/photos?${query}`,
     {

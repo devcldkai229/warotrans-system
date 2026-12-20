@@ -57,6 +57,7 @@ import {
 } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
+import { CASE_STATUS } from '../inspection/inspectionData';
 import { formatJobDuration, formatJobFailureReason, formatPlaceDisplayName, humanizeProblemCode } from '../jobs/jobData';
 import { recoveryPhaseLabel } from '../safety/payloadRecoveryData';
 import { CancelImpactSheet } from './CancelImpactSheet';
@@ -1036,6 +1037,15 @@ export function TransportRequestDetailScreen() {
                             {destFull}
                           </Text>
                         </View>
+
+                        {detail.inspectionCase ? (
+                          <Button
+                            title={t('Inspection: {state}', { state: t(CASE_STATUS[detail.inspectionCase.status].label) })}
+                            variant="secondary"
+                            size="sm"
+                            onPress={() => navigate('inspection_case', { caseId: detail.inspectionCase!.id })}
+                          />
+                        ) : null}
 
                         {pendingSyncEntries.length > 0 ? (
                           <View style={styles.pendingSyncList}>

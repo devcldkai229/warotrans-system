@@ -197,6 +197,7 @@ public sealed partial class IssueService(
                 ["removedFromJob"] = draft.RemovedFromJob,
                 ["source"] = draft.SourceKey
             };
+            if (draft.InspectionWarehouseId is { } warehouse) issue.Metadata[InspectionWarehouseField] = warehouse.ToString();
             if (draft.HeldAtEndpointId is { } at) issue.Metadata["heldAtEndpointId"] = at.ToString();
             return issue;
         }, cancellationToken);
@@ -375,6 +376,10 @@ public sealed partial class IssueService(
         var issue = await LoadVisibleAsync(id, cancellationToken);
         var to = Enum.Parse<IssueStatus>(request.Status);
         var held = await HeldContainerAsync(issue, cancellationToken);
+        if (held is not null && IsInspectionIssue(issue) && to is (IssueStatus.RESOLVED or IssueStatus.CLOSED))
+            throw new ConflictException(
+                $"Container {held.Barcode} failed the inspection: file its inspection report; that resolves this issue.",
+                "issue_inspection_case_open");
         if (HandoverProblemCodes.Blocking.Contains(issue.ProblemCode) && held is null)
         {
             if (to == IssueStatus.CLOSED && issue.Status != IssueStatus.RESOLVED)
@@ -551,6 +556,8 @@ public sealed partial class IssueService(
             allowed = CanResolveOwnHandover(issue) ? allowed.Where(status => status == IssueStatus.RESOLVED).ToList() : [];
         else if (HandoverProblemCodes.Blocking.Contains(issue.ProblemCode) && issue.Status != IssueStatus.RESOLVED)
             allowed = allowed.Where(status => status != IssueStatus.CLOSED).ToList();
+        if (IsInspectionIssue(issue) && IssueLifecycle.IsOpen(issue.Status))
+            allowed = allowed.Where(status => status is not (IssueStatus.RESOLVED or IssueStatus.CLOSED)).ToList();
         return IssueDto.From(issue, allowed.Select(status => status.ToString()).ToList(), container);
     }
 
@@ -611,7 +618,9 @@ public sealed partial class IssueService(
         {
             var warehouse = await staffWarehouse.GetOperatingWarehouseIdAsync(cancellationToken);
             var ordinary = mine & f.Eq(i => i.Hazard, null);
-            return warehouse is { } id ? ordinary | f.Eq(i => i.Hazard!.WarehouseId, id) : ordinary;
+            return warehouse is { } id
+                ? ordinary | f.Eq(i => i.Hazard!.WarehouseId, id) | f.Eq($"metadata.{InspectionWarehouseField}", id.ToString())
+                : ordinary;
         }
         if (!user.IsIn(AppRoles.AdminOrTechnician))
         {

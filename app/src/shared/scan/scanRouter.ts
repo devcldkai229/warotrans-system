@@ -24,11 +24,19 @@ export interface ScanApi {
 
 const STAFF_STEPS = ['PICKUP_CONFIRM', 'DROPOFF_CONFIRM', 'INSPECTION_CONFIRM'];
 
-/** Waiting pick-up / delivery / inspection steps that name the container (by its id in the step or task inputs). */
+/** The inspection step serves the whole job: it is for every container still on the robot that has not passed yet. */
+function awaitsInspection(job: JobDetailResponse, outputValues: Record<string, unknown> | null | undefined, containerId: string): boolean {
+  const passed = Array.isArray(outputValues?.inspectionPassed) ? outputValues.inspectionPassed as { containerId?: string }[] : [];
+  return (job.containers ?? []).some(item => item.containerId === containerId && item.status === 'ONBOARD')
+    && !passed.some(item => item.containerId === containerId);
+}
+
+/** Waiting pick-up / delivery steps that name the container, and the inspection of the job that carries it. */
 export function containerTasks(jobs: JobDetailResponse[], containerId: string): ContainerTask[] {
   return jobs.flatMap(job => job.tasks.flatMap(task => task.steps
     .filter(step => step.status === 'WAITING' && STAFF_STEPS.includes(step.operationCode)
-      && (step.resolvedInputs?.containerId === containerId || task.contextValues?.containerId === containerId))
+      && (step.resolvedInputs?.containerId === containerId || task.contextValues?.containerId === containerId
+        || (step.operationCode === 'INSPECTION_CONFIRM' && awaitsInspection(job, step.outputValues, containerId))))
     .map(step => ({ jobId: job.id, jobNo: job.jobNo, stepId: step.id, operation: step.operationCode }))));
 }
 

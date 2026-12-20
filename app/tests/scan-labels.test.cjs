@@ -59,6 +59,12 @@ test('a scan opens what the code names; a container shows the staff steps waitin
     { contextValues: { containerId: 'c-2' }, steps: [{ id: 's4', status: 'WAITING', operationCode: 'DROPOFF_CONFIRM' }] },
   ] };
   assert.deepEqual(plain(router.containerTasks([job], 'c-1').map(task => [task.stepId, task.operation])), [['s1', 'PICKUP_CONFIRM'], ['s2', 'INSPECTION_CONFIRM']]);
+  // The real inspection step names no container: it is for the ones on the robot that have not passed yet.
+  const atInspection = {
+    id: 'j2', jobNo: 'J2', containers: [{ containerId: 'c-1', status: 'ONBOARD' }, { containerId: 'c-2', status: 'ONBOARD' }, { containerId: 'c-3', status: 'FAILED' }],
+    tasks: [{ contextValues: {}, steps: [{ id: 's9', status: 'WAITING', operationCode: 'INSPECTION_CONFIRM', resolvedInputs: {}, outputValues: { inspectionPassed: [{ containerId: 'c-2' }] } }] }],
+  };
+  assert.deepEqual(['c-1', 'c-2', 'c-3', 'c-4'].map(id => router.containerTasks([atInspection], id).length), [1, 0, 0, 0]);
   const api = {
     container: async code => code === 'C181126001' ? { id: 'c-1', barcode: code } : null,
     voucher: async code => code === 'PN-20261118-000001' ? { id: 'v-1', warehouseId: 'w' } : null,

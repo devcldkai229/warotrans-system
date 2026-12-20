@@ -25,6 +25,7 @@ import { MappingPage } from '@/features/maps/mapping/MappingPage'
 import { FleetPage } from '@/features/robots/FleetPage'
 import { RobotManualPage } from '@/features/robots/manual/RobotManualPage'
 import { RobotTechnicalPage } from '@/features/robots/technical/RobotTechnicalPage'
+import { InspectionCasesPage } from '@/features/inspections/InspectionCasesPage'
 import { TicketsPage } from '@/features/tickets/TicketsPage'
 import { RecoveryInboxPage } from '@/features/jobs/RecoveryInboxPage'
 import { RecoveryAdminPage } from '@/features/recovery-admin/RecoveryAdminPage'
@@ -110,6 +111,8 @@ function App() {
               <Route path="/configure/workflows/:id" element={<Guard roles={ROLES.everyone}><WorkflowEditorPage /></Guard>} />
               <Route path="/management" element={<Guard roles={[ROLES.admin, ROLES.everyone]}><ManagementPage /></Guard>} />
               <Route path="/operations/issues" element={<Guard roles={ROLES.everyone}><IssuesPage /></Guard>} />
+              <Route path="/operations/inspections" element={<Guard roles={ROLES.admin}><InspectionCasesPage /></Guard>} />
+              <Route path="/operations/inspections/:caseId" element={<Guard roles={ROLES.admin}><InspectionCasesPage /></Guard>} />
               <Route path="/operations/tickets" element={<Guard roles={ROLES.everyone}><TicketsPage /></Guard>} />
               {/* Administrators: monitor, assign, schedule, decide, investigate, trace (payload recovery, 2026-12-03). */}
               <Route path="/operations/recovery" element={<Guard roles={ROLES.admin}><RecoveryAdminPage /></Guard>} />

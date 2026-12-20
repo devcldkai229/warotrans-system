@@ -14,6 +14,8 @@ public sealed partial class IssueService
 {
     private const int MaxPhotoBytes = 2 * 1024 * 1024;
     private const int MaxPhotosPerIssue = 4;
+    // Inspection issues: the problem and the goods after. 6 x 2 MiB still fits one Mongo document (16 MiB).
+    private const int MaxPhotosPerStage = 3;
     private const string PhotoIdField = "photoId";
     private const string BodyField = "body";
     private const string HashField = "sha256";
@@ -22,14 +24,21 @@ public sealed partial class IssueService
         Builders<IssueReport>.Projection.Exclude("evidence.data.body");
 
     public async Task<IssueDto> UploadPhotoAsync(
-        Guid id, Guid photoId, int expectedVersion, HttpRequest request, CancellationToken cancellationToken)
+        Guid id, Guid photoId, int expectedVersion, HttpRequest request, CancellationToken cancellationToken, string? stage = null)
     {
+        stage = string.IsNullOrWhiteSpace(stage) ? null : stage.Trim().ToUpperInvariant();
+        if (stage is not null && !InspectionPhotoStages.IsValid(stage))
+            throw new DomainValidationException("The photo stage is BEFORE or AFTER.", "issue_photo_stage_invalid");
         if (photoId == Guid.Empty || expectedVersion < 1)
             throw new DomainValidationException("Provide a photo UUID and the current issue version.", "issue_photo_request_invalid");
 
         var issue = await LoadVisibleAsync(id, cancellationToken);
         var actor = currentUser.AccountId;
-        if (currentUser.Role == AppRoles.Staff && issue.ReportedBy != actor && issue.AssigneeId != actor)
+        var inspection = IsInspectionIssue(issue);
+        // An inspection issue is the work of whoever of the floor is at the inspection point (LoadVisible checked the warehouse).
+        if (inspection) stage ??= InspectionPhotoStages.Before;
+        else stage = null;
+        if (!inspection && currentUser.Role == AppRoles.Staff && issue.ReportedBy != actor && issue.AssigneeId != actor)
             throw new AppException("Only the reporter or assignee may attach a photo to this issue.", 403, "issue_photo_forbidden");
 
         var mimeType = request.ContentType?.Split(';', 2)[0].Trim().ToLowerInvariant();
@@ -56,13 +65,14 @@ public sealed partial class IssueService
 
         if (issue.Status == IssueStatus.CLOSED)
             throw new ConflictException("A closed issue takes no more evidence.", "issue_closed");
+        var photos = issue.Evidence.Where(item => item.Data?.Contains(PhotoIdField) == true).ToList();
         if (issue.Evidence.Count >= CreateIssueValidator.MaxEvidence * 2
-            || issue.Evidence.Count(item => item.Data?.Contains(PhotoIdField) == true) >= MaxPhotosPerIssue)
+            || (inspection ? photos.Count(item => StageOf(item) == stage) >= MaxPhotosPerStage : photos.Count >= MaxPhotosPerIssue))
             throw new DomainValidationException("This issue already has the maximum amount of photo evidence.", "issue_evidence_limit");
 
         var evidence = new EvidenceItem
         {
-            Kind = "PHOTO", Uri = uri, MimeType = mimeType, AddedBy = actor, AddedAt = clock.GetUtcNow(),
+            Kind = "PHOTO", Uri = uri, MimeType = mimeType, Stage = stage, AddedBy = actor, AddedAt = clock.GetUtcNow(),
             Data = new BsonDocument
             {
                 [PhotoIdField] = photoId.ToString("N"),

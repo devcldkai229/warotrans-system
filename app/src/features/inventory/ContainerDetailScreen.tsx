@@ -30,6 +30,7 @@ import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
 import { ApiError, getUserErrorMessage } from '../../shared/api/client';
 import { getJobDetail, listJobSummaries } from '../../shared/api/executionApi';
+import { listInspectionCases } from '../../shared/api/inspectionApi';
 import { getOperatingContext } from '../../shared/api/operatingContextApi';
 import {
   getContainer,
@@ -208,6 +209,12 @@ export function ContainerDetailScreen() {
     enabled: Boolean(warehouseId) && canRecover,
   });
 
+  const inspectionCase = useQuery({
+    queryKey: ['inspection-cases', 'container', container?.id],
+    queryFn: ({ signal }) => listInspectionCases({ status: 'OPEN', containerId: container!.id, take: 1 }, signal),
+    enabled: container?.status === 'HOLD' && canOperate,
+  }).data?.items[0];
+
   const locationInfo = useMemo(
     () => (container ? formatContainerLocation(container, places) : null),
     [container, places],
@@ -339,6 +346,19 @@ export function ContainerDetailScreen() {
                   )
                 ))}
               </View>
+            </View>
+          ) : null}
+
+          {inspectionCase ? (
+            <View style={styles.recoverCard}>
+              <Text variant="caption" color="textSecondary">
+                This package failed the quality inspection and is held there.
+              </Text>
+              <Button
+                title="Deal with it"
+                size="sm"
+                onPress={() => navigate('inspection_case', { caseId: inspectionCase.id })}
+              />
             </View>
           ) : null}
 

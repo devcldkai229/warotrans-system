@@ -33,6 +33,14 @@ public sealed class AuthorizationBaselineTests(WaroTransWebApplicationFactory fa
         ["POST /api/admin/containers/reset"] = "ADMIN",
         // 2026-12-19: received Containers put on a shelf by hand.
         ["POST /api/warehouse/containers/put-away"] = "ADMIN",
+        // 2026-12-20: containers held at the quality inspection; only an Administrator takes goods out of the stock.
+        ["GET /api/transportation/inspection-cases"] = "AUTHENTICATED",
+        ["GET /api/transportation/inspection-cases/{id:guid}"] = "AUTHENTICATED",
+        ["POST /api/transportation/inspection-cases/{id:guid}/report"] = "ADMIN+STAFF",
+        ["POST /api/transportation/inspection-cases/{id:guid}/approve"] = "ADMIN",
+        ["POST /api/transportation/inspection-cases/{id:guid}/reject"] = "ADMIN",
+        ["POST /api/transportation/inspection-cases/{id:guid}/hand-carry"] = "ADMIN+STAFF",
+        ["POST /api/transportation/inspection-cases/redeliver"] = "ADMIN+STAFF",
         ["GET /api/system/deployment/readiness"] = "ANONYMOUS",
         ["POST /api/system/deployment/freeze"] = "ANONYMOUS",
         ["GET /api/workflow-execution/recovery/cases"] = "AUTHENTICATED",

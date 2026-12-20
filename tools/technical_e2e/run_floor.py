@@ -68,7 +68,7 @@ def stock(loc: str) -> list[str]:
     return [r[0] for r in rr.sql(
         "select c.id from warehouse.containers c join warehouse.storage_locations sl on sl.id=c.current_storage_location_id "
         f"where c.status='STORED' and sl.code='{loc}' and not exists(select 1 from transportation.transport_request_details d "
-        "where d.container_id=c.id and d.status in ('PENDING','QUEUED','IN_PROGRESS','CANCEL_PENDING_RECOVERY')) "
+        "where d.container_id=c.id and d.status in ('PENDING','QUEUED','IN_PROGRESS','CANCEL_PENDING_RECOVERY','INSPECTION_HOLD')) "
         "order by c.created_at")]
 
 

@@ -17,6 +17,7 @@ import { useMaxContainersPerTrip } from './useMaxContainersPerTrip'
 import { detailProgress } from './derive'
 import { Drawer, DrawerHeading, FailureNote, LineItem, MetaList, MetaRow } from './panelParts'
 import { t } from '@/shared/i18n'
+import { CASE_STATUS, caseOutcome } from '@/features/inspections/inspectionModel'
 import { PayloadRecoveryBanner } from './payloadRecovery'
 
 const CONTAINER_IN_TRIP: Record<string, { label: string; tone: 'grey' | 'blue' | 'green' | 'red' }> = {
@@ -199,6 +200,15 @@ export function RequestDetailPanel({ request, selectedJobNo, onSelectJob, onClos
               }
               status={detail.status}
               tone={REQUEST_DETAIL_STATUS_TONE[detail.status]}
+              extra={
+                detail.inspectionCase ? (
+                  <Link className="w-fit underline" to={`/operations/inspections/${detail.inspectionCase.id}`}>
+                    {t('Failed the inspection: {state}', {
+                      state: caseOutcome(detail.inspectionCase.outcome) ?? CASE_STATUS[detail.inspectionCase.status].label,
+                    })}
+                  </Link>
+                ) : null
+              }
             />
           )
         })}

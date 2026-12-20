@@ -2080,12 +2080,16 @@ public sealed partial class JobExecutionEngine(
         }
 
         var now = DateTimeOffset.UtcNow;
-        var failure = await FailContainerCoreAsync(job, step, containerId, code, reason, now, cancellationToken);
+        // Still at the inspection point: failed at the inspection, or when a robot came to carry it on from there.
+        var atInspection = inspection || (IsInspectionRedelivery(job)
+            && job.JobContainers.Any(jc => jc.ContainerId == containerId && jc.Status != JobContainerStatus.ONBOARD));
+        var failure = await FailContainerCoreAsync(job, step, containerId, code, reason, now, cancellationToken,
+            atInspection ? InspectionFailureOf(job, task, step, workflowStep, [code], reason, actorId) : null);
         if (inspection) CloseInspectionWithNothingLeft(job, task, step, workflowStep, actorId, reason, now);
         await SaveAndPublishAsync(cancellationToken, transaction);
         logger.LogWarning("Job {JobNo}: container {ContainerId} reported failed ({Code}): {Reason}", job.JobNo, containerId, code, reason);
 
-        await ReportFailedContainerAsync(job, task, step, workflowStep, failure, [code], actorId, cancellationToken);
+        await ReportFailedContainerAsync(job, task, step, workflowStep, failure, [code], actorId, cancellationToken, atInspection);
         await AdvanceAsync(job.Id, cancellationToken);
     }
 
@@ -2097,7 +2101,8 @@ public sealed partial class JobExecutionEngine(
     /// is left to carry and nothing was delivered. The caller saves.
     /// </summary>
     private async Task<ContainerFailure> FailContainerCoreAsync(
-        Job job, JobStep step, Guid containerId, string code, string reason, DateTimeOffset now, CancellationToken cancellationToken)
+        Job job, JobStep step, Guid containerId, string code, string reason, DateTimeOffset now, CancellationToken cancellationToken,
+        InspectionFailure? inspection = null)
     {
         var keys = await db.WorkflowSteps.AsNoTracking()
             .Where(s => s.WorkflowTask.WorkflowId == job.WorkflowId)
@@ -2108,7 +2113,7 @@ public sealed partial class JobExecutionEngine(
         jobContainer.FailureCode = code;
         jobContainer.FailureMessage = reason.Length > 500 ? reason[..500] : reason;
         jobContainer.FailedAt = now;
-        SetContainerStatus(job, jobContainer, JobContainerStatus.FAILED, now);
+        SetContainerStatus(job, jobContainer, JobContainerStatus.FAILED, now, inspection: inspection);
 
         var served = job.JobContainers.Where(jc => jc.Status is not (JobContainerStatus.FAILED or JobContainerStatus.CANCELLED))
             .Select(jc => jc.ContainerId)
@@ -5070,7 +5075,7 @@ public sealed partial class JobExecutionEngine(
     }
 
     private void SetContainerStatus(Job job, JobContainer container, JobContainerStatus status, DateTimeOffset now,
-        HandoverConfirmation? confirmation = null)
+        HandoverConfirmation? confirmation = null, InspectionFailure? inspection = null)
     {
         container.Status = status;
         container.UpdatedAt = now;
@@ -5105,7 +5110,9 @@ public sealed partial class JobExecutionEngine(
                 FailureCode = container.FailureCode,
                 PutawayStorageLocationId = putaway?.Location,
                 PutawayLevelNo = putaway?.Level,
-                PutawayReason = putaway?.Reason
+                PutawayReason = putaway?.Reason,
+                Inspection = inspection,
+                Loaded = container.LoadedAt is not null
             });
         }
     }

@@ -74,6 +74,7 @@ export const REQUEST_DETAIL_STATUS_TONE: Record<TransportRequestDetailStatus, To
   FAILED: 'red',
   CANCELLED: 'grey',
   CANCEL_PENDING_RECOVERY: 'red',
+  INSPECTION_HOLD: 'amber',
 }
 
 export const CONTAINER_STATUS_TONE: Record<ContainerStatus, Tone> = {

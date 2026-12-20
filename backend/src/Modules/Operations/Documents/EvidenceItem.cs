@@ -11,6 +11,9 @@ public sealed class EvidenceItem
     public string? Uri { get; set; }
     public string? MimeType { get; set; }
     public string? Note { get; set; }
+
+    /// <summary>A photo of an inspection issue: BEFORE (the problem as found) or AFTER (once dealt with).</summary>
+    public string? Stage { get; set; }
     public Guid? AddedBy { get; set; }
     public DateTimeOffset? AddedAt { get; set; }
     public BsonDocument? Data { get; set; }

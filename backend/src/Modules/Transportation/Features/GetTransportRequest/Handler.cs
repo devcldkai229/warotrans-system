@@ -62,6 +62,12 @@ public sealed class GetTransportRequestHandler(
                 .ToListAsync(cancellationToken))
             .ToLookup(p => p.ContainerId);
 
+        var inspections = (await dbContext.InspectionCases.AsNoTracking()
+                .Where(c => c.TransportRequestId == request.Id)
+                .OrderByDescending(c => c.FailedAt)
+                .ToListAsync(cancellationToken))
+            .ToLookup(c => c.ContainerId);
+
         var names = await accounts.GetNamesAsync([request.RequestedBy], cancellationToken);
 
         return new GetTransportRequestResponse(
@@ -125,7 +131,11 @@ public sealed class GetTransportRequestHandler(
                         destinationEndpoint?.Name,
                         d.DestinationLevelNo,
                         d.Status.ToString(),
-                        pickup is null && delivery is null ? null : new WarehouseHandoverSyncResponse(pickup, delivery));
+                        pickup is null && delivery is null ? null : new WarehouseHandoverSyncResponse(pickup, delivery),
+                        inspections[d.ContainerId].FirstOrDefault() is { } held
+                            ? new InspectionCases.InspectionCaseSummary(
+                                held.Id, held.Status, held.IssueId, held.Disposition, held.Outcome, held.RedeliveryJobId, held.RedeliveryJobNo)
+                            : null);
                 })
                 .ToList(),
             request.CancelledBy,

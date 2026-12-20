@@ -400,7 +400,8 @@ namespace WaroTrans.WorkflowExecution.Persistence.Migrations
 
                     b.HasIndex("TransportRequestId", "ContainerId")
                         .IsUnique()
-                        .HasDatabaseName("i_x_job_containers_transport_request_id_container_id");
+                        .HasDatabaseName("i_x_job_containers_transport_request_id_container_id")
+                        .HasFilter("status NOT IN ('FAILED', 'CANCELLED')");
 
                     b.ToTable("job_containers", "execution");
                 });

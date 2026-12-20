@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using WaroTrans.BuildingBlocks.Abstractions;
 using WaroTrans.BuildingBlocks.Exceptions;
+using WaroTrans.WorkflowExecution.Contracts;
 using WaroTrans.WorkflowExecution.Entities;
 using WaroTrans.WorkflowExecution.Enums;
 
@@ -100,7 +101,8 @@ public sealed partial class JobExecutionEngine
             throw new DomainValidationException(
                 "Take the failed container off the robot first, then confirm that it is off.", "inspection_removal_required");
         var reason = source.Note!.Trim();
-        var failure = await FailContainerCoreAsync(job, step, inspected, defects[0], reason, now, cancellationToken);
+        var failure = await FailContainerCoreAsync(job, step, inspected, defects[0], reason, now, cancellationToken,
+            InspectionFailureOf(job, task, step, workflowStep, defects, reason, source.UserId));
 
         // The step keeps a record of each container that failed here, even while it waits for the others.
         var failures = step.OutputValues.TryGetValue(InspectionFailuresKey, out var earlier) && earlier.ValueKind == JsonValueKind.Array
@@ -120,7 +122,7 @@ public sealed partial class JobExecutionEngine
         logger.LogWarning("Job {JobNo}: container {ContainerId} failed inspection ({Defects}): {Reason}",
             job.JobNo, inspected, string.Join(",", defects), reason);
 
-        await ReportFailedContainerAsync(job, task, step, workflowStep, failure, defects, source.UserId, cancellationToken);
+        await ReportFailedContainerAsync(job, task, step, workflowStep, failure, defects, source.UserId, cancellationToken, atInspection: true);
         await AdvanceAsync(job.Id, cancellationToken);
         return step;
     }
@@ -150,7 +152,7 @@ public sealed partial class JobExecutionEngine
     /// </summary>
     private async Task ReportFailedContainerAsync(
         Job job, JobTask task, JobStep step, WorkflowStep workflowStep, ContainerFailure failure, IReadOnlyList<string> defects,
-        Guid? actorId, CancellationToken cancellationToken)
+        Guid? actorId, CancellationToken cancellationToken, bool atInspection = false)
     {
         if (issueReporter is null) return;
         var containerId = failure.Container.ContainerId;
@@ -162,7 +164,7 @@ public sealed partial class JobExecutionEngine
         {
             var issueId = await issueReporter.ReportContainerProblemAsync(
                 new ContainerProblemDraft(
-                    $"fail:{job.Id:N}:{containerId:N}",
+                    ContainerProblemDraft.FailureKey(job.Id, containerId),
                     job.Id,
                     job.JobNo,
                     step.Id,
@@ -175,7 +177,8 @@ public sealed partial class JobExecutionEngine
                     defects,
                     $"{string.Join(", ", defects)}: {failure.Reason.TrimEnd('.', ' ')}. Taken off Job {job.JobNo} at \"{(string.IsNullOrWhiteSpace(workflowStep.Name) ? workflowStep.StepKey : workflowStep.Name)}\". {where}",
                     RemovedFromJob: true,
-                    HeldAtEndpointId: at),
+                    HeldAtEndpointId: at,
+                    InspectionWarehouseId: atInspection ? WarehouseOf(job) : null),
                 cancellationToken);
             if (containerHolds is not null)
             {
@@ -183,12 +186,29 @@ public sealed partial class JobExecutionEngine
                     new ContainerHoldRequest(containerId, failure.Code, issueId, ContainerHoldMode.NOW, at, job.Id, actorId, failure.Reason),
                     cancellationToken);
             }
+
+            // The app sends the photos of the problem right after this answer.
+            if (atInspection) await events.PublishAsync(new InspectionIssueFiled(job.Id, containerId, issueId), cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogError(exception, "Job {JobNo}: container {ContainerId} failed but its issue or hold could not be recorded", job.JobNo, containerId);
         }
     }
+
+    /// <summary>Where the container of a failed inspection is held and why, for the request's inspection case.</summary>
+    private static InspectionFailure InspectionFailureOf(
+        Job job, JobTask task, JobStep step, WorkflowStep workflowStep, IReadOnlyList<string> defects, string reason, Guid? actorId) =>
+        new(job.JobNo, step.Id, workflowStep.StepKey, AssignedRobot(job), StopEndpointOf(task, step), defects, reason, actorId);
+
+    /// <summary>This Job carries containers on from the quality inspection point after their report.</summary>
+    private static bool IsInspectionRedelivery(Job job) =>
+        job.ContextValues.TryGetValue(InspectionRedelivery.ContextKey, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static Guid? WarehouseOf(Job job) =>
+        job.ContextValues.TryGetValue("warehouseId", out var value) && value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id)
+            ? id
+            : null;
 
     /// <summary>The point this step happens at: its endpoint input, else where its move went.</summary>
     private static Guid? StopEndpointOf(JobTask task, JobStep step)

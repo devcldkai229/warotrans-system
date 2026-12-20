@@ -141,6 +141,7 @@ public sealed partial class ContainerMovementRecorder : IContainerHolds
         if (ContainerHoldOutcomes.RemovesFromStock(request.Outcome))
         {
             await WriteOffAsync(container, now, ct);
+            await CloseVoucherLinesAsync(container, request, now, ct);
         }
         else
         {
@@ -222,6 +223,27 @@ public sealed partial class ContainerMovementRecorder : IContainerHolds
         container.InventoryStorageLocationId = null;
         container.InventoryLevelNo = null;
         ClearHold(container);
+    }
+
+    /// <summary>
+    /// A package that left the stock will never be put away nor shipped: its lines on confirmed vouchers are closed short,
+    /// so the voucher finishes with the others instead of waiting for it for ever.
+    /// </summary>
+    private async Task CloseVoucherLinesAsync(Container container, ContainerReleaseRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        var vouchers = await dbContext.StockVouchers
+            .Include(v => v.Lines).ThenInclude(l => l.Container)
+            .Where(v => v.Status == StockVoucherStatus.CONFIRMED
+                && v.Lines.Any(l => l.ContainerId == container.Id && l.ClosedShortAt == null))
+            .ToListAsync(ct);
+        foreach (var voucher in vouchers)
+        {
+            var type = voucher.Type;
+            voucher.CloseLine(container.Id, request.ActorAccountId, $"{container.Barcode}: {request.Outcome}",
+                l => l.Container is { } box && StockVoucherProgress.IsDone(type, box.Status), now);
+            logger.LogInformation("Stock voucher {Code}: line of {Barcode} closed short ({Outcome}), voucher {Status}",
+                voucher.Code, container.Barcode, request.Outcome, voucher.Status);
+        }
     }
 
     private static void ClearHold(Container container)

@@ -73,6 +73,9 @@ export function notificationDestination(item: LiveNotificationEvent, session: Us
   if (item.entityType === 'ISSUE' && item.kind === 'WAREHOUSE_HAZARD' && sessionIs(session, ROLES.everyone)) {
     return { screen: 'block_path' as const, params: { issueId: item.entityId } };
   }
+  if (item.entityType === 'INSPECTION' && sessionIs(session, ROLES.adminOrStaff)) {
+    return { screen: 'inspection_case' as const, params: { caseId: item.entityId } };
+  }
   if (item.entityType === 'RECOVERY' && sessionIs(session, ROLES.everyone)) {
     if (item.kind === 'RECOVERY_TRANSFERRED') {
       return { screen: 'job_detail' as const, params: { jobId: item.entityId } };

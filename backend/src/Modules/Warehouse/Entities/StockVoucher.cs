@@ -212,6 +212,35 @@ public sealed class StockVoucher
         return closing;
     }
 
+    /// <summary>
+    /// The Container of this line left the stock (scrapped, lost, returned to its supplier): nobody waits for it any more.
+    /// The voucher goes on with its other lines; with none left it ends as <see cref="CloseShort"/> does (COMPLETED when
+    /// something was done, CANCELLED otherwise).
+    /// </summary>
+    public void CloseLine(Guid containerId, Guid? accountId, string reason, Func<StockVoucherLine, bool> isDone, DateTimeOffset now)
+    {
+        if (Status != StockVoucherStatus.CONFIRMED || Lines.FirstOrDefault(l => l.ContainerId == containerId && l.IsOpen) is not { } line)
+        {
+            return;
+        }
+
+        line.ClosedShortAt = now;
+        UpdatedAt = now;
+        var open = Lines.Where(l => l.IsOpen).ToList();
+        if (open.Count > 0)
+        {
+            CompleteIfFinished(isDone, now);
+            return;
+        }
+
+        ClosedShortBy = accountId;
+        ClosedShortAt = now;
+        ClosedShortReason = reason.Length > ClosedShortReasonMaxLength ? reason[..ClosedShortReasonMaxLength] : reason;
+        Status = StockVoucherStatus.CANCELLED;
+        CancelledBy = accountId;
+        CancelledAt = now;
+    }
+
     private void EnsureDraft()
     {
         if (Status != StockVoucherStatus.DRAFT)

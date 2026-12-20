@@ -34,6 +34,10 @@ public sealed record SystemIssueDraft(
 /// <param name="Defects">Every problem seen (inspection may find several); <paramref name="ProblemCode"/> is the first.</param>
 /// <param name="RemovedFromJob">The container was taken off its Job ("Container failed", a failed inspection).</param>
 /// <param name="HeldAtEndpointId">Where the container was set down, when it left the robot there.</param>
+/// <param name="InspectionWarehouseId">
+/// Set when it failed the quality inspection: the warehouse whose Staff see the issue and add its photos. Such an issue is
+/// resolved by the inspection case (report, approval), never by hand.
+/// </param>
 public sealed record ContainerProblemDraft(
     string SourceKey,
     Guid JobId,
@@ -48,7 +52,12 @@ public sealed record ContainerProblemDraft(
     IReadOnlyList<string> Defects,
     string Description,
     bool RemovedFromJob,
-    Guid? HeldAtEndpointId = null);
+    Guid? HeldAtEndpointId = null,
+    Guid? InspectionWarehouseId = null)
+{
+    /// <summary>The source key of a container that left its Job with a problem: one issue per Job and container.</summary>
+    public static string FailureKey(Guid jobId, Guid containerId) => $"fail:{jobId:N}:{containerId:N}";
+}
 
 /// <summary>Implemented by Operations; lets WorkflowExecution open an IssueReport without referencing Operations (WFX-05).</summary>
 public interface IIssueReporter
@@ -65,6 +74,31 @@ public interface IIssueReporter
 
     Task<bool> HasBlockingHandoverIssueAsync(Guid jobId, IReadOnlyCollection<Guid> containerIds, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
+}
+
+/// <summary>The photos of an inspection issue, per stage.</summary>
+public sealed record InspectionPhotoCount(int Before, int After);
+
+/// <summary>When an inspection photo was taken: the problem as found, or the goods after people dealt with it.</summary>
+public static class InspectionPhotoStages
+{
+    public const string Before = "BEFORE";
+    public const string After = "AFTER";
+
+    public static bool IsValid(string? stage) => stage is Before or After;
+}
+
+/// <summary>
+/// The issue side of an inspection case, implemented by Operations: how many photos it has, and its resolution once the
+/// report is accepted. Lets Transportation own the case without referencing Operations.
+/// </summary>
+public interface IInspectionIssues
+{
+    Task<IReadOnlyDictionary<Guid, InspectionPhotoCount>> CountPhotosAsync(
+        IReadOnlyCollection<Guid> issueIds, CancellationToken cancellationToken = default);
+
+    /// <summary>The report was accepted: the issue is RESOLVED with what became of the container. Safe to call twice.</summary>
+    Task ResolveAsync(Guid issueId, string outcome, string resolution, Guid? actorId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Validates a handover issue against its Job and its real Warehouse barcode.</summary>

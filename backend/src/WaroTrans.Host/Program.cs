@@ -125,6 +125,7 @@ builder.Services.AddScoped<IIntegrationEventHandler<RobotLocalizationVerified>, 
 builder.Services.AddScoped<IIntegrationEventHandler<DispatchReservationDropped>, AdminNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestProgressed>, SignalRJobRealtimeForwarder>();
 builder.Services.AddScoped<IIntegrationEventHandler<TransportRequestClosedByOperator>, SignalRJobRealtimeForwarder>();
+builder.Services.AddScoped<IIntegrationEventHandler<InspectionCaseChanged>, InspectionNotificationProducer>();
 builder.Services.AddScoped<IIntegrationEventHandler<JobContainerStatusChanged>, AuditEventRecorder>();
 builder.Services.AddScoped<PeriodReportBuilder>();
 builder.Services.AddOpenApi();

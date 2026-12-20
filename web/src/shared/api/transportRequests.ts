@@ -1,3 +1,4 @@
+import type { InspectionCaseSummary } from './inspections'
 import { apiRequest } from './client'
 import type { ActionAvailability, PayloadRecoveryBadge, TransportRequestAction, TransportRequestStatus } from './contracts'
 
@@ -114,6 +115,7 @@ export interface TransportRequestDetailItem {
   destinationEndpointName: string | null
   destinationLevelNo: number | null
   status: string
+  inspectionCase?: InspectionCaseSummary | null
 }
 
 export interface TransportRequestDetailDto {

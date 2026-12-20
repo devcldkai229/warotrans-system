@@ -50,8 +50,14 @@ public static class ContainerResetEndpoints
         """;
 
     private const string Busy = """
-        SELECT 'request ' || request_code FROM transportation.transport_requests
+        SELECT 'request ' || request_code FROM transportation.transport_requests r
          WHERE id IN (SELECT id FROM rs_tr) AND status IN ('SUBMITTED','QUEUED','IN_PROGRESS','CANCELLING')
+           -- Open only because containers wait at the quality inspection: nothing runs, the reset clears them too.
+           AND NOT (EXISTS (SELECT 1 FROM transportation.transport_request_details d
+                             WHERE d.transport_request_id = r.id AND d.status = 'INSPECTION_HOLD')
+                AND NOT EXISTS (SELECT 1 FROM transportation.transport_request_details d
+                             WHERE d.transport_request_id = r.id
+                               AND d.status NOT IN ('INSPECTION_HOLD','COMPLETED','FAILED','CANCELLED')))
         UNION ALL
         SELECT 'job ' || job_no FROM execution.jobs
          WHERE id IN (SELECT id FROM rs_job) AND status NOT IN ('COMPLETED','FAILED','CANCELLED')

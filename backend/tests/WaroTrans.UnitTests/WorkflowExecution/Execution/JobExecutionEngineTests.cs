@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -303,6 +303,27 @@ public sealed partial class JobExecutionEngineTests
         var job = await _db.Jobs.Include(j => j.JobContainers).SingleAsync(j => j.Id == jobId);
         Assert.Equal(JobContainerStatus.ONBOARD, job.JobContainers.Single(c => c.ContainerId == C1).Status);
         Assert.Equal(JobContainerStatus.FAILED, job.JobContainers.Single(c => c.ContainerId == C2).Status);
+    }
+
+    [Fact]
+    public async Task A_container_failed_at_the_inspection_tells_its_request_where_and_why_then_which_issue_it_has()
+    {
+        var jobId = await ProvisionInboundWithInspectionAsync();
+        var inspection = await AtInspectionAsync(jobId);
+        var reporter = new RecordingIssueReporter();
+
+        await EngineWith(reporter, new RecordingHolds()).ConfirmHumanStepAsync(inspection, C2,
+            HumanConfirmationSource.StaffApp(_staff, "wet", inspectionResult: "FAILED", defects: [ContainerProblemCodes.ContentsDamaged],
+                removedFromRobot: true));
+
+        var failed = Assert.Single(_events.Of<JobContainerStatusChanged>(), e => e.Status == "FAILED");
+        Assert.NotNull(failed.Inspection);
+        Assert.True(failed.Loaded);
+        Assert.Equal([ContainerProblemCodes.ContentsDamaged], failed.Inspection.Defects);
+        Assert.Equal(_staff, failed.Inspection.ActorId);
+        Assert.NotNull(failed.Inspection.EndpointId);
+        var filed = Assert.Single(_events.Of<InspectionIssueFiled>());
+        Assert.Equal((jobId, C2, reporter.IssueId), (filed.JobId, filed.ContainerId, filed.IssueId));
     }
 
     [Fact]

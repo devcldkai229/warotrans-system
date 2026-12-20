@@ -16,6 +16,9 @@ import {
   type IssueStatus,
   type IssueType,
 } from '@/shared/api/operations'
+import { listInspectionCases } from '@/shared/api/inspections'
+import { CASE_STATUS, caseOutcome } from '@/features/inspections/inspectionModel'
+import { IssuePhoto } from '@/features/inspections/IssuePhoto'
 import { CONTAINER_PROBLEMS, holdText, outcomeOptions, outcomeResult, problemLabel } from './containerProblems'
 import { ROLES } from '@/shared/auth/roles'
 import { cx } from '@/shared/lib/cx'
@@ -310,6 +313,21 @@ export function IssuesPage() {
   )
 }
 
+/** The container of this issue failed the quality inspection: its report and its way on are on that page. */
+function InspectionCaseLink({ issueId }: { issueId: string }) {
+  const found = useQuery({
+    queryKey: ['inspection-cases', 'issue', issueId],
+    queryFn: () => listInspectionCases({ status: 'ALL', issueId }),
+  })
+  const row = found.data?.items[0]
+  if (!row) return null
+  return (
+    <Link className="mt-4 block rounded-sm bg-amber-soft px-3 py-2 text-sm text-amber-ink underline" to={`/operations/inspections/${row.id}`}>
+      {t('Failed the inspection: {state}', { state: caseOutcome(row.outcome) ?? CASE_STATUS[row.status].label })}
+    </Link>
+  )
+}
+
 function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const paths = usePaths()
   const queryClient = useQueryClient()
@@ -442,7 +460,9 @@ function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
           {current.evidence.map((e, index) => (
             <li key={index} className="rounded-sm bg-container px-3 py-2">
               <span className="text-xs text-muted">{e.kind}</span>{' '}
-              {e.uri ? (
+              {e.kind === 'PHOTO' && e.uri ? (
+                <IssuePhoto uri={e.uri} label={e.stage === 'AFTER' ? t('Photos after it was dealt with') : t('Photos of the problem')} />
+              ) : e.uri ? (
                 <a className="underline" href={e.uri} target="_blank" rel="noreferrer">
                   {e.note ?? e.uri}
                 </a>
@@ -453,6 +473,8 @@ function IssueDetail({ id, onClose }: { id: string; onClose: () => void }) {
           ))}
         </ul>
       ) : null}
+
+      {current.inspectionCase && paths.portal === 'admin' ? <InspectionCaseLink issueId={current.id} /> : null}
 
       {mayManage && current.allowedTransitions.length > 0 ? (
         <div className="mt-5 flex flex-col gap-2">

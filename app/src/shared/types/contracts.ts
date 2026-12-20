@@ -797,6 +797,8 @@ export interface IssueEvidenceDto {
   note: string | null;
   addedBy: string | null;
   addedAt: UtcDateTime | null;
+  /** Of a container that failed the inspection: the problem, or the goods after they were dealt with. */
+  stage?: 'BEFORE' | 'AFTER' | null;
 }
 
 export type ContainerHoldOutcome =
@@ -898,7 +900,9 @@ export type TransportRequestDetailStatus =
   | 'COMPLETED'
   | 'FAILED'
   | 'CANCELLED'
-  | 'CANCEL_PENDING_RECOVERY';
+  | 'CANCEL_PENDING_RECOVERY'
+  /** Failed the quality inspection: held there until it is dealt with, its request stays open. */
+  | 'INSPECTION_HOLD';
 
 /** BOTH-04: `BuildingBlocks/Abstractions/ActionAvailability.cs` — what the server lets this user do now, and why not. */
 export interface ActionAvailability {

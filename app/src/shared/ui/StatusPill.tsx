@@ -121,6 +121,7 @@ const TONE_BY_STATUS: Record<string, SemanticTone> = {
   PARTIALLY_COMPLETED: 'warning',
   CANCELLING: 'warning',
   CANCEL_PENDING_RECOVERY: 'warning',
+  INSPECTION_HOLD: 'warning',
 
   // Needs a human.
   ERROR: 'danger',

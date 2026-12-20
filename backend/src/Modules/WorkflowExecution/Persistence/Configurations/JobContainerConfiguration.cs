@@ -15,8 +15,11 @@ public sealed class JobContainerConfiguration : IEntityTypeConfiguration<JobCont
 
         builder.HasIndex(x => new { x.JobId, x.ContainerId }).IsUnique();
         builder.HasIndex(x => new { x.JobId, x.SequenceNo }).IsUnique();
-        // WH-08: a Detail belongs to exactly one Job (matched by request + Container, rules/02).
-        builder.HasIndex(x => new { x.TransportRequestId, x.ContainerId }).IsUnique();
+        // WH-08: a Detail is carried by one Job at a time (matched by request + Container, rules/02). An attempt that
+        // FAILED (the quality inspection) or was CANCELLED stays as history and may be followed by a new Job.
+        builder.HasIndex(x => new { x.TransportRequestId, x.ContainerId })
+            .IsUnique()
+            .HasFilter("status NOT IN ('FAILED', 'CANCELLED')");
         builder.HasIndex(x => x.TransportRequestId);
         builder.HasIndex(x => x.ContainerId);
         builder.Property(x => x.FailureCode).HasMaxLength(100);

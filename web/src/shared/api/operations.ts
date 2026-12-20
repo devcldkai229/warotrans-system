@@ -11,6 +11,8 @@ export interface IssueEvidence {
   note: string | null
   addedBy: string | null
   addedAt: string | null
+  /** A photo of an inspection issue: of the problem, or after it was dealt with. */
+  stage?: 'BEFORE' | 'AFTER' | null
 }
 
 /** GET /api/operations/issues/{id} (OPS-01). `allowedTransitions` comes from the server's lifecycle. */
@@ -54,6 +56,8 @@ export interface Issue {
   /** Jira ticket made from this issue (code faults found by the AI investigation). */
   jiraKey?: string | null
   jiraUrl?: string | null
+  /** Failed the quality inspection: dealt with on its inspection case, not resolved here. */
+  inspectionCase?: boolean
 }
 
 /** A container as Warehouse holds it (GET issue detail). */
@@ -73,7 +77,7 @@ export interface ContainerHold {
 }
 
 /** What resolving an issue does with the package it holds (a container is a packed box of goods, not a tote). */
-export type ContainerOutcome = 'RELEASE' | 'ADJUST_QUANTITY' | 'REPACK' | 'RELABEL' | 'RESTACK' | 'FOUND' | 'SCRAP' | 'LOST'
+export type ContainerOutcome = 'RELEASE' | 'ADJUST_QUANTITY' | 'REPACK' | 'RELABEL' | 'RESTACK' | 'FOUND' | 'RETURN_SUPPLIER' | 'SCRAP' | 'LOST'
 
 export interface IssueListResponse {
   total: number

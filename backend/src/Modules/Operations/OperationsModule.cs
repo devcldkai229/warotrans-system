@@ -62,6 +62,7 @@ public static class OperationsModule
         services.AddHttpClient(Features.IssueReports.JiraExportService.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
         services.AddScoped<Features.IssueReports.JiraExportService>();
         services.AddScoped<IIssueReporter>(sp => sp.GetRequiredService<IssueService>());
+        services.AddScoped<IInspectionIssues>(sp => sp.GetRequiredService<IssueService>());
         services.AddScoped<IValidator<CreateIssueRequest>, CreateIssueValidator>();
         services.AddScoped<IValidator<CreateHazardRequest>, CreateHazardValidator>();
         services.AddScoped<IValidator<TransitionIssueRequest>, TransitionIssueValidator>();

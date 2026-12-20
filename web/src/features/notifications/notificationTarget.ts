@@ -35,6 +35,8 @@ function adminRoute(notification: Pick<AdminNotification, 'route' | 'entityType'
       return `/monitor/jobs/${entityId}`
     case 'ISSUE':
       return `/operations/issues/${entityId}`
+    case 'INSPECTION':
+      return `/operations/inspections/${entityId}`
     case 'REQUEST':
       return `/monitor/requests?requestId=${entityId}`
     case 'ROBOT':

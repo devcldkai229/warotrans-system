@@ -43,7 +43,8 @@ public sealed record CreateHazardRequest(
 
 public sealed record AddEvidenceRequest(EvidenceInput Evidence, int ExpectedVersion);
 
-public sealed record EvidenceDto(string Kind, string? Uri, string? MimeType, string? Note, Guid? AddedBy, DateTimeOffset? AddedAt);
+public sealed record EvidenceDto(string Kind, string? Uri, string? MimeType, string? Note, Guid? AddedBy, DateTimeOffset? AddedAt,
+    string? Stage = null);
 
 public sealed record IssueDto(
     Guid Id,
@@ -77,7 +78,9 @@ public sealed record IssueDto(
     IReadOnlyList<string>? ContainerOutcomes = null,
     string? ContainerOutcome = null,
     string? JiraKey = null,
-    string? JiraUrl = null)
+    string? JiraUrl = null,
+    // Failed the quality inspection: dealt with by its inspection case (report, approval), not resolved by hand.
+    bool InspectionCase = false)
 {
     public static IssueDto From(IssueReport i, IReadOnlyList<string> transitions, ContainerHoldSnapshot? hold = null) => new(
         i.Id,
@@ -94,7 +97,7 @@ public sealed record IssueDto(
         i.JobStepId,
         i.StorageLocationId,
         i.RobotId,
-        i.Evidence.Select(e => new EvidenceDto(e.Kind, e.Uri, e.MimeType, e.Note, e.AddedBy, e.AddedAt)).ToList(),
+        i.Evidence.Select(e => new EvidenceDto(e.Kind, e.Uri, e.MimeType, e.Note, e.AddedBy, e.AddedAt, e.Stage)).ToList(),
         i.Version,
         i.ReportedAt,
         i.UpdatedAt,
@@ -113,10 +116,13 @@ public sealed record IssueDto(
         i.Metadata.TryGetValue("removedFromJob", out var removed) && removed.IsBoolean && removed.AsBoolean,
         hold,
         // What resolving it may do with the container it holds: chosen by the problem.
-        i.IssueType == Enums.IssueType.CONTAINER ? ContainerProblemCodes.OutcomesFor(i.ProblemCode) : [],
+        i.IssueType != Enums.IssueType.CONTAINER ? []
+            : IssueService.IsInspectionIssue(i) ? ContainerProblemCodes.OutcomesForAll(IssueService.DefectsOf(i))
+            : ContainerProblemCodes.OutcomesFor(i.ProblemCode),
         i.ContainerOutcome,
         i.Metadata.TryGetValue("jiraKey", out var jiraKey) && jiraKey.IsString ? jiraKey.AsString : null,
-        i.Metadata.TryGetValue("jiraUrl", out var jiraUrl) && jiraUrl.IsString ? jiraUrl.AsString : null);
+        i.Metadata.TryGetValue("jiraUrl", out var jiraUrl) && jiraUrl.IsString ? jiraUrl.AsString : null,
+        IssueService.IsInspectionIssue(i));
 }
 
 /// <param name="CountsByType">Issues per type under every other filter (status, severity, reported range), for the type tabs.

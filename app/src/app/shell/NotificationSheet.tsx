@@ -134,6 +134,7 @@ function notificationIconSpec(
     item.category === 'HAZARD' ||
     item.category === 'BATTERY_LOW' ||
     item.entityType === 'RECOVERY' ||
+    item.entityType === 'INSPECTION' ||
     ALERT_TITLE_PATTERN.test(item.title)
   ) {
     return {

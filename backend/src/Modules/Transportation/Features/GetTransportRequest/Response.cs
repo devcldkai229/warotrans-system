@@ -52,7 +52,8 @@ public sealed record TransportRequestDetailItemResponse(
     string? DestinationEndpointName,
     short? DestinationLevelNo,
     string Status,
-    WarehouseHandoverSyncResponse? WarehouseSync = null);
+    WarehouseHandoverSyncResponse? WarehouseSync = null,
+    WaroTrans.Transportation.Features.InspectionCases.InspectionCaseSummary? InspectionCase = null);
 
 public sealed record WarehouseHandoverSyncResponse(
     WarehouseStockPostingResponse? Pickup,

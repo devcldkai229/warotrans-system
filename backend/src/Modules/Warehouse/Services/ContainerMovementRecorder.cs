@@ -182,6 +182,8 @@ public sealed partial class ContainerMovementRecorder(
         container.CurrentStorageLocationId = null;
         container.CurrentLevelNo = null;
         container.CurrentEndpointId = null;
+        // Only set down off a shelf (the inspection point after its report): it is on its way again.
+        if (!container.HeldForProblem) ClearHold(container);
         container.UpdatedAt = now;
         movement.ToStatus = container.Status;
         dbContext.ContainerMovements.Add(movement);

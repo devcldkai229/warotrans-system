@@ -7,7 +7,7 @@ export type AppScreen = MainTab | 'job_detail' | 'job_monitoring' | 'transport_c
   | 'stock_vouchers' | 'stock_voucher_create' | 'stock_voucher_detail' | 'container_detail'
   | 'inventory_lookup' | 'live_map' | 'manual_drive' | 'payload_recovery' | 'fleet_recall' | 'replenishment'
   | 'point_to_point' | 'block_path' | 'transport_history' | 'transport_detail' | 'offline_hud' | 'scanner_hud' | 'scanner'
-  | 'change_password';
+  | 'change_password' | 'inspection_cases' | 'inspection_case';
 type Entry = { screen: AppScreen; params: Record<string, any> };
 export interface NavigationState { currentScreen: AppScreen; activeTab: MainTab; params: Record<string, any> }
 interface NavigationContextType extends NavigationState {
@@ -21,7 +21,7 @@ interface NavigationContextType extends NavigationState {
 const NavigationContext = createContext<NavigationContextType | undefined>(undefined);
 const screens = new Set<AppScreen>(['home','jobs','transport','job_detail','job_monitoring','transport_create',
   'create_container','stock_vouchers','stock_voucher_create','stock_voucher_detail','container_detail','inventory_lookup','live_map','manual_drive','payload_recovery','fleet_recall','replenishment','point_to_point',
-  'block_path','transport_history','transport_detail','offline_hud','scanner_hud','scanner','change_password']);
+  'block_path','transport_history','transport_detail','offline_hud','scanner_hud','scanner','change_password','inspection_cases','inspection_case']);
 export function isMainTabScreen(screen: string): screen is MainTab { return ['home','jobs','transport'].includes(screen); }
 export function tabFor(screen: AppScreen): MainTab {
   if (isMainTabScreen(screen)) return screen;
@@ -46,6 +46,8 @@ export function isSameRoute(a: Entry, b: Entry): boolean {
       return (a.params?.requestId ?? '') === (b.params?.requestId ?? '');
     case 'stock_voucher_detail':
       return (a.params?.voucherId ?? '') === (b.params?.voucherId ?? '');
+    case 'inspection_case':
+      return (a.params?.caseId ?? '') === (b.params?.caseId ?? '');
     case 'container_detail':
       return (a.params?.containerId ?? a.params?.barcode ?? '') === (b.params?.containerId ?? b.params?.barcode ?? '');
     case 'manual_drive':
@@ -113,7 +115,7 @@ export function parseNavigationUrl(url: string): Entry {
   };
   const screen = aliases[raw] || (screens.has(raw as AppScreen) ? raw as AppScreen : 'home');
   const params: Record<string, any> = {};
-  for (const key of ['modal','view','workflow','container','containerId','barcode','robotId','requestId','issueId','warehouseId','voucherId','voucherType','target','route','source','destination','qty']) {
+  for (const key of ['modal','view','workflow','container','containerId','barcode','robotId','requestId','issueId','caseId','warehouseId','voucherId','voucherType','target','route','source','destination','qty']) {
     const value = query.get(key); if (value !== null) params[key] = value;
   }
   if (query.get('job') || query.get('jobId')) params.jobId = query.get('job') || query.get('jobId');

@@ -4,6 +4,7 @@ import { vi_dashboard_jobs } from './vi/dashboard-jobs'
 import { vi_dispatch } from './vi/dispatch'
 import { vi_enums } from './vi/enums'
 import { vi_failures } from './vi/failures'
+import { vi_inspections } from './vi/inspections'
 import { vi_journals } from './vi/journals'
 import { vi_management } from './vi/management'
 import { vi_maps } from './vi/maps'
@@ -23,6 +24,7 @@ export const vi: Record<string, string> = {
   ...vi_dispatch,
   ...vi_enums,
   ...vi_failures,
+  ...vi_inspections,
   ...vi_journals,
   ...vi_ai_investigation,
   ...vi_management,

@@ -23,6 +23,221 @@ namespace WaroTrans.Transportation.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("WaroTrans.Transportation.Entities.InspectionCase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("ApprovalRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approval_required");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
+
+                    b.Property<Guid>("ContainerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("container_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("Defects")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("defects");
+
+                    b.Property<Guid>("DetailId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("detail_id");
+
+                    b.Property<string>("Disposition")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("disposition");
+
+                    b.Property<Guid?>("EndpointId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("endpoint_id");
+
+                    b.Property<DateTimeOffset>("FailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("failed_at");
+
+                    b.Property<Guid?>("FailedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("failed_by");
+
+                    b.Property<string>("FailureNote")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("failure_note");
+
+                    b.Property<decimal?>("GoodQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("good_quantity");
+
+                    b.Property<Guid?>("IssueId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_id");
+
+                    b.Property<DateTimeOffset?>("IssueResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issue_resolved_at");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("JobNo")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("job_no");
+
+                    b.Property<Guid?>("JobStepId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_step_id");
+
+                    b.Property<DateTimeOffset?>("MoveRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("move_requested_at");
+
+                    b.Property<Guid?>("MoveRequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("move_requested_by");
+
+                    b.Property<Guid>("OriginalEndpointId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_endpoint_id");
+
+                    b.Property<short?>("OriginalLevelNo")
+                        .HasColumnType("smallint")
+                        .HasColumnName("original_level_no");
+
+                    b.Property<Guid?>("OriginalStorageLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_storage_location_id");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("outcome");
+
+                    b.Property<Guid?>("RedeliveryJobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("redelivery_job_id");
+
+                    b.Property<string>("RedeliveryJobNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("redelivery_job_no");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<DateTimeOffset?>("RemindedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reminded_at");
+
+                    b.Property<string>("ReportNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("report_note");
+
+                    b.Property<DateTimeOffset?>("ReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reported_at");
+
+                    b.Property<Guid?>("ReportedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reported_by");
+
+                    b.Property<Guid?>("RobotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("robot_id");
+
+                    b.Property<string>("ScannedBarcode")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("scanned_barcode");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("StepKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("step_key");
+
+                    b.Property<Guid>("TransportRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transport_request_id");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trip_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("p_k_inspection_cases");
+
+                    b.HasIndex("DetailId")
+                        .HasDatabaseName("i_x_inspection_cases_detail_id");
+
+                    b.HasIndex("IssueId")
+                        .HasDatabaseName("i_x_inspection_cases_issue_id");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("i_x_inspection_cases_status");
+
+                    b.HasIndex("JobId", "ContainerId")
+                        .IsUnique()
+                        .HasDatabaseName("i_x_inspection_cases_job_id_container_id");
+
+                    b.HasIndex("TransportRequestId", "ContainerId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_inspection_cases_open_per_container")
+                        .HasFilter("status <> 'CLOSED'");
+
+                    b.ToTable("inspection_cases", "transportation");
+                });
+
             modelBuilder.Entity("WaroTrans.Transportation.Entities.StockPosting", b =>
                 {
                     b.Property<Guid>("Id")
@@ -509,6 +724,16 @@ namespace WaroTrans.Transportation.Persistence.Migrations
                         .HasDatabaseName("i_x_transport_request_details_transport_request_id_sequence_no");
 
                     b.ToTable("transport_request_details", "transportation");
+                });
+
+            modelBuilder.Entity("WaroTrans.Transportation.Entities.InspectionCase", b =>
+                {
+                    b.HasOne("WaroTrans.Transportation.Entities.TransportRequestDetail", null)
+                        .WithMany()
+                        .HasForeignKey("DetailId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("f_k_inspection_cases_transport_request_details_detail_id");
                 });
 
             modelBuilder.Entity("WaroTrans.Transportation.Entities.TransportCancellationItem", b =>

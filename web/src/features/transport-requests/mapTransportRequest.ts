@@ -107,6 +107,7 @@ export function detailToView(
         line.destinationEndpointName,
         line.destinationEndpointId,
       ),
+      inspectionCase: line.inspectionCase ?? null,
     })),
     jobs: [],
     availableActions: detail.availableActions ?? [],

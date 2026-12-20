@@ -1,6 +1,7 @@
 import { apiFetch, ApiError } from './client';
 import { listPublishedWorkflows } from './workflowApi';
 import { listContainers } from './warehouseApi';
+import type { InspectionCaseSummary } from './inspectionApi';
 import type { TransportRequestStatus } from '../types/contracts';
 
 export interface CreateTransportRequestDetailBody {
@@ -112,6 +113,8 @@ export interface TransportRequestDetailItem extends TransportRequestDetailRespon
   destinationEndpointCode: string | null;
   destinationEndpointName: string | null;
   warehouseSync?: WarehouseHandoverSyncResponse | null;
+  /** It failed the quality inspection: its latest case. */
+  inspectionCase?: InspectionCaseSummary | null;
 }
 /** BOTH-04: what the server allows on this request now, for this user (the same list the web console reads). */
 export type TransportRequestAction = 'QUEUE' | 'CANCEL' | 'REJECT';

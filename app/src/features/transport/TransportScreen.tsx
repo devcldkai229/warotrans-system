@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import {
   ArrowRight,
+  ClipboardCheck,
   FileText,
   Package,
   PackagePlus,
@@ -172,8 +173,23 @@ export function TransportScreen() {
       });
     }
 
+    if (canCreateTransport) {
+      items.push({
+        key: 'inspection_cases',
+        label: 'Held at the inspection',
+        subtitle: 'Photos, report, then to a shelf',
+        accessibilityLabel: 'Held at the inspection',
+        icon: ClipboardCheck,
+        tone: 'neutral',
+        onPress: () => {
+          triggerHaptic('tap');
+          navigate('inspection_cases');
+        },
+      });
+    }
+
     return items;
-  }, [canCreateContainer, canViewVouchers, navigate]);
+  }, [canCreateContainer, canCreateTransport, canViewVouchers, navigate]);
 
   const totalRecords = recent.data?.total ?? 0;
   const dispatches = useMemo<RecentDispatchItem[]>(() => {

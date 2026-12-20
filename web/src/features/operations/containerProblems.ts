@@ -56,6 +56,7 @@ const OUTCOME: Record<ContainerOutcome, Omit<OutcomeOption, 'value'>> = {
   RELABEL: { label: t('Relabelled'), hint: t('A new label was printed and stuck on.') },
   RESTACK: { label: t('Restacked'), hint: t('The goods were stacked again so the robot can carry the package.') },
   FOUND: { label: t('Found'), hint: t('The package was found where it is: back in use.') },
+  RETURN_SUPPLIER: { label: t('Return to the supplier'), hint: t('It goes back to the supplier: the package leaves the stock.') },
   SCRAP: { label: t('Scrap the whole package'), hint: t('Destroyed: the package leaves the stock.') },
   LOST: { label: t('Record as lost'), hint: t('Not found: the package leaves the stock.') },
 }
@@ -81,13 +82,14 @@ export function outcomeResult(outcome: string | null | undefined, problemCode?: 
   if (!outcome) return null
   if (outcome === 'SCRAP') return t('Scrapped')
   if (outcome === 'LOST') return t('Lost')
+  if (outcome === 'RETURN_SUPPLIER') return t('Returned to the supplier')
   if (problemCode === 'CONTENTS_DAMAGED' && outcome === 'ADJUST_QUANTITY') return PARTLY_DAMAGED.label
   return OUTCOME[outcome as ContainerOutcome]?.label ?? outcome
 }
 
 /** What a Warehouse container status reads as, with its hold reason (a package out of stock: why, when known). */
 export function holdText(status: string, reason: string | null | undefined, outcome?: string | null): string {
-  if (status === 'OUT_OF_SERVICE' && (outcome === 'SCRAP' || outcome === 'LOST')) return outcomeResult(outcome)!
+  if (status === 'OUT_OF_SERVICE' && (outcome === 'SCRAP' || outcome === 'LOST' || outcome === 'RETURN_SUPPLIER')) return outcomeResult(outcome)!
   if (status !== 'HOLD') return status
   return reason ? `HOLD · ${problemLabel(reason)}` : 'HOLD'
 }

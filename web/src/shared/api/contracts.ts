@@ -1,3 +1,4 @@
+import type { InspectionCaseSummary } from './inspections'
 // API contract types.
 //
 // Field names and enum values mirror the backend entities (rules/02, 03, 05). Timestamps are ISO-8601 strings
@@ -73,6 +74,8 @@ export type TransportRequestDetailStatus =
   | 'FAILED'
   | 'CANCELLED'
   | 'CANCEL_PENDING_RECOVERY'
+  /** Failed the quality inspection: held there until it is dealt with; keeps the request open. */
+  | 'INSPECTION_HOLD'
 
 /** BOTH-04: an action the server says this user may (or may not, and why) take on a resource now. */
 export interface ActionAvailability<A extends string = string> {
@@ -926,6 +929,7 @@ export interface TransportRequestView extends TransportRequest {
     containerBarcode: string
     sourceLabel: string
     destinationLabel: string
+    inspectionCase?: InspectionCaseSummary | null
   })[]
   /** One per trip: at most what the largest robot carries, collected first, then delivered. */
   jobs: TransportRequestTripView[]

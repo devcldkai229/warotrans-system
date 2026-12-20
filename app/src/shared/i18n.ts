@@ -1,3 +1,4 @@
+import { CONTAINER_PROBLEMS } from './containerProblems';
 import { viServerErrors } from './i18n/serverErrors';
 import { vi } from './i18n/vi';
 
@@ -372,10 +373,29 @@ const CONTENT_PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   ],
 ];
 
+const LEAVES_STOCK: Record<string, string> = {
+  SCRAP: 'Scrap the whole package', LOST: 'Record as lost', RETURN_SUPPLIER: 'Return to the supplier',
+};
+
+/** The codes inside the inspection notifications, as the person reads them elsewhere. */
+function readableLine(line: string): string {
+  const problems = /^Problem: ([A-Z_, ]+)\.$/.exec(line);
+  if (problems) {
+    const labels = problems[1].split(', ').map(code => t(CONTAINER_PROBLEMS.find(problem => problem.code === code)?.label ?? code));
+    return t('Problem: {problems}.', { problems: labels.join(', ') });
+  }
+  return translateText(line.replace(/^The report says ([A-Z_]+):/, (whole, code: string) =>
+    (LEAVES_STOCK[code] ? `The report says ${LEAVES_STOCK[code]}:` : whole)));
+}
+
 export function localizedNotificationText(notification: {
   title: string;
   content: string;
 }): { title: string; content: string } {
+  // One sentence per line (the packages held at the inspection): each is read on its own.
+  if (notification.content.includes('\n') || /^(Problem|The report says)/.test(notification.content)) {
+    return { title: translateText(notification.title), content: notification.content.split('\n').map(readableLine).join('\n') };
+  }
   if (current !== 'vi') {
     return { title: notification.title, content: notification.content };
   }

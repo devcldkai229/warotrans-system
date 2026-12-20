@@ -28,7 +28,10 @@ public static class StaffWorkflowVisibility
     /// <summary>Jobs the caller may see: for Staff, every Job except those of a workflow hidden from Staff (a Job whose
     /// workflow row is missing stays visible: only an explicit hide removes it).</summary>
     public static IQueryable<Job> Visible(this IQueryable<Job> jobs, WorkflowExecutionDbContext db, ICurrentUser? user) =>
-        IsLimited(user) ? jobs.Where(j => !db.Workflows.Any(w => w.Id == j.WorkflowId && !w.StaffVisible)) : jobs;
+        IsLimited(user)
+            ? jobs.Where(j => !db.Workflows.Any(w => w.Id == j.WorkflowId && !w.StaffVisible)
+                || j.ProvisioningKey.Contains(WaroTrans.WorkflowExecution.Contracts.InspectionRedelivery.KeyMark))
+            : jobs;
 
     /// <summary>404 for Staff on a hidden workflow, so its existence is not revealed.</summary>
     public static void EnsureVisible(Workflow workflow, ICurrentUser? user)
@@ -41,7 +44,9 @@ public static class StaffWorkflowVisibility
 
     public static async Task EnsureJobVisibleAsync(WorkflowExecutionDbContext db, Guid jobId, Guid workflowId, ICurrentUser? user, CancellationToken cancellationToken)
     {
-        if (IsLimited(user) && await db.Workflows.AnyAsync(w => w.Id == workflowId && !w.StaffVisible, cancellationToken))
+        if (IsLimited(user) && await db.Workflows.AnyAsync(w => w.Id == workflowId && !w.StaffVisible, cancellationToken)
+            && !await db.Jobs.AnyAsync(j => j.Id == jobId
+                && j.ProvisioningKey.Contains(WaroTrans.WorkflowExecution.Contracts.InspectionRedelivery.KeyMark), cancellationToken))
         {
             throw new NotFoundException($"Job '{jobId}' was not found.", "job_not_found");
         }
@@ -106,6 +111,9 @@ public sealed class JobStaffVisibility(WorkflowExecutionDbContext db) : WaroTran
     public async Task<bool> IsStaffVisibleAsync(Guid jobId, CancellationToken cancellationToken = default) =>
         await db.Jobs.AsNoTracking()
             .Where(j => j.Id == jobId)
-            .Select(j => db.Workflows.Where(w => w.Id == j.WorkflowId).Select(w => (bool?)w.StaffVisible).FirstOrDefault())
+            // Staff ask for the trip from the inspection themselves: theirs to load and unload, whatever its workflow shows.
+            .Select(j => j.ProvisioningKey.Contains(WaroTrans.WorkflowExecution.Contracts.InspectionRedelivery.KeyMark)
+                ? true
+                : db.Workflows.Where(w => w.Id == j.WorkflowId).Select(w => (bool?)w.StaffVisible).FirstOrDefault())
             .FirstOrDefaultAsync(cancellationToken) ?? true;
 }

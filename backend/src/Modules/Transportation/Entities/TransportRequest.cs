@@ -90,7 +90,8 @@ public sealed class TransportRequest
             // Waiting for the cargo on a robot to be recovered.
         }
         else if (Any(TransportRequestDetailStatus.COMPLETED) || Any(TransportRequestDetailStatus.FAILED)
-                 || Any(TransportRequestDetailStatus.IN_PROGRESS) || Any(TransportRequestDetailStatus.CANCEL_PENDING_RECOVERY))
+                 || Any(TransportRequestDetailStatus.IN_PROGRESS) || Any(TransportRequestDetailStatus.CANCEL_PENDING_RECOVERY)
+                 || Any(TransportRequestDetailStatus.INSPECTION_HOLD))
         {
             next = TransportRequestStatus.IN_PROGRESS;
         }
@@ -112,7 +113,8 @@ public sealed class TransportRequest
     /// <summary>
     /// TRN-01 / WH-04: applies what cancelling did to each container. Containers whose Job has cargo on a robot wait
     /// in CANCEL_PENDING_RECOVERY. A confirmed delivery or unload stays reserved until its posting is queued. Other open Details
-    /// are CANCELLED. The request is CANCELLING until the last Detail is terminal, then aggregates.
+    /// are CANCELLED. A container held at the quality inspection stays there: its report is still due and it may only go back
+    /// to a shelf (INSPECTION_HOLD is left as it is). The request is CANCELLING until the last Detail is terminal, then aggregates.
     /// </summary>
     public void ApplyCancel(Guid? actor, string reason, IReadOnlySet<Guid> containersInRecovery, DateTimeOffset now,
         IReadOnlySet<Guid>? confirmedHandovers = null)
@@ -120,7 +122,7 @@ public sealed class TransportRequest
         CancelledBy = actor;
         CancelReason = reason;
         CancelRequestedAt = now;
-        foreach (var detail in Details.Where(d => !IsTerminal(d.Status)))
+        foreach (var detail in Details.Where(d => !IsTerminal(d.Status) && d.Status != TransportRequestDetailStatus.INSPECTION_HOLD))
         {
             var next = confirmedHandovers?.Contains(detail.ContainerId) == true ? TransportRequestDetailStatus.IN_PROGRESS
                 : containersInRecovery.Contains(detail.ContainerId) ? TransportRequestDetailStatus.CANCEL_PENDING_RECOVERY

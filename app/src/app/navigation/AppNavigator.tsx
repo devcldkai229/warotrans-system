@@ -18,6 +18,8 @@ import { CreateStockVoucherScreen } from '../../features/inventory/CreateStockVo
 import { StockVoucherDetailScreen } from '../../features/inventory/StockVoucherDetailScreen';
 import { ContainerDetailScreen } from '../../features/inventory/ContainerDetailScreen';
 import { InventoryLookupScreen } from '../../features/inventory/InventoryLookupScreen';
+import { InspectionCasesScreen } from '../../features/inspection/InspectionCasesScreen';
+import { InspectionCaseScreen } from '../../features/inspection/InspectionCaseScreen';
 import { JobDetailScreen } from '../../features/jobs/JobDetailScreen';
 import { JobsScreen } from '../../features/jobs/JobsScreen';
 import { JobLiveMapScreen } from '../../features/monitoring/JobLiveMapScreen';
@@ -60,6 +62,8 @@ function subScreenKey(screen: AppScreen, params: Record<string, any>): string {
       return `${screen}:${params?.requestId ?? ''}`;
     case 'stock_voucher_detail':
       return `${screen}:${params?.voucherId ?? ''}`;
+    case 'inspection_case':
+      return `${screen}:${params?.caseId ?? ''}`;
     case 'container_detail':
       return `${screen}:${params?.containerId ?? params?.barcode ?? ''}`;
     case 'manual_drive':
@@ -288,6 +292,10 @@ function AuthenticatedShell({
         return <StockVoucherDetailScreen />;
       case 'container_detail':
         return <ContainerDetailScreen />;
+      case 'inspection_cases':
+        return <InspectionCasesScreen />;
+      case 'inspection_case':
+        return <InspectionCaseScreen />;
       case 'job_detail':
       case 'job_monitoring':
         return <JobDetailScreen />;

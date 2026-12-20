@@ -59,9 +59,9 @@ public sealed class ContainerProblemIssueTests
         new(Guid.NewGuid(), "C1", "HOLD", ContainerProblemCodes.ContentsDamaged, Guid.NewGuid(), DateTimeOffset.UtcNow, null, null, null, quantity);
 
     [Theory]
-    [InlineData(ContainerProblemCodes.ContentsDamaged, "ADJUST_QUANTITY,SCRAP,RELEASE")]
-    [InlineData(ContainerProblemCodes.QuantityMismatch, "ADJUST_QUANTITY,SCRAP")]
-    [InlineData(ContainerProblemCodes.ProductMismatch, "SCRAP")]
+    [InlineData(ContainerProblemCodes.ContentsDamaged, "ADJUST_QUANTITY,REPACK,RETURN_SUPPLIER,SCRAP,RELEASE")]
+    [InlineData(ContainerProblemCodes.QuantityMismatch, "ADJUST_QUANTITY,RETURN_SUPPLIER,SCRAP")]
+    [InlineData(ContainerProblemCodes.ProductMismatch, "REPACK,RETURN_SUPPLIER,SCRAP")]
     [InlineData(ContainerProblemCodes.PackagingDefect, "REPACK,SCRAP")]
     [InlineData(ContainerProblemCodes.ContainerDamaged, "REPACK,SCRAP")]
     [InlineData(ContainerProblemCodes.BarcodeUnreadable, "RELABEL")]
@@ -76,7 +76,7 @@ public sealed class ContainerProblemIssueTests
     }
 
     [Fact]
-    public void A_box_with_the_wrong_product_inside_can_only_be_scrapped()
+    public void A_box_with_the_wrong_product_inside_is_not_released_as_it_is()
     {
         var error = Assert.Throws<DomainValidationException>(() =>
             WaroTrans.Operations.Features.IssueReports.IssueService.EnsureOutcomeFits(

@@ -12,7 +12,8 @@ internal static class TransportReservations
         TransportRequestDetailStatus.PENDING,
         TransportRequestDetailStatus.QUEUED,
         TransportRequestDetailStatus.IN_PROGRESS,
-        TransportRequestDetailStatus.CANCEL_PENDING_RECOVERY
+        TransportRequestDetailStatus.CANCEL_PENDING_RECOVERY,
+        TransportRequestDetailStatus.INSPECTION_HOLD
     ];
 
     public static IQueryable<TransportRequestDetail> ActiveDetails(TransportationDbContext db) =>

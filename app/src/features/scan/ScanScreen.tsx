@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -7,7 +7,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { ArrowUpRight, Box, CheckCircle2, ClipboardCheck, FileText, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, X, XCircle } from 'lucide-react-native';
+import { ArrowUpRight, Box, Camera, CheckCircle2, ClipboardCheck, FileText, Image as ImageIcon, MapPin, Maximize2, Package, PackageCheck, ScanLine, Truck, X, XCircle } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
 import { useAuth } from '../auth/authContext';
 import { ROLES, sessionIs } from '../../shared/auth/roles';
@@ -28,7 +28,13 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { radii } from '../../shared/theme/radii';
 import { typography } from '../../shared/theme/typography';
-import { confirmInspection, type ContainerListItem } from '../../shared/api';
+import {
+  confirmInspection,
+  findOpenInspectionCase,
+  uploadInspectionPhoto,
+  type ContainerListItem,
+  type PickedPhoto,
+} from '../../shared/api';
 import { getUserErrorMessage } from '../../shared/api/client';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { toast } from '../../shared/context/ToastContext';
@@ -37,6 +43,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { problemsFor } from '../../shared/containerProblems';
 import { ProblemCodeChips } from '../../shared/components/ProblemCodeChips';
 import { formatContainerLocation } from '../inventory/containerDetailData';
+import { pickPhoto } from '../safety/pickPhoto';
 import { ContainerLifecycleRail } from '../inventory/ContainerLifecycleRail';
 
 const api = createScanApi();
@@ -279,7 +286,10 @@ function ContainerCard({ visible = true, container, tasks, canOperate = true, on
   </BottomSheet>;
 }
 
-/** Quality inspection: the result goes to the job's INSPECTION_CONFIRM step; a failure needs a reason. */
+/** As many as the server takes for one stage of a case. */
+const MAX_FAILED_PHOTOS = 3;
+
+/** Quality inspection: the result goes to the job's INSPECTION_CONFIRM step; a failure needs a reason and a photo. */
 export function InspectionSheet({ visible = true, task, container, onClose, onDismiss, onDone }: { visible?: boolean; task: Pick<ContainerTask, 'stepId' | 'jobNo'>; container: Pick<ContainerListItem, 'id' | 'barcode'>; onClose: () => void; onDismiss?: () => void; onDone: () => void }) {
   const { styles, colors } = useThemedStyles(createStyles);
   const reducedMotion = useReducedMotionPreference();
@@ -289,7 +299,11 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
   const [removed, setRemoved] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  // No camera or no permission must not keep the robot waiting: the photo is then added to the case later.
+  const [photoUnavailable, setPhotoUnavailable] = useState(false);
   const needsCustomNote = defects.includes('OTHER');
+  const photoOk = photos.length > 0 || photoUnavailable;
   const inspectionProblems = problemsFor('INSPECTION');
 
   const submit = async () => {
@@ -304,6 +318,10 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
     }
     if (result === 'FAILED' && !removed) {
       setError(t('Take the container off the robot first, then confirm it is off.'));
+      return;
+    }
+    if (result === 'FAILED' && !photoOk) {
+      setError(t('Add a photo of the problem.'));
       return;
     }
     setPending(true);
@@ -328,6 +346,7 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
       );
       triggerHaptic('success');
       toast.success(result === 'PASSED' ? t('{code} passed inspection.', { code: container.barcode }) : t('{code} failed inspection.', { code: container.barcode }));
+      if (result === 'FAILED') await sendPhotos();
       onDone();
     } catch (failure) {
       setError(getUserErrorMessage(failure, 'The inspection could not be saved.'));
@@ -336,9 +355,39 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
     }
   };
 
+  /** The result is saved already: photos that do not get through are added later on the case. */
+  const sendPhotos = async () => {
+    let sent = 0;
+    try {
+      const issueId = photos.length ? (await findOpenInspectionCase(container.id))?.issueId : null;
+      if (issueId) {
+        for (const photo of photos) {
+          await uploadInspectionPhoto(issueId, photo, 'BEFORE');
+          sent += 1;
+        }
+      }
+    } catch {
+      // Told below.
+    }
+    if (sent === 0 || sent < photos.length) {
+      toast.warning(t('The photo is still missing.'), t('Add it under Held at the inspection before the report.'));
+    }
+  };
+
+  const addPhoto = async (source: 'camera' | 'library') => {
+    setError(null);
+    try {
+      const photo = await pickPhoto(source);
+      if (photo) setPhotos(current => [...current, photo].slice(0, MAX_FAILED_PHOTOS));
+    } catch (failure) {
+      setPhotoUnavailable(true);
+      setError(getUserErrorMessage(failure, 'The photo could not be taken.'));
+    }
+  };
+
   const canSubmit = Boolean(result)
     && !pending
-    && (result === 'PASSED' || (defects.length > 0 && removed && (!needsCustomNote || Boolean(note.trim()))));
+    && (result === 'PASSED' || (defects.length > 0 && removed && photoOk && (!needsCustomNote || Boolean(note.trim()))));
 
   return (
     <BottomSheet visible={visible} onClose={onClose} dismissible={!pending} onDismiss={onDismiss} accessibilityLabel="Inspection" autoHeight>
@@ -416,6 +465,29 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
               tone="danger"
               disabled={pending}
             />
+            <Text variant="label" color="textSecondary">Photos of the problem</Text>
+            {photos.length ? (
+              <View style={styles.photoRow}>
+                {photos.map(photo => (
+                  <Pressable
+                    key={photo.photoId}
+                    disabled={pending}
+                    onPress={() => setPhotos(current => current.filter(item => item.photoId !== photo.photoId))}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Remove this photo')}
+                  >
+                    <Image source={{ uri: photo.uri }} style={styles.photo} />
+                    <View style={styles.photoRemove}><X size={12} color="#ffffff" /></View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+            {photos.length < MAX_FAILED_PHOTOS ? (
+              <View style={styles.photoRow}>
+                <Button title="Take Photo" icon={Camera} variant="secondary" size="sm" style={styles.photoButton} disabled={pending} onPress={() => { void addPhoto('camera'); }} />
+                <Button title="Choose Photo" icon={ImageIcon} variant="secondary" size="sm" style={styles.photoButton} disabled={pending} onPress={() => { void addPhoto('library'); }} />
+              </View>
+            ) : null}
             <Pressable
               onPress={() => {
                 triggerHaptic('tap');
@@ -558,6 +630,13 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   defectSection: { gap: 10 },
   inspectScroll: { flexGrow: 0, flexShrink: 1 },
   inspectFooter: { gap: 8, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  photoRow: { flexDirection: 'row', gap: 8 },
+  photoButton: { flex: 1 },
+  photo: { width: 72, height: 72, borderRadius: radii.md, backgroundColor: colors.surfaceMuted },
+  photoRemove: {
+    position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.6)',
+  },
   removedRow: {
     flexDirection: 'row',
     alignItems: 'center',

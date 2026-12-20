@@ -64,7 +64,13 @@ public sealed class TransportCancellationService(
         var refused = TransportRequestActionPolicy.StateReason(TransportRequestActionPolicy.Cancel, request, jobs);
         var byContainer = view
             .SelectMany(j => j.Containers.Where(c => c.TransportRequestId == id).Select(c => (Job: j, Container: c)))
-            .ToDictionary(x => x.Container.ContainerId);
+            // A container carried on from the inspection was in an earlier Job too: the Job that has it now counts.
+            .GroupBy(x => x.Container.ContainerId)
+            .ToDictionary(g => g.Key, g => g
+                .OrderBy(x => x.Container.Status is "FAILED" or "CANCELLED" ? 0 : 1)
+                .ThenBy(x => x.Job.JobNo, StringComparer.Ordinal)
+                .Last());
+        var atInspection = (await OpenInspectionsAsync(id, cancellationToken)).Select(c => c.ContainerId).ToHashSet();
         var barcodes = await BarcodesAsync(request.Details.Select(d => d.ContainerId).ToList(), cancellationToken);
 
         var details = request.Details.OrderBy(d => d.SequenceNo).Select(d =>
@@ -73,6 +79,7 @@ public sealed class TransportCancellationService(
             var jcStatus = hit.Container?.Status;
             string? alone = TransportRequest.IsTerminal(d.Status) ? "detail_closed"
                 : refused is not null ? refused
+                : atInspection.Contains(d.ContainerId) ? HeldAtInspectionCode
                 : jcStatus is null or "PENDING" or "ASSIGNED" ? null
                 : "detail_already_picked_up";
             return new CancelPreviewDetail(
@@ -178,6 +185,14 @@ public sealed class TransportCancellationService(
             if (unknown.Count > 0)
             {
                 throw new DomainValidationException("Some of these details are not part of this request.", "detail_not_in_request");
+            }
+
+            var held = (await OpenInspectionsAsync(id, cancellationToken)).Select(c => c.DetailId).ToHashSet();
+            if (detailIds.Any(held.Contains))
+            {
+                throw new ConflictException(
+                    "A container held at the quality inspection is not cancelled alone: file its report and put it on a shelf.",
+                    HeldAtInspectionCode);
             }
         }
 
@@ -476,6 +491,10 @@ public sealed class TransportCancellationService(
             var request = await db.TransportRequests.AsNoTracking().Where(r => r.Id == operation.TransportRequestId)
                 .Select(r => r.RequestCode).FirstOrDefaultAsync(cancellationToken);
             var open = operation.Items.Sum(i => i.Containers.Count(c => c.Resolution == ContainerResolutions.Unrecovered));
+            // Only containers at the inspection are left: their own reminder says so.
+            if (open == 0 && operation.Items.All(i => i.Stage == CancellationStages.Done)
+                && (await OpenInspectionsAsync(operation.TransportRequestId, cancellationToken)).Count > 0)
+                continue;
             try
             {
                 await issues.ReportAsync(
@@ -882,8 +901,14 @@ public sealed class TransportCancellationService(
         var targets = await TargetContainersAsync(operation, cancellationToken);
         var now = Now;
 
+        // Asked for after the cancel: a robot takes a container from the inspection back to a shelf. That trip is not stopped.
+        var afterCancel = await db.InspectionCases.AsNoTracking()
+            .Where(c => c.TransportRequestId == operation.TransportRequestId && c.RedeliveryJobId != null && c.MoveRequestedAt > operation.RequestedAt)
+            .Select(c => c.RedeliveryJobId!.Value)
+            .ToListAsync(cancellationToken);
+
         // Every Job carrying a target container is followed, also one provisioned after the first look.
-        foreach (var job in view.Where(j => j.Containers.Any(c => targets.Contains(c.ContainerId))))
+        foreach (var job in view.Where(j => !afterCancel.Contains(j.JobId) && j.Containers.Any(c => targets.Contains(c.ContainerId))))
         {
             if (operation.Items.All(i => i.JobId != job.JobId))
             {
@@ -1180,6 +1205,14 @@ public sealed class TransportCancellationService(
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// <summary>The detail waits at the quality inspection (or is on its way from there): its case decides, not a cancel of it alone.</summary>
+    public const string HeldAtInspectionCode = "detail_held_at_inspection";
+
+    private Task<List<InspectionCase>> OpenInspectionsAsync(Guid requestId, CancellationToken cancellationToken) =>
+        db.InspectionCases.AsNoTracking()
+            .Where(c => c.TransportRequestId == requestId && c.Status != InspectionCaseStatuses.Closed)
+            .ToListAsync(cancellationToken);
 
     private async Task<HashSet<Guid>> TargetContainersAsync(TransportCancellation operation, CancellationToken cancellationToken)
     {

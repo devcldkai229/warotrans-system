@@ -80,6 +80,41 @@ public sealed class JobRuntimeProvisioner(
         return new ProvisionJobRuntimeResult(request.TransportRequestId, summaries);
     }
 
+    public async Task<ProvisionJobRuntimeResult> ProvisionInspectionRedeliveryAsync(
+        TransportRequestExecutionSnapshot request,
+        IReadOnlyList<JobBatchPlan> batches,
+        CancellationToken cancellationToken = default)
+    {
+        var workflow = await db.Workflows
+            .Include(w => w.Tasks)
+            .ThenInclude(t => t.Steps)
+            .Where(w => w.Code == InspectionRedelivery.WorkflowCode && w.Status == WorkflowStatus.PUBLISHED)
+            .OrderByDescending(w => w.VersionNo)
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new ConflictException(
+                $"Publish the {InspectionRedelivery.WorkflowCode} workflow first: a robot carries containers on from the inspection with it.",
+                "inspection_redelivery_workflow_missing");
+
+        var inputs = new Dictionary<string, JsonElement>(request.WorkflowInputs, StringComparer.Ordinal)
+        {
+            // It was inspected already: straight from the inspection point to where it goes.
+            ["checkQuality"] = JsonSerializer.SerializeToElement(false),
+            [InspectionRedelivery.ContextKey] = JsonSerializer.SerializeToElement(true)
+        };
+        var snapshot = request with { WorkflowId = workflow.Id, WorkflowInputs = inputs };
+        JobBatchPlanValidator.ValidateOrThrow(snapshot, batches);
+
+        var orderedTasks = workflow.Tasks.OrderBy(t => t.SequenceNo).ToList();
+        var details = snapshot.Details.ToDictionary(d => d.ContainerId);
+        var summaries = new List<ProvisionedJobSummary>();
+        foreach (var batch in batches.OrderBy(b => b.SequenceNo))
+        {
+            summaries.Add(await ProvisionBatchAsync(snapshot, batch, orderedTasks, details, workflow.VariablesSchema, cancellationToken));
+        }
+
+        return new ProvisionJobRuntimeResult(request.TransportRequestId, summaries);
+    }
+
     public async Task<Guid> ProvisionRobotJobAsync(RobotJobRequest request, CancellationToken cancellationToken = default)
     {
         var existing = await FindExistingJobAsync(request.ProvisioningKey, cancellationToken);

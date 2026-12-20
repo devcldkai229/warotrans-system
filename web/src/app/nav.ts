@@ -42,6 +42,7 @@ export const ADMIN_NAV: NavGroup[] = [
     to: '/operations',
     items: [
       { label: t('Issues'), to: '/operations/issues', requires: ROLES.everyone },
+      { label: t('Held at the inspection'), to: '/operations/inspections', requires: ROLES.admin },
       { label: t('Technical tickets'), to: '/operations/tickets', requires: ROLES.everyone },
       { label: t('Payload recovery'), to: '/operations/recovery', requires: ROLES.admin },
       { label: t('Notifications'), to: '/operations/notifications', requires: ROLES.everyone },

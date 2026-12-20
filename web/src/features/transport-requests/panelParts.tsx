@@ -66,10 +66,12 @@ interface LineItemProps {
   note: string
   status: string
   tone: Tone
+  /** More about the line, under its note. */
+  extra?: ReactNode
 }
 
 /** One numbered line of a plan: a Container movement or a Job step. */
-export function LineItem({ sequence, title, code = false, note, status, tone }: LineItemProps) {
+export function LineItem({ sequence, title, code = false, note, status, tone, extra }: LineItemProps) {
   return (
     <li className="flex items-center gap-3 border-b border-outline-soft py-2.5 last:border-b-0">
       <span className="grid size-6 shrink-0 place-items-center rounded-full bg-container-high text-xs text-ink-2 tabular-nums">
@@ -78,6 +80,7 @@ export function LineItem({ sequence, title, code = false, note, status, tone }: 
       <span className="flex min-w-0 flex-1 flex-col text-xs">
         <strong className={code ? 'font-mono font-medium' : 'font-medium'}>{title}</strong>
         <span className="truncate text-muted">{note}</span>
+        {extra}
       </span>
       <StatusBadge tone={tone}>{status}</StatusBadge>
     </li>

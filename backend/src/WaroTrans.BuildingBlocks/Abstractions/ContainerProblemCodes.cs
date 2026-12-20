@@ -55,11 +55,12 @@ public static class ContainerProblemCodes
         new(Other, ContainerProblemScope.HANDOVER, BlocksHandover: false, HoldsWhenReported: false, High: false,
             [ContainerHoldOutcomes.Release, ContainerHoldOutcomes.AdjustQuantity, ContainerHoldOutcomes.Scrap]),
         new(ProductMismatch, ContainerProblemScope.INSPECTION, BlocksHandover: false, HoldsWhenReported: true, High: true,
-            [ContainerHoldOutcomes.Scrap]),
+            [ContainerHoldOutcomes.Repack, ContainerHoldOutcomes.ReturnSupplier, ContainerHoldOutcomes.Scrap]),
         new(QuantityMismatch, ContainerProblemScope.INSPECTION, BlocksHandover: false, HoldsWhenReported: true, High: false,
-            [ContainerHoldOutcomes.AdjustQuantity, ContainerHoldOutcomes.Scrap]),
+            [ContainerHoldOutcomes.AdjustQuantity, ContainerHoldOutcomes.ReturnSupplier, ContainerHoldOutcomes.Scrap]),
         new(ContentsDamaged, ContainerProblemScope.INSPECTION, BlocksHandover: false, HoldsWhenReported: true, High: true,
-            [ContainerHoldOutcomes.AdjustQuantity, ContainerHoldOutcomes.Scrap, ContainerHoldOutcomes.Release]),
+            [ContainerHoldOutcomes.AdjustQuantity, ContainerHoldOutcomes.Repack, ContainerHoldOutcomes.ReturnSupplier,
+                ContainerHoldOutcomes.Scrap, ContainerHoldOutcomes.Release]),
         new(PackagingDefect, ContainerProblemScope.INSPECTION, BlocksHandover: false, HoldsWhenReported: true, High: false,
             [ContainerHoldOutcomes.Repack, ContainerHoldOutcomes.Scrap]),
     ];
@@ -75,6 +76,16 @@ public static class ContainerProblemCodes
 
     /// <summary>The outcomes an issue with that code may choose; an unknown or missing code: those of OTHER.</summary>
     public static IReadOnlyList<string> OutcomesFor(string? code) => (Find(code) ?? Find(Other)!).Outcomes;
+
+    /// <summary>
+    /// What may become of a container with all these problems: whatever one of them allows (the inspector sees the goods and
+    /// repairs every problem before the report).
+    /// </summary>
+    public static IReadOnlyList<string> OutcomesForAll(IReadOnlyCollection<string> codes)
+    {
+        var allowed = (codes.Count == 0 ? [Other] : codes).SelectMany(OutcomesFor).ToHashSet();
+        return ContainerHoldOutcomes.All.Where(allowed.Contains).ToList();
+    }
 }
 
 /// <summary>
@@ -107,8 +118,11 @@ public static class ContainerHoldOutcomes
     /// <summary>The package is lost: off the stock it was counted on.</summary>
     public const string Lost = "LOST";
 
-    public static readonly IReadOnlyList<string> All = [Release, AdjustQuantity, Repack, Relabel, Restack, Found, Scrap, Lost];
+    /// <summary>The whole package goes back to its supplier: off the stock it was counted on.</summary>
+    public const string ReturnSupplier = "RETURN_SUPPLIER";
 
-    /// <summary>The package leaves the stock (SCRAP, LOST); every other outcome puts it back in use.</summary>
-    public static bool RemovesFromStock(string outcome) => outcome is Scrap or Lost;
+    public static readonly IReadOnlyList<string> All = [Release, AdjustQuantity, Repack, Relabel, Restack, Found, ReturnSupplier, Scrap, Lost];
+
+    /// <summary>The package leaves the stock (SCRAP, LOST, RETURN_SUPPLIER); every other outcome puts it back in use.</summary>
+    public static bool RemovesFromStock(string outcome) => outcome is Scrap or Lost or ReturnSupplier;
 }

@@ -232,6 +232,25 @@ public sealed class StockVoucherDomainTests
     }
 
     [Fact]
+    public void A_line_whose_box_left_the_stock_no_longer_holds_the_voucher_open()
+    {
+        var (voucher, boxes) = Confirmed(StockVoucherType.INBOUND, 2);
+        var all = boxes.ToList();
+
+        voucher.CloseLine(voucher.Lines.First().ContainerId, Guid.NewGuid(), "SCRAP", _ => false, Now);
+        Assert.Equal(StockVoucherStatus.CONFIRMED, voucher.Status);
+        Assert.Single(voucher.Lines, l => l.IsOpen);
+
+        // The other one was put away: the voucher is done, short of the scrapped box.
+        voucher.CompleteIfFinished(_ => true, Now);
+        Assert.Equal(StockVoucherStatus.COMPLETED, voucher.Status);
+
+        var (alone, _) = Confirmed(StockVoucherType.OUTBOUND, 1);
+        alone.CloseLine(alone.Lines.First().ContainerId, null, "LOST", _ => false, Now);
+        Assert.Equal(StockVoucherStatus.CANCELLED, alone.Status);
+    }
+
+    [Fact]
     public void Closing_short_needs_a_reason_and_a_confirmed_voucher()
     {
         var (voucher, boxes) = Confirmed(StockVoucherType.OUTBOUND, 1);

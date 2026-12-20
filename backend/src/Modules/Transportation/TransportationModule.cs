@@ -48,6 +48,12 @@ public static class TransportationModule
         services.AddScoped<Features.Cancellation.TransportCancellationService>();
         services.AddHostedService<Services.TransportCancellationHostedService>();
 
+        // Containers held at the quality inspection: report, approval, then a shelf or a new Job of the same request.
+        services.Configure<Features.InspectionCases.InspectionCaseOptions>(
+            configuration.GetSection(Features.InspectionCases.InspectionCaseOptions.SectionName));
+        services.AddScoped<Features.InspectionCases.InspectionCaseService>();
+        services.AddHostedService<Services.InspectionCaseHostedService>();
+
         // Job execution feedback (WorkflowExecution → Transportation)
         services.AddScoped<WaroTrans.WorkflowExecution.Contracts.ITransportRequestActivityQuery, Services.TransportRequestActivityQuery>();
         services.AddScoped<WaroTrans.WorkflowExecution.Contracts.IWorkflowUsageQuery, Services.WorkflowUsageQuery>();
@@ -56,6 +62,9 @@ public static class TransportationModule
         services.AddScoped<
             WaroTrans.BuildingBlocks.Abstractions.IIntegrationEventHandler<WaroTrans.WorkflowExecution.Contracts.JobContainerStatusChanged>,
             IntegrationEventHandlers.JobContainerStatusChangedHandler>();
+        services.AddScoped<
+            WaroTrans.BuildingBlocks.Abstractions.IIntegrationEventHandler<WaroTrans.WorkflowExecution.Contracts.InspectionIssueFiled>,
+            IntegrationEventHandlers.InspectionIssueFiledHandler>();
 
         return services;
     }
@@ -72,6 +81,7 @@ public static class TransportationModule
         QueueTransportRequestEndpoint.Map(group);
         Features.CloseTransportRequest.CloseTransportRequestEndpoints.Map(group);
         Features.Cancellation.TransportCancellationEndpoints.Map(group);
+        Features.InspectionCases.InspectionCaseEndpoints.Map(group);
         group.MapGetRequestStatistics();
 
         return endpoints;
