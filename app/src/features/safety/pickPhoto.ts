@@ -1,4 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
+import { Alert, Linking, Platform } from 'react-native';
 import { t } from '../../shared/i18n';
 import type { PickedPhoto } from '../../shared/api/inspectionApi';
 import { createIssuePhotoId, decodeBase64ToBytes, validatePhotoUploadBytes } from './issuePhotoData';
@@ -9,9 +10,17 @@ export async function pickPhoto(source: 'camera' | 'library'): Promise<PickedPho
     ? await ImagePicker.requestCameraPermissionsAsync()
     : await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    throw new Error(source === 'camera'
+    const reason = source === 'camera'
       ? t('Camera permission is required to take an evidence photo.')
-      : t('Photo library permission is required to select an evidence photo.'));
+      : t('Photo library permission is required to select an evidence photo.');
+    // The phone does not ask again after a refusal: only its settings can allow it.
+    if (!permission.canAskAgain && Platform.OS !== 'web') {
+      Alert.alert(reason, undefined, [
+        { text: t('Cancel'), style: 'cancel' },
+        { text: t('Open Settings'), onPress: () => { void Linking.openSettings().catch(() => {}); } },
+      ]);
+    }
+    throw new Error(reason);
   }
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], base64: true, quality: 0.35 };
   const result = source === 'camera'

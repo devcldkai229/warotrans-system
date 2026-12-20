@@ -3205,6 +3205,9 @@ export const vi: Record<string, string> = {
   'Close code input': 'Đóng ô nhập mã',
   'Open Settings': 'Mở Cài đặt',
   'Allow Camera': 'Cho phép Camera',
+  'Allowed: scan codes and take photos': 'Đã bật: quét mã và chụp ảnh được',
+  'Off: turn on to scan and take photos': 'Đang tắt: bật để quét mã và chụp ảnh',
+  "Open the phone's settings to change the camera permission.": 'Mở cài đặt của điện thoại để đổi quyền camera.',
   'Notifications, {count} unread': 'Thông báo, {count} chưa đọc',
   'Account menu for {name}': 'Menu tài khoản của {name}',
   // Wave 1B: Inventory & Stock Vouchers VI translations

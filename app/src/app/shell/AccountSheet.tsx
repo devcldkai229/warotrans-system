@@ -1,4 +1,4 @@
-import { AlertTriangle, KeyRound, LogOut, Monitor, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
+import { AlertTriangle, Camera, KeyRound, LogOut, Monitor, Moon, SlidersHorizontal, Sun } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  Switch,
   View,
   type ViewStyle,
 } from 'react-native';
@@ -21,6 +22,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { toast } from '../../shared/context/ToastContext';
 import { Language, LANGUAGES, useLanguage } from '../../shared/i18n/LanguageContext';
 import { EASE_OUT, SPRING_SNAP, useReducedMotionPreference } from '../../shared/motion';
+import { useCameraAccess } from '../../shared/permissions/useCameraAccess';
 import { ThemeColors } from '../../shared/theme/colors';
 import { useTopInset } from '../../shared/theme/layout';
 import { ThemeShadows } from '../../shared/theme/shadows';
@@ -142,6 +144,7 @@ export function AccountSheet({
   const { mode, setMode, colors, isDark } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const styles = useThemedStyles(createStyles);
+  const camera = useCameraAccess(visible && Platform.OS !== 'web');
 
   const reducedMotion = useReducedMotionPreference();
   const [rendered, setRendered] = useState(visible);
@@ -197,6 +200,11 @@ export function AccountSheet({
   const handleLanguageSelect = (nextLanguage: Language) => {
     triggerHaptic('tap');
     setLanguage(nextLanguage);
+  };
+
+  const handleCameraToggle = () => {
+    triggerHaptic('tap');
+    void camera.toggle().catch(() => toast.warning(t("Open the phone's settings to change the camera permission.")));
   };
 
   const roleText = t(operatorRole.toUpperCase());
@@ -376,6 +384,38 @@ export function AccountSheet({
               </SlidingSegmentTrack>
             </View>
           </View>
+
+          {Platform.OS !== 'web' ? (
+            <>
+              <View style={styles.hairline} />
+              <Pressable
+                onPress={handleCameraToggle}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: camera.allowed }}
+                accessibilityLabel={t('Allow Camera')}
+                style={({ pressed }) => [styles.menuRow, styles.cameraRow, pressed && styles.menuRowPressed]}
+              >
+                <View style={[styles.menuIconWell, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                  <Camera size={14} color={colors.textPrimary} strokeWidth={2} />
+                </View>
+                <View style={styles.cameraText}>
+                  <Text variant="bodyMedium" color="textPrimary" style={styles.cameraLabel}>
+                    Camera
+                  </Text>
+                  <Text variant="caption" color={colors.textMuted} style={styles.operatorMeta}>
+                    {camera.allowed ? 'Allowed: scan codes and take photos' : 'Off: turn on to scan and take photos'}
+                  </Text>
+                </View>
+                <View pointerEvents="none">
+                  <Switch
+                    value={camera.allowed}
+                    trackColor={{ false: colors.borderStrong, true: colors.primary }}
+                    thumbColor="#ffffff"
+                  />
+                </View>
+              </Pressable>
+            </>
+          ) : null}
 
           {/* Action Menu Rows */}
           {(onReportHazard || onOpenManualDrive || onChangePassword || onLogout) ? <View style={styles.hairline} /> : null}
@@ -620,6 +660,18 @@ const createStyles = (colors: ThemeColors, _shadows: ThemeShadows, isDark: boole
     },
     menuRowDestructivePressed: {
       backgroundColor: isDark ? 'rgba(255, 69, 58, 0.14)' : 'rgba(220, 38, 38, 0.08)',
+    },
+    cameraRow: {
+      paddingVertical: 8,
+    },
+    cameraText: {
+      flex: 1,
+      minWidth: 0,
+    },
+    cameraLabel: {
+      fontSize: 14,
+      lineHeight: 19,
+      fontWeight: '500',
     },
     menuRowLabel: {
       flex: 1,

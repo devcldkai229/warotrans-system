@@ -91,6 +91,7 @@ The app reads the backend address from `EXPO_PUBLIC_API_URL`.
 |---|---|---|
 | Local (unchanged) | `app/.env` = `EXPO_PUBLIC_API_URL=http://localhost:5090`, then `npx expo start`, open in Expo Go | the laptop Host; on a phone `localhost` is replaced by the Metro host's LAN address |
 | AWS demo, from Expo Go | put `EXPO_PUBLIC_API_URL=https://d3pchn7po42i3p.cloudfront.net` in `app/.env`, restart `npx expo start -c` | the demo (only while the lab is on) |
+| Production, installable APK (this machine) | `bash scripts/build-apk.sh` | `dist/WaroTrans-<version>.apk`; regenerates `android/` from `app.json` and refuses an APK without the camera permission |
 | AWS demo, installable APK | `npx eas-cli login`, `npx eas-cli init` (once), `npx eas-cli build -p android --profile preview` | `eas.json` sets the demo URL; `app/.env` is not committed, so it never reaches the cloud build |
 
 The demo answers only while the lab is on (`infrastructure/terraform/scripts/lab.sh start`). With the lab off, every
