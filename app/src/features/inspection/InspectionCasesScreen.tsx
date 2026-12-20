@@ -17,6 +17,7 @@ import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from '../auth/authContext';
 import { transportDate } from '../transport/transportRequestData';
 import { CASE_STATUS, placeName, problemLabel } from './inspectionData';
+import { displayCode } from '../../shared/displayCode';
 
 /** Packages that failed the quality inspection and stay there until somebody deals with them. */
 export function InspectionCasesScreen() {
@@ -46,7 +47,7 @@ export function InspectionCasesScreen() {
         style={({ pressed }) => [styles.card, pressed && styles.pressed]}
       >
         <View style={styles.body}>
-          <Text variant="bodyMedium" display="bold" numberOfLines={1}>{item.barcode ?? item.containerId.slice(0, 8)}</Text>
+          <Text variant="bodyMedium" display="bold" numberOfLines={1}>{displayCode(item.barcode)}</Text>
           <Text variant="caption" color="dangerText" numberOfLines={2}>{item.defects.map(problemLabel).join(', ')}</Text>
           <Text variant="caption" color="textSecondary" numberOfLines={1}>
             {`${placeName(places, item.endpointCode)} · ${transportDate(item.failedAt)}`}

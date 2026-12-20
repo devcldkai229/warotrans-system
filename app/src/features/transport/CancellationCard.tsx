@@ -25,6 +25,7 @@ import {
   BLOCKED_ACTION_TEXT, CANCELLATION_STAGE_TEXT, CANCELLATION_STATUS_TEXT, cancellationTone, cargoStillOnRobot, formatDestinationNote, isCancellationActive,
   matchScannedContainer, openActions, robotNextStep,
 } from './cancellationData';
+import { displayCode } from '../../shared/displayCode';
 
 interface CancellationCardProps {
   requestId: string;
@@ -222,7 +223,7 @@ export function CancellationCard({
                       {idx > 0 ? <View style={styles.containerDivider} /> : null}
                       <View style={styles.containerRow}>
                         <Text variant="code" fontWeight="600" style={[styles.flex, styles.tabularNums]}>
-                          {container.barcode ?? container.containerId.slice(0, 8)}
+                          {displayCode(container.barcode)}
                         </Text>
                         <StatusPill status={container.resolution ?? container.jobContainerStatus} size="sm" />
                       </View>

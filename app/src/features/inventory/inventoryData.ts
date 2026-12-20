@@ -1,4 +1,5 @@
 import type { ContainerListItem, InventoryStockItem } from '../../shared/api/warehouseApi';
+import { displayCode } from '../../shared/displayCode';
 
 type ContainerLocation = Pick<ContainerListItem,
   'currentStorageLocationId' | 'currentStorageLocationCode' | 'currentEndpointId' | 'currentEndpointCode'>;
@@ -7,13 +8,13 @@ export function getContainerLocation(container: ContainerLocation): { key: strin
   if (container.currentStorageLocationId || container.currentStorageLocationCode) {
     return {
       key: container.currentStorageLocationId ? `storage:${container.currentStorageLocationId}` : `storage-code:${container.currentStorageLocationCode}`,
-      label: container.currentStorageLocationCode || container.currentStorageLocationId!,
+      label: displayCode(container.currentStorageLocationCode),
     };
   }
   if (container.currentEndpointId || container.currentEndpointCode) {
     return {
       key: container.currentEndpointId ? `endpoint:${container.currentEndpointId}` : `endpoint-code:${container.currentEndpointCode}`,
-      label: container.currentEndpointCode || container.currentEndpointId!,
+      label: displayCode(container.currentEndpointCode),
     };
   }
   return { key: 'UNLOCATED', label: 'Unlocated' };

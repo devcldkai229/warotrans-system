@@ -402,6 +402,15 @@ export function formatIssueDescription(
     return extraNote ? `${summary} ${extraNote}` : summary;
   }
 
+  // "DEFECT, DEFECT: reason. Taken off Job X at "step". Where it is now." The card already says the problem and the Job.
+  const heldAtStop = raw.match(/^(?:[A-Z0-9_]+(?:,\s*[A-Z0-9_]+)*:\s*)?([\s\S]*?)\.?\s*Taken off Job\s+\S+\s+at\s+"[^"]*"\.\s*(It was [\s\S]+)$/);
+  if (heldAtStop) {
+    const reason = heldAtStop[1].replace(/^\[[A-Z0-9_]+\]\s*/, '').trim();
+    const where = translate(heldAtStop[2].trim());
+    const known = problemCode && reason.toLowerCase() === humanizeProblemCode(problemCode).toLowerCase();
+    return reason && !known ? `${translate(reason)}. ${where}` : where;
+  }
+
   const withoutTag = raw.replace(/^\[[A-Z0-9_]+\]\s*/, '').trim();
   if (!withoutTag) return null;
 

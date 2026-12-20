@@ -58,6 +58,7 @@ import { RobotJobCard } from './RobotJobCard';
 import { dockReservedSpace } from '../../shared/theme/layout';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
+import { displayCode } from '../../shared/displayCode';
 
 
 const INITIAL_JOB = EMPTY_JOB;
@@ -542,7 +543,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                   onPress={toggleSheetExpand}
                   style={styles.collapsedCodePress}
                   accessibilityRole="button"
-                  accessibilityLabel={`Job ${activeJob.jobNo || activeJob.id}, ${activeStatusLabel}. Tap to view details.`}
+                  accessibilityLabel={`Job ${displayCode(activeJob.jobNo)}, ${activeStatusLabel}. Tap to view details.`}
                 >
                   <LivePulseDot
                     color={collapsedStatusDotColor}
@@ -554,7 +555,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
                     size={7}
                   />
                   <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.collapsedJobCode}>
-                    {activeJob.jobNo || activeJob.id}
+                    {displayCode(activeJob.jobNo)}
                   </Text>
                 </Pressable>
                 {shownJobs.length > 1 ? (
@@ -586,7 +587,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
               <Pressable
                 onPress={toggleSheetExpand}
                 accessibilityRole="button"
-                accessibilityLabel={`Job ${activeJob.jobNo || activeJob.id}, ${activeStatusLabel}. Tap to view details.`}
+                accessibilityLabel={`Job ${displayCode(activeJob.jobNo)}, ${activeStatusLabel}. Tap to view details.`}
               >
                 <Text variant="caption" color={colors.textSecondary} numberOfLines={1} style={styles.collapsedTarget}>
                   {collapsedStatusLabel}
@@ -663,7 +664,7 @@ export function HomeScreen({ isFocused = true }: { isFocused?: boolean } = {}) {
             {/* Second row: Job ID + switcher when multiple active jobs exist */}
             <View style={styles.expandedJobCodeRow}>
               <Text variant="headline" display="bold" color={colors.textPrimary} numberOfLines={1} style={styles.jobCode}>
-                {activeJob.jobNo || activeJob.id}
+                {displayCode(activeJob.jobNo)}
               </Text>
               {shownJobs.length > 1 ? (
                 <View style={styles.jobSwitcher}>

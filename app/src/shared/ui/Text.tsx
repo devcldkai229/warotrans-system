@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { ColorToken, LIGHT_HEX_TO_TOKEN, ThemeColors } from '../theme/colors';
 import { translateNode } from '../i18n';
+import { hideIds } from '../displayCode';
 import { useThemeColors } from '../theme/ThemeContext';
 import { TextVariant, typography } from '../theme/typography';
 
@@ -53,6 +54,13 @@ function defaultColorForVariant(variant: TextVariant, activeColors: ThemeColors)
     return activeColors.textSecondary;
   }
   return activeColors.textPrimary;
+}
+
+/** A code that could not be found must not turn into a database id on the screen. */
+function withoutIds(node: React.ReactNode): React.ReactNode {
+  if (typeof node === 'string') return hideIds(node);
+  const changes = Array.isArray(node) && node.some(child => typeof child === 'string' && hideIds(child) !== child);
+  return changes ? (node as React.ReactNode[]).map(child => (typeof child === 'string' ? hideIds(child) : child)) : node;
 }
 
 export interface TextProps extends Omit<RNTextProps, 'style'> {
@@ -152,7 +160,7 @@ export function Text({
       ]}
       {...rest}
     >
-      {translateNode(children) as React.ReactNode}
+      {withoutIds(translateNode(children) as React.ReactNode)}
     </RNText>
   );
 }
@@ -171,7 +179,7 @@ export function RawText({ style, maxFontSizeMultiplier = 1.25, children, ...rest
       style={nativeFace ? [style, nativeFace] : style}
       {...rest}
     >
-      {translateNode(children) as React.ReactNode}
+      {withoutIds(translateNode(children) as React.ReactNode)}
     </RNText>
   );
 }

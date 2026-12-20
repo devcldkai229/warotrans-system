@@ -16,8 +16,8 @@ export function transportRequestProgress(details: ReadonlyArray<{ status: string
 
 export function transportRouteSummary(details: TransportRequestListDetail[], side: 'source' | 'destination'): string {
   const endpoints = [...new Set(details.map(detail => side === 'source'
-    ? detail.sourceEndpointCode || detail.sourceEndpointId
-    : detail.destinationEndpointCode || detail.destinationEndpointId).filter(Boolean))];
+    ? detail.sourceEndpointCode
+    : detail.destinationEndpointCode).filter((code): code is string => Boolean(code)))];
   if (!endpoints.length) return side === 'source' ? 'Pickup Unavailable' : 'Destination Unavailable';
   return endpoints.length > 1 ? `${endpoints[0]} (+${endpoints.length - 1} stops)` : endpoints[0];
 }

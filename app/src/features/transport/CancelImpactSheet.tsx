@@ -11,6 +11,7 @@ import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { didCancelTakeEffect, isUncertainCancelFailure, newIdempotencyKey } from './cancellationData';
+import { displayCode } from '../../shared/displayCode';
 
 interface CancelImpactSheetProps {
   requestId: string;
@@ -286,7 +287,7 @@ export function CancelImpactSheet({ requestId, requestCode, onClose, onCancelled
                               </View>
                               <View style={styles.flexOne}>
                                 <Text variant="code" fontWeight="600" style={styles.tabularNums} numberOfLines={1}>
-                                  {detail.containerBarcode ?? detail.containerId.slice(0, 8)}
+                                  {displayCode(detail.containerBarcode)}
                                 </Text>
                                 {!detail.canCancelAlone && detail.cannotCancelAloneReason ? (
                                   <Text variant="caption" color="textSecondary" numberOfLines={2}>

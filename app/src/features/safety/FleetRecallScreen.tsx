@@ -639,7 +639,7 @@ export function FleetRecallScreen() {
                     {log.summary}
                   </Text>
                   <Text variant="caption" color={colors.textMuted} style={styles.auditTime}>
-                    {log.timestamp} · {log.id}
+                    {log.timestamp}
                   </Text>
                 </View>
               ))}

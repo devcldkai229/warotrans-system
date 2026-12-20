@@ -213,6 +213,20 @@ test('formatJobDuration, extractJobCancelReason, formatDeadlineCountdown, and hu
     'Cracked corner',
   );
   assert.equal(
+    formatIssueDescription(
+      'CONTENTS_DAMAGED: wet corner. Taken off Job J201226001 at "Confirm Quality Inspection". It was on the robot: set down at this stop and held here.',
+      'CONTENTS_DAMAGED',
+    ),
+    'wet corner. It was on the robot: set down at this stop and held here.',
+  );
+  assert.equal(
+    formatIssueDescription(
+      'PACKAGING_DEFECT: Packaging defect. Taken off Job J201226001 at "Confirm Quality Inspection". It was not picked up: left where it is and held there.',
+      'PACKAGING_DEFECT',
+    ),
+    'It was not picked up: left where it is and held there.',
+  );
+  assert.equal(
     formatIssueDescription('[AMR_PATH_BLOCKED] Staff reported AMR_PATH_BLOCKED on job J011226009', null),
     'AMR Path Blocked',
   );

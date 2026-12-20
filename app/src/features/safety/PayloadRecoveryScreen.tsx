@@ -92,6 +92,7 @@ import {
   recordRecoveryScan,
   type RecoveryScanMode,
 } from './payloadRecoveryData';
+import { displayCode } from '../../shared/displayCode';
 
 type BusyAction =
   | 'assess'
@@ -709,7 +710,7 @@ export function PayloadRecoveryScreen() {
       setScannerMode(null);
     }
     triggerHaptic('success');
-    const codeLabel = outcome.barcode || outcome.containerId;
+    const codeLabel = displayCode(outcome.barcode);
     return {
       ok: true,
       message: outcome.alreadyScanned
@@ -1129,7 +1130,7 @@ export function PayloadRecoveryScreen() {
                   (recovery.status === 'TARGET_ASSIGNED' || canTakeOver || canUnloadCargo || canResolveManually || canDeliverByHand);
                 return recovery.containers.map((item) => {
                   const meta = containerMeta.find(m => m.containerId === item.containerId);
-                  const barcode = item.barcode || meta?.code || item.containerId;
+                  const barcode = displayCode(item.barcode, meta?.code);
                   const scanned = Boolean(scannedByContainerId[item.containerId]);
                   const isScanTarget = scanTargetIds.has(item.containerId);
                   return (
@@ -1422,7 +1423,7 @@ export function PayloadRecoveryScreen() {
                     </Text>
                     {recovery.containers.map((item) => {
                       const reported = recovery.discrepancies?.find(d => d.containerId === item.containerId);
-                      const codeLabel = item.barcode || item.containerId.slice(0, 8);
+                      const codeLabel = displayCode(item.barcode);
                       const confirmReport = (kind: 'MISSING' | 'DAMAGED') => {
                         if (busy) return;
                         const label = kind === 'MISSING' ? t('Missing') : t('Damaged');

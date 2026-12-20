@@ -253,8 +253,7 @@ export function JobIssuesCard({
         const issueTitle = issue.problemCode ? t(humanizeProblemCode(issue.problemCode)) : issue.code;
         const formattedDescription = formatIssueDescription(issue.description, issue.problemCode, t);
         const metaParts = [
-          issue.problemCode ? issue.code : '',
-          issue.containerId ? containerLabel(issue.containerId) : '',
+          issue.containerId ? containerLabel(issue.containerId) : issue.problemCode ? issue.code : '',
         ].filter(Boolean);
 
         return (

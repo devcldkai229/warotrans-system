@@ -7,6 +7,7 @@ import { typography } from '../../shared/theme/typography';
 import { Button, CurvedArrowRight, StatusPill, Text } from '../../shared/ui';
 import { ContainerRoutes } from '../jobs/ContainerRoutes';
 import { JOB_STATUS_PRESENTATION, type AppJobItem } from '../jobs/jobData';
+import { displayCode } from '../../shared/displayCode';
 
 interface Props {
   /** The robot's current Job; null when it has none. */
@@ -33,7 +34,7 @@ export function RobotJobCard({ job, loading, error, onOpenJob }: Props) {
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Text style={styles.code} numberOfLines={1}>{job.jobNo || job.id}</Text>
+        <Text style={styles.code} numberOfLines={1}>{displayCode(job.jobNo)}</Text>
         <StatusPill
           status={job.status}
           label={waiting ? 'Awaiting Handover' : JOB_STATUS_PRESENTATION[job.status]?.label || job.status}

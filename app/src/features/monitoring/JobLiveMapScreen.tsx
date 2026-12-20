@@ -46,6 +46,7 @@ import {
 import { useAuth } from '../auth/authContext';
 import { useMapFleet } from '../../shared/maps/hooks/useMapFleet';
 import { mapRobotState } from '../../shared/maps/mapTelemetry';
+import { displayCode } from '../../shared/displayCode';
 
 const SHEET_GAP = 8;
 const DOCK_ZONE_GAP = 12;
@@ -120,7 +121,7 @@ export function JobLiveMapScreen() {
   const places = usePlaceDirectory();
   const mapError = job.error?.message || mapQuery.error?.message || fleet.error?.message || (!jobId ? 'Open a job to view its map.' : null);
   const route = params?.route || t('No Job Selected');
-  const headerJobNo = liveJob?.jobNo || jobId;
+  const headerJobNo = displayCode(liveJob?.jobNo);
   const topBanner = toastFeedback
     ? { text: toastFeedback, tone: 'info' as const }
     : mapError

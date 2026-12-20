@@ -47,6 +47,7 @@ import {
   reportBlock,
   sameTrip,
 } from './inspectionData';
+import { displayCode } from '../../shared/displayCode';
 
 const MAX_PHOTOS_PER_STAGE = 3;
 
@@ -117,7 +118,7 @@ export function InspectionCaseScreen() {
         <View style={styles.card}>
           <View style={styles.between}>
             <Text variant="title" display="bold" numberOfLines={1} style={styles.flex} selectable>
-              {row.barcode ?? row.containerId.slice(0, 8)}
+              {displayCode(row.barcode)}
             </Text>
             <StatusPill status={row.status} label={t(status.label)} tone={status.tone} size="sm" />
           </View>
@@ -483,7 +484,7 @@ function WayOn({ row, target, busy, onAct }: {
               key={other.id}
               multiple
               selected={also.includes(other.id)}
-              label={other.barcode ?? other.containerId.slice(0, 8)}
+              label={displayCode(other.barcode)}
               onPress={() => setAlso(also.includes(other.id) ? also.filter(id => id !== other.id) : [...also, other.id])}
             />
           ))}

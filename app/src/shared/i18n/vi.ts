@@ -2934,6 +2934,8 @@ export const vi: Record<string, string> = {
   'Paused by operator.': 'Đã tạm dừng bởi nhân viên vận hành.',
   'Cargo removed from job to return to storage.': 'Đã gỡ hàng khỏi công việc để trả về kho.',
   'Cargo removed from job and quarantined.': 'Đã gỡ hàng khỏi công việc để cách ly.',
+  'It was on the robot: set down at this stop and held here.': 'Hàng đang ở trên robot: đã đặt xuống tại trạm này và giữ lại ở đây.',
+  'It was not picked up: left where it is and held there.': 'Hàng chưa được lấy: để nguyên tại chỗ và giữ lại ở đó.',
   'Choose from Library': 'Chọn từ thư viện',
   'Localize command accepted.': 'Đã chấp nhận lệnh định vị.',
   'Live updates paused · Reconnecting…': 'Cập nhật trực tiếp tạm ngưng · Đang kết nối lại…',

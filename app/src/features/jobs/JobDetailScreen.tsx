@@ -82,6 +82,7 @@ import type { JobDetailResponse } from '../../shared/types/contracts';
 import { useRealtime } from '../../shared/realtime/RealtimeContext';
 import { InspectionSheet } from '../scan/ScanScreen';
 import { createJobRefresh } from './jobRefresh';
+import { displayCode } from '../../shared/displayCode';
 
 export function JobDetailScreen() {
   const { styles, colors } = useThemedStyles(createStyles);
@@ -322,8 +323,8 @@ export function JobDetailScreen() {
       const assigned = started.robot && started.robot !== 'Unassigned' ? started.robot : undefined;
       toast.success(
         assigned
-          ? t('{job} started on {robot}.', { job: started.jobNo || started.id, robot: assigned })
-          : t('{job} is waiting for a free robot.', { job: started.jobNo || started.id }),
+          ? t('{job} started on {robot}.', { job: displayCode(started.jobNo), robot: assigned })
+          : t('{job} is waiting for a free robot.', { job: displayCode(started.jobNo) }),
       );
     } catch (err: unknown) {
       if (activeJobId.current === job.id) {
@@ -626,13 +627,13 @@ export function JobDetailScreen() {
           <Pressable
             onPress={() => setShowFullJobNo(value => !value)}
             accessibilityRole="button"
-            accessibilityLabel={`Job ${job.jobNo || job.id}`}
+            accessibilityLabel={`Job ${displayCode(job.jobNo)}`}
             accessibilityHint="Tap to show or collapse the full job number"
             accessibilityState={{ expanded: showFullJobNo }}
             style={styles.headerTitleTarget}
           >
             <Text variant="headline" display="bold" style={styles.jobIdText} numberOfLines={showFullJobNo ? undefined : 1} ellipsizeMode="middle">
-              {job.jobNo || job.id}
+              {displayCode(job.jobNo)}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
               {t(formatWorkflowDisplayName(job.workflowName, job.workflowCode))}
@@ -1029,8 +1030,8 @@ export function JobDetailScreen() {
             step={activeStep}
             tasks={job.tasks}
             containerId={activeContainerId}
-            containerCode={activeContainer?.code || primaryTarget?.code || activeContainerId || 'Container'}
-            containerLabel={id => job.containers.find(container => container.containerId === id)?.code || id}
+            containerCode={displayCode(activeContainer?.code, primaryTarget?.code)}
+            containerLabel={id => displayCode(job.containers.find(container => container.containerId === id)?.code)}
             accountId={session?.id}
             canOperate={canOperate}
             canTakeOver={sessionIs(session, ROLES.admin)}
@@ -1070,7 +1071,7 @@ export function JobDetailScreen() {
         {issuesQuery.data?.items?.length ? (
           <JobIssuesCard
             issues={issuesQuery.data.items}
-            containerLabel={id => job.containers.find(container => container.containerId === id)?.code || id}
+            containerLabel={id => displayCode(job.containers.find(container => container.containerId === id)?.code)}
             canCreateIssue={canCreateIssues}
             canManageIssues={canManageIssues}
             onIssueUpdated={async () => {
@@ -1238,7 +1239,7 @@ export function JobDetailScreen() {
         </View>
       ) : null}
 
-      {inspecting && inspectionStep ? <InspectionSheet task={{ stepId: inspectionStep.id, jobNo: job.jobNo || job.id }} container={inspecting}
+      {inspecting && inspectionStep ? <InspectionSheet task={{ stepId: inspectionStep.id, jobNo: displayCode(job.jobNo) }} container={inspecting}
         onClose={() => setInspecting(null)} onDone={() => { setInspecting(null); jobReader.invalidate(); invalidateJobLists(); void refreshJob().catch(() => {}); }} /> : null}
 
       {/* Verification Modal Sheet */}

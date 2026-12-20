@@ -25,12 +25,12 @@ test('request progress follows movement outcomes, including failed and cancelled
   assert.equal(transportRequestProgress([{ status: 'COMPLETED' }, { status: 'COMPLETED' }]).percent, 100);
 });
 
-test('request routes retain multiple pickup/dropoff locations and actual IDs when labels are unavailable', () => {
+test('request routes retain multiple pickup/dropoff locations and never show an id when labels are unavailable', () => {
   const detail = (source, destination) => ({ sourceEndpointCode: source, destinationEndpointCode: destination, sourceEndpointId: 'source-id', destinationEndpointId: 'destination-id' });
   const details = [detail('EP-A', 'EP-C'), detail('EP-B', 'EP-D'), detail('EP-A', 'EP-D')];
   assert.equal(transportRouteSummary(details, 'source'), 'EP-A (+1 stops)');
   assert.equal(transportRouteSummary(details, 'destination'), 'EP-C (+1 stops)');
-  assert.equal(transportRouteSummary([detail(null, null)], 'source'), 'source-id');
+  assert.equal(transportRouteSummary([detail(null, null)], 'source'), 'Pickup Unavailable');
 });
 
 test('related jobs use a request-filtered query and retain multiple jobs and BE totals', async () => {

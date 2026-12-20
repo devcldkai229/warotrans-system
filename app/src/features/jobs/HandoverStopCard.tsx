@@ -34,6 +34,7 @@ import {
   handoverStopOwnerState, recordStopScan, stopScanProgress,
 } from './handoverData';
 import { formatDeadlineCountdown, formatJobClockTime, type JobContainerItem } from './jobData';
+import { displayCode } from '../../shared/displayCode';
 
 function formatRelativeRoute(routeLabel: string | undefined, placeName: string): string | null {
   if (!routeLabel) return null;
@@ -421,7 +422,7 @@ export function HandoverStopCard({
         : null;
 
   const firstContainerCode =
-    stop.containers[0]?.barcode || stop.containers[0]?.containerId || '—';
+    displayCode(stop.containers[0]?.barcode);
   const extraContainerCount = Math.max(0, stop.containers.length - 1);
 
   const workCountdown = formatDeadlineCountdown(stop.workDeadline, nowMs, language);
@@ -721,7 +722,7 @@ export function HandoverStopCard({
           ) : null}
 
           {stop.containers.map((item) => {
-            const label = item.barcode || item.containerId;
+            const label = displayCode(item.barcode);
             const isScanned = Boolean(scannedByContainerId[item.containerId]);
             return (
               <ManifestContainerRow

@@ -78,10 +78,10 @@ export function formatDispatchRoute(
   places: Pick<PlaceDirectory, 'name'>,
 ): { source: string; destination: string } {
   const sourceKeys = [
-    ...new Set(details.map((d) => d.sourceEndpointCode || d.sourceEndpointId).filter(Boolean)),
+    ...new Set(details.map((d) => d.sourceEndpointCode).filter((code): code is string => Boolean(code))),
   ];
   const destKeys = [
-    ...new Set(details.map((d) => d.destinationEndpointCode || d.destinationEndpointId).filter(Boolean)),
+    ...new Set(details.map((d) => d.destinationEndpointCode).filter((code): code is string => Boolean(code))),
   ];
 
   const formatSide = (keys: string[], fallback: string) => {
@@ -101,7 +101,7 @@ export function formatDispatchContainerSummary(
   requestStatus: string,
 ): { label: string; total: number; completed: number; showProgress: boolean } {
   const progress = transportRequestProgress(details);
-  const firstCode = details[0]?.containerBarcode || details[0]?.containerId || 'Container';
+  const firstCode = details[0]?.containerBarcode || 'Container';
   const label = details.length > 1 ? `${firstCode} (+${details.length - 1})` : firstCode;
   const showProgress =
     progress.total > 1 &&

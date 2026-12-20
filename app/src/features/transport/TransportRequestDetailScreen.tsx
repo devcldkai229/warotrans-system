@@ -74,6 +74,7 @@ import {
   warehouseSyncLabel,
   warehouseSyncTone,
 } from './transportRequestData';
+import { displayCode } from '../../shared/displayCode';
 
 function MissionBadge({
   status,
@@ -470,12 +471,12 @@ export function TransportRequestDetailScreen() {
     for (const detail of sortedDetails) {
       const src = formatPlaceDisplayName(
         places,
-        detail.sourceEndpointCode || detail.sourceEndpointName || detail.sourceEndpointId,
+        detail.sourceEndpointCode || detail.sourceEndpointName,
         t('Pick-up'),
       );
       const dst = formatPlaceDisplayName(
         places,
-        detail.destinationEndpointCode || detail.destinationEndpointName || detail.destinationEndpointId,
+        detail.destinationEndpointCode || detail.destinationEndpointName,
         t('Drop-off'),
       );
       if (src && !origins.includes(src)) origins.push(src);
@@ -981,12 +982,12 @@ export function TransportRequestDetailScreen() {
                 {sortedDetails.map((detail, index) => {
                   const sourceName = formatPlaceDisplayName(
                     places,
-                    detail.sourceEndpointCode || detail.sourceEndpointName || detail.sourceEndpointId,
+                    detail.sourceEndpointCode || detail.sourceEndpointName,
                     t('Pick-up'),
                   );
                   const destName = formatPlaceDisplayName(
                     places,
-                    detail.destinationEndpointCode || detail.destinationEndpointName || detail.destinationEndpointId,
+                    detail.destinationEndpointCode || detail.destinationEndpointName,
                     t('Drop-off'),
                   );
                   const sourceFull = sourceName;
@@ -1011,7 +1012,7 @@ export function TransportRequestDetailScreen() {
                             numberOfLines={1}
                             style={[styles.codeText, styles.tabularNums]}
                           >
-                            {detail.containerBarcode || detail.containerId.slice(0, 8)}
+                            {displayCode(detail.containerBarcode)}
                           </Text>
                           <StatusPill status={detail.status} size="sm" />
                         </View>

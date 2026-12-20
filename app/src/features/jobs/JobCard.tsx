@@ -11,6 +11,7 @@ import { Button, Card, CurvedArrowRight, CurvedChevronRight, ProgressMeter, Stat
 import type { ButtonIconComponent, ButtonVariant, MeterTone } from '../../shared/ui';
 import { AppJobItem, formatJobClockTime, formatJobFailureReason, JOB_STATUS_PRESENTATION } from './jobData';
 import { formatWorkflowDisplayName } from '../transport/dispatchData';
+import { displayCode } from '../../shared/displayCode';
 
 /**
  * Meter fill per lifecycle state, so a card's progress tells the same story as
@@ -137,12 +138,12 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
         padding="md"
         gap={10}
         onPress={onPress}
-        accessibilityLabel={`${t(status.label)} · ${job.jobNo || job.id}`}
+        accessibilityLabel={`${t(status.label)} · ${displayCode(job.jobNo)}`}
       >
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text variant="bodyMedium" display="bold" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
-              {job.jobNo || job.id}
+              {displayCode(job.jobNo)}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
               {timeLabel ? `${workflowLabel} · ${timeLabel}` : workflowLabel}
@@ -225,13 +226,13 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`${t(action.title)} · ${job.jobNo || job.id}`}
+        accessibilityLabel={`${t(action.title)} · ${displayCode(job.jobNo)}`}
         style={styles.cardDetails}
       >
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text variant="bodyMedium" display="bold" style={[styles.jobId, styles.tabularNums]} numberOfLines={1}>
-              {job.jobNo || job.id}
+              {displayCode(job.jobNo)}
             </Text>
             <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
               {workflowLabel}
@@ -299,7 +300,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
             <ProgressMeter
               value={job.progressPercent ?? 0}
               tone={METER_BY_STATUS[job.status]}
-              accessibilityLabel={`${job.jobNo || job.id} progress ${job.progressPercent ?? 0} percent`}
+              accessibilityLabel={`${displayCode(job.jobNo)} progress ${job.progressPercent ?? 0} percent`}
             />
             {job.currentStop.trim() ? (
               <Text variant="caption" color={colors.textSecondary} numberOfLines={1}>
@@ -319,7 +320,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
           fullWidth
           icon={CurvedArrowRight}
           iconPosition="right"
-          accessibilityLabel={`Accept task ${job.id}`}
+          accessibilityLabel={`Accept task ${displayCode(job.jobNo)}`}
         />
       ) : (
         <Button
@@ -330,7 +331,7 @@ export function JobCard({ job, onPress, onAccept, variant = 'active' }: JobCardP
           fullWidth
           icon={action.icon}
           iconPosition={action.iconPosition ?? 'left'}
-          accessibilityLabel={`${action.title} for ${job.id}`}
+          accessibilityLabel={`${action.title} for ${displayCode(job.jobNo)}`}
         />
       )}
     </Card>
