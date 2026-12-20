@@ -8,7 +8,7 @@ from typing import Any
 
 from test_truth_agent import T0, FakeGateway, _acc, _item, _report, manifest
 
-from warotrans_ai.agents.diagnostician.schema import HypothesisOut
+from warotrans_ai.agents.report_schema import HypothesisOut
 from warotrans_ai.agents.truth.checks import check_report, rerank
 from warotrans_ai.agents.truth.probes import coverage_gaps, run_probes
 from warotrans_ai.agents.truth.qualify import hypothesis_status

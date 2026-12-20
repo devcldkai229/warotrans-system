@@ -6,9 +6,14 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from warotrans_ai.agents.diagnostician.schema import DiagnosticianOut, HypothesisOut
-from warotrans_ai.agents.evidence_investigator.schema import FactOut, InvestigatorOut
-from warotrans_ai.agents.resolution_planner.schema import ResolutionOut, VerificationOut
+from warotrans_ai.agents.report_schema import (
+    DiagnosticianOut,
+    FactOut,
+    HypothesisOut,
+    InvestigatorOut,
+    ResolutionOut,
+    VerificationOut,
+)
 from warotrans_ai.agents.truth.runner import run_truth_agent
 from warotrans_ai.agents.truth.schema import (
     AccountOut,

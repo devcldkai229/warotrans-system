@@ -151,8 +151,8 @@ flowchart LR
   end
   subgraph AI["WaroTrans.AI (new)"]
     API["ai-api (FastAPI)<br/>cases, reviews, approvals"]
-    WRK["ai-worker<br/>detectors + LangGraph runs"]
-    PG[("PostgreSQL schema ai<br/>cases, findings, checkpoints, outbox")]
+    WRK["ai-worker<br/>detectors + truth agent runs"]
+    PG[("PostgreSQL schema ai<br/>cases, findings, outbox")]
     API --> PG
     WRK --> PG
   end
@@ -169,7 +169,7 @@ flowchart LR
 | Process | Responsibility | Not responsible for |
 |---|---|---|
 | `ai-api` | AuthN via Host introspection; case CRUD; manual triggers; reviews; approvals; progress (SSE); executes **approved** IssueReport writes through the Host API | Long model calls; reading raw evidence for the UI (the UI goes to the Recorder) |
-| `ai-worker` | (1) Detector loop: polls Recorder journals and events plus the traffic snapshot, evaluates rules, upserts cases/occurrences. (2) Run executor: claims queued `analysis_runs` (`SELECT … FOR UPDATE SKIP LOCKED`), builds the frozen manifest, runs the LangGraph graph, writes findings | Any WaroTrans write |
+| `ai-worker` | (1) Detector loop: polls Recorder journals and events plus the traffic snapshot, evaluates rules, upserts cases/occurrences. (2) Run executor: claims queued `analysis_runs` (`SELECT … FOR UPDATE SKIP LOCKED`), builds the frozen manifest, runs the truth agent, writes findings | Any WaroTrans write |
 
 The queue is a PostgreSQL table (`ai.analysis_runs`, status plus lease), the same in local and in AWS. SQS is not needed. With leases, runs survive worker restarts.
 
@@ -193,7 +193,7 @@ Warotrans.AI/
 │   ├── detection/runner.py          # polling, watermarks, dedup, case upsert
 │   ├── evidence/                    # manifest builder, timeline merge, clock handling
 │   ├── tools/                       # typed read clients: host.py, recorder.py, traffic.py, git.py
-│   ├── graph/                       # LangGraph state, nodes, router, validator
+│   ├── agents/                      # truth agent, report contract, validator, charts
 │   ├── providers/                   # ModelGateway: openai.py (bedrock.py later)
 │   ├── persistence/                 # SQLAlchemy models, Alembic migrations (schema ai)
 │   ├── api/                         # FastAPI app (ai-api)
@@ -396,75 +396,45 @@ Each detector's guards must keep **healthy waits** silent: goal queue, handover,
 
 ---
 
-## 8. Investigation graph (LangGraph)
+## 8. Investigation (the truth agent)
 
-### 8.1 Phase B: one investigator
+Rewritten 2026-12-20. The LangGraph pipeline of 2026-11 (four fixed model calls) was replaced by the truth agent on 2026-12-05 and removed on 2026-12-20. The control loop is plain Python on the OpenAI API: `agents/truth/runner.py`, entry point `application/run_investigation.py`.
+
+### 8.1 Flow
 
 ```mermaid
 flowchart TD
-  S["Load manifest + detector results"] --> T["Build timeline (deterministic)"]
-  T --> I["Investigator (LLM): facts → hypotheses → missing evidence"]
-  I --> V["Validator (code): evidence refs exist, levels allowed, no forbidden action"]
-  V -->|invalid, budget left| I
-  V -->|invalid, no budget| N["NEEDS_MORE_EVIDENCE"]
-  V -->|valid| R["Remediation draft (LLM, schema-bound)"]
-  R --> V2["Validator"] --> H["AWAITING_REVIEW"]
+  S["Frozen manifest + detector results"] --> M["Truth Map and measured facts (code)"]
+  M --> E["Explore: the model picks read-only tools, round by round"]
+  E -->|"something new, limits left"| E
+  E --> R["Report (LLM, schema-bound)"]
+  R --> C["Code checks: provable mistakes become MAJOR objections"]
+  C --> K["Critic (LLM): strongest alternative, once"]
+  K --> V["Recheck with tools, at most one revision"]
+  V --> L["Validator (code): evidence ids exist, levels allowed, no forbidden action; at most one repair"]
+  L --> H["Saved on the case for review"]
 ```
 
-### 8.2 Phase C: specialist agents
+### 8.2 Parts
 
-Specialists are added only when the Phase B evaluation shows a measured gain.
-
-| Node | Input | Output |
+| Part | Code | Kind |
 |---|---|---|
-| Evidence investigator | Manifest, timeline | `Timeline`, `ObservedFacts`, `MissingEvidence` |
-| Domain RCA | TR/Job/step/container snapshots, rule violations | `Hypotheses`, `ReproRecipe` |
-| Robot & traffic RCA | Trajectory, plans, traffic events, capability manifest | `Hypotheses`, `SensorCoverage`, `SafetyNotes` |
-| Engineering RCA | Suspected code at the deployed SHAs (read-only, size-capped) | `CandidateCodePaths`, `RegressionTestDraft` |
-| Remediation planner | Validated findings | `TechnicianChecklist`, `EngineeringDefectDraft`, `VerificationPlan` |
-| Supervisor | State, budgets | Next node; stops early |
-| **Validator (code, not LLM)** | Every output | Accept / reject with reasons |
+| Truth Map, measured facts | `truth_map.py`, `derived.py` | code |
+| Tools over the evidence, other trips, knowledge base | `tools.py`, `probes.py`, `loop.py` | code, chosen by the model |
+| Report, critic, revision | `prompts.py`, `schema.py`, `runner.py` | LLM |
+| Checks and arbitration of a revision | `checks.py`, `consistency.py`, `qualify.py` | code |
+| Report contract, validator, charts | `agents/report_schema.py`, `agents/validator/`, `agents/visualizer/` | code |
 
-Routing:
-- A single confirmed business rule violation skips Robot RCA.
-- A hardware symptom without a declared capability never calls Engineering RCA.
-- At most 2 loops.
+The case chat (`application/ask_case_question.py`) uses the same tool loop.
 
-### 8.3 State
+### 8.3 Limits and failures
 
-```python
-class InvestigationState(TypedDict):
-    case_id: str
-    run_id: str
-    manifest_id: str
-    manifest_sha256: str
-    detector_results: list[dict]   # rule violations (level RULE_VIOLATION)
-    timeline: list[dict]           # merged events with evidence ids
-    facts: list[dict]              # OBSERVED, each with evidence ids
-    hypotheses: list[dict]         # HYPOTHESIS, with supporting/contradicting ids, unknowns
-    missing_evidence: list[dict]
-    drafts: list[dict]             # checklist / defect / verification plan (never executed)
-    loop: int
-    tool_calls: int
-    tokens_left: int
-    deadline_utc: str
-    errors: list[dict]
-```
-
-No raw media or full logs in state, only evidence ids and compact derived features.
-
-### 8.4 Budgets and failures
-
-- Defaults, tuned by evals:
-  - 120 s per run;
-  - 2 loops;
-  - 25 tool calls;
-  - 3 parallel calls;
-  - a token and USD cap per run (`AI_MAX_*`).
-- Checkpointing: LangGraph `PostgresSaver` in schema `ai`, `thread_id = run_id`. A run that is cut off resumes from its checkpoint.
-- Human review never keeps a run alive. The run ends in `AWAITING_REVIEW`; an approval starts a new, short run if more work is needed.
+- Hard limits in code: tool rounds (`AI_MAX_AGENT_TURNS`), tool calls (`AI_MAX_TOOL_CALLS`), seconds (`AI_MAX_RUN_SECONDS`), tokens and USD per run (0 = no limit), total spend (`AI_TOTAL_USD_BUDGET`). The same call is never answered twice; two rounds that find nothing new end the exploration.
+- A report is rewritten at most twice, then accepted with its remaining issues listed.
+- Nothing is checkpointed: a run that is cut off is marked `ANALYSIS_INCOMPLETE` and can be investigated again.
+- Human review never keeps a run alive.
 - If the model is unavailable or the budget runs out, the result is `ANALYSIS_INCOMPLETE`. The detector results stay.
-- Each run records: provider, model id, prompt hash, graph version, tool schema version, tokens, cost, trace id.
+- Each run records the model calls, tokens, cost, the tools used and why the exploration stopped.
 
 ---
 
@@ -487,7 +457,6 @@ No raw media or full logs in state, only evidence ids and compact derived featur
 | `outbox` | `id, kind, payload, created_at, delivered_at, attempts` (writes to the Host, retried idempotently) |
 | `audit` | `id, case_id, actor, action, before jsonb, after jsonb, at` (append-only) |
 | `detector_watermarks` | `source, position, updated_at` |
-| LangGraph checkpoint tables | as created by `PostgresSaver` |
 
 Indexes:
 - `cases(fingerprint) WHERE status NOT IN ('CLOSED','DISMISSED_FALSE_POSITIVE')`, unique;
@@ -687,7 +656,7 @@ Plus Recorder annotations: an approved finding is written back as a journal anno
   - Terraform remains the only infrastructure owner: never `agentcore deploy` in the shared account.
   - Provider resource attributes must be checked against the locked provider version.
 - **CI/CD (manual):** `publish-ai` builds and tests a pinned SHA, then pushes an image digest. `deploy-ai` takes the digest, needs approval, applies Terraform and runs smoke tests.
-- **Lab off:** stop the AI services with the rest. Cases and checkpoints stay in RDS.
+- **Lab off:** stop the AI services with the rest. Cases stay in RDS.
 
 ---
 
@@ -712,7 +681,7 @@ The target is all of §1–§14. Each phase ends with its acceptance tests and a
 |---|---|
 | ADR-01 Service boundary | Separate Python service; read-only tools; writes only through approved Host API calls |
 | ADR-02 Evidence | Extend `EvidenceEnvelope` to v2; traffic events through EvidenceBridge; manifests frozen per run |
-| ADR-03 Persistence and queue | PostgreSQL schema `ai` only; table queue with leases; LangGraph `PostgresSaver` |
+| ADR-03 Persistence and queue | PostgreSQL schema `ai` only; table queue with leases; no run checkpoints |
 | ADR-04 Identity | Host introspection now; RS256 + JWKS later |
 | ADR-05 Operations | IssueReport with `SourceKey` (Phase B); `TechnicalWorkOrder` owned by Operations (Phase C); Jira optional through Operations |
 | ADR-06 Hosting | Local first; ECS on the existing cluster; AgentCore optional; Terraform only |
@@ -759,5 +728,4 @@ The target is all of §1–§14. Each phase ends with its acceptance tests and a
   - `warotrans/ros2_ws/src/warotrans_evidence_agent`;
   - `warotrans/tools/traffic_e2e/test_multi_robot_v016_v017.py`.
 - Learning docs: `docs/learning/WAROTRANS_TU_HE_THONG_XUONG_MOTOR.md`, `docs/learning/WAROTRANS_NGHIEP_VU_VA_TRANG_THAI.md`.
-- LangGraph persistence and interrupts: https://docs.langchain.com/oss/python/langgraph/persistence , https://docs.langchain.com/oss/python/langgraph/interrupts
 - AgentCore (optional, Phase D): https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/ ; Terraform resource `aws_bedrockagentcore_agent_runtime`: verify against the locked provider version before use.

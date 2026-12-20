@@ -6,9 +6,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
-from warotrans_ai.agents.diagnostician.schema import DiagnosticianOut
-from warotrans_ai.agents.evidence_investigator.schema import InvestigatorOut
-from warotrans_ai.agents.resolution_planner.schema import ResolutionOut
+from warotrans_ai.agents.report_schema import DiagnosticianOut, InvestigatorOut, ResolutionOut
 
 
 class AccountStatus(StrEnum):

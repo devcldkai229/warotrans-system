@@ -11,7 +11,7 @@ from typing import Any
 from warotrans_ai.agents.truth.derived import duration_text
 from warotrans_ai.application.ask_case_question import ask_case_question
 from warotrans_ai.application.ports import ModelGateway
-from warotrans_ai.application.run_investigation import run_investigation, run_truth_investigation
+from warotrans_ai.application.run_investigation import run_investigation
 from warotrans_ai.config.settings import Settings
 from warotrans_ai.detection.fingerprint import fingerprint
 from warotrans_ai.detection.registry import run_detectors
@@ -160,28 +160,24 @@ class CaseService:
             self.repo.save_case(case)
 
     def investigate_manifest(self, manifest: EvidenceManifest, journal_id: str | None) -> Any:
-        """One investigation run with the configured engine (AI_INVESTIGATOR)."""
+        """One run of the truth agent with the configured limits."""
         s = self.settings
-        engine = s.investigator.strip().lower()
-        if engine == "truth" and hasattr(self.gateway, "tool_turn"):
-            if self.knowledge is None:
-                from warotrans_ai.knowledge.service import KnowledgeBase  # noqa: PLC0415
+        if self.knowledge is None:
+            from warotrans_ai.knowledge.service import KnowledgeBase  # noqa: PLC0415
 
-                self.knowledge = KnowledgeBase.from_settings(s)
-            fleet = None
-            if self.fleet_factory is not None:
-                try:
-                    fleet = self.fleet_factory(journal_id)
-                except Exception:  # noqa: BLE001 - other trips are optional evidence
-                    fleet = None
-            return run_truth_investigation(manifest, self.gateway, knowledge=self.knowledge, fleet=fleet,
-                                           max_usd=s.max_usd_per_run, max_tokens=s.max_tokens,
-                                           language=s.output_language, utc_offset=s.display_utc_offset_hours,
-                                           max_turns=s.max_agent_turns, max_tool_calls=s.max_tool_calls,
-                                           max_seconds=s.max_run_seconds, critic_model=s.model_judge or None,
-                                           max_recheck_turns=s.max_recheck_turns)
-        return run_investigation(manifest, self.gateway, max_usd=s.max_usd_per_run, max_tokens=s.max_tokens,
-                                 language=s.output_language, utc_offset=s.display_utc_offset_hours)
+            self.knowledge = KnowledgeBase.from_settings(s)
+        fleet = None
+        if self.fleet_factory is not None:
+            try:
+                fleet = self.fleet_factory(journal_id)
+            except Exception:  # noqa: BLE001 - other trips are optional evidence
+                fleet = None
+        return run_investigation(manifest, self.gateway, knowledge=self.knowledge, fleet=fleet,
+                                 max_usd=s.max_usd_per_run, max_tokens=s.max_tokens,
+                                 language=s.output_language, utc_offset=s.display_utc_offset_hours,
+                                 max_turns=s.max_agent_turns, max_tool_calls=s.max_tool_calls,
+                                 max_seconds=s.max_run_seconds, critic_model=s.model_judge or None,
+                                 max_recheck_turns=s.max_recheck_turns)
 
     def _severity_from_run(self, case_id: str) -> Severity | None:
         run = self.repo.latest_run(case_id)

@@ -6,8 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from warotrans_ai.agents.diagnostician.schema import DiagnosticianOut, HypothesisOut
-from warotrans_ai.agents.evidence_investigator.schema import FactOut, InvestigatorOut
+from warotrans_ai.agents.report_schema import DiagnosticianOut, FactOut, HypothesisOut, InvestigatorOut
 from warotrans_ai.agents.truth.checks import blocking_failures, check_report
 from warotrans_ai.agents.truth.derived import intervals
 from warotrans_ai.agents.truth.schema import AccountOut, AccountStatus, TruthOut

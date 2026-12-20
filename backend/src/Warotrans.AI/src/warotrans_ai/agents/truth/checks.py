@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from warotrans_ai.agents.diagnostician.schema import HypothesisOut
+from warotrans_ai.agents.report_schema import HypothesisOut
 from warotrans_ai.agents.truth.consistency import false_all_clear, late_cause
 from warotrans_ai.agents.truth.derived import MUST_EXPLAIN, signal_key, signal_rates
 from warotrans_ai.agents.truth.schema import ObjectionOut, ObjectionSeverity, PredictionOutcome, TruthOut

@@ -8,7 +8,7 @@ Technical Intelligence and incident investigation for WaroTrans. It finds faults
 - **Source control:** this folder is in the `warotrans-system` `.gitignore` and is never pushed with the monorepo. Keep its history with a nested `git init` inside this folder.
 
 **Stack:**
-- Python with FastAPI (`ai-api`), and LangGraph plus a detector loop (`ai-worker`).
+- Python with FastAPI (`ai-api`), and a detector loop plus the truth agent (`ai-worker`). The agent's tool loop is our own code on the OpenAI API (`src/warotrans_ai/agents/truth/`); no agent framework.
 - PostgreSQL schema `ai`.
 - OpenAI API for local and lab use.
 - Optional AWS ECS deployment on the existing cluster, through Terraform.

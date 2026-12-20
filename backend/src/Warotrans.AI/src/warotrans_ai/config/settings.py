@@ -49,9 +49,6 @@ class Settings(BaseSettings):
     # Knowledge base (pgvector, its own container: infrastructure/knowledge). Empty = in-memory search over the cards.
     knowledge_db_url: str = Field(default="", alias="AI_KNOWLEDGE_DB_URL")
     embedding_model: str = Field(default="text-embedding-3-small", alias="AI_EMBEDDING_MODEL")
-    # "truth" = the agent that explores the evidence with tools, builds a Truth Map and is checked by a critic;
-    # "pipeline" = the four fixed model calls of 2026-11 (kept to compare).
-    investigator: str = Field(default="truth", alias="AI_INVESTIGATOR")
     # Hard limits of the truth agent's tool loop (beside the USD/token budget and AI_MAX_RUN_SECONDS).
     max_agent_turns: int = Field(default=12, alias="AI_MAX_AGENT_TURNS")
     # Rounds the critic's strongest alternative may be checked with tools before the revision (0 = argue only).

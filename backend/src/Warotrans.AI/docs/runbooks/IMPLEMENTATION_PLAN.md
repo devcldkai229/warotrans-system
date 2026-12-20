@@ -1,5 +1,7 @@
 # WaroTrans.AI: vòng khép kín xử lý sự cố, đi từ phát hiện tới đóng lỗi
 
+> **Cập nhật 2026-12-20:** đây là kế hoạch ban đầu (2026-11). Phần LangGraph (thư mục `agents/` ở §5, mục 6.2, checkpoint) đã bị xóa và thay bằng truth agent tự viết; xem `SYSTEM_DESIGN.md` §8.
+
 ## Context
 
 **Mục đích.** Replay hiện chỉ trả lời câu "đã xảy ra chuyện gì". Phần AI Investigation phải giúp Technician trả lời thêm năm câu:

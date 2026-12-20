@@ -5,7 +5,7 @@ UTC to the readers' local clock."""
 from datetime import UTC, datetime
 
 from warotrans_ai.agents.context import system_rules
-from warotrans_ai.agents.evidence_investigator.schema import InvestigatorOut
+from warotrans_ai.agents.report_schema import InvestigatorOut
 from warotrans_ai.application.ask_case_question import ChatOut, Sentence, ask_case_question
 from warotrans_ai.application.local_clock import LocalClock
 from warotrans_ai.domain.evidence import EvidenceItem, EvidenceKind, EvidenceManifest

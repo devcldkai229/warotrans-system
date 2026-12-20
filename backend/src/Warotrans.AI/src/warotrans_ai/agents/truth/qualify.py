@@ -14,13 +14,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from warotrans_ai.agents.evidence_investigator.schema import FactOut
-from warotrans_ai.agents.resolution_planner.schema import (
-    ResolutionOut,
-    StepOut,
-    TechnicianOut,
-    VerificationOut,
-)
+from warotrans_ai.agents.report_schema import FactOut, ResolutionOut, StepOut, TechnicianOut, VerificationOut
 from warotrans_ai.agents.truth.consistency import (
     false_all_clear,
     incident_robot,

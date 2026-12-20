@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from warotrans_ai.agents.diagnostician.schema import DiagnosticianOut
+from warotrans_ai.agents.report_schema import DiagnosticianOut
 from warotrans_ai.domain.evidence import EvidenceKind, EvidenceManifest
 from warotrans_ai.domain.visualization import (
     CausalEdge,

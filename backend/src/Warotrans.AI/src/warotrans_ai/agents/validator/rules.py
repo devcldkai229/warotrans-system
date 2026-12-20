@@ -3,16 +3,13 @@ the responsible agent once to fix them."""
 
 from __future__ import annotations
 
-from warotrans_ai.domain.timeutil import iso_z, parse_utc
-
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-from warotrans_ai.agents.diagnostician.schema import DiagnosticianOut
-from warotrans_ai.agents.evidence_investigator.schema import InvestigatorOut
-from warotrans_ai.agents.resolution_planner.schema import ResolutionOut
+from warotrans_ai.agents.report_schema import DiagnosticianOut, InvestigatorOut, ResolutionOut
 from warotrans_ai.domain.evidence import EvidenceManifest
+from warotrans_ai.domain.timeutil import iso_z, parse_utc
 from warotrans_ai.domain.visualization import MapMomentSpec, TimeSeriesSpec
 
 FORBIDDEN = [

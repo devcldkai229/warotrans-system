@@ -50,7 +50,7 @@ def test_vietnamese_facts_and_safe_advice_pass(text: str) -> None:
 def _onset_case(onset_at: str, ids: list[str]):  # type: ignore[no-untyped-def]
     from datetime import UTC, datetime
 
-    from warotrans_ai.agents.evidence_investigator.schema import InvestigatorOut
+    from warotrans_ai.agents.report_schema import InvestigatorOut
     from warotrans_ai.agents.validator.rules import ValidationReport, validate_investigation
     from warotrans_ai.domain.evidence import EvidenceItem, EvidenceKind, EvidenceManifest
 

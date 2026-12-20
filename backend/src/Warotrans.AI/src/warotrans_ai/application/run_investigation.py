@@ -9,13 +9,9 @@ from typing import Any
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-from warotrans_ai.agents.diagnostician.schema import DiagnosticianOut
-from warotrans_ai.agents.evidence_investigator.schema import InvestigatorOut
-from warotrans_ai.agents.graph import build_graph
-from warotrans_ai.agents.resolution_planner.schema import ResolutionOut
+from warotrans_ai.agents.report_schema import DiagnosticianOut, InvestigatorOut, ResolutionOut
 from warotrans_ai.application.budget_guard import RunBudget
 from warotrans_ai.application.local_clock import LocalClock
-from warotrans_ai.application.ports import ModelGateway
 from warotrans_ai.detection.base import Occurrence
 from warotrans_ai.detection.registry import run_detectors
 from warotrans_ai.domain.errors import BudgetExceeded
@@ -60,8 +56,7 @@ class InvestigationResult(BaseModel):
     seconds: float = 0.0
     model_calls: list[dict[str, object]] = Field(default_factory=list)
     finished_at: datetime
-    # Truth agent (engine "truth-agent-v1"); empty for the 2026-11 pipeline.
-    engine: str = "pipeline-v1"
+    engine: str = "truth-agent-v1"                                     # stored runs of 2026-11 say "pipeline-v1"
     truth_map: dict[str, Any] | None = None
     layers: list[dict[str, Any]] = Field(default_factory=list)
     critique: dict[str, Any] | None = None
@@ -75,37 +70,7 @@ class InvestigationResult(BaseModel):
     depth: dict[str, Any] | None = None                                # proximate / underlying cause, why not prevented
 
 
-def run_investigation(manifest: EvidenceManifest, gateway: ModelGateway, *, max_usd: float = 0.10,
-                      max_tokens: int = 0, checkpointer: Any = None, language: str = "en",
-                      utc_offset: float = 0.0) -> InvestigationResult:
-    started = time.monotonic()
-    occurrences = run_detectors(manifest)
-    budget = RunBudget(max_usd=max_usd, max_tokens=max_tokens)
-    run_id = f"run-{uuid.uuid4().hex[:12]}"
-    graph = build_graph(gateway, checkpointer)
-    config = {"configurable": {"thread_id": run_id}}
-    state: dict[str, Any] = {"manifest": manifest, "occurrences": occurrences, "budget": budget, "loops": 0,
-                             "issues": [], "feedback": {}, "language": language}
-    try:
-        final = graph.invoke(state, config=config)
-        status = final.get("status", "ANALYSIS_INCOMPLETE")
-    except BudgetExceeded as exc:
-        final, status = {**state, "issues": [f"budget: {exc}"]}, "ANALYSIS_INCOMPLETE"
-    viz = final.get("visualizations", [])
-    # Text for people quotes the readers' clock; the model wrote the evidence's UTC times (see local_clock).
-    local = LocalClock(manifest.window_from, manifest.window_to, utc_offset)
-    return InvestigationResult(
-        run_id=run_id, manifest_id=manifest.id, manifest_sha256=manifest.sha256(), status=status,
-        detectors=[local.model(DetectorHit.of(o)) for o in occurrences],
-        investigation=local.model(final.get("investigation")), diagnosis=local.model(final.get("diagnosis")),
-        resolution=local.model(final.get("resolution")),
-        visualizations=_VIZ.dump_python(viz, mode="json") if viz else [], issues=final.get("issues", []),
-        cost_usd=round(budget.spent_usd, 6), tokens=budget.tokens, seconds=round(time.monotonic() - started, 2),
-        model_calls=budget.calls, finished_at=datetime.now(UTC),
-    )
-
-
-def run_truth_investigation(manifest: EvidenceManifest, gateway: Any, *, knowledge: Any = None, fleet: Any = None,
+def run_investigation(manifest: EvidenceManifest, gateway: Any, *, knowledge: Any = None, fleet: Any = None,
                             max_usd: float = 0.0, max_tokens: int = 0, language: str = "en",
                             utc_offset: float = 0.0, max_turns: int = 7, max_tool_calls: int = 25,
                             max_seconds: float = 120.0, critic_model: str | None = None,
@@ -128,7 +93,7 @@ def run_truth_investigation(manifest: EvidenceManifest, gateway: Any, *, knowled
             run_id=run_id, manifest_id=manifest.id, manifest_sha256=manifest.sha256(), status="ANALYSIS_INCOMPLETE",
             detectors=[local.model(DetectorHit.of(o)) for o in occurrences], issues=[f"budget: {exc}"],
             cost_usd=round(budget.spent_usd, 6), tokens=budget.tokens, seconds=round(time.monotonic() - started, 2),
-            model_calls=budget.calls, finished_at=datetime.now(UTC), engine="truth-agent-v1")
+            model_calls=budget.calls, finished_at=datetime.now(UTC))
     out = tr.out
     viz = tr.visualizations
     return InvestigationResult(
@@ -139,7 +104,7 @@ def run_truth_investigation(manifest: EvidenceManifest, gateway: Any, *, knowled
         resolution=local.model(out.resolution) if out and out.resolution else None,
         visualizations=_VIZ.dump_python(viz, mode="json") if viz else [], issues=tr.issues,
         cost_usd=round(budget.spent_usd, 6), tokens=budget.tokens, seconds=round(time.monotonic() - started, 2),
-        model_calls=budget.calls, finished_at=datetime.now(UTC), engine="truth-agent-v1",
+        model_calls=budget.calls, finished_at=datetime.now(UTC),
         truth_map=local.data(tr.truth_map.as_dict()) if tr.truth_map else None,
         layers=[local.data(x.model_dump(mode="json")) for x in (out.layers if out else [])],
         critique=local.data(tr.critique.model_dump(mode="json")) if tr.critique else None,
