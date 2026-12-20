@@ -1438,6 +1438,8 @@ export function MapEditorPage() {
                     {t.title}
                   </option>
                 ))}
+                {/* An old edge keeps showing what it is; the type cannot be picked for another one. */}
+                {edgeDraft.direction === 'BIDIRECTIONAL' ? <option value="BIDIRECTIONAL">{t('Two-way edge')}</option> : null}
               </select>
             </Field>
             <Field label={t('Width (m)')}>
@@ -1449,15 +1451,6 @@ export function MapEditorPage() {
                 value={edgeDraft.widthMeters}
                 disabled={!isDraft}
                 onChange={(e) => setEdgeDraft({ ...edgeDraft, widthMeters: Number(e.target.value) })}
-              />
-            </Field>
-            <Field label={t('Max speed (m/s)')}>
-              <input
-                className={controlClass()}
-                value={edgeDraft.maxSpeed}
-                disabled={!isDraft}
-                placeholder={t('optional')}
-                onChange={(e) => setEdgeDraft({ ...edgeDraft, maxSpeed: e.target.value })}
               />
             </Field>
             <label className="flex items-center gap-2 text-sm">
@@ -1515,7 +1508,8 @@ export function MapEditorPage() {
                   setZoneDraft({
                     ...zoneDraft,
                     zoneType: next,
-                    maxSpeed: next === 'SPEED' && zoneDraft.maxSpeed === '' ? '0.5' : zoneDraft.maxSpeed,
+                    // Only a speed zone has a limit: the field is hidden for the other types.
+                    maxSpeed: next === 'SPEED' ? zoneDraft.maxSpeed || '0.5' : '',
                   })
                 }}
               >
@@ -1524,6 +1518,7 @@ export function MapEditorPage() {
                     {t.title}
                   </option>
                 ))}
+                {zoneDraft.zoneType === 'JUNCTION' ? <option value="JUNCTION">{t('Junction')}</option> : null}
               </select>
             </Field>
             {zoneDraft.zoneType === 'SPEED' ? (
@@ -1532,17 +1527,16 @@ export function MapEditorPage() {
             {zoneDraft.zoneType === 'SINGLE_OCCUPANCY' ? (
               <p className="text-xs text-muted">{t('Exclusive footprint occupancy (Stage-3 Fleet reservation). Not required for Nav2 free-space planning.')}</p>
             ) : null}
-            {zoneDraft.zoneType === 'JUNCTION' ? (
-              <p className="text-xs text-muted">{t('Optional / legacy topology helper. Not required for Semantic Nav2 navigation.')}</p>
+            {zoneDraft.zoneType === 'SPEED' ? (
+              <Field label={t('Max speed (m/s)')}>
+                <input
+                  className={controlClass()}
+                  value={zoneDraft.maxSpeed}
+                  disabled={!isDraft}
+                  onChange={(e) => setZoneDraft({ ...zoneDraft, maxSpeed: e.target.value })}
+                />
+              </Field>
             ) : null}
-            <Field label={t('Max speed (m/s)')}>
-              <input
-                className={controlClass()}
-                value={zoneDraft.maxSpeed}
-                disabled={!isDraft}
-                onChange={(e) => setZoneDraft({ ...zoneDraft, maxSpeed: e.target.value })}
-              />
-            </Field>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
