@@ -5,10 +5,12 @@ import { t } from '@/shared/i18n'
 import { cx } from '@/shared/lib/cx'
 import type { MapBounds } from '@/shared/lib/mapView'
 import { formatTrafficAlertReason } from '@/shared/map/ottoArchitecture'
+import { checkPlanAgainstLanes, laneLines } from '@/shared/map/planLane'
 import { findEndpointByName } from '@/shared/map/scene'
 import { WarehouseMap, type MapMovement, type MapRobot } from '@/shared/map/WarehouseMap'
 import { FleetMapTopBar } from './FleetMapTopBar'
 import { FleetMapTools } from './FleetMapTools'
+import { PlanLanePanel } from './PlanLanePanel'
 
 /** The warehouse floor tiles (12 x 10 tiles of 35 cm on MAP-ONE). */
 const FLOOR_TILE_METERS = 0.35
@@ -76,6 +78,20 @@ export function FleetMap({
   const { snap, overlay: trafficOverlay } = useTrafficOverlay(robots, enableTrafficOverlay)
   const costmap = useCostmapOverlay(snap, robots, enableTrafficOverlay)
   const [alertsExpanded, setAlertsExpanded] = useState(false)
+
+  // "Plan vs lane centre": every live plan marked point by point against the lanes, and summed up per robot. The
+  // robot's own pose (the plan's first point) is drawn but left out of the sums: a parked robot stands off the lanes.
+  const lanes = useMemo(() => laneLines(edges), [edges])
+  const laneCheck = useMemo(() => {
+    const plans = costmap.view.planLane ? (trafficOverlay?.plannedPaths ?? []) : []
+    return plans.map((plan) => {
+      const all = checkPlanAgainstLanes(plan.points, lanes)
+      const summary = checkPlanAgainstLanes(plan.points.slice(1), lanes)
+      const laneCentres = lanes.filter((lane) => summary.laneCodes.includes(lane.code)).map((lane) => lane.points)
+      return { plan: { ...plan, laneMarks: all.points.map((p) => p.mark), laneCentres }, row: { robotCode: plan.robotCode, summary } }
+    })
+  }, [costmap.view.planLane, trafficOverlay?.plannedPaths, lanes])
+  const plannedPaths = costmap.view.planLane ? laneCheck.map((item) => item.plan) : trafficOverlay?.plannedPaths
 
   const mapRobots = useMemo<MapRobot[]>(
     () =>
@@ -200,9 +216,9 @@ export function FleetMap({
         movements={movements}
         trafficOverlay={
           costmap.view.traffic
-            ? trafficOverlay
-            : trafficOverlay?.plannedPaths
-              ? { plannedPaths: trafficOverlay.plannedPaths }
+            ? trafficOverlay && { ...trafficOverlay, plannedPaths }
+            : plannedPaths
+              ? { plannedPaths }
               : null
         }
         costmapImages={costmap.costmapImages}
@@ -225,6 +241,8 @@ export function FleetMap({
           ) : null
         }
       />
+
+      {costmap.view.planLane ? <PlanLanePanel rows={laneCheck.map((item) => item.row)} /> : null}
 
       <FleetMapTopBar
         mapVersion={mapVersion}

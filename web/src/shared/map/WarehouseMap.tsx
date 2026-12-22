@@ -45,6 +45,7 @@ import {
 } from './mapStyle'
 import { lineStringToPoints, polygonToPoints } from './geoJson'
 import { LANE_ARROW_PATH, laneGlyphs } from './laneGlyphs'
+import { PLAN_LANE_COLOR, type PlanLaneMark } from './planLane'
 import { pointInPolygon } from './scene'
 import { t } from '@/shared/i18n'
 /** A Robot as the map draws it: pose from fleet.robots, status for the colour. */
@@ -114,7 +115,17 @@ export interface MapPlannedPath {
   goalYaw?: number | null
   /** The whole plan still waits for traffic. */
   waiting?: boolean
+  /**
+   * Lane check (Fleet "Plan vs lane centre"): one mark per point of `points`. Given, the plan is drawn point by point in
+   * the mark's colour, with a dot on every plan point and the centre lines of the lanes it rides.
+   */
+  laneMarks?: PlanLaneMark[]
+  /** Centre lines of the lanes the plan rides (map metres), drawn under the checked plan. */
+  laneCentres?: Point[][]
 }
+
+/** Lane check: one plan dot every this many metres along the plan (Nav2 sends a pose every ~5 cm). */
+const PLAN_DOT_SPACING_M = 0.25
 
 export type MapEmphasis = 'zones' | 'edges' | 'endpoints'
 
@@ -1255,6 +1266,50 @@ export function WarehouseMap({
                 const granted = plan.points.slice(0, Math.max(0, plan.grantedCount))
                 const ahead = plan.points.slice(Math.max(0, plan.grantedCount - 1))
                 const goal = plan.points[plan.points.length - 1]
+                const marks = plan.laneMarks
+                if (marks && marks.length === plan.points.length) {
+                  // Lane check: the lane centre lines under the plan, each plan segment in the colour of the worse of its
+                  // two ends (dashed past the traffic grant), and a dot on every point the robot planned.
+                  const rank: Record<PlanLaneMark, number> = { centre: 0, lane: 1, off: 2 }
+                  const checked = line * 1.6
+                  const cumulative = plan.points.reduce<number[]>((acc, p, i) => {
+                    const prev = plan.points[i - 1]
+                    acc.push(i === 0 ? 0 : acc[i - 1] + Math.hypot(p.x - prev.x, p.y - prev.y))
+                    return acc
+                  }, [])
+                  return (
+                    <g key={`plan-${plan.robotCode}`} opacity={focused ? 1 : 0.35}>
+                      {(plan.laneCentres ?? []).map((centre, i) =>
+                        centre.length >= 2 ? (
+                          <polyline key={`c${i}`} points={stagePoints(centre)} stroke={MAP_INK} strokeOpacity={0.55}
+                            strokeWidth={line * 0.8} strokeDasharray={`${line * 4} ${line * 2}`} />
+                        ) : null,
+                      )}
+                      {plan.points.slice(1).map((b, i) => {
+                        const a = plan.points[i]
+                        const worse = rank[marks[i]] >= rank[marks[i + 1]] ? marks[i] : marks[i + 1]
+                        return (
+                          <line key={`s${i}`} x1={X(a.x)} y1={Y(a.y)} x2={X(b.x)} y2={Y(b.y)} stroke={PLAN_LANE_COLOR[worse]}
+                            strokeWidth={checked} strokeOpacity={0.95}
+                            strokeDasharray={i + 1 >= plan.grantedCount ? `${checked * 2} ${checked * 1.4}` : undefined} />
+                        )
+                      })}
+                      {plan.points.map((p, i) => {
+                        // Nav2 sends a pose every ~5 cm: a dot every ~25 cm, plus every point where the mark changes.
+                        const keep =
+                          i === 0 ||
+                          i === plan.points.length - 1 ||
+                          marks[i] !== marks[i - 1] ||
+                          Math.floor(cumulative[i] / PLAN_DOT_SPACING_M) !== Math.floor(cumulative[i - 1] / PLAN_DOT_SPACING_M)
+                        return keep ? (
+                          <circle key={`p${i}`} cx={X(p.x)} cy={Y(p.y)} r={checked * 0.7} fill={PLAN_LANE_COLOR[marks[i]]}
+                            stroke="#ffffff" strokeWidth={checked * 0.25} />
+                        ) : null
+                      })}
+                      <circle cx={X(goal.x)} cy={Y(goal.y)} r={checked * 1.8} fill={plan.color} stroke="#ffffff" strokeWidth={checked * 0.4} />
+                    </g>
+                  )
+                }
                 return (
                   <g key={`plan-${plan.robotCode}`} opacity={focused ? 1 : 0.35}>
                     {ahead.length >= 2 ? (

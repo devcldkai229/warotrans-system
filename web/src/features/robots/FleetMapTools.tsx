@@ -207,6 +207,12 @@ export function FleetMapTools({ costmap, robots, zones, edges, endpoints }: Flee
                 />
               ) : null}
               <LayerToggleRow label={t('Floor tiles (35 cm)')} checked={view.floorGrid} onChange={(v) => update({ floorGrid: v })} />
+              <LayerToggleRow
+                label={t('Plan vs lane centre')}
+                title={t('Colour each live plan by how far it runs from the lane centre line (the rule the robot planner uses)')}
+                checked={view.planLane}
+                onChange={(v) => update({ planLane: v })}
+              />
             </div>
             <p className="mt-1 px-2 text-[11px] text-muted">{t('Endpoints always shown')}</p>
           </section>

@@ -32,6 +32,8 @@ export interface MapViewState {
   trafficCells: boolean
   /** The 35 cm floor tiles, to see where a robot stands and check it is drawn at its real size. */
   floorGrid: boolean
+  /** Each live plan coloured point by point against the lane centre lines (on the centre / in the lane / off). */
+  planLane: boolean
 }
 
 const STORAGE_KEY = 'warotrans.fleetMap.view'
@@ -44,6 +46,7 @@ const DEFAULT_VIEW: MapViewState = {
   traffic: true,
   trafficCells: false,
   floorGrid: false,
+  planLane: false,
 }
 
 function readSaved(): MapViewState {
