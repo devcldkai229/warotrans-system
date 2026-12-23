@@ -328,10 +328,12 @@ public class ZonesOnlyTrafficTests
         Assert.Contains("pass:SLOT-A", past.Authority.ResourceIds);
         Assert.DoesNotContain(s.Snapshot().Resources, r => r.ResourceId == "zone:SLOT-A" && r.Holders.Contains(_r1));
 
-        // Along y = 0.40 its body would enter the slot: its window ends before it (no cell of the slot, no slot).
+        // Along y = 0.34 its body would enter the slot and come within 0.07 m of R2's body: its window ends before it (no cell
+        // of the slot, no slot). Until 2026-12-23 y = 0.40 was refused too, 0.13 m from R2: the turning disc was compared
+        // instead of the body, and robots waited for good beside a parked one they had room to pass.
         var s2 = NewState();
         s2.MarkOnline(_r2, 0.0, 0.0, localizationOk: true, poseYaw: 0);
-        var into = s2.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((-0.8, 0.40), (0.8, 0.40))));
+        var into = s2.AcquireSemanticPlan(Plan(_r1, _cmd1, 1, Path((-0.8, 0.34), (0.8, 0.34))));
         var ids = into.Authority?.ResourceIds ?? [];
         Assert.DoesNotContain("zone:SLOT-A", ids);
         Assert.DoesNotContain(SemanticReservation.CellId(0, 2), ids); // centre (0.05, 0.25): in the slot

@@ -32,6 +32,8 @@ export const vi_lab: Record<string, string> = {
   'Repair all robots': 'Sửa tất cả robot',
   'Break down gives the robot one of these faults at random; its cargo stays on it. Then follow the payload recovery (or report it works again). Repair undoes the fault and the robot works again. Real robots react too (their gateway runs with LAB_ENABLED=true).':
     'Làm hỏng sẽ gây ngẫu nhiên một trong các lỗi dưới đây; hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot đã hoạt động lại). Bấm Sửa để gỡ lỗi, robot hoạt động lại. Robot thật cũng bị (gateway chạy với LAB_ENABLED=true).',
+  'Break down stops the robot at once: its move fails with ROBOT_DRIVE_FAULT, every new move is refused, and its cargo stays on it. Then follow the payload recovery (or report it works again). Repair undoes the fault and the robot works again. Real robots react too (their gateway runs with LAB_ENABLED=true).':
+    'Bấm Làm hỏng thì robot dừng ngay: lệnh đang chạy hỏng với ROBOT_DRIVE_FAULT, mọi lệnh di chuyển mới bị từ chối, hàng vẫn nằm trên robot. Sau đó làm theo luồng payload recovery (hoặc báo robot chạy lại được). Bấm Sửa để gỡ lỗi, robot hoạt động lại. Robot thật cũng phản ứng (gateway chạy với LAB_ENABLED=true).',
   'Drive broken: it stops dead, its move fails with ROBOT_DRIVE_FAULT, every new move is refused.':
     'Hỏng truyền động: robot đứng khựng, lệnh đang chạy hỏng với ROBOT_DRIVE_FAULT, mọi lệnh di chuyển mới bị từ chối.',
   'Software faults (developer, Jira)': 'Lỗi phần mềm (developer, Jira)',

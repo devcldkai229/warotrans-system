@@ -70,6 +70,15 @@ public class LabFaultTrafficTests
         Assert.All(LabCatalog.All, s => Assert.InRange(s.MaxTtlSeconds, 1, LabInjectionService.MaxTtlSeconds));
         Assert.Equal(LabCatalog.BreakdownMaxTtlSeconds, LabCatalog.Find("PR-01")!.MaxTtlSeconds);
         Assert.All(LabCatalog.All, s => Assert.NotEmpty(s.Expected));
-        Assert.Equal("TRA-01", LabCatalog.Find("tra-01")!.Id);
+        Assert.Equal("PR-01", LabCatalog.Find("pr-01")!.Id);
+    }
+
+    [Fact]
+    public void Only_a_fault_that_stops_the_robot_and_reports_it_can_be_injected()
+    {
+        // Owner decision 2026-12-23: nothing that leaves a robot silent or half working on the floor.
+        Assert.Equal(["PR-01"], LabCatalog.All.Select(s => s.Id));
+        Assert.Equal(LabExecutors.Robot, LabCatalog.All[0].Executor);
+        Assert.All(["IOT-01", "NAV-01", "NAV-02", "MAP-01", "TRA-01", "OPS-04"], id => Assert.Null(LabCatalog.Find(id)));
     }
 }

@@ -66,7 +66,9 @@ public sealed record RobotTrafficView(
     /// <summary>How many leading points of <see cref="ProposedPath"/> lie inside the traffic grant (0 = still waiting).</summary>
     int GrantedPathPoints = 0,
     /// <summary>The NAVIGATE / STEP_BACK the robot's plan, queue entry or grant belongs to (null = none).</summary>
-    Guid? ActiveCommandId = null);
+    Guid? ActiveCommandId = null,
+    /// <summary>The heading of its last heartbeat (radians), null when none came with a pose.</summary>
+    double? Yaw = null);
 
 public sealed record ResourceTrafficView(
     string ResourceId,

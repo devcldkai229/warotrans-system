@@ -675,7 +675,10 @@ public sealed class RobotCareService(
             {
                 // No endpoint fits: free floor close by, off the waiter's whole planned path (sim V019 2026-11-24: an idle
                 // robot at SHELF-C-1 stood on the way to INBOUND; every parking place lay behind the waiting robot).
-                if (await YieldSpotAsync(blocker, waiterId, snapshot, cancellationToken) is { } spot)
+                // Its way there too, not only the place, as for the endpoints above: prod 2026-12-23 11:19, RBT-002 left
+                // EP-PARKING-A for a spot on the far side of EAST-N, the zone RBT-001 stood in. It got 0.3 m out of its
+                // slot, stopped askew in front of RBT-001, and what had been room to pass was none.
+                if (await YieldSpotAsync(blocker, waiterId, snapshot, cancellationToken) is { } spot && clearOfOthers(spot.X, spot.Y))
                 {
                     try
                     {

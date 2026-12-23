@@ -278,7 +278,7 @@ public sealed class TrafficState
             // is queued on that zone (or flagged DEADLOCK_RISK) below, once the grant is decided.
             resources = WithStandOff(robot, WithoutCreep(robot, SemanticReservation.ZoneWindow(policy, request.Poses, request.Poses[0].Yaw,
                     code => CanTakeZone(robot, code, request.Priority), initialBlocked, passable: code => PassableSlot(robot, code),
-                    passClear: (code, x, y, r) => ClearOfSlotHolders(robot, code, x, y, r)),
+                    passClear: (code, x, y, headings) => BodyClearOfSlotHolders(robot, code, x, y, headings)),
                 previous, request.Poses[0]), request.Poses);
             var route = SemanticReservation.ZoneRoute(policy, request.Poses);
             if (!robot.ZoneRoute.SequenceEqual(route))
@@ -689,7 +689,7 @@ public sealed class TrafficState
             .ToHashSet(StringComparer.Ordinal);
         var window = WithoutCreep(robot, SemanticReservation.ZoneWindow(
             PolicyFor(robot), poses, heading, code => CanTakeZone(robot, code, request.Priority), blocked, granted,
-            code => PassableSlot(robot, code), (code, x, y, r) => ClearOfSlotHolders(robot, code, x, y, r)), current, null);
+            code => PassableSlot(robot, code), (code, x, y, headings) => BodyClearOfSlotHolders(robot, code, x, y, headings)), current, null);
         window = WithStandOff(robot, window, poses);
         // A zone is held while the robot is in it: one its body has left (and not ahead in the window) goes now.
         ReleaseSemanticOccupancyOutside(robot, window);
@@ -1020,8 +1020,8 @@ public sealed class TrafficState
     }
 
     /// <summary>
-    /// The robot's plan drives through <paramref name="zone"/> and out of it again, its body (turning disc) at every sample
-    /// in the zone <see cref="SlotPassClearanceMeters"/> clear of the robots standing with a body in it.
+    /// The robot's plan drives through <paramref name="zone"/> and out of it again, its body at every sample in the zone
+    /// <see cref="SlotPassBodyClearanceMeters"/> clear of the robots standing with a body in it.
     /// </summary>
     private bool PassesThrough(RobotRuntime robot, TrafficZone zone)
     {
@@ -1040,7 +1040,7 @@ public sealed class TrafficState
                 : i + 1 < samples.Count ? Math.Atan2(samples[i + 1].Y - samples[i].Y, samples[i + 1].X - samples[i].X)
                 : poses[^1].Yaw;
             if (SemanticReservation.ObbZoneCodes(policy, samples[i].X, samples[i].Y, yaw, margin).Contains(zone.Code)
-                && (i == samples.Count - 1 || !ClearOfSlotHolders(robot, zone.Code, samples[i].X, samples[i].Y, policy.FootprintRadiusMeters)))
+                && (i == samples.Count - 1 || !BodyClearOfSlotHolders(robot, zone.Code, samples[i].X, samples[i].Y, [yaw])))
             {
                 return false;
             }
@@ -1063,18 +1063,19 @@ public sealed class TrafficState
     }
 
     /// <summary>
-    /// How far a body passing through a slot stays from the padded (+ localization margin) body of a robot standing in it:
-    /// 0.10 m from its real body, as the slot rule (parked body + 0.10 m inside its slot) kept it. 0.10 m beyond the
-    /// padding refused a turn 0.097 m clear (sim PR2 2026-12-01).
+    /// How far the real rectangle of a body driving past a parked robot stays from that robot's padded (+ localization
+    /// margin 0.05 m) body: 0.08 m from its real body. Nav2 keeps the turning centre 0.25 m from the robot it sees, which
+    /// leaves 0.14 m between the two bodies wherever the parked one stands within its tolerance (0.10 m, 10 degrees);
+    /// 0.12 m was the least measured on prod (2026-12-23). The robot's own safety stop is 0.05 m.
     /// </summary>
-    public const double SlotPassClearanceMeters = 0.05;
+    public const double SlotPassBodyClearanceMeters = 0.03;
 
     /// <summary>
-    /// A disc of radius <paramref name="radius"/> at (x, y) (the passing body at any heading) stays
-    /// <see cref="SlotPassClearanceMeters"/> clear of every other robot standing in the slot, each by its real rectangle
-    /// (+ localization margin) at its last heading, or its turning disc when the heading is unknown.
+    /// The body of this robot at (x, y), at every one of <paramref name="headings"/>, stays
+    /// <see cref="SlotPassBodyClearanceMeters"/> clear of every other robot standing in the slot: rectangle against
+    /// rectangle (a little more where it turns). A robot whose heading is unknown counts with its turning disc.
     /// </summary>
-    private bool ClearOfSlotHolders(RobotRuntime robot, string code, double x, double y, double radius)
+    private bool BodyClearOfSlotHolders(RobotRuntime robot, string code, double x, double y, IReadOnlyList<double> headings)
     {
         if (TrafficZones.Find(_semantic!.TrafficZones, code) is not { } slot
             || !_holders.TryGetValue(slot.ResourceId, out var holders))
@@ -1082,7 +1083,9 @@ public sealed class TrafficState
             return false;
         }
 
+        var me = PolicyFor(robot);
         var margin = Math.Max(0, _options.LocalizationMarginMeters);
+        var clearance = SlotPassBodyClearanceMeters + (headings.Count > 1 ? PassTurnSlackMeters : 0);
         foreach (var id in holders)
         {
             if (id == robot.RobotId)
@@ -1096,31 +1099,68 @@ public sealed class TrafficState
             }
 
             var op = PolicyFor(other);
-            var yaw = other.YawAt is { } ya && Math.Abs(ya.X - ox) <= 0.10 && Math.Abs(ya.Y - oy) <= 0.10 ? ya.Yaw
-                : other.HeadingAt is { } h && Math.Abs(h.X - ox) <= 0.10 && Math.Abs(h.Y - oy) <= 0.10 ? h.Yaw
-                : (double?)null;
-            double gap;
-            if (yaw is not double yw)
+            var yaw = StandingHeading(other, ox, oy);
+            foreach (var h in headings)
             {
-                gap = Math.Sqrt((x - ox) * (x - ox) + (y - oy) * (y - oy)) - op.FootprintRadiusMeters - margin;
-            }
-            else
-            {
-                var (cos, sin) = (Math.Cos(yw), Math.Sin(yw));
-                var (cx, cy) = (ox + op.FootprintCenterOffset * cos, oy + op.FootprintCenterOffset * sin);
-                var (dx, dy) = (x - cx, y - cy);
-                var ex = Math.Max(Math.Abs(dx * cos + dy * sin) - (op.FootprintHalfLength + margin), 0);
-                var ey = Math.Max(Math.Abs(-dx * sin + dy * cos) - (op.FootprintHalfWidth + margin), 0);
-                gap = Math.Sqrt(ex * ex + ey * ey);
-            }
-
-            if (gap - radius < SlotPassClearanceMeters)
-            {
-                return false;
+                var mine = (X: x + me.FootprintCenterOffset * Math.Cos(h), Y: y + me.FootprintCenterOffset * Math.Sin(h), Yaw: h,
+                    Hl: me.FootprintHalfLength, Hw: me.FootprintHalfWidth);
+                var gap = yaw is double yw
+                    ? BoxGap(mine, (ox + op.FootprintCenterOffset * Math.Cos(yw), oy + op.FootprintCenterOffset * Math.Sin(yw), yw,
+                        op.FootprintHalfLength + margin, op.FootprintHalfWidth + margin))
+                    : DistanceToBox(ox, oy, mine) - op.FootprintRadiusMeters - margin;
+                if (gap < clearance)
+                {
+                    return false;
+                }
             }
         }
 
         return true;
+    }
+
+    /// <summary>Extra clearance where the passing body turns (the controller does not turn exactly on the spot).</summary>
+    private const double PassTurnSlackMeters = 0.02;
+
+    /// <summary>The heading a robot standing at (x, y) last reported there, or null.</summary>
+    private static double? StandingHeading(RobotRuntime robot, double x, double y) =>
+        robot.YawAt is { } ya && Math.Abs(ya.X - x) <= 0.10 && Math.Abs(ya.Y - y) <= 0.10 ? ya.Yaw
+        : robot.HeadingAt is { } h && Math.Abs(h.X - x) <= 0.10 && Math.Abs(h.Y - y) <= 0.10 ? h.Yaw
+        : null;
+
+    /// <summary>The gap between two oriented rectangles (0 when they touch or overlap).</summary>
+    public static double BoxGap(
+        (double X, double Y, double Yaw, double Hl, double Hw) a, (double X, double Y, double Yaw, double Hl, double Hw) b)
+    {
+        // Separating axis test first: two crossing rectangles have no corner inside each other.
+        var separated = false;
+        foreach (var axis in new[] { a.Yaw, a.Yaw + Math.PI / 2, b.Yaw, b.Yaw + Math.PI / 2 })
+        {
+            var (ux, uy) = (Math.Cos(axis), Math.Sin(axis));
+            separated |= Math.Abs((b.X - a.X) * ux + (b.Y - a.Y) * uy) > Extent(a, ux, uy) + Extent(b, ux, uy);
+        }
+
+        if (!separated)
+        {
+            return 0;
+        }
+
+        // Apart, the closest points include a corner of one of them.
+        return Math.Min(CornerGap(a, b), CornerGap(b, a));
+
+        static double Extent((double X, double Y, double Yaw, double Hl, double Hw) r, double ux, double uy) =>
+            r.Hl * Math.Abs(Math.Cos(r.Yaw) * ux + Math.Sin(r.Yaw) * uy) + r.Hw * Math.Abs(-Math.Sin(r.Yaw) * ux + Math.Cos(r.Yaw) * uy);
+
+        static double CornerGap((double X, double Y, double Yaw, double Hl, double Hw) from, (double X, double Y, double Yaw, double Hl, double Hw) to)
+        {
+            var (c, s) = (Math.Cos(from.Yaw), Math.Sin(from.Yaw));
+            var least = double.MaxValue;
+            foreach (var (l, w) in new[] { (from.Hl, from.Hw), (from.Hl, -from.Hw), (-from.Hl, from.Hw), (-from.Hl, -from.Hw) })
+            {
+                least = Math.Min(least, DistanceToBox(from.X + l * c - w * s, from.Y + l * s + w * c, to));
+            }
+
+            return least;
+        }
     }
 
     /// <summary>"Zones" model: this robot may add the zone to its window now (it holds it, or it is free and nobody waits first).</summary>
@@ -3105,7 +3145,8 @@ public sealed class TrafficState
                     r.PlanRevision,
                     plan.Path,
                     plan.GrantedPoints,
-                    r.ActiveCommandId ?? r.Authority?.CommandId);
+                    r.ActiveCommandId ?? r.Authority?.CommandId,
+                    r.HeadingAt?.Yaw);
             })
             .ToImmutableArray();
 

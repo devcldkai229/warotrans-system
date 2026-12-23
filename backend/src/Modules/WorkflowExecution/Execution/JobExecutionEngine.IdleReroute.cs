@@ -118,6 +118,19 @@ public sealed partial class JobExecutionEngine
     public static bool IsIdleRerouted(Guid robotId, DateTimeOffset now) =>
         IdleRerouted.TryGetValue(robotId, out var r) && r.Until > now;
 
+    /// <summary>An idle robot seen to move or turn within this time is on its way.</summary>
+    public const double IdleOnItsWaySeconds = 2.0;
+
+    /// <summary>
+    /// An idle robot driving on its own with its way granted, waiting for nothing: the drive itself takes it out of the way.
+    /// Prod 2026-12-21 17:41: RBT-001 was cancelled 0.2 m before EP-PARKING-A to "give way" to a robot 2.5 m away, stopped
+    /// askew half in EAST-N, was refused every other place and stood in the way for 80 s until a manual rescue. Once it
+    /// stands, or waits for a zone itself, it is moved as before.
+    /// </summary>
+    public static bool IdleOnItsWay(WaroTrans.Fleet.Traffic.RobotTrafficView? idle, double stillSeconds, double headingStillSeconds) =>
+        idle is { Phase: WaroTrans.Fleet.Traffic.TrafficRobotPhase.Authorized, WaitingReason: WaroTrans.Fleet.Traffic.TrafficWaitingReason.None }
+        && Math.Min(stillSeconds, headingStillSeconds) < IdleOnItsWaySeconds;
+
     /// <summary>
     /// True when the idle robot is on its way to a new place, or giving up its old one (call again next round).
     /// False: no such place (the caller falls back to backing the working robot off).
@@ -137,6 +150,12 @@ public sealed partial class JobExecutionEngine
         }
 
         var now = DateTimeOffset.UtcNow;
+        var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
+        if (IdleOnItsWay(snapshot.Robots.FirstOrDefault(r => r.RobotId == idleId), StillForSeconds(idleId, now), HeadingStillFor(idleId, now)))
+        {
+            return true;
+        }
+
         // Sent there and not moved since: the way there is refused (lab V032 2026-12-04: RBT-002 sent to EP-QUEUE-B, the
         // very zone RBT-001 waited for, was refused DEADLOCK_RISK and stood 65 s while the breaker kept "sending" it).
         // That place is dropped for a while and the caller falls back (another place, or the working robot backs off).
@@ -155,7 +174,6 @@ public sealed partial class JobExecutionEngine
         var waited = await InTheWaitedZoneAsync(idle, working.RobotId, cancellationToken);
         var taken = await fleet.GetPositioningTargetsAsync(idle.CurrentMapVersionId, cancellationToken);
         var own = await fleet.GetRecentPositioningTargetAsync(idleId, TimeSpan.FromSeconds(IdleRerouteHoldSeconds), cancellationToken);
-        var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
         // Never into the fence of a charger another robot takes (ChargerGuard, lab 2026-12-14: RBT-001 sent to EP-PARKING-A
         // next to the charger RBT-002 was heading for; both then held ZONE-CHARGE against each other).
         var endpoints = Services.ChargerGuard.Usable(

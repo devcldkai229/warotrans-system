@@ -46,6 +46,79 @@ public sealed partial class JobExecutionEngine
     /// <summary>How long the poses of each robot are kept to see whether the robot in front is passing or staying.</summary>
     private const double PoseHistorySeconds = 10;
 
+    /// <summary>
+    /// A robot given a NAVIGATE needs this long to plan, get its way granted and start (prod: 1-2 s). Until then it does
+    /// not stand "blocked": prod 2026-12-21 / 12-23, a robot waiting at EP-QUEUE-B was judged blocked by a robot 0.93 m
+    /// away within the first second of its new NAVIGATE (the time it had stood there before counted), and was sent back to
+    /// the place it stood on, three times.
+    /// </summary>
+    public const double MoveStartSeconds = 2.0;
+
+    /// <summary>The heading changed by more than this (radians, about 6 degrees) since the last look: it is turning.</summary>
+    public const double TurningRad = 0.10;
+
+    /// <summary>
+    /// A robot turning on the spot is not blocked, for this long at most (half a turn at 0.3 rad/s): one that goes on turning
+    /// longer without leaving its place (Nav2 recovery spins in front of a robot) counts by its position again.
+    /// </summary>
+    public const double TurnExcuseSeconds = 12;
+
+    /// <summary>
+    /// How long a robot with its way granted has really been held up: standing still, neither turning on the spot (prod
+    /// 2026-12-23 11:18: RBT-001 turned at 0.9 rad/s towards its goal, was judged blocked 4 s after its NAVIGATE, sent back,
+    /// and the two robots then locked for 100 s) nor still starting its NAVIGATE.
+    /// </summary>
+    public static double HeldUpSeconds(double positionStill, double headingStill, double sinceCommand) =>
+        Math.Max(0, Math.Min(
+            positionStill >= TurnExcuseSeconds ? positionStill : Math.Min(positionStill, headingStill),
+            sinceCommand - MoveStartSeconds));
+
+    /// <summary>The heading each robot was last seen to turn to, and since when it keeps it.</summary>
+    private static readonly Dictionary<Guid, (double Yaw, DateTimeOffset Since)> HeadingSince = [];
+
+    /// <summary>The NAVIGATE each robot runs, and since when.</summary>
+    private static readonly Dictionary<Guid, (Guid Command, DateTimeOffset Since)> CommandSince = [];
+
+    /// <summary>Notes the heading and the command of each robot, once per look; call inside <c>lock (DeadlockSince)</c>.</summary>
+    private static void NoteHeadingAndCommandLocked(RobotTrafficView r, DateTimeOffset now)
+    {
+        if (r.Yaw is double yaw
+            && (!HeadingSince.TryGetValue(r.RobotId, out var h) || Math.Abs(Math.IEEERemainder(yaw - h.Yaw, 2 * Math.PI)) > TurningRad))
+        {
+            HeadingSince[r.RobotId] = (yaw, now);
+        }
+
+        if (r.ActiveCommandId is not Guid command)
+        {
+            CommandSince.Remove(r.RobotId);
+        }
+        else if (!CommandSince.TryGetValue(r.RobotId, out var c) || c.Command != command)
+        {
+            CommandSince[r.RobotId] = (command, now);
+        }
+    }
+
+    /// <summary><see cref="HeldUpSeconds"/> of the robot now (no heading or command known: its position alone counts).</summary>
+    private static double HeldUpFor(Guid robotId, DateTimeOffset now)
+    {
+        var still = StillForSeconds(robotId, now);
+        lock (DeadlockSince)
+        {
+            return HeldUpSeconds(still,
+                HeadingSince.TryGetValue(robotId, out var h) ? (now - h.Since).TotalSeconds : still,
+                CommandSince.TryGetValue(robotId, out var c) ? (now - c.Since).TotalSeconds : still + MoveStartSeconds);
+        }
+    }
+
+    /// <summary>How long the robot has kept its heading (long ago when no heading is known: its position alone counts).</summary>
+    private static double HeadingStillFor(Guid robotId, DateTimeOffset now)
+    {
+        lock (DeadlockSince)
+        {
+            return HeadingSince.TryGetValue(robotId, out var h) ? (now - h.Since).TotalSeconds : double.MaxValue;
+        }
+    }
+
     /// <summary>Recent poses of each robot, one per breaker tick (about 1 Hz).</summary>
     private static readonly Dictionary<Guid, List<(DateTimeOffset T, double X, double Y)>> RecentPoses = [];
 
@@ -91,6 +164,7 @@ public sealed partial class JobExecutionEngine
         {
             foreach (var r in snapshot.Robots)
             {
+                NoteHeadingAndCommandLocked(r, now);
                 if (r.X is not double x || r.Y is not double y)
                 {
                     StillSince.Remove(r.RobotId);
@@ -137,7 +211,7 @@ public sealed partial class JobExecutionEngine
                             && Math.Abs(Math.Atan2(Math.Sin(o.Bearing), Math.Cos(o.Bearing))) <= PhysicalBlockAheadDegrees * Math.PI / 180
                             // The plain case (both still, close) at once; otherwise the longer wait. Either way only a
                             // robot that stays put in front: one passing by or driving away is not what holds it.
-                            && CountsAsPhysicalBlocker(o.D, StillForSeconds(r.RobotId, now), StillForSeconds(o.RobotId, now), o.Moved))
+                            && CountsAsPhysicalBlocker(o.D, HeldUpFor(r.RobotId, now), StillForSeconds(o.RobotId, now), o.Moved))
                 .OrderBy(o => o.D)
                 .Select(o => (Guid?)o.RobotId)
                 .FirstOrDefault();

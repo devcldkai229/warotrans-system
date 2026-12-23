@@ -326,7 +326,7 @@ public static class SemanticReservation
         ICollection<string>? blocked = null,
         IReadOnlySet<string>? alreadyGranted = null,
         Func<string, bool>? passable = null,
-        Func<string, double, double, double, bool>? passClear = null)
+        Func<string, double, double, IReadOnlyList<double>, bool>? passClear = null)
     {
         // Pass-by (sim V029 2026-11-29): a stop slot a parked robot holds may be brushed by the margin of a robot driving
         // past it, never entered by its body. It is not taken (no zone id, none of its cells), only the passing body's
@@ -334,13 +334,15 @@ public static class SemanticReservation
         // between the two. Without it a robot turning out of QUEUE-B waited for good beside a robot parked at PARKING-A.
         var passBy = new HashSet<string>(StringComparer.Ordinal);
         WindowPath? pathRef = null;
-        // Its bare body may also enter the slot where it stays clear of the robots standing in it (passClear: a disc of
-        // the turning radius at the sample, SlotPassClearance from their padded bodies). Sim PR2 2026-12-01: turning from
-        // EAST-N up to QI the body clipped PARKING-A's corner by 0.1 m, 0.24 m from the failed robot parked there, and
-        // waited for good (a failed robot never leaves).
+        // Its bare body may also enter the slot where it stays clear of the robots standing in it (passClear: its own
+        // rectangle at the headings it has at the sample, SlotPassBodyClearance from their padded bodies). Sim PR2 2026-12-01:
+        // turning from EAST-N up to QI the body clipped PARKING-A's corner by 0.1 m, 0.24 m from the failed robot parked
+        // there, and waited for good (a failed robot never leaves). Prod 2026-12-21/23: a disc of the turning radius was
+        // compared here instead, 6-13 cm wider than the body on the side that passes; every drive to QI past a robot
+        // parked at PARKING-A was refused with 12-15 cm of real room, and only a manual rescue got it through.
         bool BareIntrudes(string code, int sample) =>
             pathRef is not null && pathRef.BareBodyZones(sample).Contains(code)
-            && !(passClear is not null && pathRef.Point(sample) is var (px, py) && passClear(code, px, py, policy.FootprintRadiusMeters));
+            && !(passClear is not null && pathRef.Point(sample) is var (px, py) && passClear(code, px, py, pathRef.Headings(sample)));
         bool Passes(string code, int sample) =>
             passable is not null && passable(code) && pathRef is not null && !BareIntrudes(code, sample);
         // Zones its current grant already gives it are not "asked for": no request distance, no cap. Dropping one ahead
@@ -834,10 +836,14 @@ public static class SemanticReservation
             return zones;
         }
 
-        /// <summary>The zones the bare body (no margin) touches at sample i, swept where it turns.</summary>
         /// <summary>The turning centre at sample i.</summary>
         public (double X, double Y) Point(int i) => _pts[i];
 
+        /// <summary>The headings the body has at sample i: one, or the whole sweep where it turns.</summary>
+        public IReadOnlyList<double> Headings(int i) =>
+            _turn[i] ? SweepHeadings(_turnFrom[i], _turnTo[i]).ToList() : [_heading[i]];
+
+        /// <summary>The zones the bare body (no margin) touches at sample i, swept where it turns.</summary>
         public HashSet<string> BareBodyZones(int i)
         {
             var (x, y) = _pts[i];
