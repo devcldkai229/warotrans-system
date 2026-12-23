@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AppState,
   BackHandler,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -31,7 +30,7 @@ import { typography } from '../../shared/theme/typography';
 import { dockReservedSpace, useTopInset } from '../../shared/theme/layout';
 import { toast } from '../../shared/context/ToastContext';
 import { triggerHaptic } from '../../shared/utils/haptics';
-import { Button, Card, CurvedArrowLeft, CurvedArrowRight, EmptyState, ReasonSheet, StatusPill, Text } from '../../shared/ui';
+import { Button, Card, CurvedArrowLeft, CurvedArrowRight, EmptyState, ReasonSheet, StatusPill, Text, KeyboardAvoidingBody } from '../../shared/ui';
 import { JobContainersCard, JobOverviewCard, JobStepsAccordion, ReportProblemCard } from './JobDetailParts';
 import { usePlaceDirectory } from '../../shared/places/usePlaceDirectory';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -713,7 +712,7 @@ export function JobDetailScreen() {
       )}
 
       {/* Main Content Body */}
-      <KeyboardAvoidingView
+      <KeyboardAvoidingBody
         style={styles.scrollArea}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
@@ -1107,7 +1106,7 @@ export function JobDetailScreen() {
 
         {!isTerminal ? <ReportProblemCard onPress={() => setIsIssueOpen(true)} /> : null}
       </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingBody>
 
       {/* Sticky Bottom Action Console (hidden on terminal states & active handover scan) */}
       {showBottomConsole ? (

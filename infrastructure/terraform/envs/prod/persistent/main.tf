@@ -139,6 +139,7 @@ module "ecr" {
 #   mongo:              admin_password, app_password
 #   ai:                 openai_api_key, svc_password (scripts/ai-secrets.sh)
 #   app (prod adds):    deploy_operator_token (X-Deploy-Token of /api/system/deployment, scripts/prod-bootstrap.sh)
+#   app (prod adds):    jira_base_url, jira_email, jira_api_token, jira_project_key (scripts/jira-secrets.sh)
 #   origin-verify:      value (envs/prod/edge)
 resource "aws_secretsmanager_secret" "this" {
   for_each                = toset(local.secret_names)

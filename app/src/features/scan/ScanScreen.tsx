@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -362,8 +362,12 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
       const issueId = photos.length ? (await findOpenInspectionCase(container.id))?.issueId : null;
       if (issueId) {
         for (const photo of photos) {
-          await uploadInspectionPhoto(issueId, photo, 'BEFORE');
-          sent += 1;
+          try {
+            await uploadInspectionPhoto(issueId, photo, 'BEFORE');
+            sent += 1;
+          } catch {
+            // One failed photo does not stop the others; the warning below tells what is missing.
+          }
         }
       }
     } catch {
@@ -374,7 +378,13 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
     }
   };
 
+  // A double tap on Android must not open a second picker over the first one.
+  const pickingRef = useRef(false);
+  const [picking, setPicking] = useState(false);
   const addPhoto = async (source: 'camera' | 'library') => {
+    if (pickingRef.current) return;
+    pickingRef.current = true;
+    setPicking(true);
     setError(null);
     try {
       const photo = await pickPhoto(source);
@@ -382,10 +392,14 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
     } catch (failure) {
       setPhotoUnavailable(true);
       setError(getUserErrorMessage(failure, 'The photo could not be taken.'));
+    } finally {
+      pickingRef.current = false;
+      setPicking(false);
     }
   };
 
   const canSubmit = Boolean(result)
+    && !picking
     && !pending
     && (result === 'PASSED' || (defects.length > 0 && removed && photoOk && (!needsCustomNote || Boolean(note.trim()))));
 
@@ -484,8 +498,8 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
             ) : null}
             {photos.length < MAX_FAILED_PHOTOS ? (
               <View style={styles.photoRow}>
-                <Button title="Take Photo" icon={Camera} variant="secondary" size="sm" style={styles.photoButton} disabled={pending} onPress={() => { void addPhoto('camera'); }} />
-                <Button title="Choose Photo" icon={ImageIcon} variant="secondary" size="sm" style={styles.photoButton} disabled={pending} onPress={() => { void addPhoto('library'); }} />
+                <Button title="Take Photo" icon={Camera} variant="secondary" size="sm" style={styles.photoButton} disabled={pending || picking} onPress={() => { void addPhoto('camera'); }} />
+                <Button title="Choose Photo" icon={ImageIcon} variant="secondary" size="sm" style={styles.photoButton} disabled={pending || picking} onPress={() => { void addPhoto('library'); }} />
               </View>
             ) : null}
             <Pressable

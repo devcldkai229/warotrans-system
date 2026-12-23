@@ -43,7 +43,8 @@ public static class EscapeManeuverPlanner
     /// The best way out for <paramref name="me"/>, or null when none is safe.
     /// <paramref name="blocked"/>: a point that may not be under the body (keep-out); <paramref name="poseAllowed"/>:
     /// a pose whose body may not stand there (it touches a zone the other robot holds); <paramref name="otherPath"/>: the
-    /// way the other robot is about to drive (its proposed plan), from where it stands.
+    /// way the other robot is about to drive (its proposed plan), from where it stands; <paramref name="endAllowed"/>: where
+    /// it may end (out of the zone the other robot waits for).
     /// </summary>
     public static EscapeManeuver? Best(
         RouteCostEvaluator.CostGrid? grid,
@@ -54,7 +55,8 @@ public static class EscapeManeuverPlanner
         Func<double, double, double, bool>? poseAllowed = null,
         double maxBack = 0.50,
         double maxTurn = 1.2,
-        double maxThenBack = 0.40)
+        double maxThenBack = 0.40,
+        Func<double, double, double, bool>? endAllowed = null)
     {
         EscapeManeuver? best = null;
         var startGap = BodyGap(me, other);
@@ -65,6 +67,7 @@ public static class EscapeManeuverPlanner
                 foreach (var then in ThenBackOptions.Where(t => t <= maxThenBack + 1e-9 && (t == 0 || Math.Abs(turn) > 1e-3)))
                 {
                     if (Evaluate(grid, me, other, otherPath, back, turn, startGap, blocked, poseAllowed, then) is { } m
+                        && (endAllowed is null || endAllowed(m.FinalX, m.FinalY, m.FinalYaw))
                         && (best is null || m.Score > best.Score + 1e-9))
                     {
                         best = m;

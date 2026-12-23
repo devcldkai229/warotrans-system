@@ -75,3 +75,42 @@ test('live telemetry is limited in rate, keeps the last value, and merges only n
   assert.equal(mergeLivePoses(robots, { 'RBT-001': { ...event, poseX: null } }), robots);
   assert.equal(mergeLivePoses(robots, {}), robots);
 });
+
+// Android throws IllegalArgumentException (native, force stop) for a role it does not know, e.g. 'menuitemradio'.
+// Same list as ReactAccessibilityDelegate.AccessibilityRole in react-native 0.88 (lowercase, '_' removed).
+test('every accessibilityRole in the app is one Android knows', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const known = new Set(['none', 'button', 'dropdownlist', 'togglebutton', 'link', 'search', 'image', 'imagebutton',
+    'keyboardkey', 'text', 'adjustable', 'summary', 'header', 'alert', 'checkbox', 'combobox', 'menu', 'menubar',
+    'menuitem', 'progressbar', 'radio', 'radiogroup', 'scrollbar', 'spinbutton', 'switch', 'tab', 'tablist', 'timer',
+    'list', 'grid', 'pager', 'scrollview', 'horizontalscrollview', 'viewgroup', 'webview', 'drawerlayout',
+    'slidingdrawer', 'iconmenu', 'toolbar']);
+  const files = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) files.push(full);
+    }
+  };
+  walk(path.join(__dirname, '..', 'src'));
+  const bad = [];
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const match of text.matchAll(/accessibilityRole\s*[=:]\s*\{?\s*['"]([a-zA-Z_]+)['"]/g)) {
+      if (!known.has(match[1].toLowerCase().replace(/_/g, ''))) bad.push(`${path.relative(path.join(__dirname, '..'), file)}: ${match[1]}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('telemetry freshness compares instants, not strings', () => {
+  const { isStaleTelemetry } = createLoader()('src/shared/maps/mapTelemetry.ts');
+  assert.equal(isStaleTelemetry('2026-12-23T10:00:01Z', '2026-12-23T10:00:01.500Z'), true);
+  assert.equal(isStaleTelemetry('2026-12-23T10:00:01.500Z', '2026-12-23T10:00:01Z'), false);
+  assert.equal(isStaleTelemetry('2026-12-23T10:00:02+00:00', '2026-12-23T10:00:01Z'), false);
+  assert.equal(isStaleTelemetry('2026-12-23T17:00:00+07:00', '2026-12-23T10:00:01Z'), true);
+  assert.equal(isStaleTelemetry(null, '2026-12-23T10:00:01Z'), false);
+  assert.equal(isStaleTelemetry('invalid', '2026-12-23T10:00:01Z'), false);
+});

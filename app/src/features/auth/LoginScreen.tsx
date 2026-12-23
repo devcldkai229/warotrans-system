@@ -1,6 +1,5 @@
 import React, { useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -23,7 +22,7 @@ import {
   User,
 } from 'lucide-react-native';
 import { BrandMark } from '../../shared/components/BrandMark';
-import { Button } from '../../shared/ui';
+import { Button, KeyboardAvoidingBody } from '../../shared/ui';
 import { Input } from '../../shared/components/Input';
 import { useLanguage } from '../../shared/i18n/LanguageContext';
 import { ThemeColors } from '../../shared/theme/colors';
@@ -98,7 +97,7 @@ export function LoginScreen() {
   return (
     <View style={styles.outerWrapper}>
       <LoginBackdrop isDark={isDark} />
-      <KeyboardAvoidingView
+      <KeyboardAvoidingBody
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
@@ -253,7 +252,7 @@ export function LoginScreen() {
           </View>
         </View>
       </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingBody>
     </View>
   );
 }

@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   BackHandler,
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -30,7 +29,7 @@ import { radii } from '../../shared/theme/radii';
 import type { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import type { StockVoucherType } from '../../shared/types/contracts';
-import { Button, CurvedArrowRight, EmptyState, ReceiptSeam, ScreenHeader, SegmentedControl, Text } from '../../shared/ui';
+import { Button, CurvedArrowRight, EmptyState, ReceiptSeam, ScreenHeader, SegmentedControl, Text, KeyboardAvoidingBody } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { formatPlaceLabel } from '../transport/dispatchData';
 import { canCreateVoucher, draftValidation, uncertainDraftWrite, voucherType } from './stockVoucherData';
@@ -253,7 +252,7 @@ export function CreateStockVoucherScreen() {
       {!allowed ? (
         <EmptyState title="Voucher Access Unavailable" />
       ) : (
-        <KeyboardAvoidingView
+        <KeyboardAvoidingBody
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
@@ -583,7 +582,7 @@ export function CreateStockVoucherScreen() {
               </View>
             )}
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardAvoidingBody>
       )}
     </View>
   );

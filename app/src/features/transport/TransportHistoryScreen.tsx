@@ -220,7 +220,8 @@ export function TransportHistoryScreen() {
 
   const items = historyQuery.data?.items ?? [];
   const initialLoaded = historyQuery.data !== undefined || historyQuery.isError;
-  const isRefreshing = historyQuery.isRefetching;
+  // Only a pull by the user shows the spinner: refetchInterval 15 s made it drop by itself on Android.
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const orders = useMemo<TransportOrder[]>(() => {
     const now = new Date();
@@ -415,7 +416,8 @@ export function TransportHistoryScreen() {
             refreshing={isRefreshing}
             onRefresh={() => {
               triggerHaptic('tap');
-              void refetchHistory();
+              setIsRefreshing(true);
+              void Promise.resolve(refetchHistory()).finally(() => setIsRefreshing(false));
             }}
             tintColor={colors.textPrimary}
             colors={[colors.textPrimary]}
@@ -661,7 +663,9 @@ export function TransportHistoryScreen() {
                       setCategoryFilter(option.key);
                       setTypeMenuOpen(false);
                     }}
-                    accessibilityRole="menuitemradio"
+                    // Android knows no 'menuitemradio': an unknown role throws in native code and the app is
+                    // force-stopped (2026-12-23). 'radio' + checked says the same to TalkBack and VoiceOver.
+                    accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
                     style={({ pressed }) => [styles.menuItem, pressed && styles.rowPressed]}
                   >

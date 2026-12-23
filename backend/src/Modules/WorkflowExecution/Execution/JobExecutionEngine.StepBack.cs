@@ -50,6 +50,9 @@ public sealed partial class JobExecutionEngine
     /// <summary>Centre to centre: closer than this, a deadlocked pair is parted by a step back first.</summary>
     public const double StepBackTriggerMeters = 0.80;
 
+    /// <summary>Centre to centre: from this far a step back that gets a robot out of the zone the other one waits for still helps.</summary>
+    public const double StepBackFreesZoneMeters = 1.2;
+
     /// <summary>A STEP_BACK with no result after this long is given up (the MOVE goes on as a plain retreat hold).</summary>
     public const double StepBackTimeoutSeconds = 25;
 
@@ -61,8 +64,10 @@ public sealed partial class JobExecutionEngine
     /// holds. The <paramref name="preferred"/> robot (the loser) backs off unless only the other one has a way out, or the
     /// other one's is clearly better. Null: neither may move safely (the caller falls back to a retreat).
     /// </summary>
+    /// <param name="freeWaitedZone">First a way for the <paramref name="preferred"/> robot that ends outside the zones the other
+    /// one waits for (also from a little farther away, <see cref="StepBackFreesZoneMeters"/>): that alone lets the other one go.</param>
     private async Task<(OpenMove Backer, Services.EscapeManeuver Maneuver)?> EscapeChoiceAsync(
-        OpenMove preferred, OpenMove other, CancellationToken cancellationToken)
+        OpenMove preferred, OpenMove other, CancellationToken cancellationToken, bool freeWaitedZone = false)
     {
         var a = await fleet.GetRobotAsync(preferred.RobotId, cancellationToken);
         var b = await fleet.GetRobotAsync(other.RobotId, cancellationToken);
@@ -71,7 +76,8 @@ public sealed partial class JobExecutionEngine
             return null;
         }
 
-        if (Math.Sqrt(Math.Pow(a.PoseX - b.PoseX, 2) + Math.Pow(a.PoseY - b.PoseY, 2)) > StepBackTriggerMeters)
+        var apart = Math.Sqrt(Math.Pow(a.PoseX - b.PoseX, 2) + Math.Pow(a.PoseY - b.PoseY, 2));
+        if (apart > (freeWaitedZone ? StepBackFreesZoneMeters : StepBackTriggerMeters))
         {
             return null;
         }
@@ -90,9 +96,10 @@ public sealed partial class JobExecutionEngine
         }
 
         Services.EscapeManeuver? Plan(WaroTrans.Fleet.Contracts.RobotSnapshot me, WaroTrans.Fleet.Contracts.RobotSnapshot them,
-            IReadOnlyList<(double X, double Y)> theirPath)
+            IReadOnlyList<(double X, double Y)> theirPath, bool outOfWaited = false)
         {
             Func<double, double, double, bool>? allowed = null;
+            Func<double, double, double, bool>? endAllowed = null;
             if (policy is not null && !policy.TrafficZones.IsDefaultOrEmpty && snapshot is not null)
             {
                 var theirs = snapshot.Resources
@@ -101,18 +108,45 @@ public sealed partial class JobExecutionEngine
                     .ToHashSet(StringComparer.Ordinal);
                 var (hl, hw, off) = trafficOptions!.Value.FootprintOf(me.Code);
                 var mine = policy with { FootprintHalfLength = hl, FootprintHalfWidth = hw, FootprintCenterOffset = off };
+                var waited = snapshot.Waits
+                    .Where(w => w.RobotId == them.Id && w.ResourceId.StartsWith("zone:", StringComparison.Ordinal))
+                    .Select(w => w.ResourceId["zone:".Length..])
+                    .ToHashSet(StringComparer.Ordinal);
+                if (outOfWaited)
+                {
+                    endAllowed = (x, y, yaw) => waited.Count > 0
+                                                && !WaroTrans.Fleet.Traffic.SemanticReservation.ObbZoneCodes(
+                                                    mine, x, y, yaw, WaroTrans.Fleet.Traffic.SemanticReservation.StandingZoneMarginMeters).Overlaps(waited);
+                }
+
                 // The body (+2 cm, as traffic takes zones standing) may not touch a zone the other robot holds.
                 allowed = (x, y, yaw) => theirs.Count == 0
                                          || !WaroTrans.Fleet.Traffic.SemanticReservation.ObbZoneCodes(
                                              mine, x, y, yaw, WaroTrans.Fleet.Traffic.SemanticReservation.StandingZoneMarginMeters).Overlaps(theirs);
             }
 
-            return Services.EscapeManeuverPlanner.Best(grid, Body(me), Body(them), AheadOf(them, theirPath), keepout, allowed,
-                maxTurn: StepBackMaxTurnRadians);
+            return outOfWaited && endAllowed is null
+                ? null
+                : Services.EscapeManeuverPlanner.Best(grid, Body(me), Body(them), AheadOf(them, theirPath), keepout, allowed,
+                    maxTurn: StepBackMaxTurnRadians, endAllowed: endAllowed);
         }
 
         var pathOfB = await ProposedPathAsync(b.Id, cancellationToken);
         var pathOfA = await ProposedPathAsync(a.Id, cancellationToken);
+        if (freeWaitedZone)
+        {
+            if (Plan(a, b, pathOfB, outOfWaited: true) is { } frees)
+            {
+                logger.LogInformation("Escape choice: {A} backs out of the zone {B} waits for ({Way})", a.Code, b.Code, frees.Why);
+                return (preferred, frees);
+            }
+
+            if (apart > StepBackTriggerMeters)
+            {
+                return null;
+            }
+        }
+
         var mineBest = Plan(a, b, pathOfB);
         var theirsBest = Plan(b, a, pathOfA);
         logger.LogInformation("Escape choice: {A} {AWay} | {B} {BWay}", a.Code, mineBest?.Why ?? "none", b.Code, theirsBest?.Why ?? "none");

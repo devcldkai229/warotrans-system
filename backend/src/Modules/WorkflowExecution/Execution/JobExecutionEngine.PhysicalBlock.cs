@@ -234,7 +234,7 @@ public sealed partial class JobExecutionEngine
     }
 
     /// <summary>How long the robot has stood where it is (0 when it was not seen still).</summary>
-    private static double StillForSeconds(Guid robotId, DateTimeOffset now)
+    internal static double StillForSeconds(Guid robotId, DateTimeOffset now)
     {
         lock (DeadlockSince)
         {

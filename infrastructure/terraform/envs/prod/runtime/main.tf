@@ -212,6 +212,7 @@ locals {
     Traffic__SemanticMapS3Region               = local.region
     MapAssetStorage__S3__BucketName            = local.p.evidence_bucket
     MapAssetStorage__S3__Region                = local.region
+    Jira__WebBaseUrl                           = local.web_url # links in the tickets
   })
   system_secrets = {
     ConnectionStrings__PostgreSQL   = format(local.ref["connection-strings"], "system_postgres")
@@ -224,6 +225,11 @@ locals {
     Mqtt__ClientPrivateKeyPem       = format(local.ref["iot-host"], "private_key_pem")
     ReverseProxy__OriginVerifyValue = format(local.ref["origin-verify"], "value")
     Deployment__OperatorToken       = format(local.ref["app"], "deploy_operator_token")
+    # Issue reports -> Jira tickets (scripts/jira-secrets.sh sets the four keys; they must exist before the apply).
+    Jira__BaseUrl    = format(local.ref["app"], "jira_base_url")
+    Jira__Email      = format(local.ref["app"], "jira_email")
+    Jira__ApiToken   = format(local.ref["app"], "jira_api_token")
+    Jira__ProjectKey = format(local.ref["app"], "jira_project_key")
   }
   evidence_environment = merge(local.evidence_settings, local.production, {
     ASPNETCORE_FORWARDEDHEADERS_ENABLED = "true"

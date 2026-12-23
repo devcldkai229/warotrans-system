@@ -41,7 +41,7 @@ public sealed partial class JobExecutionEngine
 
     /// <summary>One robot with work stuck behind one robot with no drive.</summary>
     public sealed record BlockedBehindEpisode(
-        DateTimeOffset Since, DateTimeOffset LastSeen, double? BlockerX, double? BlockerY, int GoArounds, bool Reported);
+        DateTimeOffset Since, DateTimeOffset LastSeen, double? BlockerX, double? BlockerY, int GoArounds, bool Reported, bool StartedOver = false);
 
     private static readonly Dictionary<(Guid Working, Guid Blocker), BlockedBehindEpisode> BlockedBehind = [];
 
@@ -90,6 +90,21 @@ public sealed partial class JobExecutionEngine
             if (BlockedBehind.TryGetValue((workingId, blockerId), out var e))
             {
                 BlockedBehind[(workingId, blockerId)] = e with { GoArounds = e.GoArounds + 1 };
+            }
+        }
+    }
+
+    /// <summary>
+    /// The robot with work starts its MOVE over once per episode: the same look at the same two robots gives the same answer
+    /// (prod 2026-12-23 12:58: seven times in 73 s, each one keeping the other ways out from being tried).
+    /// </summary>
+    private static void MarkStartedOver(Guid workingId, Guid blockerId)
+    {
+        lock (DeadlockSince)
+        {
+            if (BlockedBehind.TryGetValue((workingId, blockerId), out var e))
+            {
+                BlockedBehind[(workingId, blockerId)] = e with { StartedOver = true };
             }
         }
     }

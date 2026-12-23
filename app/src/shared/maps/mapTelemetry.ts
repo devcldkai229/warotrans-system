@@ -44,3 +44,14 @@ export function sampleAgeLabel(age: number | null): string {
   if (age < 3600) return `${Math.floor(age/60)}m ago`;
   return `${Math.floor(age/3600)}h ago`;
 }
+
+/**
+ * True when an incoming telemetry sample is older than the one already shown. Compares instants:
+ * as strings '...01Z' sorted after '...01.500Z' and '+00:00' offsets compared wrongly. Unknown times never count as stale.
+ */
+export function isStaleTelemetry(incomingAt: string | null | undefined, currentAt: string | null | undefined): boolean {
+  if (!incomingAt || !currentAt) return false;
+  const incoming = Date.parse(incomingAt);
+  const current = Date.parse(currentAt);
+  return Number.isFinite(incoming) && Number.isFinite(current) && incoming < current;
+}

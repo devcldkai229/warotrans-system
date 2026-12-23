@@ -5,7 +5,6 @@ import {
   Alert,
   AppState,
   BackHandler,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -74,6 +73,7 @@ import {
   StatusPill,
   Text,
   TextField,
+  KeyboardAvoidingBody,
 } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { humanizeEndpointCode, formatJobFailureReason, JOB_STATUS_PRESENTATION } from '../jobs/jobData';
@@ -799,7 +799,7 @@ export function PayloadRecoveryScreen() {
         }
       />
 
-      <KeyboardAvoidingView
+      <KeyboardAvoidingBody
         style={styles.keyboardBody}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
@@ -1643,7 +1643,7 @@ export function PayloadRecoveryScreen() {
           </View>
         )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingBody>
 
       <Scanner
         visible={scannerOpen && placeScannerMode === null}

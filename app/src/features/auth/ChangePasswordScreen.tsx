@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, Check, Eye, EyeOff, Globe, ShieldCheck } from 'lucide-react-native';
 import { useNavigation } from '../../app/navigation/NavigationContext';
@@ -15,7 +15,7 @@ import { radii } from '../../shared/theme/radii';
 import { ThemeShadows } from '../../shared/theme/shadows';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
 import { typography } from '../../shared/theme/typography';
-import { Button, Text } from '../../shared/ui';
+import { Button, Text, KeyboardAvoidingBody } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { useAuth } from './authContext';
 import { MIN_PASSWORD_LENGTH, passwordProblem } from './passwordPolicy';
@@ -376,7 +376,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
             goBack();
           }}
         />
-        <KeyboardAvoidingView
+        <KeyboardAvoidingBody
           style={styles.scroll}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
@@ -408,7 +408,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
 
           {passwordForm}
         </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardAvoidingBody>
       </View>
     );
   }
@@ -416,7 +416,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
   const langLabel = language === 'vi' ? 'Tiếng Việt' : 'English';
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardAvoidingBody
       style={styles.screen}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
@@ -456,7 +456,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
       </View>
       {passwordForm}
     </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingBody>
   );
 }
 

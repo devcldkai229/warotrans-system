@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   BackHandler,
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -52,6 +51,7 @@ import {
   StatusPill,
   Text,
   TextField,
+  KeyboardAvoidingBody,
 } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
@@ -2174,7 +2174,7 @@ export function TransportComposerScreen() {
               reducedMotion={reducedMotion}
               style={styles.stepBody}
             >
-            <KeyboardAvoidingView
+            <KeyboardAvoidingBody
               style={styles.stepBody}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
               keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
@@ -2357,7 +2357,7 @@ export function TransportComposerScreen() {
                   }}
                 />
               </View>
-            </KeyboardAvoidingView>
+            </KeyboardAvoidingBody>
             </AnimatedStepBody>
           ) : null}
         </>

@@ -847,7 +847,12 @@ public sealed class RobotCareService(
             }
 
             // Parked and fenced: it leaves only when the charger stays taken (B6, "don't rush"), not for a robot passing by.
-            if (onPark.Count > 0 && !FenceSettled(robot.Id, true, now))
+            // Not while the other robot is still on its way there either: the only way out is the way that robot comes in by, and
+            // the two met nose to nose (sim 2026-12-23). Parked, it is driven past; it leaves once the other one is at the charger,
+            // or stands still short of it (not enough room to get past).
+            if (onPark.Count > 0
+                && !FenceSettled(robot.Id, await StandsAtChargerAsync(fence!, cancellationToken)
+                                           || Execution.JobExecutionEngine.StillForSeconds(fence!.RobotId, now) >= 2, now))
             {
                 continue;
             }
@@ -1428,6 +1433,11 @@ public sealed class RobotCareService(
     }
 
     // ------------------------------------------------------------------ one robot at the charger (ChargerGuard)
+
+    /// <summary>The robot that takes the charger has got there (not still on its way).</summary>
+    private async Task<bool> StandsAtChargerAsync(Services.ChargerGuard.Occupied taken, CancellationToken cancellationToken) =>
+        await fleet.GetRobotAsync(taken.RobotId, cancellationToken) is { } robot
+        && Math.Sqrt(Math.Pow(robot.PoseX - taken.X, 2) + Math.Pow(robot.PoseY - taken.Y, 2)) <= Services.ChargerGuard.AtChargerMeters;
 
     /// <summary>The endpoints of the robot's map it may be sent to: none in the fence of a charger another robot takes.</summary>
     private async Task<IReadOnlyList<EndpointPoseWithType>> UsableEndpointsAsync(RobotSnapshot robot, CancellationToken cancellationToken) =>

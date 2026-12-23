@@ -1,4 +1,6 @@
 using System.Text;
+using WaroTrans.Fleet.Traffic;
+using WaroTrans.UnitTests.Fleet.Traffic;
 using WaroTrans.WorkflowExecution.Services;
 
 namespace WaroTrans.UnitTests.WorkflowExecution;
@@ -50,6 +52,53 @@ public class QueuePassabilityTests
     {
         var dir = Bundle(bayWidth: 1.0);   // MAP-ONE-V019-like: waiting at the right side, passing on the left
         Assert.True(QueuePassability.KeepsGoalOpen(dir, 1.5, 2.6, 1.75, 1.9, Math.PI / 2, 0.18, 0.15));
+    }
+
+    /// <summary>MAP-ONE-V039's floor without its shelves: open wherever a traffic zone is (origin 0.9, -1.6).</summary>
+    private static string V039Floor()
+    {
+        const int w = 78, h = 94;
+        var zones = PassParkedRobotToInspectionTests.Zones();
+        var px = new byte[w * h];
+        for (var r = 0; r < h; r++)
+        {
+            for (var c = 0; c < w; c++)
+            {
+                var (x, y) = (0.9 + (c + 0.5) * 0.05, -1.6 + (h - 1 - r + 0.5) * 0.05);
+                px[r * w + c] = TrafficZones.ZoneAt(zones, x, y) is null ? (byte)0 : (byte)254;
+            }
+        }
+
+        var dir = Directory.CreateTempSubdirectory("wt-queue").FullName;
+        File.WriteAllBytes(Path.Combine(dir, "map.pgm"), Encoding.ASCII.GetBytes($"P5\n{w} {h}\n255\n").Concat(px).ToArray());
+        File.WriteAllText(Path.Combine(dir, "map.yaml"), "image: map.pgm\nresolution: 0.05\norigin: [0.9, -1.6, 0.0]\n");
+        return dir;
+    }
+
+    [Theory]
+    // Prod 2026-12-23 12:58: RBT-001 waited for the charger at EP-QUEUE-B, the only way out of it, and RBT-002 was in there.
+    [InlineData("ZONE-CHARGE", "ZONE-QUEUE-B", false)]
+    [InlineData("ZONE-CHARGE", "ZONE-PARKING-A", true)]
+    [InlineData("ZONE-CHARGE", "ZONE-PARKING-B", true)]
+    [InlineData("ZONE-CHARGE", "ZONE-QUEUE-A", true)]
+    // Queue A is where a robot waits for INBOUND, beside the way in and out.
+    [InlineData("ZONE-INBOUND", "ZONE-QUEUE-A", true)]
+    [InlineData("ZONE-PARKING-A", "ZONE-QUEUE-B", true)]
+    [InlineData("ZONE-PARKING-B", "ZONE-QUEUE-B", true)]
+    // On the goal itself.
+    [InlineData("ZONE-CHARGE", "ZONE-CHARGE", false)]
+    public void A_waiting_robots_zone_may_not_be_the_only_way_out_of_the_goal(string goal, string waitsIn, bool open)
+    {
+        var zones = PassParkedRobotToInspectionTests.Zones();
+        var ring = zones.Single(z => z.Code == goal).Ring;
+        var (x, y) = ((ring.Min(p => p.X) + ring.Max(p => p.X)) / 2, (ring.Min(p => p.Y) + ring.Max(p => p.Y)) / 2);
+        if (goal == "ZONE-INBOUND")
+        {
+            (x, y) = (1.35, 2.50);
+        }
+
+        Assert.Equal(open, QueuePassability.KeepsGoalOpenByZones(V039Floor(), x, y, zones, new HashSet<string> { waitsIn },
+            new HashSet<string> { "ZONE-PARKING-A", "ZONE-PARKING-B", "ZONE-CHARGE" }));
     }
 
     [Fact]

@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using WaroTrans.BuildingBlocks.Maps;
+using WaroTrans.Fleet.Traffic;
 
 namespace WaroTrans.WorkflowExecution.Services;
 
@@ -46,6 +48,48 @@ public static class QueuePassability
 
         var with = Reach(g, start, body);
         return with >= KeepShare * without;
+    }
+
+    /// <summary>
+    /// "Zones" traffic: the same question for the zones the waiting robot takes there (<paramref name="waiting"/>), not only
+    /// its body: no other robot gets through a zone it stands in, however much room is left beside it. Prod 2026-12-23
+    /// 12:58: EP-QUEUE-B is wide enough to pass, but ZONE-QUEUE-B is the only way out of the charger; the robot that waited
+    /// there for the charger locked in the one that was leaving it.
+    /// </summary>
+    /// <param name="parking">Zones where robots park or charge: no way through. V039 has no wall between the charger and the two
+    /// parking places beside it, but every drive in and out of it goes by QUEUE-B.</param>
+    public static bool KeepsGoalOpenByZones(string? bundleDirectory, double goalX, double goalY,
+        ImmutableArray<TrafficZone> zones, IReadOnlySet<string> waiting, IReadOnlySet<string> parking)
+    {
+        var goalZone = TrafficZones.ZoneAt(zones, goalX, goalY)?.Code;
+        bool Taken(double x, double y) => TrafficZones.ZoneAt(zones, x, y) is { } z
+                                          && (waiting.Contains(z.Code) || (z.Code != goalZone && parking.Contains(z.Code)));
+        if (string.IsNullOrWhiteSpace(bundleDirectory) || Load(bundleDirectory) is not { } g)
+        {
+            return true;
+        }
+
+        var start = Cell(g, goalX, goalY);
+        if (start < 0 || !g.Open[start])
+        {
+            return true;
+        }
+
+        if (Taken(goalX, goalY))
+        {
+            return false;
+        }
+
+        var closed = new HashSet<int>();
+        for (var i = 0; i < g.Open.Length; i++)
+        {
+            if (g.Open[i] && Taken(g.OriginX + (i % g.Width + 0.5) * g.Resolution, g.OriginY + (i / g.Width + 0.5) * g.Resolution))
+            {
+                closed.Add(i);
+            }
+        }
+
+        return Reach(g, start, closed) >= KeepShare * (Reach(g, start, null) - closed.Count);
     }
 
     private static Grid? Load(string dir) => Grids.GetOrAdd(dir, d =>

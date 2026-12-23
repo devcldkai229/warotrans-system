@@ -270,7 +270,39 @@ public sealed partial class JobExecutionEngine
         var endpoints = await navigation.GetEndpointsOnMapAsync(job.MapVersionId, cancellationToken);
         var margin = trafficOptions?.Value.EffectiveStandingMargin ?? 0.05;
         var otherWay = await OtherWayResourcesAsync(policy, other, goal, margin, cancellationToken);
-        bool OffWay(double x, double y, double? yaw) => !StandingResources(policy, x, y, yaw, margin).Overlaps(otherWay);
+        // "Zones" traffic: a robot takes the whole zone it stands in, so a place is out of the way only when none of its zones
+        // is one the other robot still drives through.
+        var otherZones = await OtherWayZonesAsync(policy, other, cancellationToken);
+        bool OffWay(double x, double y, double? yaw) =>
+            !StandingResources(policy, x, y, yaw, margin).Overlaps(otherWay)
+            && (otherZones.Count == 0 || !StandingZones(policy, robot.Code, x, y, yaw).Overlaps(otherZones));
+        var parkingZones = endpoints.Where(e => e.EndpointType is EndpointType.PARK or EndpointType.CHARGER)
+            .Select(e => TrafficZones.ZoneAt(policy.TrafficZones, e.X, e.Y)?.Code).OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        var zonesOpen = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool GoalOpen(double x, double y, double? yaw)
+        {
+            if (!policy.UsesZonesOnly)
+            {
+                return true;
+            }
+
+            var zones = StandingZones(policy, robot.Code, x, y, yaw);
+            var key = string.Join('+', zones.Order(StringComparer.Ordinal));
+            if (!zonesOpen.TryGetValue(key, out var open))
+            {
+                zonesOpen[key] = open = zones.Count == 0 || QueuePassability.KeepsGoalOpenByZones(
+                    trafficOptions?.Value.SemanticMapDirectory, goal.X, goal.Y, policy.TrafficZones, zones, parkingZones);
+            }
+
+            return open;
+        }
+
+        // Far enough from the goal; next to it (EP-PARKING-A is 0.57 m from EP-CHARGE) only in a zone of its own.
+        bool AwayFromGoal(double x, double y, double? yaw) =>
+            Dist(x, y, goal.X, goal.Y) >= QueueGoalClearanceMeters
+            || (policy.UsesZonesOnly && StandingZones(policy, robot.Code, x, y, yaw) is { Count: 1 } own
+                && TrafficZones.Find(policy.TrafficZones, own.First()) is { Kind: TrafficZoneKind.Slot or TrafficZoneKind.Bay });
         var stopRadius = Math.Min(policy.FootprintHalfLength, policy.FootprintHalfWidth);
         bool MayStop(double x, double y) =>
             policy.NoStopZones.IsDefaultOrEmpty || !policy.NoStopZones.Any(z => SemanticReservation.DiscHitsZone(x, y, stopRadius, z.Ring));
@@ -279,7 +311,7 @@ public sealed partial class JobExecutionEngine
         var goalHasQueue = freeEndpoints?.GoalQueues.ContainsKey(goal.Code) == true;
         // With a corridor (FleetIdle:GoalCorridors) "clear" also means outside it: inside, it is in the way of the robot
         // that comes out, whatever the cells say.
-        var standsClear = Dist(robot.PoseX, robot.PoseY, goal.X, goal.Y) >= QueueGoalClearanceMeters
+        var standsClear = AwayFromGoal(robot.PoseX, robot.PoseY, robot.PoseYaw) && GoalOpen(robot.PoseX, robot.PoseY, robot.PoseYaw)
                           && MayStop(robot.PoseX, robot.PoseY) && OffWay(robot.PoseX, robot.PoseY, robot.PoseYaw)
                           && !InGoalCorridor(goal.Code, robot.PoseX, robot.PoseY)
                           && !blocksOther;
@@ -314,7 +346,7 @@ public sealed partial class JobExecutionEngine
             e.IsEnabled && e.EndpointType != EndpointType.CHARGER && e.Id != goal.Id && !targets.Contains(e.Id)
             && robots.All(r => Dist(e.X, e.Y, r.PoseX, r.PoseY) > Math.Max(GoalOccupiedRadiusMeters, e.PositionTolerance));
         bool Fits(EndpointPoseWithType e) =>
-            Dist(e.X, e.Y, goal.X, goal.Y) >= QueueGoalClearanceMeters && MayStop(e.X, e.Y) && OffWay(e.X, e.Y, e.Yaw)
+            AwayFromGoal(e.X, e.Y, e.Yaw) && GoalOpen(e.X, e.Y, e.Yaw) && MayStop(e.X, e.Y) && OffWay(e.X, e.Y, e.Yaw)
             && !InGoalCorridor(goal.Code, e.X, e.Y);
 
         // 1. The goal's own queue point, chosen from the map, not from a list: the nearest free QUEUE endpoint that serves
@@ -329,7 +361,8 @@ public sealed partial class JobExecutionEngine
                         && Dist(e.X, e.Y, goal.X, goal.Y) <= QueueServesGoalMeters
                         && !InGoalCorridor(goal.Code, e.X, e.Y)
                         && QueuePassability.KeepsGoalOpen(bundleDir, goal.X, goal.Y, e.X, e.Y, e.Yaw ?? 0,
-                            policy.FootprintHalfLength, policy.FootprintHalfWidth))
+                            policy.FootprintHalfLength, policy.FootprintHalfWidth)
+                        && GoalOpen(e.X, e.Y, e.Yaw))
             .OrderBy(e => Dist(e.X, e.Y, goal.X, goal.Y))
             .FirstOrDefault();
         if (ownQueue is not null && !blocksOther)
@@ -434,6 +467,56 @@ public sealed partial class JobExecutionEngine
         }
 
         return set;
+    }
+
+    /// <summary>"Zones" traffic: the zones the robot's body is in standing at (x, y); any heading when none is given.</summary>
+    private HashSet<string> StandingZones(SemanticTrafficPolicy policy, string robotCode, double x, double y, double? yaw)
+    {
+        if (!policy.UsesZonesOnly)
+        {
+            return [];
+        }
+
+        var (halfLength, halfWidth, offset) = trafficOptions?.Value.FootprintOf(robotCode)
+                                              ?? (policy.FootprintHalfLength, policy.FootprintHalfWidth, policy.FootprintCenterOffset);
+        var body = policy with { FootprintHalfLength = halfLength, FootprintHalfWidth = halfWidth, FootprintCenterOffset = offset };
+        return yaw is double heading
+            ? SemanticReservation.ObbZoneCodes(body, x, y, heading, SemanticReservation.StandingZoneMarginMeters)
+            : SemanticReservation.BodyZoneCodes(body, x, y, Math.Max(halfLength, halfWidth) + SemanticReservation.StandingZoneMarginMeters);
+    }
+
+    /// <summary>
+    /// "Zones" traffic: the zones the other robot still drives through, by the centre line of its plan from where it is.
+    /// Sent off this very second it has no plan yet: then the way over the map to the place it was sent to (prod 2026-12-23
+    /// 12:58:05, the robot on the charger was sent to EP-QUEUE-A and the waiting one to EP-QUEUE-B, on that way, in the same
+    /// second). Empty when it goes nowhere, or that is not known.
+    /// </summary>
+    private async Task<HashSet<string>> OtherWayZonesAsync(
+        SemanticTrafficPolicy policy, RobotSnapshot? other, CancellationToken cancellationToken)
+    {
+        if (!policy.UsesZonesOnly || other is null)
+        {
+            return [];
+        }
+
+        var path = (await ProposedPathAsync(other.Id, cancellationToken)).ToList();
+        var way = path.Count > 0 ? PathAhead(path, other.PoseX, other.PoseY) : [];
+        if (way.Count < 2)
+        {
+            var dir = trafficOptions?.Value.SemanticMapDirectory?.Trim();
+            if ((await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(other.Id)
+                && await fleet.GetRecentPositioningTargetAsync(other.Id, TimeSpan.FromMinutes(2), cancellationToken) is { } placeId
+                && await navigation.GetEndpointPoseAsync(placeId, cancellationToken) is { } place
+                && !string.IsNullOrEmpty(dir) && Directory.Exists(dir) && DispatchPathService.GridFor(dir) is { } grid
+                && RouteCostEvaluator.Plan(grid.Cost, other.PoseX, other.PoseY, place.X, place.Y, grid.StepAllowed,
+                    DispatchPathService.EscapeMeters) is { Found: true } route)
+            {
+                way = route.Cells.Select(c => grid.Cost.Center(c.C, c.R)).ToList();
+            }
+        }
+
+        return way.Select(p => TrafficZones.ZoneAt(policy.TrafficZones, p.X, p.Y)?.Code).OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>

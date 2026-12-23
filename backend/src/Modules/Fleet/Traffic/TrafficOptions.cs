@@ -196,6 +196,13 @@ public sealed class TrafficOptions
     public double SemanticZoneRequestMeters { get; set; } = 0.6;
 
     /// <summary>
+    /// "Zones" model: a zone is not given to a robot when that makes a lock with another driving robot certain (each would
+    /// need a zone the other one is in, see <see cref="SafeState"/>); it waits and the other robot goes first. Off: zones
+    /// are given as they are free, and a lock is broken after it happened.
+    /// </summary>
+    public bool SemanticSafeStateCheck { get; set; } = true;
+
+    /// <summary>
     /// Robot code → its own body (length, width, how far the body centre is ahead of the turning centre). Robots not
     /// listed use <see cref="Footprint"/>. RBT-001 0.32 x 0.26 (+0.05), RBT-002 0.27 x 0.24 (lab 2026-11-28).
     /// </summary>

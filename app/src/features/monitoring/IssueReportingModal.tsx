@@ -394,13 +394,13 @@ export function IssueReportingModal({
             </Text>
           </View>
         )}
-        {submitError && (
+        {submitError ? (
           <View style={styles.errorBanner}>
             <Text variant="label" color="dangerText" accessibilityRole="alert">
               {submitError}
             </Text>
           </View>
-        )}
+        ) : null}
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           {createdIssue ? (
             <View style={styles.footerStack}>

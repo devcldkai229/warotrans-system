@@ -318,6 +318,11 @@ public static class SemanticReservation
     /// For the robot gate (permit grid): the cells of the held zones, the body's cells along the windowed path clipped to
     /// held zones (never into a zone it does not hold), the body's cells where it stands, and every single-occupancy zone.
     /// </summary>
+    /// <param name="shortOf">Filled with the corridor (free, but not to be had through to where the robot may stop) the window
+    /// ends before: the robot stays out of it with its whole body.</param>
+    /// <param name="mayEnterAgain">Whether the robot, at the sample before, may go into a zone it holds but is not in there (its
+    /// margin brushed the zone earlier on the way): it was never asked for as a place to drive to.</param>
+    /// <param name="endsAt">Told where the window ends (the last sample the robot may drive to).</param>
     public static ImmutableArray<string> ZoneWindow(
         SemanticTrafficPolicy policy,
         ImmutableArray<SemanticPlanPose> poses,
@@ -326,7 +331,10 @@ public static class SemanticReservation
         ICollection<string>? blocked = null,
         IReadOnlySet<string>? alreadyGranted = null,
         Func<string, bool>? passable = null,
-        Func<string, double, double, IReadOnlyList<double>, bool>? passClear = null)
+        Func<string, double, double, IReadOnlyList<double>, bool>? passClear = null,
+        ICollection<string>? shortOf = null,
+        Action<double, double>? endsAt = null,
+        Func<string, double, double, IReadOnlySet<string>, bool>? mayEnterAgain = null)
     {
         // Pass-by (sim V029 2026-11-29): a stop slot a parked robot holds may be brushed by the margin of a robot driving
         // past it, never entered by its body. It is not taken (no zone id, none of its cells), only the passing body's
@@ -378,6 +386,9 @@ public static class SemanticReservation
         // Where it stands too: turning there may sweep into a zone another robot holds (sim V029 2026-11-29: a robot
         // about to turn at QUEUE-B took PARKING-A, where the other robot was parked). Then it gets nothing more than it
         // holds and its start sweep is clipped like the rest; it waits there for the zone.
+        var stands = startYaw is double standingYaw
+            ? ObbZoneCodes(policy, poses[0].X, poses[0].Y, standingYaw, StandingZoneMarginMeters)
+            : path.BodyZones(0);
         var startRefused = canTake is null ? [] : held.Where(c => !canTake(c)).ToList();
         foreach (var c in startRefused.Where(c => Passes(c, 0)).ToList())
         {
@@ -394,20 +405,79 @@ public static class SemanticReservation
             }
 
             held.ExceptWith(startRefused);
+            // It does not turn before it has them all, so the other zones the turn would sweep are not taken either: a robot in
+            // QUEUE-A held LANE-DOWN for a turn it could not make while the other one was in INBOUND, and that one needed
+            // LANE-DOWN to get out of it (found 2026-12-23, trips QUEUE-A -> OUTBOUND and INBOUND -> PARKING-B).
+            if (canTake is not null && startYaw is not null)
+            {
+                held.RemoveWhere(c => IsNew(c) && !stands.Contains(c));
+            }
+
             i = n;
         }
+
+        // Zones it is in (its body, not only the margin round it) or was let into; and those it only brushes on its way.
+        var entered = new HashSet<string>(stands, StringComparer.Ordinal);
+        var onlyBrushed = new HashSet<string>(StringComparer.Ordinal);
 
         while (i < n)
         {
             var need = path.BodyZones(i);
-            // A slot passed by: only while the body stays out of it.
-            if (need.Any(c => passBy.Contains(c) && BareIntrudes(c, i)))
+            // A slot passed by: only while the body stays out of it. From here on it waits for the robot in there.
+            if (need.Where(c => passBy.Contains(c) && BareIntrudes(c, i)).ToList() is { Count: > 0 } notPast)
             {
+                foreach (var c in notPast)
+                {
+                    blocked?.Add(c);
+                }
+
                 break;
             }
 
             need = need.Where(c => !passBy.Contains(c)).ToHashSet(StringComparer.Ordinal);
             var extra = need.Where(c => !held.Contains(c)).ToList();
+            if (!through && mayEnterAgain is not null)
+            {
+                var (before, bare) = (path.BodyZones(i - 1), path.BareBodyZones(i));
+                var (bx, by) = path.Point(i - 1);
+                string? refusedAgain = null;
+                foreach (var c in need.Where(c => held.Contains(c) && (!before.Contains(c) || (bare.Contains(c) && !entered.Contains(c)))))
+                {
+                    if (!mayEnterAgain(c, bx, by, held))
+                    {
+                        refusedAgain = c;
+                        break;
+                    }
+
+                    if (bare.Contains(c))
+                    {
+                        entered.Add(c);
+                    }
+                }
+
+                if (refusedAgain is not null)
+                {
+                    // It stays out of the zone with its margin too. Brushed earlier on the way: held for that, but only the
+                    // cells of the body passing there; else it is not this robot's at all.
+                    shortOf?.Add(refusedAgain);
+                    while (inWindow.Count > 1 && path.BodyZones(inWindow[^1]).Contains(refusedAgain))
+                    {
+                        inWindow.RemoveAt(inWindow.Count - 1);
+                    }
+
+                    if (stands.Contains(refusedAgain) || inWindow.Skip(1).Any(k => path.BodyZones(k).Contains(refusedAgain)))
+                    {
+                        onlyBrushed.Add(refusedAgain);
+                    }
+                    else
+                    {
+                        held.Remove(refusedAgain);
+                    }
+
+                    break;
+                }
+            }
+
             if (extra.Count == 0)
             {
                 inWindow.Add(i);
@@ -425,9 +495,19 @@ public static class SemanticReservation
                 break;
             }
 
+            // Slots passed on a way that is not granted are not passed: a robot waiting far away kept the robot in such a slot
+            // from leaving it ("passed by another"), and waited for it to leave (found 2026-12-23, trips QI -> QUEUE-A).
+            var passedBefore = passBy.ToList();
+            void NotPassed()
+            {
+                passBy.Clear();
+                passBy.UnionWith(passedBefore);
+            }
+
             if (!Takeable(extra, i))
             {
                 // Taken by another robot: the window (and the gate) ends before it.
+                NotPassed();
                 break;
             }
 
@@ -473,10 +553,17 @@ public static class SemanticReservation
                 // brushes are 5; sim V029 2026-11-29).
                 if (tentative.Count == 0 || !Takeable(tentative.Where(c => !held.Contains(c)), i))
                 {
+                    foreach (var c in extra)
+                    {
+                        shortOf?.Add(c);
+                    }
+
+                    NotPassed();
                     break;
                 }
 
                 held = tentative;
+                entered.UnionWith(tentative);
                 added += newCount;
                 inWindow.AddRange(run);
                 through = false;
@@ -495,13 +582,46 @@ public static class SemanticReservation
             i++;
         }
 
+        // The window may also end for another reason before a zone it only brushed on the way here: its cells would let the
+        // robot drive on into that zone all the same.
+        if (mayEnterAgain is not null)
+        {
+            foreach (var c in held.Where(c => !onlyBrushed.Contains(c) && !stands.Contains(c)
+                                              && !inWindow.Any(k => path.BareBodyZones(k).Contains(c))).ToList())
+            {
+                for (var k = inWindow[^1] + 1; k < n; k++)
+                {
+                    if (path.BareBodyZones(k).Contains(c))
+                    {
+                        var (kx, ky) = path.Point(k - 1);
+                        if (!mayEnterAgain(c, kx, ky, held))
+                        {
+                            onlyBrushed.Add(c);
+                            shortOf?.Add(c);
+                        }
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        var (endX, endY) = path.Point(inWindow[^1]);
+        endsAt?.Invoke(endX, endY);
         var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (var code in held)
         {
             set.Add(Traffic.TrafficZones.ResourceIdOf(code));
         }
 
-        ZoneCells(policy, held, set);
+        ZoneCells(policy, held.Where(c => !onlyBrushed.Contains(c)).ToHashSet(StringComparer.Ordinal), set);
+        if (onlyBrushed.Count > 0)
+        {
+            // Nor the cells of its other zones that reach over the edge of one it only brushes: 5 cm of its nose in there and
+            // it would count as being in it.
+            set.RemoveWhere(rid => CellIndex(rid) is var (ix, iy) && CellReachesInto(policy, ix, iy, onlyBrushed));
+        }
+
         var body = new HashSet<string>(StringComparer.Ordinal);
         foreach (var k in inWindow)
         {
@@ -544,6 +664,51 @@ public static class SemanticReservation
         return route.ToImmutableArray();
     }
 
+    /// <summary>
+    /// "Zones" model: the whole plan as the zones the body touches at each sample, for <see cref="SafeState"/>; null when
+    /// the map has more zones than fit in a mask.
+    /// </summary>
+    public static SafeState.Way? SafeStateWay(SemanticTrafficPolicy policy, ImmutableArray<SemanticPlanPose> poses)
+    {
+        if (policy.TrafficZones.IsDefaultOrEmpty || policy.TrafficZones.Length > SafeState.MaxZones || poses.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+
+        var path = WindowPath.Of(policy, poses, poses[0].Yaw);
+        var points = ImmutableArray.CreateBuilder<(double X, double Y)>(path.Count);
+        var zones = ImmutableArray.CreateBuilder<ulong>(path.Count);
+        var mayStop = ImmutableArray.CreateBuilder<bool>(path.Count);
+        for (var i = 0; i < path.Count; i++)
+        {
+            var body = path.BodyZones(i);
+            points.Add(path.Point(i));
+            zones.Add(ZoneMask(policy, body));
+            mayStop.Add(IsStopSet(policy, body));
+        }
+
+        return new SafeState.Way(points.MoveToImmutable(), zones.MoveToImmutable(), mayStop.MoveToImmutable());
+    }
+
+    /// <summary>The zones (by code) as bits, in the order the map lists them.</summary>
+    public static ulong ZoneMask(SemanticTrafficPolicy policy, IEnumerable<string> codes)
+    {
+        ulong mask = 0;
+        foreach (var code in codes)
+        {
+            for (var k = 0; k < policy.TrafficZones.Length; k++)
+            {
+                if (string.Equals(policy.TrafficZones[k].Code, code, StringComparison.Ordinal))
+                {
+                    mask |= 1UL << k;
+                    break;
+                }
+            }
+        }
+
+        return mask;
+    }
+
     private static bool IsTransit(SemanticTrafficPolicy policy, string code) =>
         Traffic.TrafficZones.Find(policy.TrafficZones, code)?.Kind == TrafficZoneKind.Transit;
 
@@ -575,6 +740,35 @@ public static class SemanticReservation
     /// zone). Letting a zone go keeps the localization margin.
     /// </summary>
     public const double StandingZoneMarginMeters = 0.02;
+
+    /// <summary>The column and row of a "cell:x:y" id, or null for any other resource.</summary>
+    public static (int X, int Y)? CellIndex(string resourceId)
+    {
+        if (!resourceId.StartsWith("cell:", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var parts = resourceId.Split(':');
+        return parts.Length == 3 && int.TryParse(parts[1], out var x) && int.TryParse(parts[2], out var y) ? (x, y) : null;
+    }
+
+    /// <summary>The cell lies at least partly in one of the zones.</summary>
+    public static bool CellReachesInto(SemanticTrafficPolicy policy, int ix, int iy, IReadOnlySet<string> zones)
+    {
+        const double inset = 0.001;
+        var cell = policy.EffectiveCellSize;
+        ReadOnlySpan<(double X, double Y)> at = [(0.5, 0.5), (inset, inset), (1 - inset, inset), (inset, 1 - inset), (1 - inset, 1 - inset)];
+        foreach (var (fx, fy) in at)
+        {
+            if (Traffic.TrafficZones.ZoneAt(policy.TrafficZones, (ix + fx) * cell, (iy + fy) * cell) is { } z && zones.Contains(z.Code))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>A grant passes by this slot (not a conflict resource; marks the slot's cells as allowed for the gate).</summary>
     public static string PassByResourceOf(string zoneCode) => $"pass:{zoneCode}";
@@ -919,9 +1113,16 @@ public static class SemanticReservation
         var cy = y + policy.FootprintCenterOffset * s;
         var hl = policy.FootprintHalfLength + Math.Max(0, margin);
         var hw = policy.FootprintHalfWidth + Math.Max(0, margin);
+        // Only the zones near the body can own one of its points (this runs for every sample of every plan).
+        var near = ZonesNear(policy.TrafficZones, cx, cy, Math.Sqrt(hl * hl + hw * hw) + 0.001);
+        if (near.IsEmpty)
+        {
+            return codes;
+        }
+
         void At(double lx, double ly)
         {
-            if (Traffic.TrafficZones.ZoneAt(policy.TrafficZones, cx + lx * c - ly * s, cy + lx * s + ly * c) is { } z)
+            if (Traffic.TrafficZones.ZoneAt(near, cx + lx * c - ly * s, cy + lx * s + ly * c) is { } z)
             {
                 codes.Add(z.Code);
             }
@@ -952,6 +1153,33 @@ public static class SemanticReservation
         }
 
         return codes;
+    }
+
+    /// <summary>The zones whose bounding box reaches within <paramref name="radius"/> of (x, y), in the map's order.</summary>
+    internal static ImmutableArray<TrafficZone> ZonesNear(ImmutableArray<TrafficZone> zones, double x, double y, double radius)
+    {
+        if (zones.IsDefaultOrEmpty)
+        {
+            return [];
+        }
+
+        var near = ImmutableArray.CreateBuilder<TrafficZone>();
+        foreach (var zone in zones)
+        {
+            var (left, right, low, high) = (double.MaxValue, double.MinValue, double.MaxValue, double.MinValue);
+            foreach (var (px, py) in zone.Ring)
+            {
+                (left, right) = (Math.Min(left, px), Math.Max(right, px));
+                (low, high) = (Math.Min(low, py), Math.Max(high, py));
+            }
+
+            if (left <= x + radius && right >= x - radius && low <= y + radius && high >= y - radius)
+            {
+                near.Add(zone);
+            }
+        }
+
+        return near.ToImmutable();
     }
 
     /// <summary>

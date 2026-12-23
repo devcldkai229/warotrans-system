@@ -5,7 +5,7 @@ import { listRobots } from '../../api/fleetApi';
 import { realtimeClient, type RobotTelemetryEvent } from '../../realtime/realtimeClient';
 import type { ListRobotsResponse, RobotResponse } from '../../types/contracts';
 import { createMapRefreshQueue, isMapTelemetryEvent } from '../mapRefreshQueue';
-import type { MapUpdateMode } from '../mapTelemetry';
+import { isStaleTelemetry, type MapUpdateMode } from '../mapTelemetry';
 
 const EMPTY_FLEET: RobotResponse[] = [];
 /** The screen around the map needs battery and state once a second; the map itself reads live poses (`useLiveRobots`). */
@@ -65,7 +65,7 @@ export function useMapFleet(sessionKey: string, focused = true) {
           if (!ev) return robot;
           batch.delete(robot.id);
           batch.delete(robot.code);
-          if (ev.lastTelemetryAt && robot.lastTelemetryAt && ev.lastTelemetryAt < robot.lastTelemetryAt) {
+          if (isStaleTelemetry(ev.lastTelemetryAt, robot.lastTelemetryAt)) {
             return robot;
           }
           changed = true;

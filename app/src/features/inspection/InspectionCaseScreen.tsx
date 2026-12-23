@@ -28,7 +28,7 @@ import { Scanner } from '../../shared/scan/Scanner';
 import type { ThemeColors } from '../../shared/theme/colors';
 import { radii } from '../../shared/theme/radii';
 import { useThemedStyles } from '../../shared/theme/ThemeContext';
-import { BarcodeScanField, Button, EmptyState, ScreenHeader, SegmentedControl, StatusPill, Text, TextField } from '../../shared/ui';
+import { BarcodeScanField, Button, EmptyState, KeyboardAvoidingBody, ScreenHeader, SegmentedControl, StatusPill, Text, TextField } from '../../shared/ui';
 import { triggerHaptic } from '../../shared/utils/haptics';
 import { AuthorizedEvidencePhoto } from '../safety/AuthorizedEvidencePhoto';
 import { isIssuePhotoPath } from '../safety/issuePhotoData';
@@ -61,6 +61,8 @@ export function InspectionCaseScreen() {
   const caseId = String(params?.caseId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  // Own flag for the pull spinner: the 2 s / 15 s background polls must not show it.
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const found = useQuery({
     queryKey: ['inspection-case', caseId],
     queryFn: ({ signal }) => getInspectionCase(caseId, signal),
@@ -109,11 +111,21 @@ export function InspectionCaseScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Held at the inspection" subtitle={row.requestCode} canGoBack onBack={goBack} />
+      <KeyboardAvoidingBody style={styles.flex}>
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
-        refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void refresh(); }} tintColor={colors.textPrimary} />}
+        refreshControl={(
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={() => {
+              setIsPullRefreshing(true);
+              void refresh().finally(() => setIsPullRefreshing(false));
+            }}
+            tintColor={colors.textPrimary}
+          />
+        )}
       >
         <View style={styles.card}>
           <View style={styles.between}>
@@ -187,7 +199,10 @@ export function InspectionCaseScreen() {
               variant="secondary"
               fullWidth
               disabled={act.isPending || !reason.trim()}
-              onPress={() => run(() => rejectInspectionCase(row.id, reason.trim()), 'The report was sent back.')}
+              onPress={() => run(async () => {
+                await rejectInspectionCase(row.id, reason.trim());
+                setReason('');
+              }, 'The report was sent back.')}
             />
           </View>
         ) : null}
@@ -198,6 +213,7 @@ export function InspectionCaseScreen() {
 
         {error ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{error}</Text> : null}
       </ScrollView>
+      </KeyboardAvoidingBody>
     </View>
   );
 }

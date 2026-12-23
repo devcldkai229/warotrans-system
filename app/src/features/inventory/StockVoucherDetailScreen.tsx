@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -63,6 +62,7 @@ import {
   StatusPill,
   Text,
   TextField,
+  KeyboardAvoidingBody,
 } from '../../shared/ui';
 import { RotatingChevron, SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import { triggerHaptic } from '../../shared/utils/haptics';
@@ -667,7 +667,7 @@ export function StockVoucherDetailScreen() {
           />
         )
       ) : (
-        <KeyboardAvoidingView
+        <KeyboardAvoidingBody
           style={styles.flexOne}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
@@ -1380,7 +1380,7 @@ export function StockVoucherDetailScreen() {
                 );
               })()
             : null}
-        </KeyboardAvoidingView>
+        </KeyboardAvoidingBody>
       )}
     </View>
   );

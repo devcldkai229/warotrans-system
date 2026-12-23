@@ -2601,6 +2601,7 @@ public sealed partial class JobExecutionEngine(
         }
 
         var now = DateTimeOffset.UtcNow;
+        await AdvanceIdleStepBacksAsync(now, cancellationToken);
         var snapshot = await segmentedTraffic.GetTrafficSnapshotAsync(cancellationToken);
         // Zones traffic: also two robots each queued on what the other holds (A waits for B, B waits for A). A robot
         // whose window ends short of a zone is still granted the part before it, so the pair never showed DEADLOCK_RISK
@@ -2720,6 +2721,39 @@ public sealed partial class JobExecutionEngine(
                 var movable = (await fleet.GetPositioningRobotIdsAsync(cancellationToken)).Contains(idleId)
                               || ((physical.ContainsKey(working.RobotId) || trappedBy.ContainsKey(working.RobotId))
                                   && await IsFreeIdleRobotAsync(idleId, cancellationToken));
+                // Too close for either to turn or drive off (Nav2 refuses every NAVIGATE there): one of them backs straight out
+                // of it, the idle one first. Also when the robot with work was already told to drive back: it cannot either
+                // (sim 2026-12-23: sent to EP-QUEUE-A nose to nose, and "backing off" kept every other way out from being
+                // tried). Being backed out already: let it finish.
+                var workingView = byId.GetValueOrDefault(working.RobotId);
+                if (movable && (physical.ContainsKey(working.RobotId) || trappedBy.ContainsKey(working.RobotId)
+                                || workingView is { WaitingReason: not WaroTrans.Fleet.Traffic.TrafficWaitingReason.None }))
+                {
+                    if (IdleStepBacks.ContainsKey(idleId))
+                    {
+                        continue;
+                    }
+
+                    if (await StepBackWithIdleAsync(idleId, working, now, (now - behind.Since).TotalSeconds, cancellationToken))
+                    {
+                        lock (DeadlockSince)
+                        {
+                            DeadlockSince.Remove(robotId);
+                        }
+
+                        retreats++;
+                        continue;
+                    }
+
+                    // Nose to nose and its turn has not come yet: no drive is tried before it.
+                    if (blockerView is { X: double ix, Y: double iy } && workingView is { X: double wx, Y: double wy }
+                        && Dist(ix, iy, wx, wy) <= StepBackTriggerMeters
+                        && Math.Min(StillForSeconds(working.RobotId, now), StillForSeconds(idleId, now)) < IdleStepBackStillSeconds)
+                    {
+                        continue;
+                    }
+                }
+
                 if (movable && !(working.Retreating && RetreatStillFresh(working.RobotId, now)))
                 {
                     lock (DeadlockSince)
@@ -2733,10 +2767,11 @@ public sealed partial class JobExecutionEngine(
 
                     // The idle robot stands on the goal itself (left in the bay after its own Job): the robot with work starts
                     // its MOVE over, which sends it to that goal's queue point; the idle robot then leaves (RobotCare).
-                    if (trappedBy.ContainsKey(working.RobotId) && working.Target is { } goalId
+                    if (!behind.StartedOver && trappedBy.ContainsKey(working.RobotId) && working.Target is { } goalId
                         && await IdleOnGoalAsync(idleId, goalId, cancellationToken)
                         && await RestartMoveAsync(working.JobId, working.StepId, working.RobotId, "an idle robot stands on its goal", cancellationToken))
                     {
+                        MarkStartedOver(working.RobotId, idleId);
                         lock (DeadlockSince)
                         {
                             LastRetreat[working.RobotId] = now;

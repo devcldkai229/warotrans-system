@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -29,6 +28,7 @@ import {
   SharpMinus,
   SharpPlus,
   Text,
+  KeyboardAvoidingBody,
 } from '../../shared/ui';
 import { EASE_OUT, RotatingChevron, SPRING_POP, useReducedMotionPreference } from '../../shared/motion';
 import type { ThemeColors } from '../../shared/theme/colors';
@@ -495,7 +495,7 @@ export function CreateContainerScreen() {
           goBack();
         }}
       />
-      <KeyboardAvoidingView
+      <KeyboardAvoidingBody
         style={styles.flexOne}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
@@ -912,7 +912,7 @@ export function CreateContainerScreen() {
             />
           )}
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingBody>
 
       {picker ? (
         <ReceivingProductPicker

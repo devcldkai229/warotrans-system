@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -52,6 +52,7 @@ import {
   StatusPill,
   Text,
   TextField,
+  KeyboardAvoidingBody,
 } from '../../shared/ui';
 import { BottomSheet } from '../../shared/ui/BottomSheet';
 import { triggerHaptic } from '../../shared/utils/haptics';
@@ -409,7 +410,7 @@ export function BlockPathHazardScreen() {
         }
       />
 
-      <KeyboardAvoidingView
+      <KeyboardAvoidingBody
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
@@ -836,7 +837,7 @@ export function BlockPathHazardScreen() {
           </View>
         )}
       </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingBody>
 
       {/* Location Picker Sheet */}
       {pickerOpen ? (

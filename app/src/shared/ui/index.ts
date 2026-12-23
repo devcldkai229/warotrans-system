@@ -59,3 +59,5 @@ export {
   SharpPlus,
 } from './icons/CurvedArrow';
 export type { CurvedArrowProps } from './icons/CurvedArrow';
+
+export { KeyboardAvoidingBody } from './KeyboardAvoidingBody';

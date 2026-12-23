@@ -14,7 +14,7 @@ public class PassParkedRobotToInspectionTests
         ImmutableArray.Create((x0, y0), (x1, y0), (x1, y1), (x0, y1));
 
     // map_one_v039/traffic_zones.json
-    private static ImmutableArray<TrafficZone> Zones(double parkingLeft = 3.85, double parkingTop = 0.77) =>
+    internal static ImmutableArray<TrafficZone> Zones(double parkingLeft = 3.85, double parkingTop = 0.77) =>
     [
         new("ZONE-INBOUND", TrafficZoneKind.Bay, Rect(0.9, 2.4, 1.47, 3.05), ["EP-QUEUE-A"], ["EP-INBOUND"]),
         new("ZONE-QUEUE-A", TrafficZoneKind.Slot, Rect(1.45, 2.4, 1.47, 1.98), [], ["EP-QUEUE-A"]),
@@ -35,8 +35,8 @@ public class PassParkedRobotToInspectionTests
     ];
 
     // The bodies production runs with (Traffic:RobotFootprints): half length, half width, centre offset.
-    private static readonly (double Hl, double Hw, double Off) Body1 = (0.16, 0.13, 0.05);
-    private static readonly (double Hl, double Hw, double Off) Body2 = (0.135, 0.12, 0.0);
+    internal static readonly (double Hl, double Hw, double Off) Body1 = (0.16, 0.13, 0.05);
+    internal static readonly (double Hl, double Hw, double Off) Body2 = (0.135, 0.12, 0.0);
 
     private readonly Guid _rbt1 = new("69c17186-85e5-479b-bc93-c79c041e6ea7");
     private readonly Guid _rbt2 = new("838c01b5-b5bb-4379-840d-04566f2f3f56");
@@ -114,7 +114,7 @@ public class PassParkedRobotToInspectionTests
         return hull.Select(p => (p.X, p.Y)).ToList();
     }
 
-    private static List<SemanticPlanPose> Sample(IReadOnlyList<(double X, double Y)> way, double startYaw, double goalYaw)
+    internal static List<SemanticPlanPose> Sample(IReadOnlyList<(double X, double Y)> way, double startYaw, double goalYaw)
     {
         var poses = new List<SemanticPlanPose> { new(way[0].X, way[0].Y, startYaw) };
         for (var i = 1; i < way.Count; i++)
