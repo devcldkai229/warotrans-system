@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, Image as ImageIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -61,6 +61,25 @@ export function InspectionCaseScreen() {
   const caseId = String(params?.caseId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      if (timer) clearTimeout(timer);
+      // Scroll after KeyboardAvoidingView shrinks the viewport so bottom form inputs stay visible.
+      timer = setTimeout(() => {
+        timer = null;
+        scrollRef.current?.scrollToEnd({ animated: true });
+      }, 60);
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      sub.remove();
+    };
+  }, []);
   const found = useQuery({
     queryKey: ['inspection-case', caseId],
     queryFn: ({ signal }) => getInspectionCase(caseId, signal),
@@ -73,6 +92,15 @@ export function InspectionCaseScreen() {
       client.invalidateQueries({ queryKey: ['inspection-cases'] }),
       client.invalidateQueries({ queryKey: ['inspection-issue'] }),
     ]);
+  };
+  const handlePullRefresh = async () => {
+    if (isPullRefreshing) return;
+    setIsPullRefreshing(true);
+    try {
+      await refresh();
+    } finally {
+      setIsPullRefreshing(false);
+    }
   };
   const act = useMutation({
     mutationFn: ({ run }: { run: () => Promise<unknown>; done: string }) => run(),
@@ -109,11 +137,22 @@ export function InspectionCaseScreen() {
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Held at the inspection" subtitle={row.requestCode} canGoBack onBack={goBack} />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'web' ? undefined : 'padding'}
+      >
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         keyboardShouldPersistTaps="handled"
-        automaticallyAdjustKeyboardInsets
-        refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void refresh(); }} tintColor={colors.textPrimary} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={() => { void handlePullRefresh(); }}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         <View style={styles.card}>
           <View style={styles.between}>
@@ -187,7 +226,10 @@ export function InspectionCaseScreen() {
               variant="secondary"
               fullWidth
               disabled={act.isPending || !reason.trim()}
-              onPress={() => run(() => rejectInspectionCase(row.id, reason.trim()), 'The report was sent back.')}
+              onPress={() => run(async () => {
+                await rejectInspectionCase(row.id, reason.trim());
+                setReason('');
+              }, 'The report was sent back.')}
             />
           </View>
         ) : null}
@@ -198,6 +240,7 @@ export function InspectionCaseScreen() {
 
         {error ? <Text variant="caption" color="dangerText" accessibilityRole="alert">{error}</Text> : null}
       </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -251,7 +294,7 @@ function CasePhotos({ row, onChanged }: { row: InspectionCase; onChanged: () => 
     queryFn: ({ signal }) => getIssue(row.issueId!, signal),
     enabled: Boolean(row.issueId),
   });
-  const [busy, setBusy] = useState<IssuePhotoStage | null>(null);
+  const [busy, setBusy] = useState<{ stage: IssuePhotoStage; source: 'camera' | 'library' | 'retry' } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A photo that could not be sent is kept, so it need not be taken again.
   const [unsent, setUnsent] = useState<{ photo: PickedPhoto; stage: IssuePhotoStage } | null>(null);
@@ -263,7 +306,8 @@ function CasePhotos({ row, onChanged }: { row: InspectionCase; onChanged: () => 
 
   const add = async (stage: IssuePhotoStage, from: 'camera' | 'library' | PickedPhoto) => {
     if (busy) return;
-    setBusy(stage);
+    const source = typeof from === 'string' ? from : 'retry';
+    setBusy({ stage, source });
     setError(null);
     let photo: PickedPhoto | null = null;
     try {
@@ -293,7 +337,13 @@ function CasePhotos({ row, onChanged }: { row: InspectionCase; onChanged: () => 
         ))}
         {!shown.length ? <Text variant="caption" color="textSecondary">No photo yet.</Text> : null}
         {canAdd && unsent?.stage === stage ? (
-          <Button title="Send the photo again" size="sm" disabled={busy !== null} onPress={() => { void add(stage, unsent.photo); }} />
+          <Button
+            title="Send the photo again"
+            size="sm"
+            loading={busy?.stage === stage && busy.source === 'retry'}
+            disabled={busy !== null}
+            onPress={() => { void add(stage, unsent.photo); }}
+          />
         ) : null}
         {canAdd ? (
           <View style={styles.row}>
@@ -303,7 +353,7 @@ function CasePhotos({ row, onChanged }: { row: InspectionCase; onChanged: () => 
               variant="secondary"
               size="sm"
               style={styles.flex}
-              loading={busy === stage}
+              loading={busy?.stage === stage && busy.source === 'camera'}
               disabled={busy !== null}
               onPress={() => { void add(stage, 'camera'); }}
             />
@@ -313,6 +363,7 @@ function CasePhotos({ row, onChanged }: { row: InspectionCase; onChanged: () => 
               variant="secondary"
               size="sm"
               style={styles.flex}
+              loading={busy?.stage === stage && busy.source === 'library'}
               disabled={busy !== null}
               onPress={() => { void add(stage, 'library'); }}
             />

@@ -157,7 +157,7 @@ export function IssueReportingModal({
       }
       onClose();
     } catch (error: unknown) {
-      setSubmitError(error instanceof Error ? error.message : t('Incident could not be recorded.'));
+      setSubmitError(error instanceof Error && error.message.trim() ? error.message : t('Incident could not be recorded.'));
     } finally {
       setIsSubmitting(null);
     }
@@ -394,13 +394,13 @@ export function IssueReportingModal({
             </Text>
           </View>
         )}
-        {submitError && (
+        {submitError ? (
           <View style={styles.errorBanner}>
             <Text variant="label" color="dangerText" accessibilityRole="alert">
               {submitError}
             </Text>
           </View>
-        )}
+        ) : null}
         <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           {createdIssue ? (
             <View style={styles.footerStack}>

@@ -148,7 +148,12 @@ export async function findOpenInspectionCase(
   let found: InspectionCase | null = null;
   for (let i = 0; i < tries; i += 1) {
     if (i > 0) await wait(1000);
-    found = (await listInspectionCases({ status: 'OPEN', containerId, take: 1 })).items[0] ?? null;
+    try {
+      found = (await listInspectionCases({ status: 'OPEN', containerId, take: 1 })).items[0] ?? null;
+    } catch {
+      // Transient network hiccup during polling: keep retrying the remaining attempts.
+      continue;
+    }
     if (found?.issueId) return found;
   }
   return found;

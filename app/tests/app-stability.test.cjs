@@ -1,5 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const createLoader = require('./load-module.cjs');
 const plain = x => JSON.parse(JSON.stringify(x));
 const rn = { Platform: { OS: 'android' }, LayoutAnimation: { Presets: { easeInEaseOut: { create: {}, update: {}, delete: {} } }, Types: { easeInEaseOut: 'easeInEaseOut' }, configureNext() {} } };
@@ -74,4 +76,49 @@ test('live telemetry is limited in rate, keeps the last value, and merges only n
   assert.equal(mergeLivePoses(robots, { 'RBT-001': { ...event, lastTelemetryAt: '2026-12-20T10:00:00Z' } }), robots);
   assert.equal(mergeLivePoses(robots, { 'RBT-001': { ...event, poseX: null } }), robots);
   assert.equal(mergeLivePoses(robots, {}), robots);
+});
+
+test('fleet telemetry freshness compares epoch time across fractional-second and timezone formats', () => {
+  const { isStaleTelemetry } = createLoader({
+    'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
+    '@tanstack/react-query': { useQuery() {}, useQueryClient() {} },
+    'src/shared/api/fleetApi.ts': { listRobots: async () => ({ items: [] }) },
+    'src/shared/realtime/realtimeClient.ts': { realtimeClient: { isConnected: false } },
+  })('src/shared/maps/hooks/useMapFleet.ts');
+
+  assert.equal(isStaleTelemetry('2026-12-20T10:00:01.500Z', '2026-12-20T10:00:01Z'), false);
+  assert.equal(isStaleTelemetry('2026-12-20T10:00:01.000+00:00', '2026-12-20T10:00:01Z'), false);
+  assert.equal(isStaleTelemetry('2026-12-20T10:00:00.999Z', '2026-12-20T10:00:01Z'), true);
+  assert.equal(isStaleTelemetry('2026-12-20T10:00:01Z', '2026-12-20T10:00:01.500Z'), true);
+  assert.equal(isStaleTelemetry(null, '2026-12-20T10:00:01Z'), false);
+  assert.equal(isStaleTelemetry('invalid', '2026-12-20T10:00:01Z'), false);
+});
+
+test('every static accessibilityRole in app/src is valid in React Native Android', () => {
+  // React Native Android throws IllegalArgumentException on unknown values (e.g. web ARIA "menuitemradio").
+  const ANDROID_ROLES = new Set([
+    'none', 'button', 'dropdownlist', 'togglebutton', 'link', 'search', 'image', 'keyboardkey', 'text',
+    'adjustable', 'imagebutton', 'header', 'summary', 'alert', 'checkbox', 'combobox', 'menu', 'menubar',
+    'menuitem', 'progressbar', 'radio', 'radiogroup', 'scrollbar', 'spinbutton', 'switch', 'tab', 'tabbar',
+    'tablist', 'timer', 'list', 'toolbar', 'grid', 'pager', 'scrollview', 'horizontalscrollview',
+    'viewgroup', 'webview', 'drawerlayout', 'slidingdrawer', 'iconmenu',
+  ]);
+  const srcRoot = path.resolve(__dirname, '..', 'src');
+  const invalid = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name)) {
+        const text = fs.readFileSync(full, 'utf8');
+        for (const match of text.matchAll(/accessibilityRole\s*=\s*["']([^"']+)["']/g)) {
+          if (!ANDROID_ROLES.has(match[1])) {
+            invalid.push(`${path.relative(srcRoot, full)}: ${match[1]}`);
+          }
+        }
+      }
+    }
+  };
+  walk(srcRoot);
+  assert.deepEqual(invalid, []);
 });
