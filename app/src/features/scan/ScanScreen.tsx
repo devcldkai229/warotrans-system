@@ -300,6 +300,7 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+  const [pickingSource, setPickingSource] = useState<'camera' | 'library' | null>(null);
   // No camera or no permission must not keep the robot waiting: the photo is then added to the case later.
   const [photoUnavailable, setPhotoUnavailable] = useState(false);
   const needsCustomNote = defects.includes('OTHER');
@@ -307,7 +308,7 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
   const inspectionProblems = problemsFor('INSPECTION');
 
   const submit = async () => {
-    if (!result || pending) return;
+    if (!result || pending || pickingSource) return;
     if (result === 'FAILED' && !defects.length) {
       setError(t('Choose what is wrong with the container.'));
       return;
@@ -362,8 +363,12 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
       const issueId = photos.length ? (await findOpenInspectionCase(container.id))?.issueId : null;
       if (issueId) {
         for (const photo of photos) {
-          await uploadInspectionPhoto(issueId, photo, 'BEFORE');
-          sent += 1;
+          try {
+            await uploadInspectionPhoto(issueId, photo, 'BEFORE');
+            sent += 1;
+          } catch {
+            // Try remaining photos; any missing photo is reported below.
+          }
         }
       }
     } catch {
@@ -375,6 +380,8 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
   };
 
   const addPhoto = async (source: 'camera' | 'library') => {
+    if (pending || pickingSource) return;
+    setPickingSource(source);
     setError(null);
     try {
       const photo = await pickPhoto(source);
@@ -382,15 +389,18 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
     } catch (failure) {
       setPhotoUnavailable(true);
       setError(getUserErrorMessage(failure, 'The photo could not be taken.'));
+    } finally {
+      setPickingSource(null);
     }
   };
 
   const canSubmit = Boolean(result)
     && !pending
+    && !pickingSource
     && (result === 'PASSED' || (defects.length > 0 && removed && photoOk && (!needsCustomNote || Boolean(note.trim()))));
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} dismissible={!pending} onDismiss={onDismiss} accessibilityLabel="Inspection" autoHeight>
+    <BottomSheet visible={visible} onClose={onClose} dismissible={!pending && !pickingSource} onDismiss={onDismiss} accessibilityLabel="Inspection" autoHeight>
       <View style={styles.inspectHeader}>
         <View style={styles.inspectHeaderMeta}>
           <Text variant="title" numberOfLines={1}>
@@ -484,8 +494,8 @@ export function InspectionSheet({ visible = true, task, container, onClose, onDi
             ) : null}
             {photos.length < MAX_FAILED_PHOTOS ? (
               <View style={styles.photoRow}>
-                <Button title="Take Photo" icon={Camera} variant="secondary" size="sm" style={styles.photoButton} disabled={pending} onPress={() => { void addPhoto('camera'); }} />
-                <Button title="Choose Photo" icon={ImageIcon} variant="secondary" size="sm" style={styles.photoButton} disabled={pending} onPress={() => { void addPhoto('library'); }} />
+                <Button title="Take Photo" icon={Camera} variant="secondary" size="sm" style={styles.photoButton} loading={pickingSource === 'camera'} disabled={pending || pickingSource !== null} onPress={() => { void addPhoto('camera'); }} />
+                <Button title="Choose Photo" icon={ImageIcon} variant="secondary" size="sm" style={styles.photoButton} loading={pickingSource === 'library'} disabled={pending || pickingSource !== null} onPress={() => { void addPhoto('library'); }} />
               </View>
             ) : null}
             <Pressable

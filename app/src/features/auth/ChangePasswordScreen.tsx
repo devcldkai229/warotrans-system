@@ -378,7 +378,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
         />
         <KeyboardAvoidingView
           style={styles.scroll}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'web' ? undefined : 'padding'}
         >
         <ScrollView
           style={styles.scroll}
@@ -418,7 +418,7 @@ export function ChangePasswordScreen({ forced }: ChangePasswordScreenProps = {})
   return (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'web' ? undefined : 'padding'}
     >
     <ScrollView
       style={styles.screen}

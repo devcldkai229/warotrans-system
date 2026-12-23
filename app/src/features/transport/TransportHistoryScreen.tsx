@@ -150,6 +150,7 @@ export function TransportHistoryScreen() {
   const [menuAnchorTop, setMenuAnchorTop] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [queueingId, setQueueingId] = useState<string | null>(null);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [renderedMenu, setRenderedMenu] = useState(false);
   const renderedMenuRef = useRef(renderedMenu);
   renderedMenuRef.current = renderedMenu;
@@ -220,7 +221,16 @@ export function TransportHistoryScreen() {
 
   const items = historyQuery.data?.items ?? [];
   const initialLoaded = historyQuery.data !== undefined || historyQuery.isError;
-  const isRefreshing = historyQuery.isRefetching;
+
+  const handlePullRefresh = useCallback(async () => {
+    if (isPullRefreshing) return;
+    setIsPullRefreshing(true);
+    try {
+      await refetchHistory();
+    } finally {
+      setIsPullRefreshing(false);
+    }
+  }, [isPullRefreshing, refetchHistory]);
 
   const orders = useMemo<TransportOrder[]>(() => {
     const now = new Date();
@@ -412,10 +422,10 @@ export function TransportHistoryScreen() {
         removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
-            refreshing={isRefreshing}
+            refreshing={isPullRefreshing}
             onRefresh={() => {
               triggerHaptic('tap');
-              void refetchHistory();
+              void handlePullRefresh();
             }}
             tintColor={colors.textPrimary}
             colors={[colors.textPrimary]}
@@ -661,7 +671,7 @@ export function TransportHistoryScreen() {
                       setCategoryFilter(option.key);
                       setTypeMenuOpen(false);
                     }}
-                    accessibilityRole="menuitemradio"
+                    accessibilityRole="radio"
                     accessibilityState={{ checked: selected }}
                     style={({ pressed }) => [styles.menuItem, pressed && styles.rowPressed]}
                   >

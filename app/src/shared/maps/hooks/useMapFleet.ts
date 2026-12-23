@@ -11,6 +11,14 @@ const EMPTY_FLEET: RobotResponse[] = [];
 /** The screen around the map needs battery and state once a second; the map itself reads live poses (`useLiveRobots`). */
 const TELEMETRY_PATCH_MS = 1_000;
 
+/** Compares ISO telemetry timestamps by epoch time so fractional-second or offset formats never invert order. */
+export function isStaleTelemetry(eventAt: string | null | undefined, currentAt: string | null | undefined): boolean {
+  if (!eventAt || !currentAt) return false;
+  const eventMs = Date.parse(eventAt);
+  const currentMs = Date.parse(currentAt);
+  return Number.isFinite(eventMs) && Number.isFinite(currentMs) && eventMs < currentMs;
+}
+
 /**
  * Merges live SignalR pose/battery/velocity deltas directly into the React Query snapshot cache
  * (zero REST flood on high-frequency telemetry ticks), while reconciling full robot snapshots via
@@ -65,7 +73,7 @@ export function useMapFleet(sessionKey: string, focused = true) {
           if (!ev) return robot;
           batch.delete(robot.id);
           batch.delete(robot.code);
-          if (ev.lastTelemetryAt && robot.lastTelemetryAt && ev.lastTelemetryAt < robot.lastTelemetryAt) {
+          if (isStaleTelemetry(ev.lastTelemetryAt, robot.lastTelemetryAt)) {
             return robot;
           }
           changed = true;

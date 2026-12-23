@@ -100,7 +100,7 @@ export function LoginScreen() {
       <LoginBackdrop isDark={isDark} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'web' ? undefined : 'padding'}
       >
       <ScrollView
         contentContainerStyle={styles.scrollContent}

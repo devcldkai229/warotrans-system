@@ -255,7 +255,7 @@ export function CreateStockVoucherScreen() {
       ) : (
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'web' ? undefined : 'padding'}
           keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 56 : 0}
         >
           <ScrollView

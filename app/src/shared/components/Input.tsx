@@ -43,11 +43,11 @@ export function Input({
 
   return (
     <View style={[styles.container, containerStyle]}>
-      {label && (
+      {label ? (
         <Text variant="caption" color={colors.textSecondary} style={styles.label}>
           {label}
         </Text>
-      )}
+      ) : null}
       <View
         style={[
           styles.inputContainer,

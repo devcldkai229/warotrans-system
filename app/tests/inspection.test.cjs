@@ -85,6 +85,17 @@ test('the case of a failed box is waited for until its issue exists, and not for
   assert.equal(await api.findOpenInspectionCase('c1', async () => undefined, 3), null);
 });
 
+test('polling for the failed box survives a transient network error and still finds the issue', async () => {
+  let attempt = 0;
+  const api = load(async () => {
+    attempt += 1;
+    if (attempt === 1) throw new Error('network reset');
+    return { total: 1, items: [row()] };
+  })('src/shared/api/inspectionApi.ts');
+  assert.equal((await api.findOpenInspectionCase('c1', async () => undefined, 3))?.issueId, 'i1');
+  assert.equal(attempt, 2);
+});
+
 test('its notifications read in plain words in both languages and open the case', () => {
   const loader = load(async () => null);
   const i18n = loader('src/shared/i18n.ts');
